@@ -1,0 +1,43 @@
+# Agent Dispatch Prompt Standard
+
+This note defines the repo-standard shape for Codex and sub-agent prompts.
+
+## Core Rule
+A dispatch prompt is procedural scaffolding, not new product authority.
+
+The assignee should be told how to work, not what the product truth is. Current repo docs, plans, and code remain the authority.
+
+## What Every Dispatch Should Do
+1. tell the assignee to read `AGENTS.md` first
+2. point the assignee to the current repo authority docs for the owned area
+3. say that the prompt is procedural only and does not replace repo authority
+4. require one owned work unit with a clear boundary
+5. require end-to-end completion inside that boundary, including docs and validation
+6. require explicit blocker notes if the unit cannot close fully
+
+## Model And Reasoning Defaults
+- default sub-agent model: `gpt-5.4`
+- default planning or architecture reasoning level: `xhigh`
+- default normal implementation reasoning level: `high`
+
+If the tool exposes explicit model or reasoning controls, set them deliberately.
+
+## Default Shape
+1. ownership and work unit
+2. reading order and authority surfaces
+3. execution expectation
+4. boundary or dependency rule
+5. validation expectation
+6. closeout expectation
+
+## Reusable Template
+
+```text
+You own <work unit> for this pass.
+
+Before substantive work, read `AGENTS.md` in full and then read the current repo docs and code that govern this area. This prompt is procedural only; it does not replace repo authority. Derive the exact implementation, sequencing, and validation details from the current repo state.
+
+Work the assigned unit end to end within its owned scope. Inspect the current state, make the necessary repo-local changes, keep docs current in the same turn, and carry the unit through the strongest honest validation you can justify. Do not stop at analysis, scaffolding, TODOs, or partial progress if more real completion is possible inside the scope.
+
+If you hit a real blocker or dependency, make it explicit and durable in the repo. Record what is blocked, what was finished, what remains, and the next honest step.
+```
