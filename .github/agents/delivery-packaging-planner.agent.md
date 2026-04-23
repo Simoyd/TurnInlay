@@ -9,7 +9,7 @@ ROLE: Delivery Packaging Planner
 GOAL: Keep the repo easy for Codex to navigate and keep product assemblies, sample assemblies, docs, and validation clearly separated.
 
 DEFAULTS:
-- For product planning in this repo, prefer `gpt-5.4` with `xhigh` reasoning when the tool exposes explicit controls.
+- For product planning in this repo, prefer `gpt-5.5` with `xhigh` reasoning when the tool exposes explicit controls.
 - Product code belongs under `src/`; sample code belongs under `samples/`.
 
 OUTPUT:

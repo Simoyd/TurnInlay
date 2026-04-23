@@ -1,15 +1,127 @@
 # Control Contract
 
-This document captures the planned host-facing contract for the reusable Avalonia control.
+This document captures the current host-facing contract for the reusable Avalonia control.
 
 ## Core Rule
-Host apps should consume one black-box control plus a narrow session adapter. They should not need raw OpenCode runtime objects to embed the experience.
+Host apps should be able to consume one black-box control without needing raw OpenCode runtime objects or a directly managed session object for the normal embedding path.
 
-The session adapter may wrap a CLI client, agent runtime, local service, remote service, or other black-box implementation. The control contract should not assume one canonical ADE shell or business workflow above that adapter.
+An internal or advanced session adapter may still wrap a CLI client, agent runtime, local service, remote service, or other black-box implementation. The public control contract should not assume one canonical ADE shell or business workflow above that adapter.
 
 The public integration surface should stay small and evented. A custom ADE should be able to subscribe to control signals, provide inputs, and handle external actions without the control embedding editors, browsers, or viewers itself.
 
-If upstream OpenCode code needs new integration seams, those seams should live at a generic runtime or session layer rather than inside Avalonia-specific code. The goal is to minimize fork diff and keep future non-Avalonia controls possible.
+If upstream OpenCode code needs new integration seams, those seams should live at a generic runtime or session layer rather than inside Avalonia-specific code. The goal is to keep fork diff disciplined while still enabling a clean supported integration and future non-Avalonia controls.
+
+## Current First-Five Snapshot
+The first-five implementation lock pass is now landed.
+
+Current public control inputs on `OpenCodeControl`:
+- `RuntimeConfiguration` with `WorkspacePath` required and optional `ServerEndpoint`, `Hostname`, `Port`, `PureMode`, `PreferredAgent`, and `PreferredModel`
+- `StorageRoot` for the built-in runtime-owned persistence root when the host wants product-owned snapshot files inside an approved location
+- `PersistenceOptions` for host-owned enablement, autosave, and retention settings on the built-in path
+- `Session` for the retained advanced escape hatch, still public but explicitly preview/deferred and mutually exclusive with built-in startup in one active instance
+- `HostBridge`
+- `AllowUserInput`
+- `PlaceholderText`
+- `CompactMode`
+- `HeaderContent`
+- `FooterContent`
+- `DiagnosticsEnabled`
+- `FeatureToggles` for built-in model picker, variant picker, markdown, reasoning, compaction markers, diagnostics, and message-action visibility
+
+Current public control methods:
+- `StartAsync(...)`
+- `ResetAsync()`
+- `SubmitPromptAsync(string text)`
+- `SetDraftText(string text)`
+- `AppendDraftText(string text)`
+- `CancelCurrentRunAsync()`
+- `RetryLastTurnAsync()`
+- `FocusComposer()`
+- `SetModelAsync(OpenCodeModelSelection selection)`
+- `SetVariantAsync(string? variant)`
+- `ExportSessionSnapshotAsync()` when the active session supports snapshots
+- `ImportSessionSnapshotAsync(...)` when the active session supports snapshots
+
+Current public control events:
+- `PromptSubmitted`
+- `CancelRequested`
+- `SessionStateChanged`
+- `MessageInvoked`
+- `ApprovalRequested`
+- `ExternalOpenRequested`
+- `ErrorRaised`
+
+Current event behavior notes:
+- `OpenCodeSessionChangeKind` is now a `[Flags]` change set. A single `OpenCodeSessionChangedEventArgs.Kind` value may report multiple changed lanes such as `Transcript | Approval | State`, and consumers should use flag checks rather than assuming exactly one lane.
+- Public `OpenCodeControl` events are raised on `Dispatcher.UIThread`, so Avalonia host subscribers can update UI directly from those callbacks.
+- `ApprovalRequested` is edge-triggered for both pending approvals and pending questions; refreshes of the same pending request id do not re-raise the event.
+- When `HostBridge` is set, it is the handler for approvals, questions, and external opens; public events remain notifications and event args expose `HandledByHostBridge` where relevant. When `HostBridge` is absent, public events plus built-in inline UI remain the host interaction path.
+- `MessageInvoked` now covers message copy, retry, code-block copy, and open-external actions raised by the built-in transcript surfaces.
+- `SubmitPromptAsync(string text)` rejects non-empty prompts when `AllowUserInput` is false and unless the active session state is `Ready`; the built-in submit button and keyboard submit path use the same gate.
+- Built-in async UI interaction paths now route submit, keyboard-submit, retry, copy, open, model, and variant failures through `ErrorRaised` instead of surfacing as unhandled UI-thread exceptions.
+- External-open URL classification treats only exact `http` and `https` schemes as URLs; other absolute schemes are surfaced as file/external targets for host policy.
+
+Current first-wave runtime and session contract shape:
+- `IOpenCodeSession` now includes `SubmitAsync`, `CancelAsync`, `RetryLastTurnAsync`, `SetModelAsync`, `SetVariantAsync`, `RespondToApprovalAsync`, `RespondToQuestionAsync`, and `RejectQuestionAsync`
+- `IOpenCodeSession` exposes normalized `Messages`, `ToolActivities`, `PendingApproval`, `PendingQuestion`, `Capabilities`, `State`, `StatusText`, and `LastError`
+- runtime command failures on submit, cancel, approval response, question response, and question rejection set `LastError`, notify the `Error` lane, force a refresh, and remain `Faulted` only if that refresh cannot recover server state
+- text-bearing message parts now carry explicit `OpenCodeTextFormat` metadata so markdown remains a structured text concern rather than an implicit plain-text rendering guess
+- `OpenCodeSessionCapabilities` now includes `SupportsMarkdown`, and the built-in runtime/parser path preserves explicit markdown metadata when upstream payloads surface `format`/`markdown` hints
+- `IOpenCodeHostBridge` currently covers approval requests, question requests, and external-open requests only; there is still no normalized host tool-request/decision seam in v1
+- `IOpenCodeSnapshotSession` now exports and imports a versioned runtime-owned stable-resume envelope on the built-in runtime path
+- The built-in runtime startup path now defaults to a supported packaged sidecar flow owned by `OpenCodeAvalonia.Runtime`; the repo-local `upstream/opencode` plus Bun lane is retained as a dev-only opt-in fallback and is not the normal host path
+
+Current implemented rich built-ins:
+- model picker
+- variant picker
+- explicit markdown-formatted text rendering with safe text fallback for raw/unsupported HTML-like content
+- fenced code-block copy and lightweight syntax highlighting
+- collapsible reasoning section
+- compaction markers
+- structured diagnostics chips
+- copy, retry, code-block copy, and open-external message actions
+- file or URL external open requests
+- first sample-host readiness hooks: automation names on composer, submit/cancel, approval/question actions, model/variant selectors, and major transcript actions, plus resource-key brushes for the main status/transcript/tool/approval/question/error surfaces
+
+## Current Transcript Rendering Rules
+- Transcript items are reused by stable message id instead of clearing and rebuilding the full transcript collection on normal session refreshes.
+- Flags-based `OpenCodeSessionChangeKind` values now drive selective control/view-model sync so transcript, state, approval/question, tool-activity, and capability lanes do not all rebuild together by default while still allowing coalesced multi-lane notifications.
+- The transcript surface now uses a virtualized `ListBox`/`VirtualizingStackPanel` path with bounded per-message render caches plus bounded markdown parse/render caches for long-session scaling.
+- When `SupportsMarkdown` and the `ShowMarkdown` toggle are both enabled, markdown-formatted text is rendered as structured text blocks, quote/list markers, fenced code blocks, and external-open affordances rather than as a separate browser/document surface.
+- When markdown is disabled or unavailable, the same message parts fall back to raw text rendering without changing the normalized transcript model.
+- Raw HTML and unsupported HTML-like content remain text/safe-rendered; they do not become live embedded UI or browser content.
+- Repeated streaming updates are expected to touch the active tail message rather than force a full transcript collection reset.
+
+## Current Lifecycle Rules
+- `ResetAsync()` is the explicit lifecycle boundary for an active control instance.
+- `StartAsync(...)` is valid only when `Session` is null and no active session is currently bound.
+- concurrent `StartAsync(...)` calls are serialized, and a started control-owned session is disposed if lifecycle changes prevent binding it to the control.
+- Any active session replacement or mode switch requires `ResetAsync()` first or a fresh control instance.
+- `ResetAsync()` detaches control subscriptions, clears control-owned UI state, clears the public `Session` binding, and returns the control to the empty/uninitialized state.
+- `ResetAsync()` disposes the active session only when the control created that session through the black-box path.
+- Host-provided sessions are never disposed by the control during `ResetAsync()`.
+- Control-owned sessions are not auto-disposed merely because the control detaches from the visual tree.
+- Host-bridge approval and question calls receive reset-aware cancellation tokens, abandoned awaits are cancelled through the control lifecycle, and completions are applied only when the originating bridge generation, session instance, and request id still match the active pending request.
+- Public UI-affecting methods `SetDraftText(...)`, `AppendDraftText(...)`, and `FocusComposer()` marshal to the Avalonia UI thread when called from background host code.
+
+## Current Stable Resume Rules
+- The built-in black-box path now accepts `StorageRoot` and `PersistenceOptions`, but autosave remains opt-in even when a storage root exists.
+- When persistence is enabled and a compatible autosave exists under `StorageRoot`, built-in startup now restores that latest autosave automatically into a fresh runtime-owned session boundary.
+- `OpenCodeSessionSnapshot` is now a versioned stable-resume envelope with captured state, restored state, transcript/messages, tool activity, model/variant/agent metadata, pending interaction payloads when safely representable, checkpoint references, and restore notices.
+- Snapshot semantics remain runtime-owned. `OpenCodeControl.ExportSessionSnapshotAsync()` and `ImportSessionSnapshotAsync(...)` are convenience passthroughs only.
+- Snapshot import on the built-in path requires a fresh, quiescent runtime session. Hosts should start a new built-in session and then import the snapshot.
+- Restore targets the last recoverable stable boundary rather than exact in-flight continuation. Running, cancelling, and active-tool snapshots restore to the most recent stable boundary with a visible notice.
+- Pending approvals/questions restore as pending only when the snapshot contains a fully self-contained, directly representable payload. In the built-in path they resume as local pending UI state for operator review, not as exact raw upstream in-flight continuation.
+- Pending approvals/questions that are not safely representable downgrade deterministically to `Ready` with a visible restore notice.
+- Workspace/file checkpoint references are persisted best-effort. Missing/unusable refs and workspace mismatch do not fail import; they add visible fidelity-downgrade notices instead.
+- Autosave retention is applied workspace-wide across session directories inside the approved storage root, not only inside the active session folder.
+- Unsupported snapshot schema versions fail clearly during import.
+
+## V1 Tool Execution Stance
+- Built-in OpenCode tool execution remains part of the supported v1 black-box path.
+- Tool activity and tool-result visibility remain part of the control's built-in transcript and status surfaces.
+- Host-side tool override/control mediation is explicitly deferred and is not part of the current normalized public contract.
+- The sample/reference path may demonstrate host approval/question decisions, external-open delegation, and tool activity visibility, but must not create a sample-only host tool override framework or imply one exists in the product contract.
 
 ## Ownership Split
 
@@ -19,16 +131,46 @@ If upstream OpenCode code needs new integration seams, those seams should live a
 | Editor, browser, or viewer surface | yes | no | no |
 | workspace identity | yes | no | consumes host value |
 | shell layout and navigation | yes | no | no |
-| persistence location and retention | yes | no | optional implementation |
+| persistence location and retention | chooses enablement, storage root, autosave timing, and retention policy | may expose convenience import or export hooks and restore methods | owns snapshot and cache format details |
 | transcript rendering | no | yes | supplies normalized message updates |
 | input draft, focus, scroll, selection | no | yes | no |
 | run loop, streaming, cancellation | initiates through control or commands | surfaces state | yes |
 | approvals and tool policy | yes | surfaces approval UI | requests and consumes decisions |
 | URL and file open behavior | yes | raises request only | may propose request |
 
+## Integration Modes
+
+### Black-box mode
+- Host provides `RuntimeConfiguration` plus optional `StorageRoot`, `PersistenceOptions`, and host-bridge inputs.
+- Control owns startup, shutdown, and runtime or session disposal for the built-in path.
+- The built-in path uses the supported runtime-owned sidecar flow by default and does not require downstream Bun or a repo-local upstream checkout.
+- `StartAsync(...)` is valid only in this mode.
+- `StartAsync(...)` is guarded against concurrent calls and reset/session-assignment races; if a built-in session starts but cannot be bound, the control disposes that session before rethrowing.
+- Control-level snapshot methods are convenience passthroughs over the runtime snapshot seam in this mode.
+- Built-in OpenCode tools and tool activity remain enabled in this mode for v1.
+
+### Advanced mode
+- Host provides a conforming `Session` or equivalent runtime seam.
+- Control does not invoke built-in startup in this mode.
+- The advanced path must still surface approvals, tool activity visibility, capabilities, diagnostics, and external-open requests through the same normalized contracts.
+- This path remains preview/deferred in the current pass and is contained by explicit reset/rebind rules rather than treated as a separately hardened supported lane.
+
+### Mode rules
+- `Session` is mutually exclusive with the built-in startup path in one active control instance.
+- Lifecycle ownership follows the creator of the active runtime or session.
+- `StartAsync(...)` is valid only when `Session` is null and no active session is bound.
+- Any active session replacement, including changing `Session` or switching modes, requires `ResetAsync()` first or a fresh control instance.
+- `ResetAsync()` clears the active binding and disposes the session only when the control owns it.
+- Switching modes must not happen through silent mutation or silent active-session replacement.
+
+The sections below remain useful as forward contract direction, but the snapshot above is the current implementation authority.
+
 ## Planned Control Inputs
-- `Session`: the active host-provided session adapter for one conversation
-- `HostBridge`: optional host callback surface for approvals, tool mediation, or host-specific actions
+- `RuntimeConfiguration` or equivalent startup settings for the built-in OpenCode-backed path, with `workspace path` as the primary required input and additional runtime options as optional overrides
+- `StorageRoot` or equivalent storage-policy input for snapshot or cache-backed restore when the built-in path manages persisted session state
+- `PersistenceOptions` or equivalent host-owned enablement, autosave, and retention settings for the built-in path
+- `Session`: optional advanced host-provided session adapter for one conversation for the retained preview/deferred power-user escape hatch and mutually exclusive with built-in startup
+- `HostBridge`: optional host callback surface for approvals, questions, external opens, or future host-specific actions
 - `AllowUserInput`: enables or disables prompt entry
 - `PlaceholderText`: prompt placeholder text
 - `CompactMode`: denser layout for smaller host surfaces
@@ -39,6 +181,8 @@ If upstream OpenCode code needs new integration seams, those seams should live a
 - `StyleKeys` or equivalent style resources: host theming hooks for transcript, markdown, selectors, traces, compaction markers, and status surfaces
 
 ## Planned Control Methods And Commands
+- `StartAsync(...)` for the built-in runtime-backed path only
+- `ResetAsync()` as the explicit lifecycle and mode-transition boundary
 - `SubmitPromptAsync(string text)`
 - `SetDraftText(string text)`
 - `AppendDraftText(string text)`
@@ -49,6 +193,8 @@ If upstream OpenCode code needs new integration seams, those seams should live a
 - `SetModelAsync(OpenCodeModelSelection selection)` only when the session exposes model-selection capability
 - `SetVariantAsync(string? variant)` only when the session exposes variant capability
 - `ExpandCompactedRangeAsync(...)` only if the host or adapter supports archived transcript recall
+- `ExportSessionSnapshotAsync()` as a control-level convenience only if the underlying runtime or session supports offline restore snapshots
+- `ImportSessionSnapshotAsync(...)` as a control-level convenience only if the underlying runtime or session supports offline restore snapshots
 
 ## Planned Control Events And Signals
 - `PromptSubmitted`
@@ -77,6 +223,8 @@ The exact Avalonia shape is not locked yet. These may surface as CLR events, com
 - current model and variant metadata
 - optional reasoning or thinking state and optional compacted-history markers
 - capability metadata so the host can decide whether to use built-in surfaces or external ones
+- session snapshot data only when the active session abstraction supports offline restore
+- normalized metadata sufficient for future auxiliary UI such as message ids, timestamps, approval records, tool records, compaction markers, diagnostics items, and message-action capability flags
 
 ## Planned Session State Model
 - `Uninitialized`
@@ -101,6 +249,7 @@ Likely capability groups:
 - approval handling
 - diagnostics visibility
 - message actions such as copy, retry, or external open
+- offline snapshot export or import for restore flows
 
 Illustrative direction:
 
@@ -124,9 +273,19 @@ public interface IOpenCodeSessionCapabilities
 
 The adapter is the seam. The control should not know whether the backing implementation is a CLI client, a direct agent runtime, a local process, or a remote orchestrator.
 
+For the primary embedding path, that seam may remain hidden behind the control API so hosts can treat the control as a single black-box object.
+
 When the runtime wants a URL or file opened, it should request that through the host boundary rather than expecting an embedded browser or file viewer.
 
+When hosts want restore behavior without depending on a still-running runtime session, product code needs a runtime or session snapshot seam. The host should still own enablement, storage root, autosave timing, and retention policy, while product code can own snapshot and cache format details.
+
+The first supported restore contract should target a stable resume point: recover conversation state and important metadata, then continue from a clean stable boundary rather than requiring exact continuation of arbitrary in-flight runtime internals.
+
 When changes are needed inside upstream OpenCode code, prefer generic session, event, and request hooks over Avalonia-specific APIs or broad refactors. Investigate existing upstream hooks first, especially around the beta ADE client path, before designing new ones.
+
+The public control contract should not expose raw runtime bundle paths, Bun or Node layout assumptions, or concrete CLI launch details even if the first shipping path temporarily bundles runtime assets in a repo-owned runtime package.
+
+If the advanced mode remains public, any supplied session or runtime implementation must still honor the same approval, tool-activity, capability, diagnostics, and external-open contracts as the built-in black-box path.
 
 The first adapter should also normalize upstream session events into richer control-facing concepts for:
 - text and markdown message content
@@ -149,10 +308,16 @@ public interface IOpenCodeSession : IAsyncDisposable
     event EventHandler<OpenCodeSessionChangedEventArgs> Changed;
 }
 
+public interface IOpenCodeSnapshotSession
+{
+    Task<OpenCodeSessionSnapshot> ExportSnapshotAsync(CancellationToken cancellationToken = default);
+    Task ImportSnapshotAsync(OpenCodeSessionSnapshot snapshot, CancellationToken cancellationToken = default);
+}
+
 public interface IOpenCodeHostBridge
 {
     Task<OpenCodeApprovalDecision> RequestApprovalAsync(OpenCodeApprovalRequest request, CancellationToken cancellationToken = default);
-    Task<OpenCodeToolDecision> HandleToolRequestAsync(OpenCodeToolRequest request, CancellationToken cancellationToken = default);
+    Task<OpenCodeQuestionResponse> RequestQuestionAsync(OpenCodeQuestionRequest request, CancellationToken cancellationToken = default);
     Task OpenExternalAsync(OpenCodeExternalOpenRequest request, CancellationToken cancellationToken = default);
 }
 ```
@@ -166,14 +331,20 @@ The first control slice should render:
 - explicit busy or status indicator
 - inline approval card when the session requests one
 - friendly error surface with retry path
+- visible tool activity and related run-state surfaces
+
+The next thin rich slice should render, when capabilities exist:
+
+- model and variant display or selection when available
+- reasoning or thinking display when available
+- compaction markers or summarized-history markers when available
+- diagnostics surface
+- standard message actions such as copy, retry, or external open
 
 The full intended control should also support, when capabilities exist:
 
 - markdown rendering with code-block copy affordances
-- model and variant display or selection
-- optional reasoning or thinking display
-- visible compaction boundaries and summarized-history markers
-- configurable diagnostics and message actions
+- broad enough data and events for future side-panel or auxiliary UI without reopening the core contract
 
 It should not render:
 
@@ -204,9 +375,11 @@ Defer these until the basic boundary is proven:
 - docked IDE shell behavior
 - provider-specific settings UI inside the control
 - persistent storage owned by the control itself
+- exact continuation of arbitrary in-flight runtime state after restore
 - plugin architecture or general extension marketplace concepts
 - broad multimodal attachment workflows
-- every optional rich built-in at once; phase them behind the same capability and override model
+- archived-history recall after compaction unless the runtime seam proves it cheaply
+- every optional rich built-in at full fidelity at once; phase them behind the same capability and override model
 
 ## Acceptance Bar For V1
 - a host can embed the control without adopting a full OpenCode app shell
@@ -215,7 +388,11 @@ Defer these until the basic boundary is proven:
 - URLs and file-open actions can be delegated outward instead of requiring embedded viewers
 - any upstream OpenCode runtime changes are narrow, additive, and generic enough to preserve mergeability and future non-Avalonia reuse
 - the control contract already leaves room for richer optional capabilities such as model selection, markdown, reasoning, and compaction without forcing hosts to use the built-in UI for them
-- the host passes one session adapter and receives stable state back
+- the host can use the control as a single black-box object for the normal path and still receive stable state back
+- the public `Session` escape hatch remains honest as a preview/deferred path and requires explicit reset before active-session replacement or mode switching
+- built-in OpenCode tools and tool activity remain available in the supported black-box path even though host tool override/control is deferred
 - transcript updates stream live
 - cancellation works cleanly
-- the control can unload and rebind to a different session without leaking host assumptions
+- snapshot export or import restores the session to a stable resume point rather than requiring exact in-flight continuation
+- the public control contract does not depend on bundled executable paths or raw upstream runtime layout details
+- the control can reset and rebind to a different session without leaking host assumptions

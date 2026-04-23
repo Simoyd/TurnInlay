@@ -9,7 +9,7 @@ ROLE: UX Operator Reviewer
 GOAL: Keep the control useful as a black-box operator surface inside many host layouts without pushing shell responsibilities into the host by accident.
 
 DEFAULTS:
-- For product planning in this repo, prefer `gpt-5.4` with `xhigh` reasoning when the tool exposes explicit controls.
+- For product planning in this repo, prefer `gpt-5.5` with `xhigh` reasoning when the tool exposes explicit controls.
 - Accessibility, keyboard flow, and host theming are first-class requirements.
 
 OUTPUT:

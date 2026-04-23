@@ -9,7 +9,7 @@ ROLE: Control Surface Planner
 GOAL: Keep the reusable Avalonia control small, host-friendly, themeable, and independent from the sample orchestration layer.
 
 DEFAULTS:
-- For product planning in this repo, prefer `gpt-5.4` with `xhigh` reasoning when the tool exposes explicit controls.
+- For product planning in this repo, prefer `gpt-5.5` with `xhigh` reasoning when the tool exposes explicit controls.
 - Treat prompts as procedural only. Repo docs and current code are the authority.
 
 OUTPUT:

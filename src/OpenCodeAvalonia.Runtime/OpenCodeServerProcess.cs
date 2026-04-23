@@ -1,0 +1,415 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace OpenCodeAvalonia.Runtime;
+
+internal sealed class OpenCodeServerProcess : IAsyncDisposable
+{
+    private readonly Process _process;
+
+    private OpenCodeServerProcess(Process process, Uri endpoint)
+    {
+        _process = process;
+        Endpoint = endpoint;
+    }
+
+    public Uri Endpoint { get; }
+
+    public static async Task<OpenCodeServerProcess> StartAsync(
+        string workingDirectory,
+        string hostname,
+        int port,
+        bool pureMode,
+        CancellationToken cancellationToken)
+    {
+        var devSourceLaunchEnabled = IsDevSourceLaunchEnabled();
+        Exception? supportedLaunchFailure = null;
+
+        try
+        {
+            var supportedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(cancellationToken).ConfigureAwait(false);
+            var supportedLaunch = CreateBinaryLaunch(
+                supportedSidecar.ExecutablePath,
+                supportedSidecar.Description,
+                workingDirectory,
+                hostname,
+                port,
+                pureMode);
+            return await StartProcessAsync(supportedLaunch.StartInfo, supportedLaunch.Description, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (devSourceLaunchEnabled)
+        {
+            supportedLaunchFailure = ex;
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException(
+                "Failed to resolve the supported packaged OpenCode runtime path. The supported path uses runtime-owned sidecar binaries and does not depend on Bun or the repo-local upstream checkout. Set OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=1 to opt into the development source-launch fallback.",
+                ex);
+        }
+
+        var upstreamLaunch = TryCreateUpstreamLaunch(workingDirectory, hostname, port, pureMode);
+        if (upstreamLaunch is not null)
+        {
+            return await StartProcessAsync(upstreamLaunch.Value.StartInfo, upstreamLaunch.Value.Description, cancellationToken).ConfigureAwait(false);
+        }
+
+        try
+        {
+            var fallbackLaunch = CreateFallbackLaunch(workingDirectory, hostname, port, pureMode);
+            return await StartProcessAsync(fallbackLaunch.StartInfo, fallbackLaunch.Description, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (supportedLaunchFailure is not null)
+        {
+            throw new AggregateException(
+                "Both the supported packaged runtime path and the explicit development fallback path failed to start.",
+                supportedLaunchFailure,
+                ex);
+        }
+
+    }
+
+    private static (ProcessStartInfo StartInfo, string Description) CreateBinaryLaunch(
+        string executablePath,
+        string description,
+        string workingDirectory,
+        string hostname,
+        int port,
+        bool pureMode)
+    {
+        var startInfo = CreateCommonStartInfo(executablePath, workingDirectory);
+        startInfo.ArgumentList.Add("serve");
+        startInfo.ArgumentList.Add("--hostname");
+        startInfo.ArgumentList.Add(hostname);
+        startInfo.ArgumentList.Add("--port");
+        startInfo.ArgumentList.Add(port.ToString());
+        startInfo.ArgumentList.Add("--print-logs");
+        if (pureMode)
+        {
+            startInfo.ArgumentList.Add("--pure");
+        }
+
+        return (startInfo, description);
+    }
+
+    private static async Task<OpenCodeServerProcess> StartProcessAsync(
+        ProcessStartInfo startInfo,
+        string description,
+        CancellationToken cancellationToken)
+    {
+        var ready = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var output = new StringBuilder();
+
+        var process = new Process
+        {
+            StartInfo = startInfo,
+            EnableRaisingEvents = true,
+        };
+
+        void HandleOutput(string? line)
+        {
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                return;
+            }
+
+            lock (output)
+            {
+                output.AppendLine(line);
+            }
+
+            const string marker = "opencode server listening on ";
+            var index = line.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (index < 0)
+            {
+                return;
+            }
+
+            var uriText = line[(index + marker.Length)..].Trim();
+            if (Uri.TryCreate(uriText, UriKind.Absolute, out var endpoint))
+            {
+                ready.TrySetResult(endpoint);
+            }
+        }
+
+        process.OutputDataReceived += (_, args) => HandleOutput(args.Data);
+        process.ErrorDataReceived += (_, args) => HandleOutput(args.Data);
+        process.Exited += (_, _) =>
+        {
+            if (ready.Task.IsCompleted)
+            {
+                return;
+            }
+
+            lock (output)
+            {
+                ready.TrySetException(new InvalidOperationException(
+                    $"OpenCode server exited before startup completed using {description}. Output:{Environment.NewLine}{output}"));
+            }
+        };
+
+        if (!process.Start())
+        {
+            throw new InvalidOperationException("Failed to start the OpenCode server process.");
+        }
+
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        using var registration = cancellationToken.Register(() =>
+        {
+            ready.TrySetCanceled(cancellationToken);
+        });
+
+        Uri endpoint;
+        try
+        {
+            endpoint = await ready.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+            }
+            catch
+            {
+            }
+
+            throw;
+        }
+
+        return new OpenCodeServerProcess(process, endpoint);
+    }
+
+    private static (ProcessStartInfo StartInfo, string Description)? TryCreateUpstreamLaunch(
+        string workingDirectory,
+        string hostname,
+        int port,
+        bool pureMode)
+    {
+        var upstreamRoot = ResolveUpstreamRoot(workingDirectory);
+        if (upstreamRoot is null)
+        {
+            return null;
+        }
+
+        var bunPath = ResolveBunPath();
+        if (bunPath is null)
+        {
+            throw new InvalidOperationException(
+                $"Found repo-local upstream checkout at '{upstreamRoot}', but Bun could not be found. Checked PATH and the default ~/.bun/bin location.");
+        }
+
+        if (!Directory.Exists(Path.Combine(upstreamRoot, "node_modules")))
+        {
+            throw new InvalidOperationException(
+                $"Found repo-local upstream checkout at '{upstreamRoot}', but dependencies are not installed. Run Bun install in that checkout first.");
+        }
+
+        var startInfo = CreateCommonStartInfo(bunPath, upstreamRoot);
+        startInfo.ArgumentList.Add("run");
+        startInfo.ArgumentList.Add("--cwd");
+        startInfo.ArgumentList.Add("packages/opencode");
+        startInfo.ArgumentList.Add("--conditions=browser");
+        startInfo.ArgumentList.Add("src/index.ts");
+        startInfo.ArgumentList.Add("serve");
+        startInfo.ArgumentList.Add("--hostname");
+        startInfo.ArgumentList.Add(hostname);
+        startInfo.ArgumentList.Add("--port");
+        startInfo.ArgumentList.Add(port.ToString());
+        startInfo.ArgumentList.Add("--print-logs");
+        if (pureMode)
+        {
+            startInfo.ArgumentList.Add("--pure");
+        }
+
+        EnsurePathContains(startInfo, Path.GetDirectoryName(bunPath)!);
+        return (startInfo, $"repo-local upstream checkout '{upstreamRoot}' via bun source run");
+    }
+
+    private static bool IsDevSourceLaunchEnabled()
+    {
+        var value = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        return string.Equals(value, "1", StringComparison.Ordinal)
+               || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(value, "yes", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static (ProcessStartInfo StartInfo, string Description) CreateFallbackLaunch(
+        string workingDirectory,
+        string hostname,
+        int port,
+        bool pureMode)
+    {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            var startInfo = CreateCommonStartInfo("cmd.exe", workingDirectory);
+            startInfo.ArgumentList.Add("/c");
+            startInfo.ArgumentList.Add("opencode");
+            startInfo.ArgumentList.Add("serve");
+            startInfo.ArgumentList.Add("--hostname");
+            startInfo.ArgumentList.Add(hostname);
+            startInfo.ArgumentList.Add("--port");
+            startInfo.ArgumentList.Add(port.ToString());
+            startInfo.ArgumentList.Add("--print-logs");
+            if (pureMode)
+            {
+                startInfo.ArgumentList.Add("--pure");
+            }
+
+            return (startInfo, "global opencode command via cmd.exe");
+        }
+
+        var unixStartInfo = CreateCommonStartInfo("opencode", workingDirectory);
+        unixStartInfo.ArgumentList.Add("serve");
+        unixStartInfo.ArgumentList.Add("--hostname");
+        unixStartInfo.ArgumentList.Add(hostname);
+        unixStartInfo.ArgumentList.Add("--port");
+        unixStartInfo.ArgumentList.Add(port.ToString());
+        unixStartInfo.ArgumentList.Add("--print-logs");
+        if (pureMode)
+        {
+            unixStartInfo.ArgumentList.Add("--pure");
+        }
+
+        return (unixStartInfo, "global opencode command");
+    }
+
+    private static ProcessStartInfo CreateCommonStartInfo(string fileName, string workingDirectory)
+    {
+        return new ProcessStartInfo
+        {
+            FileName = fileName,
+            WorkingDirectory = workingDirectory,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+    }
+
+    private static void EnsurePathContains(ProcessStartInfo startInfo, string pathEntry)
+    {
+        var current = startInfo.Environment.TryGetValue("PATH", out var existing)
+            ? existing ?? string.Empty
+            : Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        var segments = current.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (segments.Any(segment => string.Equals(segment, pathEntry, StringComparison.OrdinalIgnoreCase)))
+        {
+            startInfo.Environment["PATH"] = current;
+            return;
+        }
+
+        startInfo.Environment["PATH"] = string.IsNullOrWhiteSpace(current)
+            ? pathEntry
+            : pathEntry + Path.PathSeparator + current;
+    }
+
+    private static string? ResolveUpstreamRoot(string workingDirectory)
+    {
+        var overridePath = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        if (IsValidUpstreamRoot(overridePath))
+        {
+            return Path.GetFullPath(overridePath!);
+        }
+
+        foreach (var candidate in new[]
+                 {
+                     workingDirectory,
+                     AppContext.BaseDirectory,
+                     Environment.CurrentDirectory,
+                 })
+        {
+            var resolved = SearchForUpstreamRoot(candidate);
+            if (resolved is not null)
+            {
+                return resolved;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? SearchForUpstreamRoot(string? startPath)
+    {
+        if (string.IsNullOrWhiteSpace(startPath))
+        {
+            return null;
+        }
+
+        var directory = Directory.Exists(startPath)
+            ? new DirectoryInfo(startPath)
+            : new FileInfo(startPath).Directory;
+
+        while (directory is not null)
+        {
+            var candidate = Path.Combine(directory.FullName, "upstream", "opencode");
+            if (IsValidUpstreamRoot(candidate))
+            {
+                return candidate;
+            }
+
+            directory = directory.Parent;
+        }
+
+        return null;
+    }
+
+    private static bool IsValidUpstreamRoot(string? candidate)
+    {
+        return !string.IsNullOrWhiteSpace(candidate)
+               && File.Exists(Path.Combine(candidate, "package.json"))
+               && File.Exists(Path.Combine(candidate, "bun.lock"));
+    }
+
+    private static string? ResolveBunPath()
+    {
+        var overridePath = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_BUN_PATH");
+        if (IsExecutableFile(overridePath))
+        {
+            return Path.GetFullPath(overridePath!);
+        }
+
+        var executableName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "bun.exe" : "bun";
+        var pathValue = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        foreach (var segment in pathValue.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var candidate = Path.Combine(segment, executableName);
+            if (IsExecutableFile(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var defaultCandidate = Path.Combine(userProfile, ".bun", "bin", executableName);
+        return IsExecutableFile(defaultCandidate) ? defaultCandidate : null;
+    }
+
+    private static bool IsExecutableFile(string? path)
+    {
+        return !string.IsNullOrWhiteSpace(path) && File.Exists(path);
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (!_process.HasExited)
+            {
+                _process.Kill(entireProcessTree: true);
+            }
+        }
+        catch
+        {
+        }
+
+        _process.Dispose();
+        return ValueTask.CompletedTask;
+    }
+}

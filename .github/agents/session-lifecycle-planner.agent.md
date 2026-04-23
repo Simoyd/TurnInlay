@@ -9,7 +9,7 @@ ROLE: Session Lifecycle Planner
 GOAL: Define what the host owns, what the control owns, and what the runtime owns so the reusable control stays embeddable and stable.
 
 DEFAULTS:
-- For product planning in this repo, prefer `gpt-5.4` with `xhigh` reasoning when the tool exposes explicit controls.
+- For product planning in this repo, prefer `gpt-5.5` with `xhigh` reasoning when the tool exposes explicit controls.
 - Avoid leaking raw OpenCode internals into host-visible contracts.
 
 OUTPUT:

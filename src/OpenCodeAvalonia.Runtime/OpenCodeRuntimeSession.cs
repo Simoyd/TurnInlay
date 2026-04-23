@@ -1,0 +1,1970 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using OpenCodeAvalonia.Core;
+
+namespace OpenCodeAvalonia.Runtime;
+
+public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodeSnapshotSession
+{
+    private static readonly TimeSpan EventReconnectDelay = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan PollDelay = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan RefreshDebounceDelay = TimeSpan.FromMilliseconds(75);
+    private static readonly UpstreamSessionStatus IdleStatus = new("idle");
+    private static readonly JsonSerializerOptions SnapshotJsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true,
+    };
+
+    private readonly OpenCodeRuntimeConfiguration _configuration;
+    private readonly string _normalizedWorkspacePath;
+    private readonly string? _storageRoot;
+    private readonly OpenCodePersistenceOptions _persistenceOptions;
+    private readonly CancellationTokenSource _disposeCts = new();
+    private readonly SemaphoreSlim _refreshLock = new(1, 1);
+    private readonly object _pollingSync = new();
+    private readonly object _refreshSync = new();
+    private readonly List<OpenCodeMessage> _restoredMessagePrefix = [];
+    private HttpClient? _httpClient;
+    private OpenCodeServerProcess? _serverProcess;
+    private Task? _eventLoopTask;
+    private Task? _pollingTask;
+    private Task? _refreshTask;
+    private int _refreshQueued;
+    private OpenCodeSessionChangeKind _queuedRefreshKind = OpenCodeSessionChangeKind.None;
+    private bool _disposed;
+    private bool _upstreamBusy;
+    private int? _retryAttempt;
+    private string? _retryMessage;
+    private OpenCodeModelSelection? _preferredModel;
+    private string? _preferredVariant;
+    private string? _preferredAgent;
+    private IReadOnlyList<OpenCodeMessage> _liveMessages = Array.Empty<OpenCodeMessage>();
+    private OpenCodeApprovalRequest? _livePendingApproval;
+    private OpenCodeQuestionRequest? _livePendingQuestion;
+    private OpenCodeApprovalRequest? _restoredPendingApproval;
+    private OpenCodeQuestionRequest? _restoredPendingQuestion;
+    private OpenCodeSessionSnapshot? _lastRecoverableSnapshot;
+    private string? _lastAutosaveFingerprint;
+
+    public OpenCodeRuntimeSession(OpenCodeRuntimeConfiguration configuration)
+        : this(configuration, null, null, null)
+    {
+    }
+
+    public OpenCodeRuntimeSession(
+        OpenCodeRuntimeConfiguration configuration,
+        string? storageRoot,
+        OpenCodePersistenceOptions? persistenceOptions)
+        : this(configuration, null, storageRoot, persistenceOptions)
+    {
+    }
+
+    internal OpenCodeRuntimeSession(
+        OpenCodeRuntimeConfiguration configuration,
+        HttpClient? httpClient,
+        string? storageRoot = null,
+        OpenCodePersistenceOptions? persistenceOptions = null)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        if (string.IsNullOrWhiteSpace(configuration.WorkspacePath))
+        {
+            throw new ArgumentException("WorkspacePath is required.", nameof(configuration));
+        }
+
+        _configuration = configuration;
+        _normalizedWorkspacePath = NormalizeWorkspacePath(configuration.WorkspacePath);
+        _storageRoot = string.IsNullOrWhiteSpace(storageRoot) ? null : storageRoot;
+        _persistenceOptions = persistenceOptions ?? OpenCodePersistenceOptions.Disabled;
+        _httpClient = httpClient;
+        _preferredModel = configuration.PreferredModel;
+        _preferredVariant = configuration.PreferredModel?.Variant;
+        _preferredAgent = configuration.PreferredAgent;
+        StatusText = "Not started";
+        Messages = Array.Empty<OpenCodeMessage>();
+        ToolActivities = Array.Empty<OpenCodeToolActivity>();
+        Capabilities = OpenCodeSessionCapabilities.Empty;
+    }
+
+    public string SessionId { get; private set; } = string.Empty;
+
+    public OpenCodeSessionState State { get; private set; } = OpenCodeSessionState.Uninitialized;
+
+    public string StatusText { get; private set; }
+
+    public bool IsBusy => State is OpenCodeSessionState.Initializing or OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForApproval or OpenCodeSessionState.WaitingForTool or OpenCodeSessionState.Cancelling;
+
+    public bool CanCancel => (_restoredPendingApproval is null && _restoredPendingQuestion is null)
+                             && State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForApproval or OpenCodeSessionState.WaitingForTool or OpenCodeSessionState.Cancelling;
+
+    public string? LastError { get; private set; }
+
+    public IReadOnlyList<OpenCodeMessage> Messages { get; private set; }
+
+    public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private set; }
+
+    public OpenCodeApprovalRequest? PendingApproval { get; private set; }
+
+    public OpenCodeQuestionRequest? PendingQuestion { get; private set; }
+
+    public OpenCodeSessionCapabilities Capabilities { get; private set; }
+
+    public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed;
+
+    public async Task InitializeAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+
+        if (State != OpenCodeSessionState.Uninitialized)
+        {
+            return;
+        }
+
+        SetState(OpenCodeSessionState.Initializing, "Starting OpenCode runtime...");
+
+        try
+        {
+            if (_httpClient is null)
+            {
+                if (_configuration.ServerEndpoint is not null)
+                {
+                    _httpClient = CreateHttpClient(_configuration.ServerEndpoint);
+                }
+                else
+                {
+                    _serverProcess = await OpenCodeServerProcess.StartAsync(
+                        _normalizedWorkspacePath,
+                        _configuration.Hostname,
+                        _configuration.Port,
+                        _configuration.PureMode,
+                        cancellationToken).ConfigureAwait(false);
+                    _httpClient = CreateHttpClient(_serverProcess.Endpoint);
+                }
+            }
+
+            await EnsureHealthyAsync(cancellationToken).ConfigureAwait(false);
+            Capabilities = await LoadCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
+            NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
+
+            SessionId = await CreateSessionAsync(cancellationToken).ConfigureAwait(false);
+            await RestoreLatestAutosaveIfAvailableAsync(cancellationToken).ConfigureAwait(false);
+            _eventLoopTask = Task.Run(() => RunEventLoopAsync(_disposeCts.Token), _disposeCts.Token);
+            await RefreshAllAsync(OpenCodeSessionChangeKind.Transcript, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LastError = ex.Message;
+            SetState(OpenCodeSessionState.Faulted, ex.Message);
+            NotifyChanged(OpenCodeSessionChangeKind.Error);
+            throw;
+        }
+    }
+
+    public async Task SubmitAsync(string text, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            throw new ArgumentException("Prompt text is required.", nameof(text));
+        }
+
+        EnsureInitialized();
+        SetState(OpenCodeSessionState.Running, "Submitting prompt...");
+
+        var model = _preferredModel ?? Capabilities.CurrentModel;
+        var body = new Dictionary<string, object?>
+        {
+            ["parts"] = new[]
+            {
+                new Dictionary<string, object?>
+                {
+                    ["type"] = "text",
+                    ["text"] = text,
+                },
+            },
+        };
+
+        if (model is not null)
+        {
+            body["model"] = new Dictionary<string, object?>
+            {
+                ["providerID"] = model.ProviderId,
+                ["modelID"] = model.ModelId,
+            };
+        }
+
+        if (!string.IsNullOrWhiteSpace(_preferredVariant))
+        {
+            body["variant"] = _preferredVariant;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_preferredAgent))
+        {
+            body["agent"] = _preferredAgent;
+        }
+
+        try
+        {
+            await SendAsync(HttpMethod.Post, $"/session/{SessionId}/prompt_async", body, cancellationToken).ConfigureAwait(false);
+            QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State);
+            EnsurePollingLoop();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await RecoverFromCommandFailureAsync(
+                ex,
+                OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State,
+                cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    public async Task CancelAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        EnsureInitialized();
+
+        SetState(OpenCodeSessionState.Cancelling, "Cancelling...");
+        try
+        {
+            await SendAsync(HttpMethod.Post, $"/session/{SessionId}/abort", null, cancellationToken).ConfigureAwait(false);
+            QueueRefresh(OpenCodeSessionChangeKind.State);
+            EnsurePollingLoop();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await RecoverFromCommandFailureAsync(ex, OpenCodeSessionChangeKind.State, cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    public async Task RetryLastTurnAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+
+        var lastPrompt = Messages
+            .LastOrDefault(message => message.Role == OpenCodeMessageRole.User)?
+            .Parts
+            .OfType<OpenCodeTextMessagePart>()
+            .Select(part => part.Text)
+            .Where(text => !string.IsNullOrWhiteSpace(text))
+            .ToArray();
+
+        if (lastPrompt is null || lastPrompt.Length == 0)
+        {
+            throw new InvalidOperationException("There is no previous prompt to retry.");
+        }
+
+        await SubmitAsync(string.Join(Environment.NewLine, lastPrompt), cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        _preferredModel = selection;
+        _preferredVariant = selection.Variant;
+        UpdateCapabilitiesFromMessages(Messages);
+        NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
+        return Task.CompletedTask;
+    }
+
+    public Task SetVariantAsync(string? variant, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        _preferredVariant = string.IsNullOrWhiteSpace(variant) ? null : variant;
+        UpdateCapabilitiesFromMessages(Messages);
+        NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
+        return Task.CompletedTask;
+    }
+
+    public Task<OpenCodeSessionSnapshot> ExportSnapshotAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        EnsureInitialized();
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (TryBuildStableSnapshotForCurrentState(State, out var snapshot))
+        {
+            return Task.FromResult(snapshot);
+        }
+
+        if (_lastRecoverableSnapshot is null)
+        {
+            throw new InvalidOperationException("There is no recoverable snapshot boundary available to export.");
+        }
+
+        var notices = _lastRecoverableSnapshot.RestoreNotices
+            .Append(CreateInterruptedNotice(State))
+            .ToReadOnly();
+        return Task.FromResult(_lastRecoverableSnapshot with
+        {
+            CapturedAtUtc = DateTimeOffset.UtcNow,
+            CapturedState = State,
+            RestoreNotices = notices,
+        });
+    }
+
+    public async Task ImportSnapshotAsync(OpenCodeSessionSnapshot snapshot, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        ThrowIfDisposed();
+        EnsureInitialized();
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (snapshot.SchemaVersion != OpenCodeSessionSnapshot.CurrentSchemaVersion)
+        {
+            throw new NotSupportedException(
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    "Snapshot schema version {0} is not supported. Expected version {1}.",
+                    snapshot.SchemaVersion,
+                    OpenCodeSessionSnapshot.CurrentSchemaVersion));
+        }
+
+        EnsureCanImportSnapshot();
+
+        var notices = BuildImportNotices(snapshot);
+        ResetRestoredState();
+
+        _restoredMessagePrefix.AddRange(snapshot.Messages);
+        _restoredMessagePrefix.AddRange(CreateNoticeMessages(notices));
+        _restoredPendingApproval = CreateImportedApproval(snapshot);
+        _restoredPendingQuestion = CreateImportedQuestion(snapshot);
+        _preferredModel = snapshot.PreferredModel;
+        _preferredVariant = snapshot.PreferredVariant ?? snapshot.PreferredModel?.Variant;
+        _preferredAgent = snapshot.PreferredAgent;
+        LastError = snapshot.LastError;
+
+        if (HasSnapshotCapabilities(snapshot.Capabilities))
+        {
+            Capabilities = snapshot.Capabilities;
+        }
+
+        RebuildCombinedState();
+        UpdateCapabilitiesFromMessages(Messages);
+        SetState(snapshot.RestoredState, snapshot.StatusText);
+        await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
+
+            NotifyChanged(
+                OpenCodeSessionChangeKind.Transcript
+                | OpenCodeSessionChangeKind.Approval
+                | OpenCodeSessionChangeKind.Question
+                | OpenCodeSessionChangeKind.State
+                | OpenCodeSessionChangeKind.ToolActivity
+                | OpenCodeSessionChangeKind.Capabilities);
+    }
+
+    public async Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        EnsureInitialized();
+
+        if (_restoredPendingApproval is not null
+            && string.Equals(_restoredPendingApproval.RequestId, decision.RequestId, StringComparison.Ordinal))
+        {
+            _restoredPendingApproval = null;
+            _restoredMessagePrefix.Add(CreateNoticeMessage(
+                "restored-approval-resolved",
+                $"Restored approval '{decision.RequestId}' was answered with '{decision.Reply}'."));
+            RebuildCombinedState();
+            SetState(OpenCodeSessionState.Ready, "Ready");
+            await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
+            NotifyChanged(OpenCodeSessionChangeKind.Transcript);
+            NotifyChanged(OpenCodeSessionChangeKind.Approval);
+            NotifyChanged(OpenCodeSessionChangeKind.State);
+            return;
+        }
+
+        var reply = decision.Reply switch
+        {
+            OpenCodeApprovalReply.Once => "once",
+            OpenCodeApprovalReply.Always => "always",
+            OpenCodeApprovalReply.Reject => "reject",
+            _ => throw new ArgumentOutOfRangeException(nameof(decision)),
+        };
+
+        try
+        {
+            await SendAsync(HttpMethod.Post, $"/permission/{decision.RequestId}/reply", new
+            {
+                reply,
+                message = decision.Message,
+            }, cancellationToken).ConfigureAwait(false);
+            QueueRefresh(OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State);
+            EnsurePollingLoop();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await RecoverFromCommandFailureAsync(
+                ex,
+                OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State,
+                cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    public async Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        EnsureInitialized();
+
+        if (_restoredPendingQuestion is not null
+            && string.Equals(_restoredPendingQuestion.RequestId, response.RequestId, StringComparison.Ordinal))
+        {
+            _restoredPendingQuestion = null;
+            var answerSummary = string.Join(
+                "; ",
+                response.Answers.Select(answer => string.Join(", ", answer.Where(item => !string.IsNullOrWhiteSpace(item)))));
+            _restoredMessagePrefix.Add(CreateNoticeMessage(
+                "restored-question-resolved",
+                string.IsNullOrWhiteSpace(answerSummary)
+                    ? $"Restored question '{response.RequestId}' was answered."
+                    : $"Restored question '{response.RequestId}' was answered with: {answerSummary}."));
+            RebuildCombinedState();
+            SetState(OpenCodeSessionState.Ready, "Ready");
+            await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
+            NotifyChanged(OpenCodeSessionChangeKind.Transcript);
+            NotifyChanged(OpenCodeSessionChangeKind.Question);
+            NotifyChanged(OpenCodeSessionChangeKind.State);
+            return;
+        }
+
+        try
+        {
+            await SendAsync(HttpMethod.Post, $"/question/{response.RequestId}/reply", new
+            {
+                answers = response.Answers,
+            }, cancellationToken).ConfigureAwait(false);
+            QueueRefresh(OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State);
+            EnsurePollingLoop();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await RecoverFromCommandFailureAsync(
+                ex,
+                OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State,
+                cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    public async Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        EnsureInitialized();
+
+        if (_restoredPendingQuestion is not null
+            && string.Equals(_restoredPendingQuestion.RequestId, requestId, StringComparison.Ordinal))
+        {
+            _restoredPendingQuestion = null;
+            _restoredMessagePrefix.Add(CreateNoticeMessage(
+                "restored-question-rejected",
+                $"Restored question '{requestId}' was rejected after resume."));
+            RebuildCombinedState();
+            SetState(OpenCodeSessionState.Ready, "Ready");
+            await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
+            NotifyChanged(OpenCodeSessionChangeKind.Transcript);
+            NotifyChanged(OpenCodeSessionChangeKind.Question);
+            NotifyChanged(OpenCodeSessionChangeKind.State);
+            return;
+        }
+
+        try
+        {
+            await SendAsync(HttpMethod.Post, $"/question/{requestId}/reject", null, cancellationToken).ConfigureAwait(false);
+            QueueRefresh(OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State);
+            EnsurePollingLoop();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await RecoverFromCommandFailureAsync(
+                ex,
+                OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State,
+                cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _disposeCts.Cancel();
+
+        if (_eventLoopTask is not null)
+        {
+            try
+            {
+                await _eventLoopTask.ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+        }
+
+        if (_pollingTask is not null)
+        {
+            try
+            {
+                await _pollingTask.ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+        }
+
+        _httpClient?.Dispose();
+        if (_serverProcess is not null)
+        {
+            await _serverProcess.DisposeAsync().ConfigureAwait(false);
+        }
+
+        _refreshLock.Dispose();
+        _disposeCts.Dispose();
+        SetState(OpenCodeSessionState.Disposed, "Disposed");
+    }
+
+    private HttpClient CreateHttpClient(Uri endpoint)
+    {
+        var client = new HttpClient
+        {
+            BaseAddress = endpoint,
+            Timeout = Timeout.InfiniteTimeSpan,
+        };
+        client.DefaultRequestHeaders.Add("x-opencode-directory", Uri.EscapeDataString(_normalizedWorkspacePath));
+        return client;
+    }
+
+    private async Task EnsureHealthyAsync(CancellationToken cancellationToken)
+    {
+        using var response = await _httpClient!.GetAsync("/global/health", cancellationToken).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+    }
+
+    private async Task<string> CreateSessionAsync(CancellationToken cancellationToken)
+    {
+        using var document = await SendAndReadDocumentAsync(HttpMethod.Post, "/session", new { }, cancellationToken).ConfigureAwait(false);
+        return document.RootElement.GetProperty("id").GetString()
+            ?? throw new InvalidOperationException("OpenCode did not return a session id.");
+    }
+
+    private async Task RunEventLoopAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                await RunEventStreamOnceAsync(cancellationToken).ConfigureAwait(false);
+                if (!cancellationToken.IsCancellationRequested)
+                {
+                    throw new IOException("OpenCode event stream disconnected unexpectedly.");
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception) when (!_disposed)
+            {
+                EnsurePollingLoop();
+
+                try
+                {
+                    await Task.Delay(EventReconnectDelay, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+            }
+        }
+    }
+
+    private async Task RunEventStreamOnceAsync(CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/event");
+        using var response = await _httpClient!
+            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var reader = new StreamReader(stream);
+        var builder = new StringBuilder();
+
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+            if (line is null)
+            {
+                return;
+            }
+
+            if (line.Length == 0)
+            {
+                if (builder.Length > 0)
+                {
+                    HandleServerSentEvent(builder.ToString());
+                    builder.Clear();
+                }
+
+                continue;
+            }
+
+            if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (builder.Length > 0)
+            {
+                builder.Append('\n');
+            }
+
+            builder.Append(line[5..].TrimStart());
+        }
+    }
+
+    private void HandleServerSentEvent(string payload)
+    {
+        using var document = JsonDocument.Parse(payload);
+        var root = document.RootElement;
+        if (!root.TryGetProperty("type", out var typeProperty) || typeProperty.ValueKind != JsonValueKind.String)
+        {
+            return;
+        }
+
+        var type = typeProperty.GetString();
+        if (string.IsNullOrWhiteSpace(type))
+        {
+            return;
+        }
+
+        if (type == "server.heartbeat")
+        {
+            return;
+        }
+
+        if (type == "server.connected")
+        {
+            QueueRefresh(OpenCodeSessionChangeKind.Transcript);
+            return;
+        }
+
+        if (!root.TryGetProperty("properties", out var properties) || properties.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        if (!IsCurrentSessionEvent(properties))
+        {
+            return;
+        }
+
+        switch (type)
+        {
+            case "session.status":
+                if (!TryParseUpstreamStatusFromProperties(properties, out var status))
+                {
+                    return;
+                }
+
+                UpdateUpstreamStatus(status);
+                QueueRefresh(OpenCodeSessionChangeKind.State);
+                return;
+            case "session.idle":
+                UpdateUpstreamStatus(IdleStatus);
+                QueueRefresh(OpenCodeSessionChangeKind.State);
+                return;
+            case "permission.asked":
+            case "permission.updated":
+            case "permission.replied":
+                QueueRefresh(OpenCodeSessionChangeKind.Approval);
+                return;
+            case "question.asked":
+            case "question.replied":
+            case "question.rejected":
+                QueueRefresh(OpenCodeSessionChangeKind.Question);
+                return;
+            case "message.updated":
+            case "message.removed":
+            case "message.part.updated":
+            case "message.part.delta":
+            case "message.part.removed":
+            case "session.created":
+            case "session.updated":
+            case "session.deleted":
+            case "session.diff":
+            case "session.compacted":
+            case "session.error":
+                QueueRefresh(OpenCodeSessionChangeKind.Transcript);
+                return;
+            default:
+                return;
+        }
+    }
+
+    private bool IsCurrentSessionEvent(JsonElement properties)
+    {
+        return properties.TryGetProperty("sessionID", out var sessionIdProperty)
+               && sessionIdProperty.ValueKind == JsonValueKind.String
+               && string.Equals(sessionIdProperty.GetString(), SessionId, StringComparison.Ordinal);
+    }
+
+    private static bool TryParseUpstreamStatusFromProperties(JsonElement properties, out UpstreamSessionStatus status)
+    {
+        status = IdleStatus;
+        return properties.TryGetProperty("status", out var statusElement)
+               && TryParseUpstreamStatus(statusElement, out status);
+    }
+
+    private static bool TryParseUpstreamStatus(JsonElement statusElement, out UpstreamSessionStatus status)
+    {
+        status = IdleStatus;
+        if (statusElement.ValueKind != JsonValueKind.Object
+            || !statusElement.TryGetProperty("type", out var typeProperty)
+            || typeProperty.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
+        var type = typeProperty.GetString();
+        if (string.IsNullOrWhiteSpace(type))
+        {
+            return false;
+        }
+
+        status = new UpstreamSessionStatus(
+            type,
+            statusElement.TryGetProperty("attempt", out var attempt) && attempt.ValueKind == JsonValueKind.Number
+                ? attempt.GetInt32()
+                : null,
+            statusElement.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String
+                ? message.GetString()
+                : null);
+        return true;
+    }
+
+    private void UpdateUpstreamStatus(UpstreamSessionStatus status)
+    {
+        _upstreamBusy = string.Equals(status.Type, "busy", StringComparison.Ordinal)
+                        || string.Equals(status.Type, "retry", StringComparison.Ordinal);
+        if (string.Equals(status.Type, "retry", StringComparison.Ordinal))
+        {
+            _retryAttempt = status.RetryAttempt;
+            _retryMessage = status.RetryMessage;
+            return;
+        }
+
+        _retryAttempt = null;
+        _retryMessage = null;
+    }
+
+    private void QueueRefresh(OpenCodeSessionChangeKind kind)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        lock (_refreshSync)
+        {
+            _queuedRefreshKind |= kind;
+            _refreshQueued = 1;
+            if (_refreshTask is { IsCompleted: false })
+            {
+                return;
+            }
+
+            _refreshTask = Task.Run(() => RefreshLoopAsync(_disposeCts.Token), _disposeCts.Token);
+        }
+    }
+
+    private async Task RefreshLoopAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            OpenCodeSessionChangeKind refreshKind;
+            lock (_refreshSync)
+            {
+                if (_refreshQueued == 0)
+                {
+                    return;
+                }
+
+                refreshKind = _queuedRefreshKind;
+                _queuedRefreshKind = OpenCodeSessionChangeKind.None;
+                _refreshQueued = 0;
+            }
+
+            if (refreshKind == OpenCodeSessionChangeKind.None)
+            {
+                continue;
+            }
+
+            await RefreshAllAsync(refreshKind, cancellationToken).ConfigureAwait(false);
+
+            try
+            {
+                await Task.Delay(RefreshDebounceDelay, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+        }
+    }
+
+    private void EnsurePollingLoop()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        lock (_pollingSync)
+        {
+            if (_pollingTask is { IsCompleted: false })
+            {
+                return;
+            }
+
+            _pollingTask = Task.Run(() => PollLoopAsync(_disposeCts.Token), _disposeCts.Token);
+        }
+    }
+
+    private async Task PollLoopAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            await RefreshAllAsync(OpenCodeSessionChangeKind.Transcript, cancellationToken).ConfigureAwait(false);
+
+            if (!ShouldContinuePolling())
+            {
+                return;
+            }
+
+            try
+            {
+                await Task.Delay(PollDelay, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+        }
+    }
+
+    private bool ShouldContinuePolling()
+    {
+        return State is OpenCodeSessionState.Running or OpenCodeSessionState.Cancelling or OpenCodeSessionState.WaitingForTool;
+    }
+
+    private async Task RefreshAllAsync(OpenCodeSessionChangeKind kind, CancellationToken cancellationToken)
+    {
+        await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureInitialized();
+            var messagesTask = LoadMessagesAsync(cancellationToken);
+            var statusTask = LoadSessionStatusAsync(cancellationToken);
+            var approvalTask = LoadPendingApprovalAsync(cancellationToken);
+            var questionTask = LoadPendingQuestionAsync(cancellationToken);
+
+            await Task.WhenAll(messagesTask, statusTask, approvalTask, questionTask).ConfigureAwait(false);
+
+            var messages = messagesTask.Result;
+            _liveMessages = messages;
+            _livePendingApproval = approvalTask.Result;
+            _livePendingQuestion = questionTask.Result;
+            RebuildCombinedState();
+            ApplyStatus(statusTask.Result);
+            UpdateCapabilitiesFromMessages(Messages);
+            await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
+
+            NotifyChanged(kind | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.Message;
+            SetState(OpenCodeSessionState.Faulted, ex.Message);
+            NotifyChanged(OpenCodeSessionChangeKind.Error);
+        }
+        finally
+        {
+            _refreshLock.Release();
+        }
+    }
+
+    private void ApplyStatus(UpstreamSessionStatus status)
+    {
+        UpdateUpstreamStatus(status);
+
+        if (State == OpenCodeSessionState.Cancelling && !_upstreamBusy)
+        {
+            _retryAttempt = null;
+            _retryMessage = null;
+        }
+
+        var nextState = OpenCodeSessionState.Ready;
+        var statusText = "Ready";
+
+        if (PendingApproval is not null || PendingQuestion is not null)
+        {
+            nextState = OpenCodeSessionState.WaitingForApproval;
+            statusText = PendingApproval is not null ? "Waiting for approval" : "Waiting for input";
+        }
+        else if (ToolActivities.Any(activity => activity.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running))
+        {
+            nextState = OpenCodeSessionState.WaitingForTool;
+            statusText = "Running tools";
+        }
+        else if (State == OpenCodeSessionState.Cancelling && _upstreamBusy)
+        {
+            nextState = OpenCodeSessionState.Cancelling;
+            statusText = "Cancelling...";
+        }
+        else if (_retryAttempt.HasValue)
+        {
+            nextState = OpenCodeSessionState.Running;
+            statusText = string.IsNullOrWhiteSpace(_retryMessage)
+                ? $"Retrying (attempt {_retryAttempt.Value})"
+                : $"Retrying (attempt {_retryAttempt.Value}): {_retryMessage}";
+        }
+        else if (_upstreamBusy)
+        {
+            nextState = OpenCodeSessionState.Running;
+            statusText = "Running";
+        }
+
+        SetState(nextState, statusText);
+    }
+
+    private async Task<IReadOnlyList<OpenCodeMessage>> LoadMessagesAsync(CancellationToken cancellationToken)
+    {
+        using var document = await SendAndReadDocumentAsync(HttpMethod.Get, $"/session/{SessionId}/message", null, cancellationToken).ConfigureAwait(false);
+        return document.RootElement.EnumerateArray().Select(ParseMessage).ToReadOnly();
+    }
+
+    private async Task<UpstreamSessionStatus> LoadSessionStatusAsync(CancellationToken cancellationToken)
+    {
+        using var document = await SendAndReadDocumentAsync(HttpMethod.Get, "/session/status", null, cancellationToken).ConfigureAwait(false);
+        if (!document.RootElement.TryGetProperty(SessionId, out var value)
+            || !TryParseUpstreamStatus(value, out var status))
+        {
+            return IdleStatus;
+        }
+
+        return status;
+    }
+
+    private async Task<OpenCodeApprovalRequest?> LoadPendingApprovalAsync(CancellationToken cancellationToken)
+    {
+        using var document = await SendAndReadDocumentAsync(HttpMethod.Get, "/permission", null, cancellationToken).ConfigureAwait(false);
+        foreach (var item in document.RootElement.EnumerateArray())
+        {
+            if (!string.Equals(item.GetProperty("sessionID").GetString(), SessionId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            return new OpenCodeApprovalRequest(
+                item.GetProperty("id").GetString()!,
+                SessionId,
+                item.GetProperty("permission").GetString() ?? string.Empty,
+                item.TryGetProperty("patterns", out var patterns)
+                    ? patterns.EnumerateArray().Select(value => value.GetString() ?? string.Empty).ToReadOnly()
+                    : Array.Empty<string>(),
+                item.TryGetProperty("tool", out var tool) && tool.ValueKind == JsonValueKind.Object && tool.TryGetProperty("callID", out var callId)
+                    ? callId.GetString()
+                    : null,
+                item.TryGetProperty("tool", out tool) && tool.ValueKind == JsonValueKind.Object && tool.TryGetProperty("messageID", out var messageId)
+                    ? messageId.GetString()
+                    : null,
+                item.TryGetProperty("metadata", out var metadata)
+                    ? metadata.EnumerateObject().ToDictionary(property => property.Name, property => property.Value.ToString(), StringComparer.Ordinal)
+                    : new Dictionary<string, string>(StringComparer.Ordinal));
+        }
+
+        return null;
+    }
+
+    private async Task<OpenCodeQuestionRequest?> LoadPendingQuestionAsync(CancellationToken cancellationToken)
+    {
+        using var document = await SendAndReadDocumentAsync(HttpMethod.Get, "/question", null, cancellationToken).ConfigureAwait(false);
+        foreach (var item in document.RootElement.EnumerateArray())
+        {
+            if (!string.Equals(item.GetProperty("sessionID").GetString(), SessionId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var questions = item.GetProperty("questions")
+                .EnumerateArray()
+                .Select(question => new OpenCodeQuestionPrompt(
+                    question.GetProperty("header").GetString() ?? string.Empty,
+                    question.GetProperty("question").GetString() ?? string.Empty,
+                    question.GetProperty("options")
+                        .EnumerateArray()
+                        .Select(option => new OpenCodeQuestionOption(
+                            option.GetProperty("label").GetString() ?? string.Empty,
+                            option.GetProperty("description").GetString() ?? string.Empty))
+                        .ToReadOnly(),
+                    question.TryGetProperty("multiple", out var multiple) && multiple.GetBoolean(),
+                    !question.TryGetProperty("custom", out var custom) || custom.GetBoolean()))
+                .ToReadOnly();
+
+            return new OpenCodeQuestionRequest(
+                item.GetProperty("id").GetString()!,
+                SessionId,
+                questions,
+                item.TryGetProperty("tool", out var tool) && tool.ValueKind == JsonValueKind.Object && tool.TryGetProperty("callID", out var callId)
+                    ? callId.GetString()
+                    : null,
+                item.TryGetProperty("tool", out tool) && tool.ValueKind == JsonValueKind.Object && tool.TryGetProperty("messageID", out var messageId)
+                    ? messageId.GetString()
+                    : null);
+        }
+
+        return null;
+    }
+
+    private async Task<OpenCodeSessionCapabilities> LoadCapabilitiesAsync(CancellationToken cancellationToken)
+    {
+        using var document = await SendAndReadDocumentAsync(HttpMethod.Get, "/provider", null, cancellationToken).ConfigureAwait(false);
+        var models = new List<OpenCodeModelOption>();
+
+        if (document.RootElement.TryGetProperty("all", out var providers))
+        {
+            foreach (var provider in providers.EnumerateArray())
+            {
+                if (!provider.TryGetProperty("models", out var modelObject) || modelObject.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                foreach (var modelProperty in modelObject.EnumerateObject())
+                {
+                    var model = modelProperty.Value;
+                    IReadOnlyList<string> variants = model.TryGetProperty("variants", out var variantObject) && variantObject.ValueKind == JsonValueKind.Object
+                        ? variantObject.EnumerateObject().Select(property => property.Name).ToReadOnly()
+                        : Array.Empty<string>();
+                    var supportsReasoning = model.TryGetProperty("capabilities", out var capabilities)
+                        && capabilities.TryGetProperty("reasoning", out var reasoning)
+                        && reasoning.ValueKind is JsonValueKind.True or JsonValueKind.False
+                        && reasoning.GetBoolean();
+                    var supportsToolCalls = model.TryGetProperty("capabilities", out capabilities)
+                        && capabilities.TryGetProperty("toolcall", out var toolCall)
+                        && toolCall.ValueKind is JsonValueKind.True or JsonValueKind.False
+                        && toolCall.GetBoolean();
+
+                    models.Add(new OpenCodeModelOption(
+                        model.GetProperty("providerID").GetString() ?? provider.GetProperty("id").GetString() ?? string.Empty,
+                        model.GetProperty("id").GetString() ?? modelProperty.Name,
+                        model.GetProperty("name").GetString() ?? modelProperty.Name,
+                        variants,
+                        supportsReasoning,
+                        supportsToolCalls));
+                }
+            }
+        }
+
+        var current = _preferredModel;
+        var selected = current is null
+            ? null
+            : models.FirstOrDefault(option =>
+                string.Equals(option.ProviderId, current.ProviderId, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(option.ModelId, current.ModelId, StringComparison.OrdinalIgnoreCase));
+
+        return new OpenCodeSessionCapabilities
+        {
+            SupportsModelSelection = models.Count > 0,
+            SupportsVariantSelection = selected?.Variants.Count > 0,
+            SupportsMarkdown = false,
+            SupportsReasoning = models.Any(option => option.SupportsReasoning),
+            SupportsCompactionMarkers = true,
+            SupportsApprovalHandling = true,
+            SupportsDiagnostics = true,
+            SupportsMessageActions = true,
+            AvailableModels = new ReadOnlyCollection<OpenCodeModelOption>(models),
+            CurrentModel = current,
+            AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
+            CurrentVariant = _preferredVariant,
+        };
+    }
+
+    private void UpdateCapabilitiesFromMessages(IReadOnlyList<OpenCodeMessage> messages)
+    {
+        var model = _preferredModel ?? messages
+            .LastOrDefault(message => message.Metadata.Model is not null)?.Metadata.Model;
+
+        var selected = model is null
+            ? null
+            : Capabilities.AvailableModels.FirstOrDefault(option =>
+                string.Equals(option.ProviderId, model.ProviderId, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(option.ModelId, model.ModelId, StringComparison.OrdinalIgnoreCase));
+
+        Capabilities = Capabilities with
+        {
+            SupportsMarkdown = messages.Any(message => message.HasMarkdownContent) || Capabilities.SupportsMarkdown,
+            SupportsReasoning = messages.Any(message => message.HasReasoning) || Capabilities.AvailableModels.Any(option => option.SupportsReasoning),
+            SupportsCompactionMarkers = messages.Any(message => message.HasCompactionMarker) || Capabilities.SupportsCompactionMarkers,
+            CurrentModel = model,
+            AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
+            CurrentVariant = _preferredVariant,
+            SupportsVariantSelection = selected?.Variants.Count > 0,
+        };
+    }
+
+    private void RebuildCombinedState()
+    {
+        Messages = _restoredMessagePrefix.Count == 0 && _liveMessages.Count == 0
+            ? Array.Empty<OpenCodeMessage>()
+            : new ReadOnlyCollection<OpenCodeMessage>(_restoredMessagePrefix.Concat(_liveMessages).ToList());
+        PendingApproval = _restoredPendingApproval ?? _livePendingApproval;
+        PendingQuestion = _restoredPendingQuestion ?? _livePendingQuestion;
+        ToolActivities = ExtractToolActivities(Messages);
+    }
+
+    private void ResetRestoredState()
+    {
+        _restoredMessagePrefix.Clear();
+        _restoredPendingApproval = null;
+        _restoredPendingQuestion = null;
+        RebuildCombinedState();
+    }
+
+    private void EnsureCanImportSnapshot()
+    {
+        if (State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool or OpenCodeSessionState.Cancelling
+            || _upstreamBusy
+            || _liveMessages.Count > 0
+            || _restoredMessagePrefix.Count > 0
+            || _livePendingApproval is not null
+            || _livePendingQuestion is not null
+            || _restoredPendingApproval is not null
+            || _restoredPendingQuestion is not null)
+        {
+            throw new InvalidOperationException("Snapshot import requires a fresh, quiescent built-in runtime session.");
+        }
+    }
+
+    private IReadOnlyList<OpenCodeSnapshotNotice> BuildImportNotices(OpenCodeSessionSnapshot snapshot)
+    {
+        var notices = snapshot.RestoreNotices.ToList();
+        if (!PathsEqual(snapshot.WorkspacePath, _normalizedWorkspacePath))
+        {
+            notices.Add(new OpenCodeSnapshotNotice(
+                "workspace-mismatch",
+                $"The snapshot workspace '{snapshot.WorkspacePath}' does not match the active workspace '{_normalizedWorkspacePath}'. Relative restore fidelity may be reduced, but the import still succeeded."));
+        }
+
+        var unresolvedReferences = snapshot.CheckpointReferences.Count(reference => !IsCheckpointReferenceUsable(reference, snapshot.WorkspacePath));
+        if (unresolvedReferences > 0)
+        {
+            notices.Add(new OpenCodeSnapshotNotice(
+                "checkpoint-reference-unavailable",
+                $"{unresolvedReferences} checkpoint reference(s) were unavailable during restore. Resume fidelity was reduced, but the snapshot import still succeeded."));
+        }
+
+        return notices.ToReadOnly();
+    }
+
+    private bool IsCheckpointReferenceUsable(OpenCodeSnapshotCheckpointReference reference, string snapshotWorkspacePath)
+    {
+        if ((reference.Kind == OpenCodeSnapshotCheckpointKind.Workspace || reference.IsRelativeToWorkspace)
+            && !PathsEqual(snapshotWorkspacePath, _normalizedWorkspacePath))
+        {
+            return false;
+        }
+
+        var path = reference.Kind switch
+        {
+            OpenCodeSnapshotCheckpointKind.Workspace => _normalizedWorkspacePath,
+            OpenCodeSnapshotCheckpointKind.File => ResolveCheckpointReferencePath(reference),
+            _ => null,
+        };
+
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        return reference.Kind == OpenCodeSnapshotCheckpointKind.Workspace
+            ? Directory.Exists(path)
+            : File.Exists(path);
+    }
+
+    private string? ResolveCheckpointReferencePath(OpenCodeSnapshotCheckpointReference reference)
+    {
+        if (reference.Kind == OpenCodeSnapshotCheckpointKind.Workspace)
+        {
+            return _normalizedWorkspacePath;
+        }
+
+        if (string.IsNullOrWhiteSpace(reference.Target))
+        {
+            return null;
+        }
+
+        if (reference.IsRelativeToWorkspace)
+        {
+            return Path.Combine(_normalizedWorkspacePath, reference.Target);
+        }
+
+        if (Uri.TryCreate(reference.Target, UriKind.Absolute, out var uri) && uri.IsFile)
+        {
+            return uri.LocalPath;
+        }
+
+        return reference.Target;
+    }
+
+    private OpenCodeApprovalRequest? CreateImportedApproval(OpenCodeSessionSnapshot snapshot)
+    {
+        if (snapshot.RestoredState != OpenCodeSessionState.WaitingForApproval || snapshot.PendingApproval is null)
+        {
+            return null;
+        }
+
+        return snapshot.PendingApproval with
+        {
+            SessionId = SessionId,
+        };
+    }
+
+    private OpenCodeQuestionRequest? CreateImportedQuestion(OpenCodeSessionSnapshot snapshot)
+    {
+        if (snapshot.RestoredState != OpenCodeSessionState.WaitingForApproval || snapshot.PendingQuestion is null)
+        {
+            return null;
+        }
+
+        return snapshot.PendingQuestion with
+        {
+            SessionId = SessionId,
+        };
+    }
+
+    private static bool HasSnapshotCapabilities(OpenCodeSessionCapabilities capabilities)
+    {
+        return capabilities.SupportsModelSelection
+               || capabilities.SupportsVariantSelection
+               || capabilities.SupportsReasoning
+               || capabilities.SupportsCompactionMarkers
+               || capabilities.SupportsApprovalHandling
+               || capabilities.SupportsDiagnostics
+               || capabilities.SupportsMessageActions
+               || capabilities.AvailableModels.Count > 0
+               || capabilities.CurrentModel is not null
+               || capabilities.AvailableVariants.Count > 0
+               || !string.IsNullOrWhiteSpace(capabilities.CurrentVariant);
+    }
+
+    private async Task CaptureRecoverableBoundaryAsync(CancellationToken cancellationToken)
+    {
+        if (!TryBuildStableSnapshotForCurrentState(State, out var snapshot))
+        {
+            return;
+        }
+
+        _lastRecoverableSnapshot = snapshot;
+        await MaybeAutosaveAsync(snapshot, cancellationToken).ConfigureAwait(false);
+    }
+
+    private bool TryBuildStableSnapshotForCurrentState(OpenCodeSessionState capturedState, out OpenCodeSessionSnapshot snapshot)
+    {
+        snapshot = default!;
+        if (capturedState is not OpenCodeSessionState.Ready and not OpenCodeSessionState.WaitingForApproval)
+        {
+            return false;
+        }
+
+        var restoredState = capturedState;
+        var statusText = capturedState == OpenCodeSessionState.Ready ? "Ready" : StatusText;
+        OpenCodeApprovalRequest? pendingApproval = null;
+        OpenCodeQuestionRequest? pendingQuestion = null;
+        var notices = new List<OpenCodeSnapshotNotice>();
+
+        if (capturedState == OpenCodeSessionState.WaitingForApproval)
+        {
+            if (PendingApproval is not null)
+            {
+                if (IsApprovalRestorable(PendingApproval))
+                {
+                    pendingApproval = PendingApproval;
+                }
+                else
+                {
+                    restoredState = OpenCodeSessionState.Ready;
+                    statusText = "Ready";
+                    notices.Add(new OpenCodeSnapshotNotice(
+                        "pending-approval-downgraded",
+                        "The pending approval could not be restored safely and was downgraded to a ready boundary."));
+                }
+            }
+            else if (PendingQuestion is not null)
+            {
+                if (IsQuestionRestorable(PendingQuestion))
+                {
+                    pendingQuestion = PendingQuestion;
+                }
+                else
+                {
+                    restoredState = OpenCodeSessionState.Ready;
+                    statusText = "Ready";
+                    notices.Add(new OpenCodeSnapshotNotice(
+                        "pending-question-downgraded",
+                        "The pending question could not be restored safely and was downgraded to a ready boundary."));
+                }
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        snapshot = BuildStableSnapshot(capturedState, restoredState, statusText, pendingApproval, pendingQuestion, notices.ToReadOnly());
+        return true;
+    }
+
+    private OpenCodeSessionSnapshot BuildStableSnapshot(
+        OpenCodeSessionState capturedState,
+        OpenCodeSessionState restoredState,
+        string statusText,
+        OpenCodeApprovalRequest? pendingApproval,
+        OpenCodeQuestionRequest? pendingQuestion,
+        IReadOnlyList<OpenCodeSnapshotNotice> restoreNotices)
+    {
+        var model = _preferredModel
+            ?? Messages.LastOrDefault(message => message.Metadata.Model is not null)?.Metadata.Model
+            ?? Capabilities.CurrentModel;
+        var variant = _preferredVariant ?? model?.Variant ?? Capabilities.CurrentVariant;
+
+        return new OpenCodeSessionSnapshot(
+            OpenCodeSessionSnapshot.CurrentSchemaVersion,
+            SessionId,
+            DateTimeOffset.UtcNow,
+            _normalizedWorkspacePath,
+            capturedState,
+            restoredState,
+            statusText,
+            LastError,
+            Messages,
+            ToolActivities,
+            Capabilities,
+            model,
+            variant,
+            _preferredAgent,
+            pendingApproval,
+            pendingQuestion,
+            BuildCheckpointReferences(Messages),
+            restoreNotices);
+    }
+
+    private static bool IsApprovalRestorable(OpenCodeApprovalRequest request)
+    {
+        return !string.IsNullOrWhiteSpace(request.RequestId)
+               && !string.IsNullOrWhiteSpace(request.Permission);
+    }
+
+    private static bool IsQuestionRestorable(OpenCodeQuestionRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.RequestId) || request.Questions.Count == 0)
+        {
+            return false;
+        }
+
+        return request.Questions.All(prompt =>
+            !string.IsNullOrWhiteSpace(prompt.Question)
+            && (prompt.AllowsCustomAnswer || prompt.Options.Any(option => !string.IsNullOrWhiteSpace(option.Label))));
+    }
+
+    private IReadOnlyList<OpenCodeSnapshotCheckpointReference> BuildCheckpointReferences(IReadOnlyList<OpenCodeMessage> messages)
+    {
+        var references = new List<OpenCodeSnapshotCheckpointReference>
+        {
+            new(OpenCodeSnapshotCheckpointKind.Workspace, _normalizedWorkspacePath, false, null),
+        };
+
+        foreach (var message in messages)
+        {
+            foreach (var part in message.Parts.OfType<OpenCodeFileMessagePart>())
+            {
+                if (TryCreateFileCheckpointReference(part, message.Id, out var reference))
+                {
+                    references.Add(reference);
+                }
+            }
+        }
+
+        return references.Distinct().ToReadOnly();
+    }
+
+    private static bool TryCreateFileCheckpointReference(
+        OpenCodeFileMessagePart part,
+        string messageId,
+        out OpenCodeSnapshotCheckpointReference reference)
+    {
+        reference = default!;
+        if (string.IsNullOrWhiteSpace(part.Target))
+        {
+            return false;
+        }
+
+        if (Uri.TryCreate(part.Target, UriKind.Absolute, out var uri))
+        {
+            if (!uri.IsFile)
+            {
+                return false;
+            }
+
+            reference = new OpenCodeSnapshotCheckpointReference(
+                OpenCodeSnapshotCheckpointKind.File,
+                uri.LocalPath,
+                false,
+                messageId);
+            return true;
+        }
+
+        reference = new OpenCodeSnapshotCheckpointReference(
+            OpenCodeSnapshotCheckpointKind.File,
+            part.Target,
+            !Path.IsPathRooted(part.Target),
+            messageId);
+        return true;
+    }
+
+    private static OpenCodeSnapshotNotice CreateInterruptedNotice(OpenCodeSessionState state)
+    {
+        var (code, message) = state switch
+        {
+            OpenCodeSessionState.Running => (
+                "running-downgraded",
+                "The snapshot was captured during a running turn and restored from the last recoverable stable boundary."),
+            OpenCodeSessionState.Cancelling => (
+                "cancelling-downgraded",
+                "The snapshot was captured while cancellation was still in progress and restored from the last recoverable stable boundary."),
+            OpenCodeSessionState.WaitingForTool => (
+                "tool-wait-downgraded",
+                "The snapshot was captured while tools were still active and restored from the last recoverable stable boundary."),
+            _ => (
+                "state-downgraded",
+                "The snapshot restored from the last recoverable stable boundary."),
+        };
+
+        return new OpenCodeSnapshotNotice(code, message);
+    }
+
+    private static IReadOnlyList<OpenCodeMessage> CreateNoticeMessages(IEnumerable<OpenCodeSnapshotNotice> notices)
+    {
+        return notices.Select(notice => CreateNoticeMessage(notice.Code, notice.Message)).ToReadOnly();
+    }
+
+    private static OpenCodeMessage CreateNoticeMessage(string code, string message)
+    {
+        return new OpenCodeMessage(
+            $"snapshot-{code}-{Guid.NewGuid():N}",
+            OpenCodeMessageRole.System,
+            DateTimeOffset.UtcNow,
+            new OpenCodeMessagePart[]
+            {
+                new OpenCodeTextMessagePart(message),
+            },
+            new OpenCodeMessageMetadata(null, null),
+            new OpenCodeDiagnosticItem[]
+            {
+                new("snapshotNotice", code),
+            },
+            OpenCodeMessageActionAvailability.Copy);
+    }
+
+    private async Task RestoreLatestAutosaveIfAvailableAsync(CancellationToken cancellationToken)
+    {
+        var snapshot = await TryLoadLatestAutosaveAsync(cancellationToken).ConfigureAwait(false);
+        if (snapshot is null)
+        {
+            return;
+        }
+
+        await ImportSnapshotAsync(snapshot, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<OpenCodeSessionSnapshot?> TryLoadLatestAutosaveAsync(CancellationToken cancellationToken)
+    {
+        if (!CanRestoreFromStorageRoot())
+        {
+            return null;
+        }
+
+        var workspaceAutosaveRoot = GetWorkspaceAutosaveRootDirectory();
+        if (workspaceAutosaveRoot is null || !Directory.Exists(workspaceAutosaveRoot))
+        {
+            return null;
+        }
+
+        foreach (var file in Directory
+                     .EnumerateFiles(workspaceAutosaveRoot, "snapshot-*.json", SearchOption.AllDirectories)
+                     .OrderByDescending(path => Path.GetFileName(path), StringComparer.Ordinal)
+                     .ThenByDescending(path => path, StringComparer.Ordinal))
+        {
+            var snapshot = await TryReadSnapshotAsync(file, cancellationToken).ConfigureAwait(false);
+            if (snapshot is not null)
+            {
+                return snapshot;
+            }
+        }
+
+        return null;
+    }
+
+    private static async Task<OpenCodeSessionSnapshot?> TryReadSnapshotAsync(string filePath, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var stream = File.OpenRead(filePath);
+            var snapshot = await JsonSerializer.DeserializeAsync<OpenCodeSessionSnapshot>(stream, SnapshotJsonOptions, cancellationToken).ConfigureAwait(false);
+            return snapshot is { SchemaVersion: OpenCodeSessionSnapshot.CurrentSchemaVersion }
+                ? snapshot
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private async Task MaybeAutosaveAsync(OpenCodeSessionSnapshot snapshot, CancellationToken cancellationToken)
+    {
+        if (!CanAutosave())
+        {
+            return;
+        }
+
+        try
+        {
+            var fingerprint = JsonSerializer.Serialize(snapshot with
+            {
+                CapturedAtUtc = DateTimeOffset.UnixEpoch,
+            }, SnapshotJsonOptions);
+            if (string.Equals(_lastAutosaveFingerprint, fingerprint, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            var workspaceAutosaveRoot = GetWorkspaceAutosaveRootDirectory();
+            var autosaveDirectory = GetSessionAutosaveDirectory();
+            if (workspaceAutosaveRoot is null || autosaveDirectory is null)
+            {
+                return;
+            }
+
+            Directory.CreateDirectory(workspaceAutosaveRoot);
+            Directory.CreateDirectory(autosaveDirectory);
+            var persistedSnapshot = snapshot with
+            {
+                CapturedAtUtc = DateTimeOffset.UtcNow,
+            };
+            var filePath = Path.Combine(
+                autosaveDirectory,
+                $"snapshot-{persistedSnapshot.CapturedAtUtc.UtcDateTime:yyyyMMddTHHmmssfffffffZ}.json");
+            var json = JsonSerializer.Serialize(persistedSnapshot, SnapshotJsonOptions);
+            await File.WriteAllTextAsync(filePath, json, cancellationToken).ConfigureAwait(false);
+
+            _lastAutosaveFingerprint = fingerprint;
+            TrimWorkspaceAutosaveFiles(workspaceAutosaveRoot, Math.Max(1, _persistenceOptions.MaxAutosaveSnapshots));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            LastError = $"Autosave failed: {ex.Message}";
+            NotifyChanged(OpenCodeSessionChangeKind.Error);
+        }
+    }
+
+    private bool CanAutosave()
+    {
+        return _persistenceOptions.Enabled
+               && _persistenceOptions.AutosaveEnabled
+               && !string.IsNullOrWhiteSpace(_storageRoot);
+    }
+
+    private bool CanRestoreFromStorageRoot()
+    {
+        return _persistenceOptions.Enabled
+               && !string.IsNullOrWhiteSpace(_storageRoot);
+    }
+
+    private string? GetWorkspaceAutosaveRootDirectory()
+    {
+        if (string.IsNullOrWhiteSpace(_storageRoot))
+        {
+            return null;
+        }
+
+        var workspaceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(_normalizedWorkspacePath))).ToLowerInvariant();
+        return Path.Combine(_storageRoot, "OpenCodeAvalonia", "stable-resume", workspaceHash);
+    }
+
+    private string? GetSessionAutosaveDirectory()
+    {
+        var workspaceAutosaveRoot = GetWorkspaceAutosaveRootDirectory();
+        if (workspaceAutosaveRoot is null || string.IsNullOrWhiteSpace(SessionId))
+        {
+            return null;
+        }
+
+        return Path.Combine(workspaceAutosaveRoot, SessionId);
+    }
+
+    private static void TrimWorkspaceAutosaveFiles(string workspaceAutosaveRoot, int maxSnapshots)
+    {
+        if (!Directory.Exists(workspaceAutosaveRoot))
+        {
+            return;
+        }
+
+        foreach (var file in Directory
+                     .GetFiles(workspaceAutosaveRoot, "snapshot-*.json", SearchOption.AllDirectories)
+                     .OrderByDescending(path => Path.GetFileName(path), StringComparer.Ordinal)
+                     .ThenByDescending(path => path, StringComparer.Ordinal)
+                     .Skip(maxSnapshots))
+        {
+            File.Delete(file);
+        }
+
+        foreach (var sessionDirectory in Directory
+                     .GetDirectories(workspaceAutosaveRoot, "*", SearchOption.TopDirectoryOnly)
+                     .OrderBy(path => path, StringComparer.Ordinal))
+        {
+            if (!Directory.EnumerateFileSystemEntries(sessionDirectory).Any())
+            {
+                Directory.Delete(sessionDirectory);
+            }
+        }
+    }
+
+    private OpenCodeMessage ParseMessage(JsonElement element)
+    {
+        var info = element.GetProperty("info");
+        var role = ParseRole(info.GetProperty("role").GetString());
+        var createdAt = ParseUnixTime(info.GetProperty("time").GetProperty("created").GetInt64());
+        var model = ParseModel(info);
+        var agent = info.TryGetProperty("agent", out var agentProperty) ? agentProperty.GetString() : null;
+        var parts = new List<OpenCodeMessagePart>();
+        var diagnostics = new List<OpenCodeDiagnosticItem>();
+
+        foreach (var part in element.GetProperty("parts").EnumerateArray())
+        {
+            var type = part.GetProperty("type").GetString();
+            switch (type)
+            {
+                case "text":
+                    parts.Add(new OpenCodeTextMessagePart(
+                        part.GetProperty("text").GetString() ?? string.Empty,
+                        ParseTextFormat(part)));
+                    break;
+                case "reasoning":
+                    parts.Add(new OpenCodeReasoningMessagePart(
+                        part.GetProperty("text").GetString() ?? string.Empty,
+                        ParseTextFormat(part)));
+                    break;
+                case "compaction":
+                    parts.Add(new OpenCodeCompactionMessagePart(
+                        part.TryGetProperty("auto", out var auto) && auto.GetBoolean(),
+                        part.TryGetProperty("overflow", out var overflow) && overflow.GetBoolean()));
+                    break;
+                case "file":
+                    parts.Add(new OpenCodeFileMessagePart(
+                        part.GetProperty("url").GetString() ?? string.Empty,
+                        part.GetProperty("mime").GetString() ?? string.Empty,
+                        part.TryGetProperty("filename", out var filename) ? filename.GetString() : null));
+                    break;
+                case "tool":
+                    parts.Add(ParseToolPart(part));
+                    break;
+                case "step-finish":
+                    AddDiagnostics(part, diagnostics);
+                    break;
+                case "subtask":
+                    parts.Add(new OpenCodeTextMessagePart(part.GetProperty("description").GetString() ?? string.Empty));
+                    break;
+            }
+        }
+
+        if (info.TryGetProperty("finish", out var finish) && finish.ValueKind == JsonValueKind.String)
+        {
+            diagnostics.Add(new OpenCodeDiagnosticItem("finish", finish.GetString() ?? string.Empty));
+        }
+
+        var actions = OpenCodeMessageActionAvailability.None;
+        if (parts.OfType<OpenCodeTextMessagePart>().Any() || parts.OfType<OpenCodeReasoningMessagePart>().Any())
+        {
+            actions |= OpenCodeMessageActionAvailability.Copy;
+        }
+
+        if (parts.OfType<OpenCodeFileMessagePart>().Any())
+        {
+            actions |= OpenCodeMessageActionAvailability.OpenExternal;
+        }
+
+        if (role == OpenCodeMessageRole.Assistant)
+        {
+            actions |= OpenCodeMessageActionAvailability.Retry;
+        }
+
+        return new OpenCodeMessage(
+            info.GetProperty("id").GetString() ?? string.Empty,
+            role,
+            createdAt,
+            new ReadOnlyCollection<OpenCodeMessagePart>(parts),
+            new OpenCodeMessageMetadata(model, agent),
+            new ReadOnlyCollection<OpenCodeDiagnosticItem>(diagnostics),
+            actions);
+    }
+
+    private static OpenCodeTextFormat ParseTextFormat(JsonElement part)
+    {
+        if (part.TryGetProperty("format", out var format) && format.ValueKind == JsonValueKind.String)
+        {
+            var value = format.GetString();
+            if (string.Equals(value, "markdown", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(value, "md", StringComparison.OrdinalIgnoreCase))
+            {
+                return OpenCodeTextFormat.Markdown;
+            }
+        }
+
+        if (part.TryGetProperty("markdown", out var markdown)
+            && markdown.ValueKind is JsonValueKind.True or JsonValueKind.False
+            && markdown.GetBoolean())
+        {
+            return OpenCodeTextFormat.Markdown;
+        }
+
+        return OpenCodeTextFormat.PlainText;
+    }
+
+    private static OpenCodeToolMessagePart ParseToolPart(JsonElement part)
+    {
+        var state = part.GetProperty("state");
+        var status = state.GetProperty("status").GetString();
+        var mappedStatus = status switch
+        {
+            "pending" => OpenCodeToolStatus.Pending,
+            "running" => OpenCodeToolStatus.Running,
+            "completed" => OpenCodeToolStatus.Completed,
+            "error" => OpenCodeToolStatus.Error,
+            _ => OpenCodeToolStatus.Pending,
+        };
+
+        var title = state.TryGetProperty("title", out var titleProperty) ? titleProperty.GetString() : null;
+        var summary = state.TryGetProperty("output", out var output) ? output.GetString() : null;
+        var errorText = state.TryGetProperty("error", out var error) ? error.GetString() : null;
+        return new OpenCodeToolMessagePart(
+            part.GetProperty("callID").GetString() ?? string.Empty,
+            part.GetProperty("tool").GetString() ?? string.Empty,
+            mappedStatus,
+            title,
+            summary,
+            errorText);
+    }
+
+    private static OpenCodeMessageRole ParseRole(string? role)
+    {
+        return role?.ToLowerInvariant() switch
+        {
+            "assistant" => OpenCodeMessageRole.Assistant,
+            "system" => OpenCodeMessageRole.System,
+            "tool" => OpenCodeMessageRole.Tool,
+            _ => OpenCodeMessageRole.User,
+        };
+    }
+
+    private static OpenCodeModelSelection? ParseModel(JsonElement info)
+    {
+        if (info.TryGetProperty("model", out var userModel) && userModel.ValueKind == JsonValueKind.Object)
+        {
+            return new OpenCodeModelSelection(
+                userModel.GetProperty("providerID").GetString() ?? string.Empty,
+                userModel.GetProperty("modelID").GetString() ?? string.Empty,
+                userModel.TryGetProperty("variant", out var variant) ? variant.GetString() : null);
+        }
+
+        if (info.TryGetProperty("providerID", out var providerId)
+            && info.TryGetProperty("modelID", out var modelId))
+        {
+            return new OpenCodeModelSelection(
+                providerId.GetString() ?? string.Empty,
+                modelId.GetString() ?? string.Empty,
+                null);
+        }
+
+        return null;
+    }
+
+    private static DateTimeOffset ParseUnixTime(long value)
+    {
+        return DateTimeOffset.FromUnixTimeMilliseconds(value);
+    }
+
+    private static IReadOnlyList<OpenCodeToolActivity> ExtractToolActivities(IEnumerable<OpenCodeMessage> messages)
+    {
+        var activities = messages
+            .SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>().Select(part => new OpenCodeToolActivity(
+                part.CallId,
+                part.ToolName,
+                part.Status,
+                part.Title,
+                part.Summary ?? part.ErrorText,
+                message.CreatedAt)))
+            .OrderByDescending(activity => activity.Timestamp)
+            .ToList();
+
+        return new ReadOnlyCollection<OpenCodeToolActivity>(activities);
+    }
+
+    private static void AddDiagnostics(JsonElement part, ICollection<OpenCodeDiagnosticItem> diagnostics)
+    {
+        if (part.TryGetProperty("cost", out var cost))
+        {
+            diagnostics.Add(new OpenCodeDiagnosticItem("cost", cost.ToString()));
+        }
+
+        if (!part.TryGetProperty("tokens", out var tokens))
+        {
+            return;
+        }
+
+        foreach (var property in tokens.EnumerateObject())
+        {
+            if (property.Value.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var nested in property.Value.EnumerateObject())
+                {
+                    diagnostics.Add(new OpenCodeDiagnosticItem($"{property.Name}.{nested.Name}", nested.Value.ToString()));
+                }
+
+                continue;
+            }
+
+            diagnostics.Add(new OpenCodeDiagnosticItem(property.Name, property.Value.ToString()));
+        }
+    }
+
+    private async Task RecoverFromCommandFailureAsync(
+        Exception exception,
+        OpenCodeSessionChangeKind refreshKind,
+        CancellationToken cancellationToken)
+    {
+        LastError = exception.Message;
+        NotifyChanged(OpenCodeSessionChangeKind.Error);
+
+        try
+        {
+            await RefreshAllAsync(refreshKind | OpenCodeSessionChangeKind.Error, _disposeCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested || cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task SendAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, path)
+        {
+            Content = body is null ? null : JsonContent.Create(body),
+        };
+        using var response = await _httpClient!.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<JsonDocument> SendAndReadDocumentAsync(
+        HttpMethod method,
+        string path,
+        object? body,
+        CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, path)
+        {
+            Content = body is null ? null : JsonContent.Create(body),
+        };
+        using var response = await _httpClient!.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        throw new InvalidOperationException(
+            string.Format(
+                CultureInfo.InvariantCulture,
+                "OpenCode request failed with status {0}: {1}",
+                (int)response.StatusCode,
+                body));
+    }
+
+    private static string NormalizeWorkspacePath(string path)
+    {
+        return Path.GetFullPath(path)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
+
+    private static bool PathsEqual(string left, string right)
+    {
+        return string.Equals(
+            NormalizeWorkspacePath(left),
+            NormalizeWorkspacePath(right),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
+    private void NotifyChanged(OpenCodeSessionChangeKind kind)
+    {
+        Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(kind));
+    }
+
+    private void SetState(OpenCodeSessionState state, string statusText)
+    {
+        State = state;
+        StatusText = statusText;
+    }
+
+    private void EnsureInitialized()
+    {
+        if (string.IsNullOrWhiteSpace(SessionId) || _httpClient is null)
+        {
+            throw new InvalidOperationException("The session has not been initialized.");
+        }
+    }
+
+    private void ThrowIfDisposed()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+    }
+
+    private readonly record struct UpstreamSessionStatus(string Type, int? RetryAttempt = null, string? RetryMessage = null);
+}

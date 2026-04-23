@@ -3,24 +3,33 @@
 This document defines the stable product-vs-sample split for OpenCodeAvalonia.
 
 ## Core Rule
-The reusable Avalonia control is the product.
+The supported product is a control-first ADE framework foundation anchored by the reusable Avalonia control.
 
-The orchestration engine exists to demonstrate host integration patterns. It is sample code and must not silently become the real product boundary.
+The framework foundation includes the reusable control, the reusable runtime, the normalized contracts, and a planned reference starter path under `samples/`.
 
-This repo does not ship a supported ADE shell. OpenCode upstream is already building its own ADE, while this repo focuses on the reusable component that other teams can integrate into their own shells.
+This repo does not ship one final canonical ADE product or one required ADE shell shape. OpenCode upstream is already building its own ADE, while this repo focuses on the reusable foundation that other teams can integrate into their own shells.
 
 ## Philosophy
 - ADE workflow is highly subjective and usually tied to one company's or team's internal process.
 - This repo should not try to freeze one canonical ADE architecture, window model, or workflow doctrine.
-- The supported boundary is one reusable session or operator component plus narrow contracts.
+- The supported boundary is a reusable operator component plus reusable runtime/contracts and a reference starter path, with a primary black-box path for normal hosts and a retained advanced escape hatch for power users.
+- The framework should own common ADE fundamentals that are broadly reusable and not worth rebuilding in every host: startup/connect, streaming session state, approvals/questions, tool visibility, restore mechanics, and host-handled external-open seams.
 - CLI clients, individual agents, and orchestration loops should be treated as black-box backends from the control's point of view.
 - The fork strategy should preserve upstream mergeability by favoring additive seams over broad rewrites.
+- A small early seam set is acceptable when it stays generic and materially improves the supported integration path.
 - Any new hook added near the OpenCode CLI or runtime should be generic enough that a future non-Avalonia UI could reuse it.
 - Before inventing new seams, the implementation path should check whether OpenCode's beta ADE client or a related upstream branch already exposes suitable hooks.
 - The supported boundary should expose small hookup APIs such as methods, callbacks, commands, and event subscriptions rather than opinionated shell infrastructure.
 - The control can be rich and full-featured, but built-in surfaces should be optional and host-overridable instead of becoming shell doctrine.
 - Editors, browsers, and viewers belong to the host app or the operating system, not to the supported control boundary.
-- The sample orchestration layer should be thought of as reference glue, closer to a batch file or build script than a reusable IDE framework.
+- The sample/reference starter path is part of the framework story, but it must stay replaceable and must not harden into the authoritative architecture.
+
+## Framework Foundation
+- The reusable control is the anchor artifact and main operator surface.
+- `OpenCodeAvalonia.Runtime` and `OpenCodeAvalonia.Core` are part of the supported framework foundation, not disposable demo code.
+- The framework should carry the common obvious ADE fundamentals that most hosts should not have to rebuild from scratch.
+- The host should still own shell composition, workflow doctrine, auth, secrets, approval policy, storage policy, and surrounding tools.
+- The sample/reference starter path should accelerate downstream customization, including prompt/agent-assisted customization later, without becoming the public product contract.
 
 ## Deliverable Stack
 
@@ -28,8 +37,9 @@ This repo does not ship a supported ADE shell. OpenCode upstream is already buil
 | --- | --- | --- |
 | `OpenCodeAvalonia.Core` | `src/OpenCodeAvalonia.Core` | Durable contracts, message models, status enums, session abstractions |
 | `OpenCodeAvalonia.Controls` | `src/OpenCodeAvalonia.Controls` | Reusable Avalonia control and related UI-facing types |
-| `OpenCodeAvalonia.SampleOrchestration` | `samples/OpenCodeAvalonia.SampleOrchestration` | Small baseline run loop showing one way to wire prompts, streaming, tools, and approvals |
-| `OpenCodeAvalonia.SampleHost` | `samples/OpenCodeAvalonia.SampleHost` | Runnable reference app that embeds the control |
+| `OpenCodeAvalonia.Runtime` | `src/OpenCodeAvalonia.Runtime` | Reusable OpenCode-backed runtime layer for startup, transport, snapshot mechanics, and any interim packaged runtime assets |
+| `OpenCodeAvalonia.SampleOrchestration` | `samples/OpenCodeAvalonia.SampleOrchestration` | Small baseline starter run loop showing one way to wire prompts, streaming, tools, and approvals |
+| `OpenCodeAvalonia.SampleHost` | `samples/OpenCodeAvalonia.SampleHost` | Runnable reference starter app that embeds the control |
 
 ## Ownership Split
 
@@ -39,13 +49,16 @@ This repo does not ship a supported ADE shell. OpenCode upstream is already buil
 | Editor, browser, and viewer surfaces | yes | no | sample may delegate to OS only |
 | Shell UI | windowing, docking, navigation, branding, workspace chrome | no | no |
 | Session identity | yes | no | can consume host-provided identity |
-| Persistence policy | yes | no | can implement through host-approved abstractions |
+| Persistence policy | chooses enablement, storage root, autosave timing, and retention policy | may expose convenience import or export hooks and restore methods | owns versioned stable-resume envelope/schema, autosave files, checkpoint-ref handling, and restore mechanics inside host-approved storage roots |
 | Transcript rendering | no | yes | provides normalized data |
 | Markdown, thinking, and compaction rendering | host may replace | yes by default | provides normalized data and events |
 | Model and variant controls | host may replace | yes when capability exists | provides model and variant data |
 | Transcript virtualization and bounded render caches | no | yes | provides compacted or normalized transcript data |
 | Draft input and focus state | no | yes | no |
-| Run loop and tool mediation | host policy and callbacks | no | yes |
+| Runtime startup and asset resolution | may provide overrides only | initiates built-in startup in black-box mode | owns process bootstrap, transport, and interim bundled assets |
+| Run loop | host initiates through control methods and callbacks | surfaces state only | yes |
+| Built-in tool execution and activity | no host override in the supported v1 path | renders tool activity and tool results | executes built-in OpenCode tools in black-box mode |
+| Host tool override/control | deferred in v1 | no | deferred |
 | Link or file opening behavior | yes | raises requests only | sample may use OS shell |
 | Approval policy | yes | renders approval requests | consumes host decisions |
 | Theming | host supplies theme tokens and resources | applies them | no |
@@ -54,40 +67,62 @@ This repo does not ship a supported ADE shell. OpenCode upstream is already buil
 - The control should present one active session at a time.
 - The control should render transcript, status, progress, approvals, errors, and prompt input.
 - The control should not assume a top-level `Window`, navigation shell, or DI container.
-- The control should consume a narrow host-facing session adapter instead of raw OpenCode runtime types.
+- The control should expose a primary black-box API so normal hosts do not need to manage a visible session adapter directly.
+- The control should support two mutually exclusive integration modes: built-in black-box startup and an advanced host-provided runtime or session escape hatch, with the black-box path remaining the real supported path.
+- Lower-level runtime seams should still be preservable as internal or advanced surfaces so power users have an escape hatch later.
+- The public `Session` escape hatch should remain preview/deferred until it is separately hardened.
+- Any advanced mode should still respect the same approval, tool-activity, capability, and external-open contracts as the black-box path.
+- Session replacement and mode switching should require an explicit `ResetAsync()` or a fresh control instance rather than silent mutation.
+- Control-owned sessions should be disposed only through explicit reset/replacement ownership rules, not merely because the control detaches from the visual tree.
+- The control may expose session snapshot import or export hooks as convenience over runtime-owned stable-resume semantics.
+- The host should still choose enablement, storage root, autosave timing, and retention policy, while product code owns the stable-resume envelope/schema, autosave file layout, and restore mechanics.
+- Autosave remains opt-in even when a storage root exists.
+- Offline restore should target a stable resume point rather than promising exact continuation of arbitrary in-flight runtime internals in the first pass.
+- The built-in runtime path restores into a fresh runtime-owned session boundary and carries forward normalized transcript/operator state, not raw upstream in-flight execution internals.
+- Pending approvals/questions should restore as pending only when their payload is fully self-contained and directly representable; otherwise restore must downgrade deterministically to `Ready` with a visible notice.
+- Workspace/file checkpoint references are best-effort fidelity helpers only; missing or unusable refs must not make import fail.
 - The control should prefer upstream-generic runtime hooks over fork-local invasive rewrites when integrating with OpenCode internals.
 - The control should expose narrow methods and evented signals so a custom ADE can wire inputs, subscriptions, and external actions around it later.
+- When a host supplies `HostBridge`, that bridge is the handler for approvals, questions, and external opens; public control events remain notifications in that mode. Without `HostBridge`, public events and built-in inline UI remain the host interaction path.
 - The control should support rich secondary capabilities such as model or variant selection, markdown rendering, thinking display, compaction display, and diagnostics when the session exposes them.
+- The first visible control pass should be phased: baseline transcript, composer, status, approval, and tool surfaces first, then thin rich surfaces such as model selection, reasoning, compaction markers, diagnostics, and message actions, then markdown and performance polish.
 - Those built-ins should be disableable, styleable, and replaceable by host-owned UX when needed.
 - The control should use virtualization or other bounded rendering strategies so long transcripts and compacted history remain high performance.
 - The control should request external opens instead of embedding browsers, editors, or general viewers.
-- The control should be able to survive session replacement, unload, and rebind without host-side surgery.
+- The control should be able to survive explicit reset, unload, and rebind without host-side surgery.
 
 See `docs/reference/control-contract.md` for the contract direction.
 
 ## Sample Orchestration Boundary
 - Sample orchestration should demonstrate one readable state machine.
 - It should support one conversation, one active run, and explicit cancellation.
-- It should show host-mediated approval and tool handling.
-- It should stay script-like and easy to replace rather than hardening into a framework.
+- It should show host-mediated approval/question handling and tool activity visibility.
+- It must not imply a normalized host tool override/control seam in v1; built-in OpenCode tool execution stays runtime-owned on the supported black-box path.
+- It should stay small and easy to replace rather than hardening into the authoritative framework architecture.
 - The sample host should launch the system browser or default file editor for open requests instead of embedding those surfaces.
+- The sample host may include a tolerant Zellij-style `swap_tiled_layout` subset for arranging existing host-owned panels, but only as replaceable sample-host shell behavior. It must stay tabless, startup-free, and limited to geometry over already-open panels rather than launching commands, creating application tabs, or defining product control layout.
 - It should be easy to replace or delete without changing the public control contract.
+- Sample orchestration may demonstrate runtime bootstrapping, but reusable runtime startup or adapter code belongs under `src/OpenCodeAvalonia.Runtime` rather than in sample-only code.
+- Product packaging should stay flexible enough to switch from self-contained runtime inclusion to an upstream package dependency later if upstream exposes a suitable distributable artifact.
+- If self-contained packaging is needed first, bundled runtime assets should live with the runtime package boundary, not in the control package.
 
 ## Non-Goals
-- shipping a supported ADE from this repo
+- shipping one finished canonical ADE product from this repo
 - shipping a full desktop IDE shell as the primary artifact
 - competing with OpenCode's own ADE direction
 - making the sample orchestration engine the authoritative framework
 - freezing one company-specific workflow into the public API
 - embedding a code editor, browser, or general file viewer into the supported component
 - exposing every internal OpenCode concept through the first public control surface
+- exposing raw runtime bundle paths, Bun or Node layout details, or CLI launch assumptions as part of the public control contract
 - forcing a storage model, auth model, or workspace model on host apps
 - coupling the control to one provider, one runtime transport, or one host shell
 
 ## First Implementation Slice
 1. inspect upstream OpenCode mainline, beta ADE client, and any known related branch for existing reusable hooks before adding new seams
-2. define the minimum contracts in `OpenCodeAvalonia.Core`
-3. build one embeddable `OpenCodeControl` with transcript, composer, busy state, and cancel
-4. support streamed assistant updates through normalized events
-5. add optional markdown, reasoning, compaction markers, and model metadata surfaces behind clean toggles
-6. add a tiny sample orchestration loop and sample host only after the control boundary is working
+2. land `OpenCodeAvalonia.Runtime` startup or connect seams and prove local runtime startup, stream, and cancel against the current upstream server plus event surface
+3. define the minimum contracts in `OpenCodeAvalonia.Core` against that runtime seam
+4. build one embeddable `OpenCodeControl` baseline with transcript, composer, busy state, cancel, approvals, tool visibility, and error or retry handling
+5. add thin rich surfaces for model selection, reasoning, compaction markers, diagnostics, and message actions
+6. keep the separate wide-layout side panel out of scope for now, but expose enough normalized data to support it later
+7. add stable-resume snapshot behavior and then the smallest sample orchestration loop and sample host only after the product boundary is working

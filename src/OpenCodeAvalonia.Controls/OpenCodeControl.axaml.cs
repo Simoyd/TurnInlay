@@ -1,0 +1,1302 @@
+using System.ComponentModel;
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml;
+using Avalonia.Media;
+using Avalonia.Threading;
+using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.Runtime;
+
+namespace OpenCodeAvalonia.Controls;
+
+public partial class OpenCodeControl : UserControl
+{
+    private static readonly IOpenCodeSession EmptySessionInstance = new EmptySession();
+
+    public static readonly DirectProperty<OpenCodeControl, OpenCodeRuntimeConfiguration?> RuntimeConfigurationProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, OpenCodeRuntimeConfiguration?>(
+            nameof(RuntimeConfiguration),
+            control => control.RuntimeConfiguration,
+            (control, value) => control.RuntimeConfiguration = value);
+
+    public static readonly DirectProperty<OpenCodeControl, IOpenCodeSession?> SessionProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, IOpenCodeSession?>(
+            nameof(Session),
+            control => control.Session,
+            (control, value) => control.Session = value);
+
+    public static readonly DirectProperty<OpenCodeControl, IOpenCodeHostBridge?> HostBridgeProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, IOpenCodeHostBridge?>(
+            nameof(HostBridge),
+            control => control.HostBridge,
+            (control, value) => control.HostBridge = value);
+
+    public static readonly DirectProperty<OpenCodeControl, string?> StorageRootProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, string?>(
+            nameof(StorageRoot),
+            control => control.StorageRoot,
+            (control, value) => control.StorageRoot = value);
+
+    public static readonly DirectProperty<OpenCodeControl, OpenCodePersistenceOptions> PersistenceOptionsProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, OpenCodePersistenceOptions>(
+            nameof(PersistenceOptions),
+            control => control.PersistenceOptions,
+            (control, value) => control.PersistenceOptions = value,
+            OpenCodePersistenceOptions.Disabled);
+
+    public static readonly DirectProperty<OpenCodeControl, bool> AllowUserInputProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, bool>(
+            nameof(AllowUserInput),
+            control => control.AllowUserInput,
+            (control, value) => control.AllowUserInput = value,
+            true);
+
+    public static readonly DirectProperty<OpenCodeControl, string?> PlaceholderTextProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, string?>(
+            nameof(PlaceholderText),
+            control => control.PlaceholderText,
+            (control, value) => control.PlaceholderText = value);
+
+    public static readonly DirectProperty<OpenCodeControl, bool> CompactModeProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, bool>(
+            nameof(CompactMode),
+            control => control.CompactMode,
+            (control, value) => control.CompactMode = value);
+
+    public static readonly DirectProperty<OpenCodeControl, object?> HeaderContentProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, object?>(
+            nameof(HeaderContent),
+            control => control.HeaderContent,
+            (control, value) => control.HeaderContent = value);
+
+    public static readonly DirectProperty<OpenCodeControl, object?> FooterContentProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, object?>(
+            nameof(FooterContent),
+            control => control.FooterContent,
+            (control, value) => control.FooterContent = value);
+
+    public static readonly DirectProperty<OpenCodeControl, bool> DiagnosticsEnabledProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, bool>(
+            nameof(DiagnosticsEnabled),
+            control => control.DiagnosticsEnabled,
+            (control, value) => control.DiagnosticsEnabled = value,
+            true);
+
+    public static readonly DirectProperty<OpenCodeControl, OpenCodeFeatureToggles> FeatureTogglesProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, OpenCodeFeatureToggles>(
+            nameof(FeatureToggles),
+            control => control.FeatureToggles,
+            (control, value) => control.FeatureToggles = value,
+            OpenCodeFeatureToggles.Default);
+
+    private readonly OpenCodeControlViewModel _viewModel = new();
+    private readonly TextBox _composerTextBox;
+    private readonly ContentPresenter _headerPresenter;
+    private readonly ContentPresenter _footerPresenter;
+    private readonly Button _cancelButton;
+    private readonly Button _submitButton;
+    private readonly ComboBox _modelPicker;
+    private readonly ComboBox _variantPicker;
+    private OpenCodeRuntimeConfiguration? _runtimeConfiguration;
+    private IOpenCodeSession? _session;
+    private IOpenCodeSession? _activeSession;
+    private IOpenCodeHostBridge? _hostBridge;
+    private string? _storageRoot;
+    private OpenCodePersistenceOptions _persistenceOptions = OpenCodePersistenceOptions.Disabled;
+    private bool _allowUserInput = true;
+    private string? _placeholderText = "Type a prompt";
+    private bool _compactMode;
+    private object? _headerContent;
+    private object? _footerContent;
+    private bool _diagnosticsEnabled = true;
+    private OpenCodeFeatureToggles _featureToggles = OpenCodeFeatureToggles.Default;
+    private readonly object _syncGate = new();
+    private readonly SemaphoreSlim _startGate = new(1, 1);
+    private CancellationTokenSource _hostBridgeCts = new();
+    private long _lifecycleVersion;
+    private long _hostBridgeVersion;
+    private bool _ownsSession;
+    private OpenCodeControlSyncScope _queuedSyncScope = OpenCodeControlSyncScope.None;
+    private bool _syncQueued;
+    private string? _handledApprovalRequestId;
+    private string? _handledQuestionRequestId;
+    private string? _lastPublishedApprovalRequestId;
+    private string? _lastPublishedQuestionRequestId;
+    private OpenCodeSessionState _lastPublishedState;
+    private string? _lastPublishedStatusText;
+    private string? _lastRaisedErrorText;
+    private bool _hasPublishedState;
+    private bool _suppressSelectionEvents;
+
+    public OpenCodeControl()
+    {
+        InitializeComponent();
+        _composerTextBox = this.FindControl<TextBox>("ComposerTextBox") ?? throw new InvalidOperationException("ComposerTextBox was not found.");
+        _headerPresenter = this.FindControl<ContentPresenter>("HeaderPresenter") ?? throw new InvalidOperationException("HeaderPresenter was not found.");
+        _footerPresenter = this.FindControl<ContentPresenter>("FooterPresenter") ?? throw new InvalidOperationException("FooterPresenter was not found.");
+        _cancelButton = this.FindControl<Button>("CancelButton") ?? throw new InvalidOperationException("CancelButton was not found.");
+        _submitButton = this.FindControl<Button>("SubmitButton") ?? throw new InvalidOperationException("SubmitButton was not found.");
+        _modelPicker = this.FindControl<ComboBox>("ModelPicker") ?? throw new InvalidOperationException("ModelPicker was not found.");
+        _variantPicker = this.FindControl<ComboBox>("VariantPicker") ?? throw new InvalidOperationException("VariantPicker was not found.");
+        DataContext = _viewModel;
+        _composerTextBox.AddHandler(KeyDownEvent, OnComposerKeyDown, RoutingStrategies.Tunnel);
+        ApplyPropertyState();
+    }
+
+    public event EventHandler<string>? PromptSubmitted;
+
+    public event EventHandler? CancelRequested;
+
+    public event EventHandler<OpenCodeSessionStateChangedEventArgs>? SessionStateChanged;
+
+    public event EventHandler<OpenCodeMessageInvokedEventArgs>? MessageInvoked;
+
+    public event EventHandler<OpenCodeApprovalRequestedEventArgs>? ApprovalRequested;
+
+    public event EventHandler<OpenCodeExternalOpenRequestedEventArgs>? ExternalOpenRequested;
+
+    public event EventHandler<OpenCodeErrorRaisedEventArgs>? ErrorRaised;
+
+    public OpenCodeRuntimeConfiguration? RuntimeConfiguration
+    {
+        get => _runtimeConfiguration;
+        set => SetAndRaise(RuntimeConfigurationProperty, ref _runtimeConfiguration, value);
+    }
+
+    public IOpenCodeSession? Session
+    {
+        get => _session;
+        set
+        {
+            if (ReferenceEquals(_session, value))
+            {
+                return;
+            }
+
+            EnsureCanAssignSession(value);
+            SetAndRaise(SessionProperty, ref _session, value);
+            BindSession(value, ownsSession: false);
+        }
+    }
+
+    public IOpenCodeHostBridge? HostBridge
+    {
+        get => _hostBridge;
+        set
+        {
+            SetAndRaise(HostBridgeProperty, ref _hostBridge, value);
+            ResetHostBridgeAwaitState();
+            ResetHandledPendingRequestState();
+            QueueSyncFromSession(OpenCodeControlSyncScope.Approval | OpenCodeControlSyncScope.Question);
+        }
+    }
+
+    public string? StorageRoot
+    {
+        get => _storageRoot;
+        set => SetAndRaise(StorageRootProperty, ref _storageRoot, value);
+    }
+
+    public OpenCodePersistenceOptions PersistenceOptions
+    {
+        get => _persistenceOptions;
+        set => SetAndRaise(PersistenceOptionsProperty, ref _persistenceOptions, value ?? OpenCodePersistenceOptions.Disabled);
+    }
+
+    public bool AllowUserInput
+    {
+        get => _allowUserInput;
+        set
+        {
+            SetAndRaise(AllowUserInputProperty, ref _allowUserInput, value);
+            QueueSyncFromSession(OpenCodeControlSyncScope.State);
+        }
+    }
+
+    public string? PlaceholderText
+    {
+        get => _placeholderText;
+        set
+        {
+            SetAndRaise(PlaceholderTextProperty, ref _placeholderText, value);
+            ApplyPropertyState();
+        }
+    }
+
+    public bool CompactMode
+    {
+        get => _compactMode;
+        set => SetAndRaise(CompactModeProperty, ref _compactMode, value);
+    }
+
+    public object? HeaderContent
+    {
+        get => _headerContent;
+        set
+        {
+            SetAndRaise(HeaderContentProperty, ref _headerContent, value);
+            _headerPresenter.Content = value;
+        }
+    }
+
+    public object? FooterContent
+    {
+        get => _footerContent;
+        set
+        {
+            SetAndRaise(FooterContentProperty, ref _footerContent, value);
+            _footerPresenter.Content = value;
+        }
+    }
+
+    public bool DiagnosticsEnabled
+    {
+        get => _diagnosticsEnabled;
+        set
+        {
+            SetAndRaise(DiagnosticsEnabledProperty, ref _diagnosticsEnabled, value);
+            QueueSyncFromSession(OpenCodeControlSyncScope.Transcript | OpenCodeControlSyncScope.Capabilities);
+        }
+    }
+
+    public OpenCodeFeatureToggles FeatureToggles
+    {
+        get => _featureToggles;
+        set
+        {
+            SetAndRaise(FeatureTogglesProperty, ref _featureToggles, value ?? OpenCodeFeatureToggles.Default);
+            QueueSyncFromSession(OpenCodeControlSyncScope.Transcript | OpenCodeControlSyncScope.Capabilities);
+        }
+    }
+
+    public async Task StartAsync(CancellationToken cancellationToken = default)
+    {
+        await _startGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        IOpenCodeSession? session = null;
+        try
+        {
+            OpenCodeRuntimeConfiguration? configuration = null;
+            string? storageRoot = null;
+            var persistenceOptions = OpenCodePersistenceOptions.Disabled;
+            var lifecycleVersion = 0L;
+
+            await RunOnUiThreadAsync(() =>
+            {
+                if (Session is not null)
+                {
+                    throw new InvalidOperationException("StartAsync is only valid in black-box mode.");
+                }
+
+                if (_activeSession is not null)
+                {
+                    throw new InvalidOperationException("ResetAsync() is required before starting a new built-in session.");
+                }
+
+                configuration = RuntimeConfiguration ?? throw new InvalidOperationException("RuntimeConfiguration is required for the built-in startup path.");
+                storageRoot = StorageRoot;
+                persistenceOptions = PersistenceOptions;
+                lifecycleVersion = Interlocked.Read(ref _lifecycleVersion);
+            }).ConfigureAwait(false);
+
+            session = await OpenCodeRuntime.StartSessionAsync(configuration!, storageRoot, persistenceOptions, cancellationToken).ConfigureAwait(false);
+            await RunOnUiThreadAsync(() =>
+            {
+                if (lifecycleVersion != Interlocked.Read(ref _lifecycleVersion)
+                    || Session is not null
+                    || _activeSession is not null)
+                {
+                    throw new InvalidOperationException("The control lifecycle changed while the built-in session was starting. ResetAsync() is required before binding the started session.");
+                }
+
+                BindSession(session, ownsSession: true);
+            }).ConfigureAwait(false);
+            session = null;
+        }
+        catch
+        {
+            if (session is not null)
+            {
+                await session.DisposeAsync().ConfigureAwait(false);
+            }
+
+            throw;
+        }
+        finally
+        {
+            _startGate.Release();
+        }
+    }
+
+    public async Task ResetAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        (IOpenCodeSession? Session, bool OwnsSession) previous;
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            previous = ResetBoundSession();
+        }
+        else
+        {
+            previous = await Dispatcher.UIThread.InvokeAsync(ResetBoundSession);
+        }
+
+        if (previous is { OwnsSession: true, Session: not null })
+        {
+            await previous.Session.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    public async Task SubmitPromptAsync(string text, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        var activeSession = EnsureSession();
+        if (!AllowUserInput)
+        {
+            throw new InvalidOperationException("Prompt submission is not allowed while user input is disabled.");
+        }
+
+        if (!OpenCodeControlSubmissionRules.CanSubmitPrompt(activeSession.State))
+        {
+            throw new InvalidOperationException($"Prompt submission is not allowed while the session state is '{activeSession.State}'.");
+        }
+
+        await activeSession.SubmitAsync(text, cancellationToken).ConfigureAwait(false);
+        await RaiseOnUiThreadAsync(PromptSubmitted, text).ConfigureAwait(false);
+    }
+
+    public void SetDraftText(string text)
+    {
+        RunOnUiThread(() => _composerTextBox.Text = text);
+    }
+
+    public void AppendDraftText(string text)
+    {
+        RunOnUiThread(() => _composerTextBox.Text += text);
+    }
+
+    public async Task CancelCurrentRunAsync(CancellationToken cancellationToken = default)
+    {
+        var activeSession = EnsureSession();
+        await activeSession.CancelAsync(cancellationToken).ConfigureAwait(false);
+        await RaiseOnUiThreadAsync(CancelRequested, EventArgs.Empty).ConfigureAwait(false);
+    }
+
+    public async Task RetryLastTurnAsync(CancellationToken cancellationToken = default)
+    {
+        EnsureSession();
+        await _activeSession!.RetryLastTurnAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public void FocusComposer()
+    {
+        RunOnUiThread(() => _composerTextBox.Focus());
+    }
+
+    public async Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default)
+    {
+        EnsureSession();
+        await _activeSession!.SetModelAsync(selection, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task SetVariantAsync(string? variant, CancellationToken cancellationToken = default)
+    {
+        EnsureSession();
+        await _activeSession!.SetVariantAsync(variant, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<OpenCodeSessionSnapshot> ExportSessionSnapshotAsync(CancellationToken cancellationToken = default)
+    {
+        EnsureSession();
+        if (_activeSession is not IOpenCodeSnapshotSession snapshotSession)
+        {
+            throw new NotSupportedException("The active session does not support snapshot export.");
+        }
+
+        return await snapshotSession.ExportSnapshotAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task ImportSessionSnapshotAsync(OpenCodeSessionSnapshot snapshot, CancellationToken cancellationToken = default)
+    {
+        EnsureSession();
+        if (_activeSession is not IOpenCodeSnapshotSession snapshotSession)
+        {
+            throw new NotSupportedException("The active session does not support snapshot import.");
+        }
+
+        await snapshotSession.ImportSnapshotAsync(snapshot, cancellationToken).ConfigureAwait(false);
+    }
+
+    private void EnsureCanAssignSession(IOpenCodeSession? session)
+    {
+        if (_activeSession is null || ReferenceEquals(_activeSession, session))
+        {
+            return;
+        }
+
+        throw new InvalidOperationException("ResetAsync() is required before replacing the active session.");
+    }
+
+    private void BindSession(IOpenCodeSession? session, bool ownsSession)
+    {
+        if (_activeSession is not null && !ReferenceEquals(_activeSession, session))
+        {
+            throw new InvalidOperationException("ResetAsync() is required before replacing the active session.");
+        }
+
+        if (ReferenceEquals(_activeSession, session) && _ownsSession == ownsSession)
+        {
+            QueueSyncFromSession(OpenCodeControlSyncScope.All);
+            return;
+        }
+
+        if (_activeSession is not null)
+        {
+            _activeSession.Changed -= OnSessionChanged;
+        }
+
+        _activeSession = session;
+        _ownsSession = ownsSession;
+        ResetPublishedEventState();
+        ResetHandledPendingRequestState();
+        ClearQueuedSync();
+
+        if (session is not null)
+        {
+            session.Changed += OnSessionChanged;
+        }
+
+        QueueSyncFromSession(OpenCodeControlSyncScope.All);
+    }
+
+    private (IOpenCodeSession? Session, bool OwnsSession) ResetBoundSession()
+    {
+        Interlocked.Increment(ref _lifecycleVersion);
+        ResetHostBridgeAwaitState();
+        var previous = _activeSession;
+        var previousOwnsSession = _ownsSession;
+
+        if (previous is not null)
+        {
+            previous.Changed -= OnSessionChanged;
+        }
+
+        _activeSession = null;
+        _ownsSession = false;
+        ResetPublishedEventState();
+        ResetHandledPendingRequestState();
+        ClearQueuedSync();
+
+        if (_session is not null)
+        {
+            SetAndRaise(SessionProperty, ref _session, null);
+        }
+        else
+        {
+            _session = null;
+        }
+
+        _composerTextBox.Text = string.Empty;
+        _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, FeatureToggles, DiagnosticsEnabled, AllowUserInput);
+        ApplyPropertyState();
+
+        return (previous, previousOwnsSession);
+    }
+
+    private void QueueSyncFromSession(OpenCodeControlSyncScope scope)
+    {
+        if (scope == OpenCodeControlSyncScope.None)
+        {
+            return;
+        }
+
+        var shouldQueue = false;
+        lock (_syncGate)
+        {
+            _queuedSyncScope |= scope;
+            if (!_syncQueued)
+            {
+                _syncQueued = true;
+                shouldQueue = true;
+            }
+        }
+
+        if (!shouldQueue)
+        {
+            return;
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            FlushQueuedSyncFromSession();
+            return;
+        }
+
+        Dispatcher.UIThread.Post(FlushQueuedSyncFromSession);
+    }
+
+    private void OnSessionChanged(object? sender, OpenCodeSessionChangedEventArgs e)
+    {
+        QueueSyncFromSession(MapSyncScope(e.Kind));
+    }
+
+    private void FlushQueuedSyncFromSession()
+    {
+        while (true)
+        {
+            OpenCodeControlSyncScope scope;
+            lock (_syncGate)
+            {
+                scope = _queuedSyncScope;
+                _queuedSyncScope = OpenCodeControlSyncScope.None;
+                if (scope == OpenCodeControlSyncScope.None)
+                {
+                    _syncQueued = false;
+                    return;
+                }
+            }
+
+            SyncFromSession(scope);
+        }
+    }
+
+    private void SyncFromSession(OpenCodeControlSyncScope scope)
+    {
+        var activeSession = _activeSession;
+        if (activeSession is null)
+        {
+            _viewModel.SyncFromSession(EmptySessionInstance, scope, FeatureToggles, DiagnosticsEnabled, AllowUserInput);
+            ApplyPropertyState();
+            return;
+        }
+
+        _viewModel.SyncFromSession(activeSession, scope, FeatureToggles, DiagnosticsEnabled, AllowUserInput);
+        ApplyPropertyState();
+
+        if (scope.HasFlag(OpenCodeControlSyncScope.State)
+            && (!_hasPublishedState
+                || _lastPublishedState != activeSession.State
+                || !string.Equals(_lastPublishedStatusText, activeSession.StatusText, StringComparison.Ordinal)))
+        {
+            _hasPublishedState = true;
+            _lastPublishedState = activeSession.State;
+            _lastPublishedStatusText = activeSession.StatusText;
+            RaiseOnUiThread(SessionStateChanged, new OpenCodeSessionStateChangedEventArgs(activeSession.State, activeSession.StatusText));
+        }
+
+        if (scope.HasFlag(OpenCodeControlSyncScope.Error))
+        {
+            if (string.IsNullOrWhiteSpace(activeSession.LastError))
+            {
+                _lastRaisedErrorText = null;
+            }
+            else if (!string.Equals(_lastRaisedErrorText, activeSession.LastError, StringComparison.Ordinal))
+            {
+                _lastRaisedErrorText = activeSession.LastError;
+                RaiseOnUiThread(ErrorRaised, new OpenCodeErrorRaisedEventArgs(activeSession.LastError));
+            }
+        }
+
+        if (scope.HasFlag(OpenCodeControlSyncScope.Approval))
+        {
+            var approval = activeSession.PendingApproval;
+            var approvalRequestId = approval?.RequestId;
+            if (!string.Equals(_lastPublishedApprovalRequestId, approvalRequestId, StringComparison.Ordinal))
+            {
+                _lastPublishedApprovalRequestId = approvalRequestId;
+                if (approval is not null)
+                {
+                    RaiseOnUiThread(ApprovalRequested, new OpenCodeApprovalRequestedEventArgs(approval, null, HostBridge is not null));
+                }
+            }
+
+            if (approval is null)
+            {
+                _handledApprovalRequestId = null;
+            }
+            else if (HostBridge is not null && !string.Equals(_handledApprovalRequestId, approval.RequestId, StringComparison.Ordinal))
+            {
+                _handledApprovalRequestId = approval.RequestId;
+                _ = HandleApprovalThroughHostBridgeAsync(activeSession, approval);
+            }
+        }
+
+        if (scope.HasFlag(OpenCodeControlSyncScope.Question))
+        {
+            var question = activeSession.PendingQuestion;
+            var questionRequestId = question?.RequestId;
+            if (!string.Equals(_lastPublishedQuestionRequestId, questionRequestId, StringComparison.Ordinal))
+            {
+                _lastPublishedQuestionRequestId = questionRequestId;
+                if (question is not null)
+                {
+                    RaiseOnUiThread(ApprovalRequested, new OpenCodeApprovalRequestedEventArgs(null, question, HostBridge is not null));
+                }
+            }
+
+            if (question is null)
+            {
+                _handledQuestionRequestId = null;
+            }
+            else if (HostBridge is not null && !string.Equals(_handledQuestionRequestId, question.RequestId, StringComparison.Ordinal))
+            {
+                _handledQuestionRequestId = question.RequestId;
+                _ = HandleQuestionThroughHostBridgeAsync(activeSession, question);
+            }
+        }
+    }
+
+    private static OpenCodeControlSyncScope MapSyncScope(OpenCodeSessionChangeKind changeKind)
+    {
+        if (changeKind == OpenCodeSessionChangeKind.None)
+        {
+            return OpenCodeControlSyncScope.None;
+        }
+
+        var scope = OpenCodeControlSyncScope.None;
+        if (changeKind.HasFlag(OpenCodeSessionChangeKind.State))
+        {
+            scope |= OpenCodeControlSyncScope.State;
+        }
+
+        if (changeKind.HasFlag(OpenCodeSessionChangeKind.Transcript))
+        {
+            scope |= OpenCodeControlSyncScope.Transcript;
+        }
+
+        if (changeKind.HasFlag(OpenCodeSessionChangeKind.Approval))
+        {
+            scope |= OpenCodeControlSyncScope.Approval | OpenCodeControlSyncScope.State;
+        }
+
+        if (changeKind.HasFlag(OpenCodeSessionChangeKind.Question))
+        {
+            scope |= OpenCodeControlSyncScope.Question | OpenCodeControlSyncScope.State;
+        }
+
+        if (changeKind.HasFlag(OpenCodeSessionChangeKind.ToolActivity))
+        {
+            scope |= OpenCodeControlSyncScope.ToolActivity;
+        }
+
+        if (changeKind.HasFlag(OpenCodeSessionChangeKind.Capabilities))
+        {
+            scope |= OpenCodeControlSyncScope.Capabilities | OpenCodeControlSyncScope.Transcript;
+        }
+
+        if (changeKind.HasFlag(OpenCodeSessionChangeKind.Error))
+        {
+            scope |= OpenCodeControlSyncScope.Error | OpenCodeControlSyncScope.State;
+        }
+
+        return scope == OpenCodeControlSyncScope.None ? OpenCodeControlSyncScope.All : scope;
+    }
+
+    private void ClearQueuedSync()
+    {
+        lock (_syncGate)
+        {
+            _queuedSyncScope = OpenCodeControlSyncScope.None;
+            _syncQueued = false;
+        }
+    }
+
+    private void ResetHandledPendingRequestState()
+    {
+        _handledApprovalRequestId = null;
+        _handledQuestionRequestId = null;
+    }
+
+    private void ResetPublishedEventState()
+    {
+        _hasPublishedState = false;
+        _lastPublishedStatusText = null;
+        _lastRaisedErrorText = null;
+        _lastPublishedApprovalRequestId = null;
+        _lastPublishedQuestionRequestId = null;
+    }
+
+    private void ResetHostBridgeAwaitState()
+    {
+        Interlocked.Increment(ref _hostBridgeVersion);
+        var previous = _hostBridgeCts;
+        _hostBridgeCts = new CancellationTokenSource();
+        previous.Cancel();
+    }
+
+    private (IOpenCodeHostBridge HostBridge, long Version, CancellationToken CancellationToken)? CaptureHostBridgeInvocation()
+    {
+        var hostBridge = HostBridge;
+        return hostBridge is null
+            ? null
+            : (hostBridge, Interlocked.Read(ref _hostBridgeVersion), _hostBridgeCts.Token);
+    }
+
+    private async Task HandleApprovalThroughHostBridgeAsync(IOpenCodeSession originatingSession, OpenCodeApprovalRequest request)
+    {
+        var invocation = CaptureHostBridgeInvocation();
+        if (invocation is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var (hostBridge, version, cancellationToken) = invocation.Value;
+            var decision = await hostBridge.RequestApprovalAsync(request, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (version == Interlocked.Read(ref _hostBridgeVersion)
+                && ReferenceEquals(originatingSession, _activeSession)
+                && string.Equals(originatingSession.PendingApproval?.RequestId, request.RequestId, StringComparison.Ordinal))
+            {
+                await originatingSession.RespondToApprovalAsync(decision, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (invocation.Value.CancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            RaiseError(ex);
+        }
+    }
+
+    private async Task HandleQuestionThroughHostBridgeAsync(IOpenCodeSession originatingSession, OpenCodeQuestionRequest request)
+    {
+        var invocation = CaptureHostBridgeInvocation();
+        if (invocation is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var (hostBridge, version, cancellationToken) = invocation.Value;
+            var response = await hostBridge.RequestQuestionAsync(request, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (version == Interlocked.Read(ref _hostBridgeVersion)
+                && ReferenceEquals(originatingSession, _activeSession)
+                && string.Equals(originatingSession.PendingQuestion?.RequestId, request.RequestId, StringComparison.Ordinal))
+            {
+                await originatingSession.RespondToQuestionAsync(response, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (invocation.Value.CancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            RaiseError(ex);
+        }
+    }
+
+    private void RaiseError(Exception ex)
+    {
+        RaiseOnUiThread(ErrorRaised, new OpenCodeErrorRaisedEventArgs(ex.Message));
+    }
+
+    private void RaiseOnUiThread(EventHandler? handler, EventArgs args)
+    {
+        if (handler is null)
+        {
+            return;
+        }
+
+        RunOnUiThread(() => handler(this, args));
+    }
+
+    private void RaiseOnUiThread<TEventArgs>(EventHandler<TEventArgs>? handler, TEventArgs args)
+    {
+        if (handler is null)
+        {
+            return;
+        }
+
+        RunOnUiThread(() => handler(this, args));
+    }
+
+    private async Task RaiseOnUiThreadAsync(EventHandler? handler, EventArgs args)
+    {
+        if (handler is null)
+        {
+            return;
+        }
+
+        await RunOnUiThreadAsync(() => handler(this, args)).ConfigureAwait(false);
+    }
+
+    private async Task RaiseOnUiThreadAsync<TEventArgs>(EventHandler<TEventArgs>? handler, TEventArgs args)
+    {
+        if (handler is null)
+        {
+            return;
+        }
+
+        await RunOnUiThreadAsync(() => handler(this, args)).ConfigureAwait(false);
+    }
+
+    private static void RunOnUiThread(Action action)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            action();
+            return;
+        }
+
+        Dispatcher.UIThread.InvokeAsync(action).GetAwaiter().GetResult();
+    }
+
+    private static async Task RunOnUiThreadAsync(Action action)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            action();
+            return;
+        }
+
+        await Dispatcher.UIThread.InvokeAsync(action);
+    }
+
+    private void RunUiAction(Func<Task> action)
+    {
+        _ = RunUiActionAsync(action);
+    }
+
+    private async Task RunUiActionAsync(Func<Task> action)
+    {
+        try
+        {
+            await action().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            RaiseError(ex);
+        }
+    }
+
+    private void ApplyPropertyState()
+    {
+        _composerTextBox.IsEnabled = AllowUserInput;
+        _composerTextBox.PlaceholderText = PlaceholderText;
+        _headerPresenter.Content = HeaderContent;
+        _footerPresenter.Content = FooterContent;
+        _cancelButton.IsEnabled = _viewModel.CanCancel;
+        _submitButton.IsEnabled = _viewModel.CanSubmit;
+        _suppressSelectionEvents = true;
+        try
+        {
+            _modelPicker.SelectedItem = _viewModel.SelectedModel;
+            _variantPicker.SelectedItem = _viewModel.SelectedVariant;
+        }
+        finally
+        {
+            _suppressSelectionEvents = false;
+        }
+    }
+
+    private void InitializeComponent()
+    {
+        AvaloniaXamlLoader.Load(this);
+    }
+
+    private void OnSubmitClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        RunUiAction(async () =>
+        {
+            var text = _composerTextBox.Text ?? string.Empty;
+            await SubmitPromptAsync(text).ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(() => _composerTextBox.Text = string.Empty);
+        });
+    }
+
+    private void OnCancelClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        RunUiAction(() => CancelCurrentRunAsync());
+    }
+
+    private void OnRetryLastTurnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        RunUiAction(() => RetryLastTurnAsync());
+    }
+
+    private void OnApprovalOnceClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Once));
+    }
+
+    private void OnApprovalAlwaysClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Always));
+    }
+
+    private void OnApprovalRejectClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Reject));
+    }
+
+    private async Task RespondToApprovalAsync(OpenCodeApprovalReply reply)
+    {
+        try
+        {
+            EnsureSession();
+            var request = _activeSession!.PendingApproval;
+            if (request is null)
+            {
+                return;
+            }
+
+            await _activeSession.RespondToApprovalAsync(new OpenCodeApprovalDecision(request.RequestId, reply)).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            RaiseError(ex);
+        }
+    }
+
+    private async void OnQuestionSubmitClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        try
+        {
+            EnsureSession();
+            var response = _viewModel.BuildQuestionResponse();
+            if (response is null)
+            {
+                return;
+            }
+
+            await _activeSession!.RespondToQuestionAsync(response).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            RaiseError(ex);
+        }
+    }
+
+    private async void OnQuestionRejectClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        try
+        {
+            EnsureSession();
+            var request = _activeSession!.PendingQuestion;
+            if (request is null)
+            {
+                return;
+            }
+
+            await _activeSession.RejectQuestionAsync(request.RequestId).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            RaiseError(ex);
+        }
+    }
+
+    private void OnCopyMessageClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        RunUiAction(async () =>
+        {
+            if (sender is not Button button)
+            {
+                return;
+            }
+
+            var message = _viewModel.GetMessage(button.CommandParameter as string);
+            if (message is null)
+            {
+                return;
+            }
+
+            await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(message.Id, "copy")).ConfigureAwait(false);
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null)
+            {
+                await clipboard.SetTextAsync(message.PlainText).ConfigureAwait(false);
+            }
+        });
+    }
+
+    private void OnRetryMessageClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        RunUiAction(async () =>
+        {
+            if (sender is not Button button)
+            {
+                return;
+            }
+
+            await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(button.CommandParameter as string ?? string.Empty, "retry")).ConfigureAwait(false);
+            await RetryLastTurnAsync().ConfigureAwait(false);
+        });
+    }
+
+    private void OnCopyCodeBlockClick(object? sender, RoutedEventArgs e)
+    {
+        RunUiAction(async () =>
+        {
+            if (sender is not Button button || button.CommandParameter is not OpenCodeTextBlockViewItem block || !block.CanCopyCode)
+            {
+                return;
+            }
+
+            await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(block.MessageId, "copy-code")).ConfigureAwait(false);
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null)
+            {
+                await clipboard.SetTextAsync(block.Code).ConfigureAwait(false);
+            }
+        });
+    }
+
+    private void OnOpenExternalClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        RunUiAction(async () =>
+        {
+            if (sender is not Button button || !TryCreateExternalRequest(button.CommandParameter, out var request, out var messageId))
+            {
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(messageId))
+            {
+                await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(messageId, "open-external")).ConfigureAwait(false);
+            }
+
+            var hostBridge = HostBridge;
+            await RaiseOnUiThreadAsync(ExternalOpenRequested, new OpenCodeExternalOpenRequestedEventArgs(request, hostBridge is not null)).ConfigureAwait(false);
+            if (hostBridge is not null)
+            {
+                var cancellationToken = _hostBridgeCts.Token;
+                try
+                {
+                    await hostBridge.OpenExternalAsync(request, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                }
+            }
+        });
+    }
+
+    private void OnModelSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSelectionEvents)
+        {
+            return;
+        }
+
+        if (_modelPicker.SelectedItem is not OpenCodeModelOption selected)
+        {
+            return;
+        }
+
+        RunUiAction(() => SetModelAsync(new OpenCodeModelSelection(selected.ProviderId, selected.ModelId)));
+    }
+
+    private void OnVariantSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSelectionEvents)
+        {
+            return;
+        }
+
+        RunUiAction(() => SetVariantAsync(_variantPicker.SelectedItem as string));
+    }
+
+    private void OnComposerKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || !e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        RunUiAction(async () =>
+        {
+            await SubmitPromptAsync(_composerTextBox.Text ?? string.Empty).ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(() => _composerTextBox.Text = string.Empty);
+        });
+    }
+
+    private IOpenCodeSession EnsureSession()
+    {
+        if (_activeSession is null)
+        {
+            throw new InvalidOperationException("There is no active session bound to the control.");
+        }
+
+        return _activeSession;
+    }
+
+    private static bool TryCreateExternalRequest(object? parameter, out OpenCodeExternalOpenRequest request, out string? messageId)
+    {
+        switch (parameter)
+        {
+            case OpenCodeExternalTargetViewItem target:
+                request = new OpenCodeExternalOpenRequest(target.Kind, target.Target, target.DisplayName);
+                messageId = target.MessageId;
+                return true;
+            case string rawTarget when !string.IsNullOrWhiteSpace(rawTarget):
+                request = new OpenCodeExternalOpenRequest(
+                    Uri.TryCreate(rawTarget, UriKind.Absolute, out var uri) && IsHttpOrHttps(uri)
+                        ? OpenCodeExternalOpenKind.Url
+                        : OpenCodeExternalOpenKind.File,
+                    rawTarget,
+                    rawTarget);
+                messageId = null;
+                return true;
+            default:
+                request = default!;
+                messageId = null;
+                return false;
+        }
+    }
+
+    private static bool IsHttpOrHttps(Uri uri)
+    {
+        return string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+               || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public sealed class OpenCodeSessionStateChangedEventArgs : EventArgs
+    {
+        public OpenCodeSessionStateChangedEventArgs(OpenCodeSessionState state, string statusText)
+        {
+            State = state;
+            StatusText = statusText;
+        }
+
+        public OpenCodeSessionState State { get; }
+
+        public string StatusText { get; }
+    }
+
+    public sealed class OpenCodeMessageInvokedEventArgs : EventArgs
+    {
+        public OpenCodeMessageInvokedEventArgs(string messageId, string action)
+        {
+            MessageId = messageId;
+            Action = action;
+        }
+
+        public string MessageId { get; }
+
+        public string Action { get; }
+    }
+
+    public sealed class OpenCodeApprovalRequestedEventArgs : EventArgs
+    {
+        public OpenCodeApprovalRequestedEventArgs(OpenCodeApprovalRequest? approval, OpenCodeQuestionRequest? question, bool handledByHostBridge = false)
+        {
+            Approval = approval;
+            Question = question;
+            HandledByHostBridge = handledByHostBridge;
+        }
+
+        public OpenCodeApprovalRequest? Approval { get; }
+
+        public OpenCodeQuestionRequest? Question { get; }
+
+        public bool HandledByHostBridge { get; }
+    }
+
+    public sealed class OpenCodeExternalOpenRequestedEventArgs : EventArgs
+    {
+        public OpenCodeExternalOpenRequestedEventArgs(OpenCodeExternalOpenRequest request, bool handledByHostBridge = false)
+        {
+            Request = request;
+            HandledByHostBridge = handledByHostBridge;
+        }
+
+        public OpenCodeExternalOpenRequest Request { get; }
+
+        public bool HandledByHostBridge { get; }
+    }
+
+    public sealed class OpenCodeErrorRaisedEventArgs : EventArgs
+    {
+        public OpenCodeErrorRaisedEventArgs(string message)
+        {
+            Message = message;
+        }
+
+        public string Message { get; }
+    }
+
+#pragma warning disable CS0067
+    private sealed class EmptySession : IOpenCodeSession
+    {
+        public string SessionId => string.Empty;
+        public OpenCodeSessionState State => OpenCodeSessionState.Uninitialized;
+        public string StatusText => "Not started";
+        public bool IsBusy => false;
+        public bool CanCancel => false;
+        public string? LastError => null;
+        public IReadOnlyList<OpenCodeMessage> Messages => Array.Empty<OpenCodeMessage>();
+        public IReadOnlyList<OpenCodeToolActivity> ToolActivities => Array.Empty<OpenCodeToolActivity>();
+        public OpenCodeApprovalRequest? PendingApproval => null;
+        public OpenCodeQuestionRequest? PendingQuestion => null;
+        public OpenCodeSessionCapabilities Capabilities => OpenCodeSessionCapabilities.Empty;
+        public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task SubmitAsync(string text, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task CancelAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task RetryLastTurnAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task SetVariantAsync(string? variant, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+#pragma warning restore CS0067
+}
+
+public sealed class MessageActionVisibilityConverter : Avalonia.Data.Converters.IValueConverter
+{
+    public static MessageActionVisibilityConverter Instance { get; } = new();
+
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        return value is OpenCodeMessageViewItem message
+            && (message.CanCopy || message.CanRetry || message.CanOpenExternal);
+    }
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        throw new NotSupportedException();
+    }
+}
+
+public sealed class SyntaxTokenForegroundConverter : Avalonia.Data.Converters.IValueConverter
+{
+    public static SyntaxTokenForegroundConverter Instance { get; } = new();
+
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        return value switch
+        {
+            OpenCodeSyntaxTokenKind.Keyword => Brush.Parse("#8AA4FF"),
+            OpenCodeSyntaxTokenKind.String => Brush.Parse("#A7D59C"),
+            OpenCodeSyntaxTokenKind.Comment => Brush.Parse("#7A8A99"),
+            OpenCodeSyntaxTokenKind.Number => Brush.Parse("#F0C674"),
+            OpenCodeSyntaxTokenKind.Type => Brush.Parse("#F7A072"),
+            OpenCodeSyntaxTokenKind.Tag => Brush.Parse("#F28482"),
+            OpenCodeSyntaxTokenKind.Attribute => Brush.Parse("#84D2F6"),
+            OpenCodeSyntaxTokenKind.Operator => Brush.Parse("#D0D7DE"),
+            OpenCodeSyntaxTokenKind.Punctuation => Brush.Parse("#9AA5B1"),
+            _ => Brush.Parse("#E6EDF3"),
+        };
+    }
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        throw new NotSupportedException();
+    }
+}

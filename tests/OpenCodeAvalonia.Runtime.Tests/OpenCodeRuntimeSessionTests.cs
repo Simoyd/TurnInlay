@@ -1,0 +1,1383 @@
+using System.Buffers;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Channels;
+using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.Runtime;
+
+namespace OpenCodeAvalonia.Runtime.Tests;
+
+public sealed class OpenCodeRuntimeSessionTests
+{
+    [Fact]
+    public async Task MessageEventsUsePropertiesSessionIdForRefresh()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await Task.Delay(300);
+        Assert.Empty(session.Messages);
+
+        server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_1", "READY")]);
+
+        server.PushEvent("message.updated", new
+        {
+            sessionID = "ses_other",
+            info = new
+            {
+                id = "msg_other",
+                sessionID = "ses_other",
+            },
+        });
+
+        await Task.Delay(300);
+        Assert.Empty(session.Messages);
+
+        server.PushEvent("message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = "msg_1",
+                sessionID = session.SessionId,
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message =>
+                message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "READY")),
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task SessionStatusEventsUsePropertiesStatus()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        server.PushEvent("session.status", new
+        {
+            sessionID = "ses_other",
+            status = new
+            {
+                type = "busy",
+            },
+        });
+
+        await Task.Delay(300);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        Assert.Equal("Ready", session.StatusText);
+
+        server.SetStatus(session.SessionId, new
+        {
+            type = "retry",
+            attempt = 2,
+            message = "warming provider",
+            next = 123,
+        });
+        server.PushEvent("session.status", new
+        {
+            sessionID = session.SessionId,
+            status = new
+            {
+                type = "retry",
+                attempt = 2,
+                message = "warming provider",
+                next = 123,
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Running
+                && session.StatusText == "Retrying (attempt 2): warming provider",
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task UnexpectedEventStreamFailureDegradesWithoutFaulting()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var errorCount = 0;
+        session.Changed += (_, args) =>
+        {
+            if (args.Kind == OpenCodeSessionChangeKind.Error)
+            {
+                Interlocked.Increment(ref errorCount);
+            }
+        };
+
+        await session.SubmitAsync("Reply with READY.");
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));
+
+        server.CloseEventStreams();
+
+        await server.WaitForEventConnectionsAsync(2, TimeSpan.FromSeconds(3));
+        await Task.Delay(300);
+
+        Assert.Equal(0, errorCount);
+        Assert.Null(session.LastError);
+        Assert.NotEqual(OpenCodeSessionState.Faulted, session.State);
+    }
+
+    [Fact]
+    public async Task ActiveRunsSettleAfterPollingTakesOver()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await session.SubmitAsync("Reply with READY.");
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));
+
+        server.CloseEventStreams();
+        await server.WaitForEventConnectionsAsync(2, TimeSpan.FromSeconds(3));
+
+        server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_ready", "READY")]);
+        server.SetStatus(session.SessionId, new
+        {
+            type = "idle",
+        });
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Ready
+                && session.Messages.Any(message =>
+                    message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "READY")),
+            TimeSpan.FromSeconds(4));
+    }
+
+    [Fact]
+    public async Task FailedSubmitSetsErrorAndRefreshesBackToServerState()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var errorNotifications = 0;
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Error))
+            {
+                Interlocked.Increment(ref errorNotifications);
+            }
+        };
+
+        server.FailNextPrompt();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => session.SubmitAsync("This should fail."));
+
+        Assert.Contains("prompt failed", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("prompt failed", session.LastError, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        Assert.True(errorNotifications > 0);
+    }
+
+    [Fact]
+    public async Task FailedApprovalResponseKeepsPendingStateAfterRecoveryRefresh()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.SetPermissions(session.SessionId, [server.CreateApproval("perm-fail", "edit", "call-1", "msg-1")]);
+        server.PushEvent("permission.asked", new
+        {
+            sessionID = session.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.WaitingForApproval && session.PendingApproval is not null,
+            TimeSpan.FromSeconds(3));
+
+        server.FailNextPermissionReply();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-fail", OpenCodeApprovalReply.Once)));
+
+        Assert.Contains("permission reply failed", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("permission reply failed", session.LastError, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(OpenCodeSessionState.WaitingForApproval, session.State);
+        Assert.NotNull(session.PendingApproval);
+    }
+
+    [Fact]
+    public async Task QuiescentSnapshotRoundTripRestoresTranscript()
+    {
+        using var exportServer = new FakeOpenCodeServer();
+        await using var exportSession = await exportServer.CreateSessionAsync();
+
+        exportServer.SetMessages(exportSession.SessionId, [exportServer.CreateAssistantMessage("msg_ready", "READY")]);
+        exportServer.PushEvent("message.updated", new
+        {
+            sessionID = exportSession.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => exportSession.Messages.Any(message =>
+                message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "READY")),
+            TimeSpan.FromSeconds(3));
+
+        var snapshot = await ((IOpenCodeSnapshotSession)exportSession).ExportSnapshotAsync();
+
+        using var importServer = new FakeOpenCodeServer();
+        await using var importSession = await importServer.CreateSessionAsync();
+        await ((IOpenCodeSnapshotSession)importSession).ImportSnapshotAsync(snapshot);
+
+        Assert.Equal(OpenCodeSessionState.Ready, importSession.State);
+        Assert.Equal(snapshot.Messages.Count, importSession.Messages.Count);
+        Assert.Contains(importSession.Messages, message =>
+            message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "READY"));
+    }
+
+    [Fact]
+    public async Task InterruptedRunSnapshotsDowngradeToLastRecoverableBoundary()
+    {
+        using var exportServer = new FakeOpenCodeServer();
+        await using var exportSession = await exportServer.CreateSessionAsync();
+
+        exportServer.SetMessages(exportSession.SessionId, [exportServer.CreateAssistantMessage("msg_ready", "READY")]);
+        exportServer.PushEvent("message.updated", new
+        {
+            sessionID = exportSession.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => exportSession.Messages.Any(message =>
+                message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "READY")),
+            TimeSpan.FromSeconds(3));
+
+        await exportSession.SubmitAsync("Reply with BUSY.");
+        await WaitUntilAsync(() => exportSession.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));
+
+        var snapshot = await ((IOpenCodeSnapshotSession)exportSession).ExportSnapshotAsync();
+
+        Assert.Equal(OpenCodeSessionState.Running, snapshot.CapturedState);
+        Assert.Equal(OpenCodeSessionState.Ready, snapshot.RestoredState);
+        Assert.Contains(snapshot.RestoreNotices, notice => notice.Code == "running-downgraded");
+
+        using var importServer = new FakeOpenCodeServer();
+        await using var importSession = await importServer.CreateSessionAsync();
+        await ((IOpenCodeSnapshotSession)importSession).ImportSnapshotAsync(snapshot);
+
+        Assert.Equal(OpenCodeSessionState.Ready, importSession.State);
+        Assert.Contains(importSession.Messages, message =>
+            message.Role == OpenCodeMessageRole.System
+            && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains("last recoverable stable boundary", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task AutosaveDisabledMeansNoAutomaticWrites()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            await using var session = await server.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: new OpenCodePersistenceOptions
+                {
+                    Enabled = true,
+                    AutosaveEnabled = false,
+                    MaxAutosaveSnapshots = 4,
+                });
+
+            server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_ready", "READY")]);
+            server.PushEvent("message.updated", new
+            {
+                sessionID = session.SessionId,
+            });
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message =>
+                    message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "READY")),
+                TimeSpan.FromSeconds(3));
+            await Task.Delay(200);
+
+            Assert.Empty(GetSnapshotFiles(storageRoot));
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AutosaveEnabledWritesAtRecoverableBoundariesOnly()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            await using var session = await server.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: new OpenCodePersistenceOptions
+                {
+                    Enabled = true,
+                    AutosaveEnabled = true,
+                    MaxAutosaveSnapshots = 4,
+                });
+
+            await WaitUntilAsync(() => GetSnapshotFiles(storageRoot).Length == 1, TimeSpan.FromSeconds(3));
+
+            await session.SubmitAsync("Reply with READY.");
+            await WaitUntilAsync(() => session.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));
+            await Task.Delay(200);
+
+            Assert.Single(GetSnapshotFiles(storageRoot));
+
+            server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_ready", "READY")]);
+            server.SetStatus(session.SessionId, new
+            {
+                type = "idle",
+            });
+            server.PushEvent("message.updated", new
+            {
+                sessionID = session.SessionId,
+            });
+
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.Ready && GetSnapshotFiles(storageRoot).Length == 2,
+                TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task LatestAutosaveRestoresIntoFreshSessionFromStorageRoot()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+
+        try
+        {
+            using (var exportServer = new FakeOpenCodeServer())
+            {
+                await using var exportSession = await exportServer.CreateSessionAsync(
+                    storageRoot: storageRoot,
+                    persistenceOptions: CreateEnabledPersistenceOptions(4));
+
+                exportServer.SetMessages(exportSession.SessionId, [exportServer.CreateAssistantMessage("msg_ready", "READY")]);
+                exportServer.PushEvent("message.updated", new
+                {
+                    sessionID = exportSession.SessionId,
+                });
+
+                await WaitUntilAsync(
+                    () => exportSession.Messages.Any(message =>
+                        message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "READY")),
+                    TimeSpan.FromSeconds(3));
+            }
+
+            using var importServer = new FakeOpenCodeServer();
+            await using var importSession = await importServer.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: CreateEnabledPersistenceOptions(4));
+
+            await WaitUntilAsync(
+                () => importSession.Messages.Any(message =>
+                    message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "READY")),
+                TimeSpan.FromSeconds(3));
+
+            Assert.Equal(OpenCodeSessionState.Ready, importSession.State);
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task CorruptedLatestAutosaveFallsBackToOlderValidSnapshot()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+
+        try
+        {
+            using (var exportServer = new FakeOpenCodeServer())
+            {
+                await using var exportSession = await exportServer.CreateSessionAsync(
+                    storageRoot: storageRoot,
+                    persistenceOptions: CreateEnabledPersistenceOptions(4));
+
+                exportServer.SetMessages(exportSession.SessionId, [exportServer.CreateAssistantMessage("msg_ready", "READY")]);
+                exportServer.PushEvent("message.updated", new
+                {
+                    sessionID = exportSession.SessionId,
+                });
+
+                await WaitUntilAsync(
+                    () => exportSession.Messages.Any(message =>
+                        message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "READY")),
+                    TimeSpan.FromSeconds(3));
+                await WaitUntilAsync(() => GetSnapshotFiles(storageRoot).Length >= 2, TimeSpan.FromSeconds(3));
+            }
+
+            var latestValidSnapshot = GetSnapshotFiles(storageRoot)
+                .OrderByDescending(path => Path.GetFileName(path), StringComparer.Ordinal)
+                .First();
+            var corruptedPath = Path.Combine(
+                Path.GetDirectoryName(latestValidSnapshot)!,
+                "snapshot-99991231T2359599999999Z.json");
+            await File.WriteAllTextAsync(corruptedPath, "{ definitely-not-valid-json");
+
+            using var importServer = new FakeOpenCodeServer();
+            await using var importSession = await importServer.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: CreateEnabledPersistenceOptions(4));
+
+            await WaitUntilAsync(
+                () => importSession.Messages.Any(message =>
+                    message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "READY")),
+                TimeSpan.FromSeconds(3));
+
+            Assert.Equal(OpenCodeSessionState.Ready, importSession.State);
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task PendingApprovalRestoresWhenPayloadIsSafelyRepresentable()
+    {
+        using var exportServer = new FakeOpenCodeServer();
+        await using var exportSession = await exportServer.CreateSessionAsync();
+
+        exportServer.SetPermissions(exportSession.SessionId, [exportServer.CreateApproval("perm-1", "bash", "call-1", "msg-1")]);
+        exportServer.PushEvent("permission.asked", new
+        {
+            sessionID = exportSession.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => exportSession.State == OpenCodeSessionState.WaitingForApproval && exportSession.PendingApproval is not null,
+            TimeSpan.FromSeconds(3));
+
+        var snapshot = await ((IOpenCodeSnapshotSession)exportSession).ExportSnapshotAsync();
+
+        Assert.Equal(OpenCodeSessionState.WaitingForApproval, snapshot.RestoredState);
+        Assert.NotNull(snapshot.PendingApproval);
+
+        using var importServer = new FakeOpenCodeServer();
+        await using var importSession = await importServer.CreateSessionAsync();
+        await ((IOpenCodeSnapshotSession)importSession).ImportSnapshotAsync(snapshot);
+
+        Assert.Equal(OpenCodeSessionState.WaitingForApproval, importSession.State);
+        Assert.NotNull(importSession.PendingApproval);
+        Assert.False(importSession.CanCancel);
+
+        await importSession.RespondToApprovalAsync(new OpenCodeApprovalDecision(importSession.PendingApproval!.RequestId, OpenCodeApprovalReply.Once));
+
+        Assert.Equal(OpenCodeSessionState.Ready, importSession.State);
+        Assert.Null(importSession.PendingApproval);
+        Assert.Equal(0, importServer.PermissionReplyCount);
+        Assert.Contains(importSession.Messages, message =>
+            message.Role == OpenCodeMessageRole.System
+            && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains("Restored approval", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task PendingApprovalDowngradesWhenRestoreIsNotSafe()
+    {
+        using var exportServer = new FakeOpenCodeServer();
+        await using var exportSession = await exportServer.CreateSessionAsync();
+
+        exportServer.SetPermissions(exportSession.SessionId, [exportServer.CreateUnsafeApproval("perm-1")]);
+        exportServer.PushEvent("permission.asked", new
+        {
+            sessionID = exportSession.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => exportSession.State == OpenCodeSessionState.WaitingForApproval && exportSession.PendingApproval is not null,
+            TimeSpan.FromSeconds(3));
+
+        var snapshot = await ((IOpenCodeSnapshotSession)exportSession).ExportSnapshotAsync();
+
+        Assert.Equal(OpenCodeSessionState.WaitingForApproval, snapshot.CapturedState);
+        Assert.Equal(OpenCodeSessionState.Ready, snapshot.RestoredState);
+        Assert.Null(snapshot.PendingApproval);
+        Assert.Contains(snapshot.RestoreNotices, notice => notice.Code == "pending-approval-downgraded");
+
+        using var importServer = new FakeOpenCodeServer();
+        await using var importSession = await importServer.CreateSessionAsync();
+        await ((IOpenCodeSnapshotSession)importSession).ImportSnapshotAsync(snapshot);
+
+        Assert.Equal(OpenCodeSessionState.Ready, importSession.State);
+        Assert.Null(importSession.PendingApproval);
+        Assert.Contains(importSession.Messages, message =>
+            message.Role == OpenCodeMessageRole.System
+            && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains("pending approval", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [Fact]
+    public async Task PendingQuestionDowngradesWhenRestoreIsNotSafe()
+    {
+        using var exportServer = new FakeOpenCodeServer();
+        await using var exportSession = await exportServer.CreateSessionAsync();
+
+        exportServer.SetQuestions(exportSession.SessionId, [exportServer.CreateUnsafeQuestion("question-1")]);
+        exportServer.PushEvent("question.asked", new
+        {
+            sessionID = exportSession.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => exportSession.State == OpenCodeSessionState.WaitingForApproval && exportSession.PendingQuestion is not null,
+            TimeSpan.FromSeconds(3));
+
+        var snapshot = await ((IOpenCodeSnapshotSession)exportSession).ExportSnapshotAsync();
+
+        Assert.Equal(OpenCodeSessionState.WaitingForApproval, snapshot.CapturedState);
+        Assert.Equal(OpenCodeSessionState.Ready, snapshot.RestoredState);
+        Assert.Null(snapshot.PendingQuestion);
+        Assert.Contains(snapshot.RestoreNotices, notice => notice.Code == "pending-question-downgraded");
+
+        using var importServer = new FakeOpenCodeServer();
+        await using var importSession = await importServer.CreateSessionAsync();
+        await ((IOpenCodeSnapshotSession)importSession).ImportSnapshotAsync(snapshot);
+
+        Assert.Equal(OpenCodeSessionState.Ready, importSession.State);
+        Assert.Null(importSession.PendingQuestion);
+        Assert.Contains(importSession.Messages, message =>
+            message.Role == OpenCodeMessageRole.System
+            && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains("pending question", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [Fact]
+    public async Task PendingQuestionRestoresWhenPayloadIsSafelyRepresentable()
+    {
+        using var exportServer = new FakeOpenCodeServer();
+        await using var exportSession = await exportServer.CreateSessionAsync();
+
+        exportServer.SetQuestions(exportSession.SessionId, [exportServer.CreateSafeQuestion("question-1")]);
+        exportServer.PushEvent("question.asked", new
+        {
+            sessionID = exportSession.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => exportSession.State == OpenCodeSessionState.WaitingForApproval && exportSession.PendingQuestion is not null,
+            TimeSpan.FromSeconds(3));
+
+        var snapshot = await ((IOpenCodeSnapshotSession)exportSession).ExportSnapshotAsync();
+
+        Assert.Equal(OpenCodeSessionState.WaitingForApproval, snapshot.RestoredState);
+        Assert.NotNull(snapshot.PendingQuestion);
+
+        using var importServer = new FakeOpenCodeServer();
+        await using var importSession = await importServer.CreateSessionAsync();
+        await ((IOpenCodeSnapshotSession)importSession).ImportSnapshotAsync(snapshot);
+
+        Assert.Equal(OpenCodeSessionState.WaitingForApproval, importSession.State);
+        Assert.NotNull(importSession.PendingQuestion);
+        Assert.False(importSession.CanCancel);
+
+        await importSession.RespondToQuestionAsync(new OpenCodeQuestionResponse(importSession.PendingQuestion!.RequestId, [["continue"]]));
+
+        Assert.Equal(OpenCodeSessionState.Ready, importSession.State);
+        Assert.Null(importSession.PendingQuestion);
+        Assert.Equal(0, importServer.QuestionReplyCount);
+        Assert.Contains(importSession.Messages, message =>
+            message.Role == OpenCodeMessageRole.System
+            && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains("Restored question", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task MissingCheckpointReferencesDegradeGracefully()
+    {
+        using var exportServer = new FakeOpenCodeServer();
+        await using var exportSession = await exportServer.CreateSessionAsync();
+
+        var missingFile = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.txt");
+        exportServer.SetMessages(exportSession.SessionId, [exportServer.CreateFileMessage("msg_file", missingFile)]);
+        exportServer.PushEvent("message.updated", new
+        {
+            sessionID = exportSession.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => exportSession.Messages.Any(message => message.Parts.OfType<OpenCodeFileMessagePart>().Any()),
+            TimeSpan.FromSeconds(3));
+
+        var snapshot = await ((IOpenCodeSnapshotSession)exportSession).ExportSnapshotAsync();
+
+        Assert.Contains(snapshot.CheckpointReferences, reference =>
+            reference.Kind == OpenCodeSnapshotCheckpointKind.File
+            && string.Equals(reference.Target, missingFile, StringComparison.Ordinal));
+
+        using var importServer = new FakeOpenCodeServer();
+        await using var importSession = await importServer.CreateSessionAsync();
+        await ((IOpenCodeSnapshotSession)importSession).ImportSnapshotAsync(snapshot);
+
+        Assert.Equal(OpenCodeSessionState.Ready, importSession.State);
+        Assert.Contains(importSession.Messages, message =>
+            message.Role == OpenCodeMessageRole.System
+            && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains("checkpoint reference", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [Fact]
+    public async Task WorkspaceMismatchAddsNoticeButImportStillSucceeds()
+    {
+        var exportWorkspace = CreateTemporaryDirectory();
+        var importWorkspace = CreateTemporaryDirectory();
+
+        try
+        {
+            using var exportServer = new FakeOpenCodeServer();
+            await using var exportSession = await exportServer.CreateSessionAsync(workspacePath: exportWorkspace);
+
+            exportServer.SetMessages(exportSession.SessionId, [exportServer.CreateFileMessage("msg_file", "notes.txt")]);
+            exportServer.PushEvent("message.updated", new
+            {
+                sessionID = exportSession.SessionId,
+            });
+
+            await WaitUntilAsync(
+                () => exportSession.Messages.Any(message => message.Parts.OfType<OpenCodeFileMessagePart>().Any()),
+                TimeSpan.FromSeconds(3));
+
+            var snapshot = await ((IOpenCodeSnapshotSession)exportSession).ExportSnapshotAsync();
+
+            using var importServer = new FakeOpenCodeServer();
+            await using var importSession = await importServer.CreateSessionAsync(workspacePath: importWorkspace);
+            await ((IOpenCodeSnapshotSession)importSession).ImportSnapshotAsync(snapshot);
+
+            Assert.Equal(OpenCodeSessionState.Ready, importSession.State);
+            Assert.Contains(importSession.Messages, message =>
+                message.Role == OpenCodeMessageRole.System
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains("does not match the active workspace", StringComparison.OrdinalIgnoreCase)));
+            Assert.Contains(importSession.Messages, message =>
+                message.Role == OpenCodeMessageRole.System
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains("checkpoint reference", StringComparison.OrdinalIgnoreCase)));
+        }
+        finally
+        {
+            Directory.Delete(exportWorkspace, recursive: true);
+            Directory.Delete(importWorkspace, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AutosaveRetentionAppliesAcrossSessionDirectories()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        var workspacePath = CreateTemporaryDirectory();
+
+        try
+        {
+            string oldestSessionId;
+
+            using (var firstServer = new FakeOpenCodeServer())
+            {
+                await using var firstSession = await firstServer.CreateSessionAsync(
+                    workspacePath: workspacePath,
+                    storageRoot: storageRoot,
+                    persistenceOptions: CreateEnabledPersistenceOptions(2));
+                oldestSessionId = firstSession.SessionId;
+                await WaitUntilAsync(() => GetSnapshotFiles(storageRoot).Length == 1, TimeSpan.FromSeconds(3));
+            }
+
+            using (var secondServer = new FakeOpenCodeServer())
+            {
+                await using var secondSession = await secondServer.CreateSessionAsync(
+                    workspacePath: workspacePath,
+                    storageRoot: storageRoot,
+                    persistenceOptions: CreateEnabledPersistenceOptions(2));
+                await WaitUntilAsync(() => GetSnapshotFiles(storageRoot).Length == 2, TimeSpan.FromSeconds(3));
+                Assert.NotEqual(oldestSessionId, secondSession.SessionId);
+            }
+
+            using (var thirdServer = new FakeOpenCodeServer())
+            {
+                await using var thirdSession = await thirdServer.CreateSessionAsync(
+                    workspacePath: workspacePath,
+                    storageRoot: storageRoot,
+                    persistenceOptions: CreateEnabledPersistenceOptions(2));
+                await WaitUntilAsync(() => GetSnapshotFiles(storageRoot).Length == 2, TimeSpan.FromSeconds(3));
+                Assert.NotEqual(oldestSessionId, thirdSession.SessionId);
+            }
+
+            Assert.DoesNotContain(GetSnapshotFiles(storageRoot), path => path.Contains(oldestSessionId, StringComparison.Ordinal));
+            Assert.False(Directory.Exists(GetSessionAutosaveDirectory(storageRoot, workspacePath, oldestSessionId)));
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+            Directory.Delete(workspacePath, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task UnsupportedSchemaVersionFailsClearly()
+    {
+        using var exportServer = new FakeOpenCodeServer();
+        await using var exportSession = await exportServer.CreateSessionAsync();
+        var snapshot = await ((IOpenCodeSnapshotSession)exportSession).ExportSnapshotAsync();
+
+        using var importServer = new FakeOpenCodeServer();
+        await using var importSession = await importServer.CreateSessionAsync();
+
+        var exception = await Assert.ThrowsAsync<NotSupportedException>(() =>
+            ((IOpenCodeSnapshotSession)importSession).ImportSnapshotAsync(snapshot with
+            {
+                SchemaVersion = OpenCodeSessionSnapshot.CurrentSchemaVersion + 1,
+            }));
+
+        Assert.Contains($"{OpenCodeSessionSnapshot.CurrentSchemaVersion + 1}", exception.Message, StringComparison.Ordinal);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (predicate())
+            {
+                return;
+            }
+
+            await Task.Delay(50);
+        }
+
+        Assert.True(predicate(), "Condition was not met before the timeout elapsed.");
+    }
+
+    private static string CreateTemporaryDirectory()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "OpenCodeAvalonia", "runtime-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static string[] GetSnapshotFiles(string storageRoot)
+    {
+        return Directory.Exists(storageRoot)
+            ? Directory.GetFiles(storageRoot, "snapshot-*.json", SearchOption.AllDirectories)
+            : Array.Empty<string>();
+    }
+
+    private static OpenCodePersistenceOptions CreateEnabledPersistenceOptions(int maxSnapshots)
+    {
+        return new OpenCodePersistenceOptions
+        {
+            Enabled = true,
+            AutosaveEnabled = true,
+            MaxAutosaveSnapshots = maxSnapshots,
+        };
+    }
+
+    private static string GetSessionAutosaveDirectory(string storageRoot, string workspacePath, string sessionId)
+    {
+        var normalizedWorkspace = Path.GetFullPath(workspacePath)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var workspaceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedWorkspace))).ToLowerInvariant();
+        return Path.Combine(storageRoot, "OpenCodeAvalonia", "stable-resume", workspaceHash, sessionId);
+    }
+
+    private sealed class FakeOpenCodeServer : IDisposable
+    {
+        private readonly object _sync = new();
+        private readonly Dictionary<string, JsonElement> _messagesBySession = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, JsonElement> _statusBySession = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, JsonElement> _permissionsBySession = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, JsonElement> _questionsBySession = new(StringComparer.Ordinal);
+        private readonly List<SseStream> _eventStreams = [];
+        private readonly FakeOpenCodeHttpHandler _handler;
+        private int _eventConnectionCount;
+        private int _permissionReplyCount;
+        private int _questionReplyCount;
+        private int _failNextPrompt;
+        private int _failNextPermissionReply;
+
+        public FakeOpenCodeServer()
+        {
+            _handler = new FakeOpenCodeHttpHandler(this);
+            SetStatus(SessionId, new { type = "idle" });
+            SetMessages(SessionId, []);
+            SetPermissions(SessionId, []);
+            SetQuestions(SessionId, []);
+        }
+
+        public string SessionId { get; } = $"ses_{Guid.NewGuid():N}";
+
+        public int PermissionReplyCount => Volatile.Read(ref _permissionReplyCount);
+
+        public int QuestionReplyCount => Volatile.Read(ref _questionReplyCount);
+
+        public void FailNextPrompt()
+        {
+            Interlocked.Exchange(ref _failNextPrompt, 1);
+        }
+
+        public void FailNextPermissionReply()
+        {
+            Interlocked.Exchange(ref _failNextPermissionReply, 1);
+        }
+
+        public async Task<OpenCodeRuntimeSession> CreateSessionAsync(
+            string? workspacePath = null,
+            string? storageRoot = null,
+            OpenCodePersistenceOptions? persistenceOptions = null)
+        {
+            var client = new HttpClient(_handler)
+            {
+                BaseAddress = new Uri("http://localhost"),
+                Timeout = Timeout.InfiniteTimeSpan,
+            };
+            var session = new OpenCodeRuntimeSession(new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = workspacePath ?? Path.GetTempPath(),
+            }, client, storageRoot, persistenceOptions);
+            await session.InitializeAsync();
+            await WaitForEventConnectionsAsync(1, TimeSpan.FromSeconds(3));
+            return session;
+        }
+
+        public object CreateAssistantMessage(string id, string text)
+        {
+            return new
+            {
+                info = new
+                {
+                    id,
+                    role = "assistant",
+                    agent = "assistant",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                    model = new
+                    {
+                        providerID = "opencode",
+                        modelID = "gpt-5-nano",
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "text",
+                        text,
+                    },
+                },
+            };
+        }
+
+        public object CreateFileMessage(string id, string target)
+        {
+            return new
+            {
+                info = new
+                {
+                    id,
+                    role = "assistant",
+                    agent = "assistant",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "file",
+                        url = target,
+                        mime = "text/plain",
+                        filename = Path.GetFileName(target),
+                    },
+                },
+            };
+        }
+
+        public object CreateApproval(string id, string permission, string? toolCallId = null, string? messageId = null)
+        {
+            return new
+            {
+                id,
+                sessionID = SessionId,
+                permission,
+                patterns = new[]
+                {
+                    "**/*",
+                },
+                tool = new
+                {
+                    callID = toolCallId,
+                    messageID = messageId,
+                },
+                metadata = new Dictionary<string, string>
+                {
+                    ["source"] = "test",
+                },
+            };
+        }
+
+        public object CreateUnsafeApproval(string id)
+        {
+            return new
+            {
+                id,
+                sessionID = SessionId,
+                permission = string.Empty,
+                patterns = new[]
+                {
+                    "**/*",
+                },
+                tool = new
+                {
+                    callID = "call-1",
+                    messageID = "msg-1",
+                },
+                metadata = new Dictionary<string, string>
+                {
+                    ["source"] = "test",
+                },
+            };
+        }
+
+        public object CreateSafeQuestion(string id)
+        {
+            return new
+            {
+                id,
+                sessionID = SessionId,
+                questions = new object[]
+                {
+                    new
+                    {
+                        header = "Continue",
+                        question = "How should I continue?",
+                        options = new[]
+                        {
+                            new
+                            {
+                                label = "continue",
+                                description = "Proceed with the task",
+                            },
+                        },
+                        multiple = false,
+                        custom = false,
+                    },
+                },
+                tool = new
+                {
+                    callID = "call-1",
+                    messageID = "msg-1",
+                },
+            };
+        }
+
+        public object CreateUnsafeQuestion(string id)
+        {
+            return new
+            {
+                id,
+                sessionID = SessionId,
+                questions = new object[]
+                {
+                    new
+                    {
+                        header = "Question",
+                        question = string.Empty,
+                        options = Array.Empty<object>(),
+                        multiple = false,
+                        custom = false,
+                    },
+                },
+                tool = new
+                {
+                    callID = "call-1",
+                    messageID = "msg-1",
+                },
+            };
+        }
+
+        public void SetMessages(string sessionId, IReadOnlyList<object> messages)
+        {
+            lock (_sync)
+            {
+                _messagesBySession[sessionId] = SerializeToElement(messages);
+            }
+        }
+
+        public void SetStatus(string sessionId, object status)
+        {
+            lock (_sync)
+            {
+                _statusBySession[sessionId] = SerializeToElement(status);
+            }
+        }
+
+        public void SetPermissions(string sessionId, IReadOnlyList<object> permissions)
+        {
+            lock (_sync)
+            {
+                _permissionsBySession[sessionId] = SerializeToElement(permissions);
+            }
+        }
+
+        public void SetQuestions(string sessionId, IReadOnlyList<object> questions)
+        {
+            lock (_sync)
+            {
+                _questionsBySession[sessionId] = SerializeToElement(questions);
+            }
+        }
+
+        public void PushEvent(string type, object properties)
+        {
+            BroadcastEvent(new
+            {
+                type,
+                properties,
+            });
+        }
+
+        public void CloseEventStreams()
+        {
+            SseStream[] streams;
+            lock (_sync)
+            {
+                streams = _eventStreams.ToArray();
+                _eventStreams.Clear();
+            }
+
+            foreach (var stream in streams)
+            {
+                stream.Complete();
+            }
+        }
+
+        public async Task WaitForEventConnectionsAsync(int expected, TimeSpan timeout)
+        {
+            await WaitUntilAsync(() => Volatile.Read(ref _eventConnectionCount) >= expected, timeout);
+        }
+
+        public void Dispose()
+        {
+            CloseEventStreams();
+        }
+
+        private void BroadcastEvent(object payload)
+        {
+            var json = JsonSerializer.Serialize(payload);
+            SseStream[] streams;
+            lock (_sync)
+            {
+                streams = _eventStreams.ToArray();
+            }
+
+            foreach (var stream in streams)
+            {
+                stream.WriteEvent(json);
+            }
+        }
+
+        private JsonElement GetMessages(string sessionId)
+        {
+            lock (_sync)
+            {
+                return _messagesBySession.TryGetValue(sessionId, out var messages)
+                    ? messages.Clone()
+                    : SerializeToElement(Array.Empty<object>());
+            }
+        }
+
+        private JsonElement GetStatusMap()
+        {
+            lock (_sync)
+            {
+                var writer = new ArrayBufferWriter<byte>();
+                using var jsonWriter = new Utf8JsonWriter(writer);
+                jsonWriter.WriteStartObject();
+                foreach (var pair in _statusBySession)
+                {
+                    jsonWriter.WritePropertyName(pair.Key);
+                    pair.Value.WriteTo(jsonWriter);
+                }
+
+                jsonWriter.WriteEndObject();
+                jsonWriter.Flush();
+                using var document = JsonDocument.Parse(writer.WrittenMemory);
+                return document.RootElement.Clone();
+            }
+        }
+
+        private JsonElement GetPermissions(string sessionId)
+        {
+            lock (_sync)
+            {
+                return _permissionsBySession.TryGetValue(sessionId, out var permissions)
+                    ? permissions.Clone()
+                    : SerializeToElement(Array.Empty<object>());
+            }
+        }
+
+        private JsonElement GetQuestions(string sessionId)
+        {
+            lock (_sync)
+            {
+                return _questionsBySession.TryGetValue(sessionId, out var questions)
+                    ? questions.Clone()
+                    : SerializeToElement(Array.Empty<object>());
+            }
+        }
+
+        private HttpResponseMessage Handle(HttpRequestMessage request)
+        {
+            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            if (request.Method == HttpMethod.Get && path == "/global/health")
+            {
+                return JsonResponse(new { ok = true });
+            }
+
+            if (request.Method == HttpMethod.Get && path == "/provider")
+            {
+                return JsonResponse(new { all = Array.Empty<object>() });
+            }
+
+            if (request.Method == HttpMethod.Post && path == "/session")
+            {
+                return JsonResponse(new { id = SessionId });
+            }
+
+            if (request.Method == HttpMethod.Get && path == "/event")
+            {
+                var stream = new SseStream();
+                lock (_sync)
+                {
+                    _eventStreams.Add(stream);
+                }
+
+                Interlocked.Increment(ref _eventConnectionCount);
+                stream.WriteEvent(JsonSerializer.Serialize(new
+                {
+                    type = "server.connected",
+                    properties = new { },
+                }));
+
+                var response = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StreamContent(stream),
+                };
+                response.Content.Headers.ContentType = MediaTypeHeaderValue.Parse("text/event-stream");
+                return response;
+            }
+
+            if (request.Method == HttpMethod.Get && path == "/session/status")
+            {
+                return JsonResponse(GetStatusMap());
+            }
+
+            if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}/message")
+            {
+                return JsonResponse(GetMessages(SessionId));
+            }
+
+            if (request.Method == HttpMethod.Get && path == "/permission")
+            {
+                return JsonResponse(GetPermissions(SessionId));
+            }
+
+            if (request.Method == HttpMethod.Get && path == "/question")
+            {
+                return JsonResponse(GetQuestions(SessionId));
+            }
+
+            if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/prompt_async")
+            {
+                if (Interlocked.Exchange(ref _failNextPrompt, 0) == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                    {
+                        Content = new StringContent("prompt failed"),
+                    };
+                }
+
+                SetStatus(SessionId, new { type = "busy" });
+                return JsonResponse(new { ok = true });
+            }
+
+            if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/abort")
+            {
+                SetStatus(SessionId, new { type = "idle" });
+                return JsonResponse(new { ok = true });
+            }
+
+            if (request.Method == HttpMethod.Post && path.StartsWith("/permission/", StringComparison.Ordinal))
+            {
+                if (Interlocked.Exchange(ref _failNextPermissionReply, 0) == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                    {
+                        Content = new StringContent("permission reply failed"),
+                    };
+                }
+
+                Interlocked.Increment(ref _permissionReplyCount);
+                SetPermissions(SessionId, []);
+                return JsonResponse(new { ok = true });
+            }
+
+            if (request.Method == HttpMethod.Post && path.StartsWith("/question/", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref _questionReplyCount);
+                SetQuestions(SessionId, []);
+                return JsonResponse(new { ok = true });
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound)
+            {
+                Content = new StringContent(path),
+            };
+        }
+
+        private static HttpResponseMessage JsonResponse(object payload)
+        {
+            var json = payload is JsonElement element
+                ? element.GetRawText()
+                : JsonSerializer.Serialize(payload);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            };
+        }
+
+        private static JsonElement SerializeToElement(object value)
+        {
+            using var document = JsonDocument.Parse(JsonSerializer.Serialize(value));
+            return document.RootElement.Clone();
+        }
+
+        private sealed class FakeOpenCodeHttpHandler(FakeOpenCodeServer server) : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                return Task.FromResult(server.Handle(request));
+            }
+        }
+    }
+
+    private sealed class SseStream : Stream
+    {
+        private readonly Channel<byte[]> _chunks = Channel.CreateUnbounded<byte[]>();
+        private byte[]? _currentChunk;
+        private int _currentOffset;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public void WriteEvent(string json)
+        {
+            _chunks.Writer.TryWrite(Encoding.UTF8.GetBytes($"data: {json}\n\n"));
+        }
+
+        public void Complete()
+        {
+            _chunks.Writer.TryComplete();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            return ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (TryCopyCurrentChunk(buffer.Span, out var copied))
+            {
+                return copied;
+            }
+
+            while (await _chunks.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (!_chunks.Reader.TryRead(out var chunk))
+                {
+                    continue;
+                }
+
+                _currentChunk = chunk;
+                _currentOffset = 0;
+                if (TryCopyCurrentChunk(buffer.Span, out copied))
+                {
+                    return copied;
+                }
+            }
+
+            return 0;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void SetLength(long value)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                Complete();
+            }
+
+            base.Dispose(disposing);
+        }
+
+        private bool TryCopyCurrentChunk(Span<byte> buffer, out int copied)
+        {
+            copied = 0;
+            if (_currentChunk is null)
+            {
+                return false;
+            }
+
+            var remaining = _currentChunk.Length - _currentOffset;
+            if (remaining <= 0)
+            {
+                _currentChunk = null;
+                _currentOffset = 0;
+                return false;
+            }
+
+            copied = Math.Min(buffer.Length, remaining);
+            _currentChunk.AsSpan(_currentOffset, copied).CopyTo(buffer);
+            _currentOffset += copied;
+            if (_currentOffset >= _currentChunk.Length)
+            {
+                _currentChunk = null;
+                _currentOffset = 0;
+            }
+
+            return true;
+        }
+    }
+}

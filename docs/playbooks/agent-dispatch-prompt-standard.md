@@ -7,6 +7,8 @@ A dispatch prompt is procedural scaffolding, not new product authority.
 
 The assignee should be told how to work, not what the product truth is. Current repo docs, plans, and code remain the authority.
 
+Dispatch prompts should point to durable files instead of copying detailed plans, findings, acceptance criteria, or product decisions into the prompt body. Duplicating repo truth in a prompt creates drift and code knots when the file authority changes or when multiple agents receive slightly different pasted context.
+
 ## What Every Dispatch Should Do
 1. tell the assignee to read `AGENTS.md` first
 2. point the assignee to the current repo authority docs for the owned area
@@ -15,8 +17,15 @@ The assignee should be told how to work, not what the product truth is. Current 
 5. require end-to-end completion inside that boundary, including docs and validation
 6. require explicit blocker notes if the unit cannot close fully
 
+## What Every Dispatch Should Avoid
+- Do not paste long implementation checklists when those checklists already exist in a plan.
+- Do not restate detailed findings or decisions from docs except as a brief pointer to the owning file.
+- Do not create a second source of truth for scope, acceptance criteria, or deferrals inside the prompt.
+- Do not make a prompt so self-contained that the assignee can skip the repo files.
+- Keep prompts short enough that file authority remains the working context.
+
 ## Model And Reasoning Defaults
-- default sub-agent model: `gpt-5.4`
+- default sub-agent model: `gpt-5.5`
 - default planning or architecture reasoning level: `xhigh`
 - default normal implementation reasoning level: `high`
 
@@ -30,12 +39,14 @@ If the tool exposes explicit model or reasoning controls, set them deliberately.
 5. validation expectation
 6. closeout expectation
 
+For complex work, the prompt should name the plan file that owns the details and instruct the assignee to execute that plan. The plan, not the prompt, should carry detailed sequencing, findings, decisions, and done-when criteria.
+
 ## Reusable Template
 
 ```text
 You own <work unit> for this pass.
 
-Before substantive work, read `AGENTS.md` in full and then read the current repo docs and code that govern this area. This prompt is procedural only; it does not replace repo authority. Derive the exact implementation, sequencing, and validation details from the current repo state.
+Before substantive work, read `AGENTS.md` in full and then read the current repo docs, plan file, and code that govern this area. This prompt is procedural only; it does not replace repo authority. Derive the exact implementation, sequencing, and validation details from the referenced files and current repo state.
 
 Work the assigned unit end to end within its owned scope. Inspect the current state, make the necessary repo-local changes, keep docs current in the same turn, and carry the unit through the strongest honest validation you can justify. Do not stop at analysis, scaffolding, TODOs, or partial progress if more real completion is possible inside the scope.
 

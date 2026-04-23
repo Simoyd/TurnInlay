@@ -1,23 +1,29 @@
 # AGENTS.md
 
 ## Mission
-This repository exists to build a custom fork of OpenCode whose primary product is an embeddable Avalonia control that exposes the core OpenCode experience as a reusable black-box component for host apps.
+This repository exists to build a custom fork of OpenCode whose supported product boundary is a control-first ADE framework foundation anchored by an embeddable Avalonia control that exposes the core OpenCode experience as a reusable black-box operator surface for host apps.
 
-The intended downstream use case is other developers building their own ADEs around that control.
+The intended downstream use case is other developers building their own ADEs around that control-first foundation.
 
-This repo is not trying to ship another supported ADE shell. OpenCode upstream is already building its own ADE, and ADE workflow shape is intentionally left to downstream hosts.
+This repo is not trying to ship one final canonical ADE product or another opinionated supported ADE shell. OpenCode upstream is already building its own ADE, and ADE workflow shape is intentionally left to downstream hosts.
 
-The secondary artifact is a lightweight sample orchestration engine that demonstrates one baseline integration pattern. It is sample code, not the main product boundary.
+The secondary artifact is a lightweight sample orchestration and sample host starter path that demonstrates one baseline integration pattern. It is part of the framework starter story, but it is not the main architecture authority.
 
 ## Current Repo Truth
 - This repo is currently bootstrapped with docs, planning, and agent setup first.
-- No solution or product implementation code is landed yet.
+- The first five implementation steps are now landed: solution and first-wave projects, minimum core contracts, a thin runtime smoke path, and the baseline `OpenCodeControl` plus thin rich surfaces.
 - A forked upstream OpenCode research repo is now attached locally under `upstream/opencode`.
 - Step 1 upstream research is complete and captured in `docs/architecture/upstream-opencode-investigation.md`.
 - DayTrading is the primary authority for repo-operating patterns and planning discipline.
 - Burn Window and PnL-Drive were used as secondary references for agent catalogs, repo wayfinding, and Avalonia-oriented doc organization.
 - The durable product boundary is captured in `docs/architecture/product-boundary.md`.
-- The current implementation starting point is `plans/2026-04-22-opencode-avalonia-control-first-plan.md`.
+- The repo is now publicly positioned as a control-first ADE framework foundation while still rejecting one final canonical ADE shell shape.
+- The repo root now includes an MIT `LICENSE`, and `README.md` is expected to stay aligned with live implementation truth.
+- The broader implementation roadmap remains `plans/2026-04-22-opencode-avalonia-control-first-plan.md`.
+- The completed execution record for the first five implementation steps lives in `plans/2026-04-22-first-five-implementation-lock-plan.md`.
+- The active remaining-work execution authority now lives in `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md`.
+- The focused pre-host hardening pass is complete and recorded in `plans/2026-04-23-pre-host-integration-hardening-plan.md`.
+- The upcoming sample/reference implementation is governed by `plans/2026-04-23-reference-integration-slice-design-plan.md`.
 
 ## Fundamental Guardrails
 1. Docs must stay current on every substantive response.
@@ -29,7 +35,7 @@ The secondary artifact is a lightweight sample orchestration engine that demonst
 3. Keep all durable writes inside this repository workspace unless the user explicitly authorizes otherwise.
 
 4. Preserve the control-first product boundary.
-   The reusable Avalonia control is the product. Sample orchestration, demo hosts, and convenience tooling must not silently become the real architecture authority.
+   The reusable Avalonia control is the anchor artifact inside a wider ADE framework foundation. Sample orchestration, demo hosts, and convenience tooling must not silently become the real architecture authority.
 
 5. Keep host-facing contracts small and stable.
    Hide raw OpenCode runtime details behind normalized control-facing and host-facing interfaces.
@@ -55,18 +61,21 @@ Read these in order when getting oriented:
 Treat these as locked until a durable decision record changes them:
 
 - Primary artifact: a reusable Avalonia control that can be embedded in another app.
-- This repo does not ship a supported ADE.
-- Secondary artifact: a sample orchestration engine that demonstrates one baseline ADE loop.
+- Supported product boundary: a control-first ADE framework foundation built around that control plus reusable runtime/contracts.
+- This repo does not ship one final canonical ADE product or one required ADE shell shape.
+- Secondary starter path: a sample orchestration engine and sample host that demonstrate one baseline ADE loop and downstream starter path.
 - Host apps own ADE composition, workspace identity, persistence policy, approvals policy, surrounding shell UI, and business-specific workflow.
 - Host apps also own integrated code editors, browsers, file viewers, and other surrounding tool surfaces.
 - The control owns presentation, interaction, transcript rendering, status, and operator affordances for one active session.
 - CLI clients, individual agents, and orchestration internals should stay behind black-box adapters whenever possible.
-- The sample orchestration engine must stay small, replaceable, and obviously non-authoritative.
+- The sample/reference starter path must stay small, replaceable, and obviously non-authoritative even though it is part of the downstream starter story.
 
 See `docs/architecture/product-boundary.md` and `docs/reference/control-contract.md`.
 
 ## Repo Philosophy
-- Treat the reusable control as the supported component boundary for downstream ADE builders.
+- Treat the control-first ADE framework foundation as the supported product boundary for downstream ADE builders.
+- Treat the reusable control as the anchor artifact inside that foundation.
+- Treat common ADE fundamentals such as runtime startup, streaming session UX, approvals/questions, persistence/resume, and host hookup seams as framework concerns, while leaving shell doctrine to hosts.
 - Treat ADE shape as subjective and business-specific rather than as a product contract this repo should freeze.
 - Treat CLI clients, individual agents, and orchestration implementations as black-box runtime concerns behind narrow session or host adapters.
 - Prefer an upstream-friendly fork strategy: keep OpenCode changes as additive and minimal so future upstream updates stay mergeable.
@@ -76,11 +85,11 @@ See `docs/architecture/product-boundary.md` and `docs/reference/control-contract
 - Prefer narrow integration APIs such as methods, callbacks, and event subscriptions over heavyweight shell abstractions.
 - Support rich control capabilities inside the component when useful, but keep them optional and host-overridable rather than mandatory shell doctrine.
 - Do not turn the supported product boundary into an embedded editor, browser, or file-viewer shell.
-- Think of the sample orchestration layer as reference glue, closer to a batch file or build script than a canonical IDE framework.
+- Treat the sample/reference starter path as downstream teaching and acceleration material that teams can evolve, including with agent-assisted customization later, without making it the canonical architecture.
 - Reject changes that turn the sample host or sample engine into the de facto product.
 
 ## Subagent Defaults
-- When the user explicitly asks for subagents in this repo, default to `gpt-5.4`.
+- When the user explicitly asks for subagents in this repo, default to `gpt-5.5`.
 - Use `xhigh` reasoning for product planning, architecture, contract design, bug diagnosis, and other work where weak planning would create false boundaries or expensive rewrites.
 - Use `high` reasoning for normal implementation work unless the task is clearly trivial.
 - If the tooling exposes explicit controls, set the model and reasoning level deliberately instead of relying on inheritance.
@@ -94,6 +103,7 @@ If starting from the current empty baseline, use this structure.
 ```text
 .
 ├─ AGENTS.md
+├─ LICENSE
 ├─ README.md
 ├─ .github/
 │  ├─ copilot-instructions.md
@@ -106,12 +116,14 @@ If starting from the current empty baseline, use this structure.
 ├─ plans/
 ├─ src/
 │  ├─ OpenCodeAvalonia.Core/
+│  ├─ OpenCodeAvalonia.Runtime/
 │  └─ OpenCodeAvalonia.Controls/
 ├─ samples/
 │  ├─ OpenCodeAvalonia.SampleOrchestration/
 │  └─ OpenCodeAvalonia.SampleHost/
 └─ tests/
    ├─ OpenCodeAvalonia.Core.Tests/
+   ├─ OpenCodeAvalonia.Runtime.Tests/
    ├─ OpenCodeAvalonia.Controls.Tests/
    └─ OpenCodeAvalonia.SampleOrchestration.Tests/
 ```
@@ -149,6 +161,8 @@ Every real dispatch should:
 5. require end-to-end completion inside that boundary, including docs and validation
 6. leave blockers and residual risk explicit if the unit cannot close fully
 
+Prompts should point to durable files rather than copying detailed plans, findings, acceptance criteria, or product decisions into the prompt body. The referenced files are the authority; the prompt is only the routing slip.
+
 See `docs/playbooks/agent-dispatch-prompt-standard.md`.
 
 ## Avalonia Implementation Rules
@@ -169,10 +183,11 @@ See `docs/playbooks/agent-dispatch-prompt-standard.md`.
 
 ## Sample Orchestration Rules
 - Keep sample orchestration under `samples/`.
-- The sample engine should teach one readable run loop, not become a framework.
-- Treat the sample engine as illustrative glue code, not as the supported downstream integration model.
+- The sample engine should teach one readable run loop and starter host path, not become the authoritative framework architecture.
+- Treat the sample engine as illustrative starter glue code, not as the supported downstream integration model by itself.
 - The sample host should open URLs, files, and editor targets through the operating system or host callbacks rather than embedding those surfaces.
-- Approvals and tool execution boundaries should be host-mediated by default.
+- Approvals and questions should be host-mediated by default.
+- In the supported v1 black-box path, built-in OpenCode tool execution remains runtime-owned; samples may show tool activity visibility and approval boundaries, but must not imply a normalized host tool override/control seam until that seam is explicitly implemented.
 - Do not let the sample force invasive upstream runtime changes if a narrower adapter or hook will do.
 - If sample convenience conflicts with the reusable control boundary, the control boundary wins.
 - Do not let sample-only types leak into product assemblies.

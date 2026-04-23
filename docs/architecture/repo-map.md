@@ -1,12 +1,15 @@
 # Repo Map
 
-This note is the short wayfinding guide for the current repository layout and planned source map.
+This note is the short wayfinding guide for the current repository layout and current source map.
 
 ## Top-Level Layout
 
 | Area | Purpose |
 | --- | --- |
+| `OpenCodeAvalonia.sln` | Root solution for the first-wave product and test projects |
 | `AGENTS.md` | Canonical repo instructions and the core starting point for agents |
+| `LICENSE` | Root MIT license for the repo |
+| `NOTICE` | Upstream OpenCode attribution and non-affiliation note |
 | `README.md` | Front-door overview |
 | `.github/copilot-instructions.md` | Thin pointer back to `AGENTS.md` |
 | `.github/agents/` | Custom planning agents for common Codex workflows in this repo |
@@ -15,38 +18,64 @@ This note is the short wayfinding guide for the current repository layout and pl
 | `docs/playbooks/` | Codex workflow, dispatch, and operating playbooks |
 | `docs/reference/` | Contract-level reference docs |
 | `plans/` | Dated execution plans for nontrivial work |
-| `src/` | Future product code |
-| `samples/` | Future sample code |
-| `tests/` | Future automated verification |
+| `src/` | Product code |
+| `samples/` | Planned reference starter code |
+| `tests/` | Automated verification |
 | `upstream/opencode/` | Forked upstream OpenCode research sub-repo used for seam inspection and merge-friendly planning |
 
-## Planned Project Map
+## Current Project Map
 
-| Path | Planned role |
+| Path | Current role |
 | --- | --- |
-| `src/OpenCodeAvalonia.Core` | Durable contracts, message models, session interfaces, status vocabulary |
-| `src/OpenCodeAvalonia.Controls` | Reusable Avalonia control and related UI models |
-| `samples/OpenCodeAvalonia.SampleOrchestration` | Baseline sample run loop and host mediation logic |
-| `samples/OpenCodeAvalonia.SampleHost` | Runnable host embedding example |
-| `tests/OpenCodeAvalonia.Core.Tests` | Contract and model tests |
-| `tests/OpenCodeAvalonia.Controls.Tests` | Control behavior and state-transition tests |
-| `tests/OpenCodeAvalonia.SampleOrchestration.Tests` | Sample orchestration smoke coverage |
+| `src/OpenCodeAvalonia.Core` | Durable contracts, message models, flags-based session change notifications, session interfaces, status vocabulary |
+| `src/OpenCodeAvalonia.Controls` | Reusable Avalonia `UserControl`, view models, UI-thread-safe control-facing events, reset/start lifecycle guards, host-bridge precedence, and black-box path surfaces |
+| `src/OpenCodeAvalonia.Runtime` | Reusable OpenCode-backed adapter, supported packaged sidecar runtime resolution for the locked RID matrix, dev-only repo-local upstream/Bun source launch, HTTP plus SSE transport, autosave restore/retention mechanics, accumulated refresh change sets, command failure recovery, and active-run polling fallback |
+| `samples/OpenCodeAvalonia.SampleOrchestration` | Reserved path for the planned baseline starter run loop; not landed yet |
+| `samples/OpenCodeAvalonia.SampleHost` | Reserved path for the planned runnable starter host; not landed yet |
+| `tests/OpenCodeAvalonia.Core.Tests` | Contract and model tests for the locked first-wave core surface |
+| `tests/OpenCodeAvalonia.Controls.Tests` | Headless control behavior tests for the baseline and thin rich surfaces |
+| `tests/OpenCodeAvalonia.Runtime.Tests` | Runtime smoke coverage for supported sidecar startup, RID-matrix asset reachability, persistence restore/retention, create, stream, and cancel |
+| `tests/OpenCodeAvalonia.SampleOrchestration.Tests` | Reserved path for future sample orchestration smoke coverage; not landed yet |
 
 ## Current Docs Map
 
 | Path | Purpose |
 | --- | --- |
 | `docs/architecture/current-state.md` | Live repo truth and immediate next steps |
+| `docs/architecture/cold-start-discovery-feature-considerations.md` | Future-looking feature considerations surfaced by cold-start market/discoverability research |
+| `docs/architecture/adapter-strategy-decision-surface.md` | Decision breakdown for the first OpenCode-backed session adapter |
+| `docs/architecture/adapter-strategy-log.md` | Running log of user answers and resulting adapter decisions |
 | `docs/architecture/product-boundary.md` | Product-vs-sample boundary |
 | `docs/architecture/upstream-opencode-investigation.md` | Concrete upstream seam, branch, and UI-surface findings from step 1 research |
 | `docs/architecture/repo-map.md` | This file |
 | `docs/reference/control-contract.md` | Planned control inputs, outputs, lifecycle, and ownership split |
+| `docs/reference/website-content-and-seo-handoff.md` | Durable website content, SEO, and AI-readable knowledge-transfer brief for a future frontend implementation |
 | `docs/playbooks/agent-dispatch-prompt-standard.md` | Standard for Codex and sub-agent prompts |
 | `docs/playbooks/codex-workflow.md` | Repo workflow guidance for Codex in the current bootstrap stage |
 | `docs/decisions/2026-04-22-repo-bootstrap-and-control-first-boundary.md` | Decision record for the current repo baseline |
+| `docs/decisions/2026-04-22-control-first-ade-framework-foundation-positioning.md` | Decision record for the control-first ADE framework foundation positioning update |
+| `docs/decisions/2026-04-22-black-box-control-modes-runtime-packaging-and-stable-resume.md` | Decision record for integration modes, runtime packaging boundary, and restore posture |
 | `docs/decisions/2026-04-22-rich-control-capabilities-and-host-overrides.md` | Decision record for rich built-ins, optional toggles, and host overrides |
 | `docs/decisions/2026-04-22-upstream-minimal-refactor-fork-strategy.md` | Decision record for merge-friendly upstream integration strategy |
-| `plans/2026-04-22-opencode-avalonia-control-first-plan.md` | First structured product plan |
+| `docs/decisions/2026-04-23-sample-host-zellij-swap-layout-subset.md` | Decision record for the sample host's tolerant, tabless Zellij `swap_tiled_layout` subset over existing panels |
+| `plans/2026-04-22-public-positioning-readme-and-license-plan.md` | Focused execution plan for public positioning, README alignment, and MIT licensing |
+| `plans/2026-04-23-cold-start-market-discovery-and-readme-optimization-plan.md` | Focused execution plan for cold-start search/discoverability research and README optimization |
+| `plans/2026-04-23-website-content-and-seo-knowledge-transfer-plan.md` | Focused execution plan for website content/SEO strategy and frontend knowledge transfer |
+| `plans/2026-04-22-first-five-implementation-lock-plan.md` | Separate execution-lock plan for the first five implementation steps |
+| `plans/2026-04-22-contract-and-lifecycle-hardening-lock-plan.md` | Focused execution-lock plan for remaining-work piece 1 |
+| `plans/2026-04-22-runtime-streaming-correctness-lock-plan.md` | Focused execution-lock plan for remaining-work piece 2 |
+| `plans/2026-04-22-stable-resume-snapshot-and-persistence-lock-plan.md` | Focused execution-lock plan for remaining-work piece 3 |
+| `plans/2026-04-22-runtime-product-closure-lock-plan.md` | Completed execution-lock plan for Runtime Product Closure |
+| `plans/2026-04-22-control-transcript-performance-baseline-lock-plan.md` | Focused execution-lock plan for the current forward control performance work piece |
+| `plans/2026-04-23-explicit-markdown-and-rendering-polish-lock-plan.md` | Focused execution-lock plan for the current forward markdown/rendering work piece |
+| `plans/2026-04-23-pre-reference-integration-closure-plan.md` | Completed focused execution plan for the documented product-side closure work before reference integration starts |
+| `plans/2026-04-23-pre-reference-integration-full-review.md` | Completed six-lane readiness review before reference integration |
+| `plans/2026-04-23-host-integration-readiness-review.md` | Completed six-lane host-integration readiness review before sample/reference implementation |
+| `plans/2026-04-23-pre-host-integration-hardening-plan.md` | Completed focused hardening plan closed before sample/reference host work starts |
+| `plans/2026-04-23-reference-integration-slice-design-plan.md` | Ready-for-implementation sample/reference host design plan |
+| `plans/2026-04-22-remaining-work-replan.md` | Superseded checkpoint plan that carried the repo through work pieces 1-3 |
+| `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md` | Active structured forward plan after work pieces 1-3 |
+| `plans/2026-04-22-opencode-avalonia-control-first-plan.md` | Broader structured product roadmap |
 
 ## Custom Agent Catalog
 

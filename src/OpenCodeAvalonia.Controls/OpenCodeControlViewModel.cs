@@ -1,0 +1,1637 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+using OpenCodeAvalonia.Core;
+
+namespace OpenCodeAvalonia.Controls;
+
+[Flags]
+internal enum OpenCodeControlSyncScope
+{
+    None = 0,
+    State = 1,
+    Error = 2,
+    Transcript = 4,
+    ToolActivity = 8,
+    Approval = 16,
+    Question = 32,
+    Capabilities = 64,
+    All = State | Error | Transcript | ToolActivity | Approval | Question | Capabilities,
+}
+
+internal static class OpenCodeControlSubmissionRules
+{
+    public static bool CanSubmitPrompt(OpenCodeSessionState state)
+    {
+        return state == OpenCodeSessionState.Ready;
+    }
+}
+
+internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
+{
+    private const int MaxMessageRenderCacheEntries = 256;
+    private const int MaxMarkdownRenderCacheEntries = 128;
+    private readonly Dictionary<string, OpenCodeMessageViewItem> _messagesById = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, OpenCodeMessageRenderCacheEntry> _messageRenderCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, LinkedListNode<string>> _messageRenderCacheNodes = new(StringComparer.Ordinal);
+    private readonly LinkedList<string> _messageRenderCacheLru = new();
+    private readonly Dictionary<string, OpenCodeMarkdownParseResult> _markdownRenderCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, LinkedListNode<string>> _markdownRenderCacheNodes = new(StringComparer.Ordinal);
+    private readonly LinkedList<string> _markdownRenderCacheLru = new();
+    private string _statusText = "Not started";
+    private string? _errorText;
+    private bool _canCancel;
+    private bool _canSubmit;
+    private OpenCodeSessionState _state;
+    private OpenCodeApprovalRequest? _pendingApproval;
+    private OpenCodeQuestionRequestViewItem? _pendingQuestion;
+    private OpenCodeModelOption? _selectedModel;
+    private string? _selectedVariant;
+    private bool _showModelPicker;
+    private bool _showVariantPicker;
+    private bool _showDiagnostics;
+    private bool _showReasoning;
+    private bool _showCompactionMarkers;
+    private bool _showMessageActions;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public ObservableCollection<OpenCodeMessageViewItem> Messages { get; } = new();
+
+    public ObservableCollection<OpenCodeToolActivity> ToolActivities { get; } = new();
+
+    public ObservableCollection<OpenCodeModelOption> AvailableModels { get; } = new();
+
+    public ObservableCollection<string> AvailableVariants { get; } = new();
+
+    public string StatusText
+    {
+        get => _statusText;
+        private set => SetField(ref _statusText, value);
+    }
+
+    public string? ErrorText
+    {
+        get => _errorText;
+        private set
+        {
+            if (SetField(ref _errorText, value))
+            {
+                OnPropertyChanged(nameof(HasError));
+            }
+        }
+    }
+
+    public bool HasError => !string.IsNullOrWhiteSpace(ErrorText);
+
+    public bool CanCancel
+    {
+        get => _canCancel;
+        private set => SetField(ref _canCancel, value);
+    }
+
+    public bool CanSubmit
+    {
+        get => _canSubmit;
+        private set => SetField(ref _canSubmit, value);
+    }
+
+    public OpenCodeSessionState State
+    {
+        get => _state;
+        private set => SetField(ref _state, value);
+    }
+
+    public OpenCodeApprovalRequest? PendingApproval
+    {
+        get => _pendingApproval;
+        private set
+        {
+            if (SetField(ref _pendingApproval, value))
+            {
+                OnPropertyChanged(nameof(HasPendingApproval));
+                OnPropertyChanged(nameof(ApprovalPatternsText));
+            }
+        }
+    }
+
+    public bool HasPendingApproval => PendingApproval is not null;
+
+    public string ApprovalPatternsText => PendingApproval is null
+        ? string.Empty
+        : string.Join(", ", PendingApproval.Patterns);
+
+    public OpenCodeQuestionRequestViewItem? PendingQuestion
+    {
+        get => _pendingQuestion;
+        private set
+        {
+            if (SetField(ref _pendingQuestion, value))
+            {
+                OnPropertyChanged(nameof(HasPendingQuestion));
+            }
+        }
+    }
+
+    public bool HasPendingQuestion => PendingQuestion is not null;
+
+    public OpenCodeModelOption? SelectedModel
+    {
+        get => _selectedModel;
+        set => SetField(ref _selectedModel, value);
+    }
+
+    public string? SelectedVariant
+    {
+        get => _selectedVariant;
+        set => SetField(ref _selectedVariant, value);
+    }
+
+    public bool ShowModelPicker
+    {
+        get => _showModelPicker;
+        private set => SetField(ref _showModelPicker, value);
+    }
+
+    public bool ShowVariantPicker
+    {
+        get => _showVariantPicker;
+        private set => SetField(ref _showVariantPicker, value);
+    }
+
+    public bool ShowDiagnostics
+    {
+        get => _showDiagnostics;
+        private set => SetField(ref _showDiagnostics, value);
+    }
+
+    public bool ShowReasoning
+    {
+        get => _showReasoning;
+        private set => SetField(ref _showReasoning, value);
+    }
+
+    public bool ShowCompactionMarkers
+    {
+        get => _showCompactionMarkers;
+        private set => SetField(ref _showCompactionMarkers, value);
+    }
+
+    public bool ShowMessageActions
+    {
+        get => _showMessageActions;
+        private set => SetField(ref _showMessageActions, value);
+    }
+
+    public void SyncFromSession(
+        IOpenCodeSession session,
+        OpenCodeControlSyncScope scope,
+        OpenCodeFeatureToggles toggles,
+        bool diagnosticsEnabled,
+        bool allowUserInput)
+    {
+        if (scope == OpenCodeControlSyncScope.None)
+        {
+            return;
+        }
+
+        if (scope.HasFlag(OpenCodeControlSyncScope.State))
+        {
+            StatusText = session.StatusText;
+            CanCancel = session.CanCancel;
+            CanSubmit = allowUserInput && OpenCodeControlSubmissionRules.CanSubmitPrompt(session.State);
+            State = session.State;
+        }
+
+        if (scope.HasFlag(OpenCodeControlSyncScope.Error))
+        {
+            ErrorText = session.LastError;
+        }
+
+        if (scope.HasFlag(OpenCodeControlSyncScope.Approval))
+        {
+            PendingApproval = session.PendingApproval;
+        }
+
+        if (scope.HasFlag(OpenCodeControlSyncScope.Question))
+        {
+            PendingQuestion = BuildQuestionViewItem(session.PendingQuestion, PendingQuestion);
+        }
+
+        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript))
+        {
+            SyncMessages(session.Messages, session.Capabilities, toggles, diagnosticsEnabled);
+        }
+
+        if (scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
+        {
+            SyncCollection(ToolActivities, session.ToolActivities);
+        }
+
+        if (scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
+        {
+            SyncCapabilities(session, toggles, diagnosticsEnabled);
+        }
+    }
+
+    public OpenCodeMessageViewItem? GetMessage(string? messageId)
+    {
+        return messageId is not null && _messagesById.TryGetValue(messageId, out var message)
+            ? message
+            : null;
+    }
+
+    public OpenCodeQuestionResponse? BuildQuestionResponse()
+    {
+        return PendingQuestion?.BuildResponse();
+    }
+
+    private static OpenCodeQuestionRequestViewItem? BuildQuestionViewItem(
+        OpenCodeQuestionRequest? request,
+        OpenCodeQuestionRequestViewItem? current)
+    {
+        if (request is null)
+        {
+            return null;
+        }
+
+        if (current is not null && string.Equals(current.RequestId, request.RequestId, StringComparison.Ordinal))
+        {
+            return current;
+        }
+
+        return OpenCodeQuestionRequestViewItem.Create(request);
+    }
+
+    private void SyncMessages(
+        IReadOnlyList<OpenCodeMessage> source,
+        OpenCodeSessionCapabilities capabilities,
+        OpenCodeFeatureToggles toggles,
+        bool diagnosticsEnabled)
+    {
+        var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled);
+
+        for (var index = 0; index < source.Count; index++)
+        {
+            var message = source[index];
+            var renderState = GetOrCreateRenderState(message, renderOptions);
+
+            if (index < Messages.Count && string.Equals(Messages[index].Id, message.Id, StringComparison.Ordinal))
+            {
+                Messages[index].Apply(renderState);
+                continue;
+            }
+
+            if (_messagesById.TryGetValue(message.Id, out var existing))
+            {
+                existing.Apply(renderState);
+                var currentIndex = Messages.IndexOf(existing);
+                if (currentIndex >= 0)
+                {
+                    Messages.Move(currentIndex, index);
+                }
+
+                continue;
+            }
+
+            var created = new OpenCodeMessageViewItem(message.Id);
+            created.Apply(renderState);
+            _messagesById[message.Id] = created;
+            Messages.Insert(index, created);
+        }
+
+        while (Messages.Count > source.Count)
+        {
+            var removed = Messages[^1];
+            _messagesById.Remove(removed.Id);
+            Messages.RemoveAt(Messages.Count - 1);
+        }
+    }
+
+    private void SyncCapabilities(IOpenCodeSession session, OpenCodeFeatureToggles toggles, bool diagnosticsEnabled)
+    {
+        var orderedModels = session.Capabilities.AvailableModels
+            .OrderBy(model => model.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        SyncCollection(AvailableModels, orderedModels);
+
+        SelectedModel = session.Capabilities.CurrentModel is null
+            ? null
+            : AvailableModels.FirstOrDefault(model =>
+                string.Equals(model.ProviderId, session.Capabilities.CurrentModel.ProviderId, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(model.ModelId, session.Capabilities.CurrentModel.ModelId, StringComparison.OrdinalIgnoreCase));
+
+        SyncCollection(AvailableVariants, session.Capabilities.AvailableVariants);
+        SelectedVariant = session.Capabilities.CurrentVariant;
+        ShowModelPicker = toggles.ShowModelPicker && session.Capabilities.SupportsModelSelection;
+        ShowVariantPicker = toggles.ShowVariantPicker && session.Capabilities.SupportsVariantSelection;
+        ShowDiagnostics = toggles.ShowDiagnostics && diagnosticsEnabled && session.Capabilities.SupportsDiagnostics;
+        ShowReasoning = toggles.ShowReasoning && session.Capabilities.SupportsReasoning;
+        ShowCompactionMarkers = toggles.ShowCompactionMarkers && session.Capabilities.SupportsCompactionMarkers;
+        ShowMessageActions = toggles.ShowMessageActions && session.Capabilities.SupportsMessageActions;
+    }
+
+    private OpenCodeMessageRenderState GetOrCreateRenderState(OpenCodeMessage message, OpenCodeMessageRenderOptions options)
+    {
+        var fingerprint = OpenCodeMessageRenderState.ComputeFingerprint(message, options);
+        if (_messageRenderCache.TryGetValue(message.Id, out var cached) && cached.Fingerprint == fingerprint)
+        {
+            TouchRenderCache(message.Id);
+            return cached.RenderState;
+        }
+
+        var renderState = OpenCodeMessageRenderState.Create(message, options, fingerprint, GetOrCreateMarkdownParseResult);
+        _messageRenderCache[message.Id] = new OpenCodeMessageRenderCacheEntry(fingerprint, renderState);
+        TouchRenderCache(message.Id);
+        TrimRenderCache();
+        return renderState;
+    }
+
+    private OpenCodeMarkdownParseResult GetOrCreateMarkdownParseResult(string markdown)
+    {
+        if (_markdownRenderCache.TryGetValue(markdown, out var cached))
+        {
+            TouchMarkdownRenderCache(markdown);
+            return cached;
+        }
+
+        var rendered = OpenCodeMarkdownRenderer.Render(markdown);
+        _markdownRenderCache[markdown] = rendered;
+        TouchMarkdownRenderCache(markdown);
+        TrimMarkdownRenderCache();
+        return rendered;
+    }
+
+    private void TouchRenderCache(string messageId)
+    {
+        if (_messageRenderCacheNodes.TryGetValue(messageId, out var existingNode))
+        {
+            _messageRenderCacheLru.Remove(existingNode);
+            _messageRenderCacheLru.AddLast(existingNode);
+            return;
+        }
+
+        _messageRenderCacheNodes[messageId] = _messageRenderCacheLru.AddLast(messageId);
+    }
+
+    private void TrimRenderCache()
+    {
+        while (_messageRenderCache.Count > MaxMessageRenderCacheEntries && _messageRenderCacheLru.First is not null)
+        {
+            var evictedId = _messageRenderCacheLru.First.Value;
+            _messageRenderCacheLru.RemoveFirst();
+            _messageRenderCacheNodes.Remove(evictedId);
+            _messageRenderCache.Remove(evictedId);
+        }
+    }
+
+    private void TouchMarkdownRenderCache(string markdown)
+    {
+        if (_markdownRenderCacheNodes.TryGetValue(markdown, out var existingNode))
+        {
+            _markdownRenderCacheLru.Remove(existingNode);
+            _markdownRenderCacheLru.AddLast(existingNode);
+            return;
+        }
+
+        _markdownRenderCacheNodes[markdown] = _markdownRenderCacheLru.AddLast(markdown);
+    }
+
+    private void TrimMarkdownRenderCache()
+    {
+        while (_markdownRenderCache.Count > MaxMarkdownRenderCacheEntries && _markdownRenderCacheLru.First is not null)
+        {
+            var evicted = _markdownRenderCacheLru.First.Value;
+            _markdownRenderCacheLru.RemoveFirst();
+            _markdownRenderCacheNodes.Remove(evicted);
+            _markdownRenderCache.Remove(evicted);
+        }
+    }
+
+    private static void SyncCollection<T>(ObservableCollection<T> target, IReadOnlyList<T> source)
+    {
+        var sharedCount = Math.Min(target.Count, source.Count);
+        for (var index = 0; index < sharedCount; index++)
+        {
+            if (!EqualityComparer<T>.Default.Equals(target[index], source[index]))
+            {
+                target[index] = source[index];
+            }
+        }
+
+        while (target.Count > source.Count)
+        {
+            target.RemoveAt(target.Count - 1);
+        }
+
+        for (var index = target.Count; index < source.Count; index++)
+        {
+            target.Add(source[index]);
+        }
+    }
+
+    private bool SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value))
+        {
+            return false;
+        }
+
+        field = value;
+        OnPropertyChanged(propertyName);
+        return true;
+    }
+
+    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
+}
+
+internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
+{
+    private int _renderFingerprint;
+    private string _role = string.Empty;
+    private string _timestamp = string.Empty;
+    private IReadOnlyList<string> _textSegments = Array.Empty<string>();
+    private IReadOnlyList<OpenCodeTextBlockViewItem> _textBlocks = Array.Empty<OpenCodeTextBlockViewItem>();
+    private IReadOnlyList<string> _reasoningSegments = Array.Empty<string>();
+    private IReadOnlyList<string> _toolSegments = Array.Empty<string>();
+    private IReadOnlyList<string> _compactionSegments = Array.Empty<string>();
+    private IReadOnlyList<OpenCodeExternalTargetViewItem> _files = Array.Empty<OpenCodeExternalTargetViewItem>();
+    private IReadOnlyList<OpenCodeDiagnosticViewItem> _diagnosticItems = Array.Empty<OpenCodeDiagnosticViewItem>();
+    private OpenCodeMessageActionAvailability _actions;
+    private string _plainText = string.Empty;
+    private OpenCodeExternalTargetViewItem? _primaryExternalTarget;
+
+    public OpenCodeMessageViewItem(string id)
+    {
+        Id = id;
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public string Id { get; }
+
+    public string Role => _role;
+
+    public string Timestamp => _timestamp;
+
+    public IReadOnlyList<string> TextSegments => _textSegments;
+
+    public IReadOnlyList<OpenCodeTextBlockViewItem> TextBlocks => _textBlocks;
+
+    public IReadOnlyList<string> ReasoningSegments => _reasoningSegments;
+
+    public IReadOnlyList<string> ToolSegments => _toolSegments;
+
+    public IReadOnlyList<string> CompactionSegments => _compactionSegments;
+
+    public IReadOnlyList<OpenCodeExternalTargetViewItem> Files => _files;
+
+    public IReadOnlyList<OpenCodeDiagnosticViewItem> DiagnosticItems => _diagnosticItems;
+
+    public OpenCodeMessageActionAvailability Actions => _actions;
+
+    public string PlainText => _plainText;
+
+    public OpenCodeExternalTargetViewItem? PrimaryExternalTarget => _primaryExternalTarget;
+
+    public bool HasText => TextBlocks.Count > 0;
+
+    public bool HasReasoning => ReasoningSegments.Count > 0;
+
+    public bool HasToolSegments => ToolSegments.Count > 0;
+
+    public bool HasCompactionMarkers => CompactionSegments.Count > 0;
+
+    public bool HasFiles => Files.Count > 0;
+
+    public bool HasDiagnostics => DiagnosticItems.Count > 0;
+
+    public bool CanCopy => Actions.HasFlag(OpenCodeMessageActionAvailability.Copy);
+
+    public bool CanRetry => Actions.HasFlag(OpenCodeMessageActionAvailability.Retry);
+
+    public bool CanOpenExternal => PrimaryExternalTarget is not null;
+
+    public void Apply(OpenCodeMessageRenderState renderState)
+    {
+        if (_renderFingerprint == renderState.Fingerprint)
+        {
+            return;
+        }
+
+        _renderFingerprint = renderState.Fingerprint;
+        _role = renderState.Role;
+        _timestamp = renderState.Timestamp;
+        _textSegments = renderState.TextSegments;
+        _textBlocks = renderState.TextBlocks;
+        _reasoningSegments = renderState.ReasoningSegments;
+        _toolSegments = renderState.ToolSegments;
+        _compactionSegments = renderState.CompactionSegments;
+        _files = renderState.Files;
+        _diagnosticItems = renderState.DiagnosticItems;
+        _actions = renderState.Actions;
+        _plainText = renderState.PlainText;
+        _primaryExternalTarget = renderState.PrimaryExternalTarget;
+
+        OnPropertyChanged(nameof(Role));
+        OnPropertyChanged(nameof(Timestamp));
+        OnPropertyChanged(nameof(TextSegments));
+        OnPropertyChanged(nameof(TextBlocks));
+        OnPropertyChanged(nameof(ReasoningSegments));
+        OnPropertyChanged(nameof(ToolSegments));
+        OnPropertyChanged(nameof(CompactionSegments));
+        OnPropertyChanged(nameof(Files));
+        OnPropertyChanged(nameof(DiagnosticItems));
+        OnPropertyChanged(nameof(Actions));
+        OnPropertyChanged(nameof(PlainText));
+        OnPropertyChanged(nameof(PrimaryExternalTarget));
+        OnPropertyChanged(nameof(HasText));
+        OnPropertyChanged(nameof(HasReasoning));
+        OnPropertyChanged(nameof(HasToolSegments));
+        OnPropertyChanged(nameof(HasCompactionMarkers));
+        OnPropertyChanged(nameof(HasFiles));
+        OnPropertyChanged(nameof(HasDiagnostics));
+        OnPropertyChanged(nameof(CanCopy));
+        OnPropertyChanged(nameof(CanRetry));
+        OnPropertyChanged(nameof(CanOpenExternal));
+    }
+
+    private void OnPropertyChanged(string propertyName)
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
+}
+
+internal sealed record OpenCodeExternalTargetViewItem(string MessageId, string Target, string DisplayName, OpenCodeExternalOpenKind Kind);
+
+internal sealed record OpenCodeDiagnosticViewItem(string Label, string Value)
+{
+    public static OpenCodeDiagnosticViewItem Create(OpenCodeDiagnosticItem item)
+    {
+        return new OpenCodeDiagnosticViewItem(FormatLabel(item.Key), item.Value);
+    }
+
+    private static string FormatLabel(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return "Detail";
+        }
+
+        var words = key
+            .Split(new[] { '.', '_' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(part));
+        return string.Join(" ", words);
+    }
+}
+
+internal enum OpenCodeTextBlockKind
+{
+    Paragraph,
+    Heading,
+    Quote,
+    ListItem,
+    CodeBlock,
+    HorizontalRule,
+}
+
+internal enum OpenCodeSyntaxTokenKind
+{
+    Plain,
+    Keyword,
+    String,
+    Comment,
+    Number,
+    Type,
+    Punctuation,
+    Tag,
+    Attribute,
+    Operator,
+}
+
+internal sealed class OpenCodeTextBlockViewItem
+{
+    public OpenCodeTextBlockViewItem(
+        string messageId,
+        OpenCodeTextBlockKind kind,
+        string text,
+        int headingLevel,
+        string? prefix,
+        string code,
+        string? language,
+        IReadOnlyList<OpenCodeCodeLineViewItem> codeLines,
+        IReadOnlyList<OpenCodeExternalTargetViewItem> links)
+    {
+        MessageId = messageId;
+        Kind = kind;
+        Text = text;
+        HeadingLevel = headingLevel;
+        Prefix = prefix;
+        Code = code;
+        Language = language;
+        CodeLines = codeLines;
+        Links = links;
+    }
+
+    public string MessageId { get; }
+
+    public OpenCodeTextBlockKind Kind { get; }
+
+    public string Text { get; }
+
+    public int HeadingLevel { get; }
+
+    public string? Prefix { get; }
+
+    public string Code { get; }
+
+    public string? Language { get; }
+
+    public IReadOnlyList<OpenCodeCodeLineViewItem> CodeLines { get; }
+
+    public IReadOnlyList<OpenCodeExternalTargetViewItem> Links { get; }
+
+    public string DisplayText => string.IsNullOrWhiteSpace(Prefix)
+        ? Text
+        : $"{Prefix} {Text}";
+
+    public string LanguageLabel => string.IsNullOrWhiteSpace(Language)
+        ? "code"
+        : Language!;
+
+    public bool IsParagraph => Kind == OpenCodeTextBlockKind.Paragraph;
+
+    public bool IsHeading => Kind == OpenCodeTextBlockKind.Heading;
+
+    public bool IsQuote => Kind == OpenCodeTextBlockKind.Quote;
+
+    public bool IsListItem => Kind == OpenCodeTextBlockKind.ListItem;
+
+    public bool IsCodeBlock => Kind == OpenCodeTextBlockKind.CodeBlock;
+
+    public bool IsHorizontalRule => Kind == OpenCodeTextBlockKind.HorizontalRule;
+
+    public bool HasLinks => Links.Count > 0;
+
+    public bool CanCopyCode => IsCodeBlock && !string.IsNullOrWhiteSpace(Code);
+
+    public double HeadingFontSize => HeadingLevel switch
+    {
+        1 => 20,
+        2 => 18,
+        3 => 16,
+        _ => 14,
+    };
+
+    public static OpenCodeTextBlockViewItem CreateParagraph(string messageId, string text)
+    {
+        return new OpenCodeTextBlockViewItem(
+            messageId,
+            OpenCodeTextBlockKind.Paragraph,
+            text,
+            0,
+            null,
+            string.Empty,
+            null,
+            Array.Empty<OpenCodeCodeLineViewItem>(),
+            Array.Empty<OpenCodeExternalTargetViewItem>());
+    }
+}
+
+internal sealed record OpenCodeCodeLineViewItem(IReadOnlyList<OpenCodeCodeTokenViewItem> Tokens);
+
+internal sealed record OpenCodeCodeTokenViewItem(string Text, OpenCodeSyntaxTokenKind Kind);
+
+internal readonly record struct OpenCodeMessageRenderOptions(
+    bool ShowMarkdown,
+    bool ShowReasoning,
+    bool ShowCompactionMarkers,
+    bool ShowDiagnostics,
+    bool ShowMessageActions)
+{
+    public static OpenCodeMessageRenderOptions Create(
+        OpenCodeSessionCapabilities capabilities,
+        OpenCodeFeatureToggles toggles,
+        bool diagnosticsEnabled)
+    {
+        return new OpenCodeMessageRenderOptions(
+            toggles.ShowMarkdown && capabilities.SupportsMarkdown,
+            toggles.ShowReasoning && capabilities.SupportsReasoning,
+            toggles.ShowCompactionMarkers && capabilities.SupportsCompactionMarkers,
+            toggles.ShowDiagnostics && diagnosticsEnabled && capabilities.SupportsDiagnostics,
+            toggles.ShowMessageActions && capabilities.SupportsMessageActions);
+    }
+}
+
+internal sealed record OpenCodeMessageRenderCacheEntry(int Fingerprint, OpenCodeMessageRenderState RenderState);
+
+internal sealed class OpenCodeMarkdownParseResult
+{
+    public OpenCodeMarkdownParseResult(IReadOnlyList<OpenCodeMarkdownBlockSpec> blocks)
+    {
+        Blocks = blocks;
+    }
+
+    public IReadOnlyList<OpenCodeMarkdownBlockSpec> Blocks { get; }
+
+    public IReadOnlyList<OpenCodeTextBlockViewItem> Bind(string messageId)
+    {
+        return Blocks.Select(block => block.Bind(messageId)).ToArray();
+    }
+}
+
+internal sealed record OpenCodeMarkdownBlockSpec(
+    OpenCodeTextBlockKind Kind,
+    string Text,
+    int HeadingLevel,
+    string? Prefix,
+    string Code,
+    string? Language,
+    IReadOnlyList<OpenCodeCodeLineSpec> CodeLines,
+    IReadOnlyList<OpenCodeExternalTargetSpec> Links)
+{
+    public OpenCodeTextBlockViewItem Bind(string messageId)
+    {
+        return new OpenCodeTextBlockViewItem(
+            messageId,
+            Kind,
+            Text,
+            HeadingLevel,
+            Prefix,
+            Code,
+            Language,
+            CodeLines.Select(line => line.Bind()).ToArray(),
+            Links.Select(link => link.Bind(messageId)).ToArray());
+    }
+
+    public static OpenCodeMarkdownBlockSpec CreateParagraph(string text, IReadOnlyList<OpenCodeExternalTargetSpec> links)
+    {
+        return new OpenCodeMarkdownBlockSpec(
+            OpenCodeTextBlockKind.Paragraph,
+            text,
+            0,
+            null,
+            string.Empty,
+            null,
+            Array.Empty<OpenCodeCodeLineSpec>(),
+            links);
+    }
+
+    public static OpenCodeMarkdownBlockSpec CreateHeading(string text, int headingLevel, IReadOnlyList<OpenCodeExternalTargetSpec> links)
+    {
+        return new OpenCodeMarkdownBlockSpec(
+            OpenCodeTextBlockKind.Heading,
+            text,
+            headingLevel,
+            null,
+            string.Empty,
+            null,
+            Array.Empty<OpenCodeCodeLineSpec>(),
+            links);
+    }
+
+    public static OpenCodeMarkdownBlockSpec CreateQuote(string text, IReadOnlyList<OpenCodeExternalTargetSpec> links)
+    {
+        return new OpenCodeMarkdownBlockSpec(
+            OpenCodeTextBlockKind.Quote,
+            text,
+            0,
+            null,
+            string.Empty,
+            null,
+            Array.Empty<OpenCodeCodeLineSpec>(),
+            links);
+    }
+
+    public static OpenCodeMarkdownBlockSpec CreateListItem(string prefix, string text, IReadOnlyList<OpenCodeExternalTargetSpec> links)
+    {
+        return new OpenCodeMarkdownBlockSpec(
+            OpenCodeTextBlockKind.ListItem,
+            text,
+            0,
+            prefix,
+            string.Empty,
+            null,
+            Array.Empty<OpenCodeCodeLineSpec>(),
+            links);
+    }
+
+    public static OpenCodeMarkdownBlockSpec CreateCodeBlock(string code, string? language, IReadOnlyList<OpenCodeCodeLineSpec> codeLines)
+    {
+        return new OpenCodeMarkdownBlockSpec(
+            OpenCodeTextBlockKind.CodeBlock,
+            string.Empty,
+            0,
+            null,
+            code,
+            language,
+            codeLines,
+            Array.Empty<OpenCodeExternalTargetSpec>());
+    }
+
+    public static OpenCodeMarkdownBlockSpec CreateHorizontalRule()
+    {
+        return new OpenCodeMarkdownBlockSpec(
+            OpenCodeTextBlockKind.HorizontalRule,
+            string.Empty,
+            0,
+            null,
+            string.Empty,
+            null,
+            Array.Empty<OpenCodeCodeLineSpec>(),
+            Array.Empty<OpenCodeExternalTargetSpec>());
+    }
+}
+
+internal sealed record OpenCodeCodeLineSpec(IReadOnlyList<OpenCodeCodeTokenSpec> Tokens)
+{
+    public OpenCodeCodeLineViewItem Bind()
+    {
+        return new OpenCodeCodeLineViewItem(Tokens.Select(token => token.Bind()).ToArray());
+    }
+}
+
+internal sealed record OpenCodeCodeTokenSpec(string Text, OpenCodeSyntaxTokenKind Kind)
+{
+    public OpenCodeCodeTokenViewItem Bind()
+    {
+        return new OpenCodeCodeTokenViewItem(Text, Kind);
+    }
+}
+
+internal sealed record OpenCodeExternalTargetSpec(string DisplayName, string Target, OpenCodeExternalOpenKind Kind)
+{
+    public OpenCodeExternalTargetViewItem Bind(string messageId)
+    {
+        return new OpenCodeExternalTargetViewItem(messageId, Target, DisplayName, Kind);
+    }
+}
+
+internal sealed class OpenCodeMessageRenderState
+{
+    private OpenCodeMessageRenderState(
+        int fingerprint,
+        string role,
+        string timestamp,
+        IReadOnlyList<string> textSegments,
+        IReadOnlyList<OpenCodeTextBlockViewItem> textBlocks,
+        IReadOnlyList<string> reasoningSegments,
+        IReadOnlyList<string> toolSegments,
+        IReadOnlyList<string> compactionSegments,
+        IReadOnlyList<OpenCodeExternalTargetViewItem> files,
+        IReadOnlyList<OpenCodeDiagnosticViewItem> diagnosticItems,
+        OpenCodeMessageActionAvailability actions,
+        string plainText,
+        OpenCodeExternalTargetViewItem? primaryExternalTarget)
+    {
+        Fingerprint = fingerprint;
+        Role = role;
+        Timestamp = timestamp;
+        TextSegments = textSegments;
+        TextBlocks = textBlocks;
+        ReasoningSegments = reasoningSegments;
+        ToolSegments = toolSegments;
+        CompactionSegments = compactionSegments;
+        Files = files;
+        DiagnosticItems = diagnosticItems;
+        Actions = actions;
+        PlainText = plainText;
+        PrimaryExternalTarget = primaryExternalTarget;
+    }
+
+    public int Fingerprint { get; }
+
+    public string Role { get; }
+
+    public string Timestamp { get; }
+
+    public IReadOnlyList<string> TextSegments { get; }
+
+    public IReadOnlyList<OpenCodeTextBlockViewItem> TextBlocks { get; }
+
+    public IReadOnlyList<string> ReasoningSegments { get; }
+
+    public IReadOnlyList<string> ToolSegments { get; }
+
+    public IReadOnlyList<string> CompactionSegments { get; }
+
+    public IReadOnlyList<OpenCodeExternalTargetViewItem> Files { get; }
+
+    public IReadOnlyList<OpenCodeDiagnosticViewItem> DiagnosticItems { get; }
+
+    public OpenCodeMessageActionAvailability Actions { get; }
+
+    public string PlainText { get; }
+
+    public OpenCodeExternalTargetViewItem? PrimaryExternalTarget { get; }
+
+    public static OpenCodeMessageRenderState Create(
+        OpenCodeMessage message,
+        OpenCodeMessageRenderOptions options,
+        int fingerprint,
+        Func<string, OpenCodeMarkdownParseResult> getMarkdownParseResult)
+    {
+        var textParts = message.Parts
+            .OfType<OpenCodeTextMessagePart>()
+            .Where(static part => !string.IsNullOrWhiteSpace(part.Text))
+            .ToArray();
+
+        var textSegments = textParts
+            .Select(part => part.Text)
+            .ToArray();
+
+        var textBlocks = new List<OpenCodeTextBlockViewItem>();
+        foreach (var textPart in textParts)
+        {
+            if (options.ShowMarkdown && textPart.Format == OpenCodeTextFormat.Markdown)
+            {
+                textBlocks.AddRange(getMarkdownParseResult(textPart.Text).Bind(message.Id));
+                continue;
+            }
+
+            textBlocks.Add(OpenCodeTextBlockViewItem.CreateParagraph(message.Id, textPart.Text));
+        }
+
+        var reasoningSegments = options.ShowReasoning
+            ? message.Parts
+                .OfType<OpenCodeReasoningMessagePart>()
+                .Select(part => part.Text)
+                .Where(static text => !string.IsNullOrWhiteSpace(text))
+                .ToArray()
+            : Array.Empty<string>();
+
+        var toolSegments = message.Parts
+            .OfType<OpenCodeToolMessagePart>()
+            .Select(part => part.Status switch
+            {
+                OpenCodeToolStatus.Error => $"{part.ToolName}: {part.ErrorText}",
+                OpenCodeToolStatus.Completed when !string.IsNullOrWhiteSpace(part.Summary) => $"{part.ToolName}: {part.Summary}",
+                _ => $"{part.ToolName}: {part.Status}",
+            })
+            .ToArray();
+
+        var compactionSegments = options.ShowCompactionMarkers
+            ? message.Parts
+                .OfType<OpenCodeCompactionMessagePart>()
+                .Select(part => part.IsOverflow
+                    ? "History compacted due to context overflow."
+                    : "Earlier transcript content was compacted.")
+                .ToArray()
+            : Array.Empty<string>();
+
+        var files = message.Parts
+            .OfType<OpenCodeFileMessagePart>()
+            .Select(part => new OpenCodeExternalTargetViewItem(
+                message.Id,
+                part.Target,
+                string.IsNullOrWhiteSpace(part.FileName) ? part.Target : part.FileName,
+                OpenCodeExternalOpenKind.File))
+            .ToArray();
+
+        var diagnosticItems = options.ShowDiagnostics
+            ? message.Diagnostics.Select(OpenCodeDiagnosticViewItem.Create).ToArray()
+            : Array.Empty<OpenCodeDiagnosticViewItem>();
+
+        var primaryExternalTarget = ResolvePrimaryExternalTarget(textBlocks, files);
+
+        return new OpenCodeMessageRenderState(
+            fingerprint,
+            message.Role.ToString(),
+            message.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture),
+            textSegments,
+            textBlocks.ToArray(),
+            reasoningSegments,
+            toolSegments,
+            compactionSegments,
+            files,
+            diagnosticItems,
+            options.ShowMessageActions ? message.AvailableActions : OpenCodeMessageActionAvailability.None,
+            string.Join(Environment.NewLine, textSegments.Concat(reasoningSegments)),
+            primaryExternalTarget);
+    }
+
+    public static int ComputeFingerprint(OpenCodeMessage message, OpenCodeMessageRenderOptions options)
+    {
+        var hash = new HashCode();
+        hash.Add(message.Id, StringComparer.Ordinal);
+        hash.Add((int)message.Role);
+        hash.Add(message.CreatedAt.UtcTicks);
+        hash.Add(CultureInfo.CurrentCulture.Name, StringComparer.Ordinal);
+        hash.Add(options.ShowMarkdown);
+        hash.Add(options.ShowReasoning);
+        hash.Add(options.ShowCompactionMarkers);
+        hash.Add(options.ShowDiagnostics);
+        hash.Add(options.ShowMessageActions);
+
+        foreach (var part in message.Parts)
+        {
+            switch (part)
+            {
+                case OpenCodeTextMessagePart text:
+                    hash.Add(1);
+                    hash.Add(text.Text, StringComparer.Ordinal);
+                    hash.Add((int)text.Format);
+                    break;
+                case OpenCodeReasoningMessagePart reasoning when options.ShowReasoning:
+                    hash.Add(2);
+                    hash.Add(reasoning.Text, StringComparer.Ordinal);
+                    hash.Add((int)reasoning.Format);
+                    break;
+                case OpenCodeCompactionMessagePart compaction when options.ShowCompactionMarkers:
+                    hash.Add(3);
+                    hash.Add(compaction.IsAutomatic);
+                    hash.Add(compaction.IsOverflow);
+                    break;
+                case OpenCodeFileMessagePart file:
+                    hash.Add(4);
+                    hash.Add(file.Target, StringComparer.Ordinal);
+                    hash.Add(file.FileName, StringComparer.Ordinal);
+                    break;
+                case OpenCodeToolMessagePart tool:
+                    hash.Add(5);
+                    hash.Add(tool.CallId, StringComparer.Ordinal);
+                    hash.Add(tool.ToolName, StringComparer.Ordinal);
+                    hash.Add((int)tool.Status);
+                    hash.Add(tool.Title, StringComparer.Ordinal);
+                    hash.Add(tool.Summary, StringComparer.Ordinal);
+                    hash.Add(tool.ErrorText, StringComparer.Ordinal);
+                    break;
+            }
+        }
+
+        if (options.ShowDiagnostics)
+        {
+            foreach (var diagnostic in message.Diagnostics)
+            {
+                hash.Add(diagnostic.Key, StringComparer.Ordinal);
+                hash.Add(diagnostic.Value, StringComparer.Ordinal);
+            }
+        }
+
+        hash.Add(options.ShowMessageActions ? (int)message.AvailableActions : 0);
+        return hash.ToHashCode();
+    }
+
+    private static OpenCodeExternalTargetViewItem? ResolvePrimaryExternalTarget(
+        IReadOnlyList<OpenCodeTextBlockViewItem> textBlocks,
+        IReadOnlyList<OpenCodeExternalTargetViewItem> files)
+    {
+        var targets = textBlocks
+            .SelectMany(block => block.Links)
+            .Concat(files)
+            .DistinctBy(target => (target.Kind, target.Target, target.DisplayName), EqualityComparer<(OpenCodeExternalOpenKind, string, string)>.Default)
+            .ToArray();
+
+        return targets.Length == 1 ? targets[0] : null;
+    }
+}
+
+internal static class OpenCodeMarkdownRenderer
+{
+    private static readonly Regex HeadingPattern = new(@"^\s*(#{1,6})\s+(.*)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex ListPattern = new(@"^\s*((?:[-+*])|(?:\d+\.))\s+(.*)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex QuotePattern = new(@"^\s*>\s?(.*)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex FencePattern = new(@"^\s*(`{3,}|~{3,})(.*)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex ImagePattern = new("""!\[(?<label>[^\]]*)\]\((?<target>[^)\s]+)(?:\s+"[^"]*")?\)""", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex LinkPattern = new("""\[(?<label>[^\]]+)\]\((?<target>[^)\s]+)(?:\s+"[^"]*")?\)""", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex BareUrlPattern = new(@"(?<target>https?://[^\s<>()]+)", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    private static readonly Regex InlineCodePattern = new(@"`(?<value>[^`]+)`", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex StrongPattern = new(@"\*\*(?<value>.+?)\*\*|__(?<value>.+?)__", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex EmphasisPattern = new(@"\*(?<value>[^*\n]+)\*|_(?<value>[^_\n]+)_", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex StrikePattern = new(@"~~(?<value>.+?)~~", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    public static OpenCodeMarkdownParseResult Render(string markdown)
+    {
+        if (string.IsNullOrWhiteSpace(markdown))
+        {
+            return new OpenCodeMarkdownParseResult(Array.Empty<OpenCodeMarkdownBlockSpec>());
+        }
+
+        var normalized = markdown.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        var blocks = new List<OpenCodeMarkdownBlockSpec>();
+        var paragraphLines = new List<string>();
+        var codeLines = new List<string>();
+        string? fenceMarker = null;
+        string? fenceLanguage = null;
+
+        void FlushParagraph()
+        {
+            if (paragraphLines.Count == 0)
+            {
+                return;
+            }
+
+            var paragraphText = string.Join(Environment.NewLine, paragraphLines).Trim();
+            paragraphLines.Clear();
+            if (string.IsNullOrWhiteSpace(paragraphText))
+            {
+                return;
+            }
+
+            var (text, links) = ParseInlineText(paragraphText);
+            if (!string.IsNullOrWhiteSpace(text) || links.Count > 0)
+            {
+                blocks.Add(OpenCodeMarkdownBlockSpec.CreateParagraph(text, links));
+            }
+        }
+
+        void FlushCodeBlock()
+        {
+            var code = string.Join(Environment.NewLine, codeLines);
+            codeLines.Clear();
+            blocks.Add(OpenCodeMarkdownBlockSpec.CreateCodeBlock(code, fenceLanguage, OpenCodeSyntaxHighlighter.Highlight(code, fenceLanguage)));
+            fenceLanguage = null;
+        }
+
+        foreach (var line in normalized.Split('\n'))
+        {
+            if (fenceMarker is not null)
+            {
+                if (IsFenceClose(line, fenceMarker))
+                {
+                    FlushCodeBlock();
+                    fenceMarker = null;
+                    continue;
+                }
+
+                codeLines.Add(line);
+                continue;
+            }
+
+            if (TryParseFenceStart(line, out var marker, out var language))
+            {
+                FlushParagraph();
+                fenceMarker = marker;
+                fenceLanguage = language;
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                FlushParagraph();
+                continue;
+            }
+
+            if (TryParseHeading(line, out var headingLevel, out var headingText))
+            {
+                FlushParagraph();
+                var (text, links) = ParseInlineText(headingText);
+                blocks.Add(OpenCodeMarkdownBlockSpec.CreateHeading(text, headingLevel, links));
+                continue;
+            }
+
+            if (IsHorizontalRule(line))
+            {
+                FlushParagraph();
+                blocks.Add(OpenCodeMarkdownBlockSpec.CreateHorizontalRule());
+                continue;
+            }
+
+            if (TryParseQuote(line, out var quoteText))
+            {
+                FlushParagraph();
+                var (text, links) = ParseInlineText(quoteText);
+                blocks.Add(OpenCodeMarkdownBlockSpec.CreateQuote(text, links));
+                continue;
+            }
+
+            if (TryParseListItem(line, out var prefix, out var listText))
+            {
+                FlushParagraph();
+                var (text, links) = ParseInlineText(listText);
+                blocks.Add(OpenCodeMarkdownBlockSpec.CreateListItem(prefix, text, links));
+                continue;
+            }
+
+            paragraphLines.Add(line);
+        }
+
+        if (fenceMarker is not null)
+        {
+            FlushCodeBlock();
+        }
+
+        FlushParagraph();
+        return new OpenCodeMarkdownParseResult(blocks);
+    }
+
+    private static (string Text, IReadOnlyList<OpenCodeExternalTargetSpec> Links) ParseInlineText(string text)
+    {
+        var links = new List<OpenCodeExternalTargetSpec>();
+        var seenTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        text = ImagePattern.Replace(text, match =>
+        {
+            var label = match.Groups["label"].Value;
+            return string.IsNullOrWhiteSpace(label) ? "Image" : $"Image: {label}";
+        });
+
+        text = LinkPattern.Replace(text, match =>
+        {
+            var label = match.Groups["label"].Value.Trim();
+            var target = match.Groups["target"].Value.Trim();
+            if (seenTargets.Add(target))
+            {
+                links.Add(new OpenCodeExternalTargetSpec(
+                    string.IsNullOrWhiteSpace(label) ? target : label,
+                    target,
+                    InferOpenKind(target)));
+            }
+
+            return string.IsNullOrWhiteSpace(label) ? target : label;
+        });
+
+        foreach (Match match in BareUrlPattern.Matches(text))
+        {
+            var target = match.Groups["target"].Value.Trim();
+            if (seenTargets.Add(target))
+            {
+                links.Add(new OpenCodeExternalTargetSpec(target, target, OpenCodeExternalOpenKind.Url));
+            }
+        }
+
+        text = InlineCodePattern.Replace(text, match => match.Groups["value"].Value);
+        text = StrongPattern.Replace(text, match => match.Groups["value"].Value);
+        text = EmphasisPattern.Replace(text, match => match.Groups["value"].Value);
+        text = StrikePattern.Replace(text, match => match.Groups["value"].Value);
+        return (text.Trim(), links);
+    }
+
+    private static bool TryParseFenceStart(string line, out string marker, out string? language)
+    {
+        var match = FencePattern.Match(line);
+        if (!match.Success)
+        {
+            marker = string.Empty;
+            language = null;
+            return false;
+        }
+
+        marker = match.Groups[1].Value;
+        var info = match.Groups[2].Value.Trim();
+        language = string.IsNullOrWhiteSpace(info)
+            ? null
+            : info.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
+        return true;
+    }
+
+    private static bool IsFenceClose(string line, string marker)
+    {
+        var trimmed = line.Trim();
+        if (trimmed.Length < marker.Length || trimmed[0] != marker[0])
+        {
+            return false;
+        }
+
+        return trimmed.All(character => character == marker[0]);
+    }
+
+    private static bool TryParseHeading(string line, out int level, out string text)
+    {
+        var match = HeadingPattern.Match(line);
+        if (!match.Success)
+        {
+            level = 0;
+            text = string.Empty;
+            return false;
+        }
+
+        level = match.Groups[1].Value.Length;
+        text = match.Groups[2].Value.Trim();
+        return true;
+    }
+
+    private static bool TryParseListItem(string line, out string prefix, out string text)
+    {
+        var match = ListPattern.Match(line);
+        if (!match.Success)
+        {
+            prefix = string.Empty;
+            text = string.Empty;
+            return false;
+        }
+
+        prefix = match.Groups[1].Value.EndsWith(".", StringComparison.Ordinal) ? match.Groups[1].Value : "•";
+        text = match.Groups[2].Value.Trim();
+        return true;
+    }
+
+    private static bool TryParseQuote(string line, out string text)
+    {
+        var match = QuotePattern.Match(line);
+        if (!match.Success)
+        {
+            text = string.Empty;
+            return false;
+        }
+
+        text = match.Groups[1].Value.Trim();
+        return true;
+    }
+
+    private static bool IsHorizontalRule(string line)
+    {
+        var trimmed = line.Trim().Replace(" ", string.Empty, StringComparison.Ordinal);
+        if (trimmed.Length < 3)
+        {
+            return false;
+        }
+
+        var marker = trimmed[0];
+        return (marker == '-' || marker == '*' || marker == '_') && trimmed.All(character => character == marker);
+    }
+
+    private static OpenCodeExternalOpenKind InferOpenKind(string target)
+    {
+        return Uri.TryCreate(target, UriKind.Absolute, out var uri)
+               && (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                   || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            ? OpenCodeExternalOpenKind.Url
+            : OpenCodeExternalOpenKind.File;
+    }
+}
+
+internal static class OpenCodeSyntaxHighlighter
+{
+    private static readonly Regex CStyleTokenPattern = new("""(?<comment>//.*$)|(?<string>@?"(?:""|[^"])*"|'(?:\\.|[^'])*')|(?<number>\b\d+(?:\.\d+)?\b)|(?<type>\b(?:string|int|bool|void|Task|var|object|decimal|double|float|long|short)\b)|(?<keyword>\b(?:using|namespace|class|record|enum|public|private|internal|protected|static|async|await|return|new|if|else|switch|case|break|continue|for|foreach|while|do|true|false|null|sealed)\b)|(?<operator>[{}()\[\].,;:+\-*/=<>!|&%]+)""", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
+    private static readonly Regex JsonTokenPattern = new("""(?<property>"(?:\\.|[^"])*"\s*:)|(?<string>"(?:\\.|[^"])*")|(?<number>\b\d+(?:\.\d+)?\b)|(?<keyword>\b(?:true|false|null)\b)|(?<punctuation>[{}\[\],:])""", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex XmlTokenPattern = new("""(?<comment><!--.*?-->)|(?<tag></?[A-Za-z_:][-A-Za-z0-9_:.]*)|(?<attribute>[A-Za-z_:][-A-Za-z0-9_:.]*(?==))|(?<string>"(?:\\.|[^"])*"|'(?:\\.|[^'])*')|(?<punctuation>/?>)""", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex ShellTokenPattern = new("""(?<comment>#.*$)|(?<string>"(?:\\.|[^"])*"|'(?:\\.|[^'])*')|(?<attribute>\$[A-Za-z_][A-Za-z0-9_]*)|(?<number>\b\d+(?:\.\d+)?\b)|(?<keyword>\b(?:if|then|else|fi|for|do|done|case|esac|while|function|in)\b)|(?<operator>--?[A-Za-z][A-Za-z-]*|[(){}\[\];|&<>]+)""", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
+
+    public static IReadOnlyList<OpenCodeCodeLineSpec> Highlight(string code, string? language)
+    {
+        var normalized = code.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        var lines = normalized.Split('\n');
+        if (lines.Length == 0)
+        {
+            return new[]
+            {
+                new OpenCodeCodeLineSpec(new[]
+                {
+                    new OpenCodeCodeTokenSpec(" ", OpenCodeSyntaxTokenKind.Plain),
+                }),
+            };
+        }
+
+        var normalizedLanguage = NormalizeLanguage(language);
+        return lines.Select(line => new OpenCodeCodeLineSpec(Tokenize(line, normalizedLanguage))).ToArray();
+    }
+
+    private static IReadOnlyList<OpenCodeCodeTokenSpec> Tokenize(string line, string language)
+    {
+        if (string.IsNullOrEmpty(line))
+        {
+            return new[]
+            {
+                new OpenCodeCodeTokenSpec(" ", OpenCodeSyntaxTokenKind.Plain),
+            };
+        }
+
+        var pattern = language switch
+        {
+            "json" => JsonTokenPattern,
+            "xml" => XmlTokenPattern,
+            "shell" => ShellTokenPattern,
+            _ => CStyleTokenPattern,
+        };
+
+        var tokens = new List<OpenCodeCodeTokenSpec>();
+        var lastIndex = 0;
+        foreach (Match match in pattern.Matches(line))
+        {
+            if (match.Index > lastIndex)
+            {
+                tokens.Add(new OpenCodeCodeTokenSpec(line[lastIndex..match.Index], OpenCodeSyntaxTokenKind.Plain));
+            }
+
+            tokens.Add(new OpenCodeCodeTokenSpec(match.Value, Classify(match)));
+            lastIndex = match.Index + match.Length;
+        }
+
+        if (lastIndex < line.Length)
+        {
+            tokens.Add(new OpenCodeCodeTokenSpec(line[lastIndex..], OpenCodeSyntaxTokenKind.Plain));
+        }
+
+        return tokens.Count == 0
+            ? new[] { new OpenCodeCodeTokenSpec(line, OpenCodeSyntaxTokenKind.Plain) }
+            : tokens;
+    }
+
+    private static OpenCodeSyntaxTokenKind Classify(Match match)
+    {
+        if (match.Groups["comment"].Success)
+        {
+            return OpenCodeSyntaxTokenKind.Comment;
+        }
+
+        if (match.Groups["property"].Success || match.Groups["attribute"].Success)
+        {
+            return OpenCodeSyntaxTokenKind.Attribute;
+        }
+
+        if (match.Groups["tag"].Success)
+        {
+            return OpenCodeSyntaxTokenKind.Tag;
+        }
+
+        if (match.Groups["string"].Success)
+        {
+            return OpenCodeSyntaxTokenKind.String;
+        }
+
+        if (match.Groups["number"].Success)
+        {
+            return OpenCodeSyntaxTokenKind.Number;
+        }
+
+        if (match.Groups["type"].Success)
+        {
+            return OpenCodeSyntaxTokenKind.Type;
+        }
+
+        if (match.Groups["keyword"].Success)
+        {
+            return OpenCodeSyntaxTokenKind.Keyword;
+        }
+
+        if (match.Groups["operator"].Success)
+        {
+            return OpenCodeSyntaxTokenKind.Operator;
+        }
+
+        if (match.Groups["punctuation"].Success)
+        {
+            return OpenCodeSyntaxTokenKind.Punctuation;
+        }
+
+        return OpenCodeSyntaxTokenKind.Plain;
+    }
+
+    private static string NormalizeLanguage(string? language)
+    {
+        var normalized = language?.Trim().ToLowerInvariant();
+        return normalized switch
+        {
+            "c#" or "cs" or "csharp" => "csharp",
+            "js" or "jsx" or "ts" or "tsx" or "typescript" or "javascript" => "csharp",
+            "jsonc" => "json",
+            "bash" or "sh" or "zsh" or "pwsh" or "powershell" or "ps1" => "shell",
+            "html" or "xml" or "svg" or "xaml" => "xml",
+            _ => normalized ?? "csharp",
+        };
+    }
+}
+
+internal sealed class OpenCodeQuestionRequestViewItem
+{
+    private OpenCodeQuestionRequestViewItem(string requestId, IReadOnlyList<OpenCodeQuestionPromptViewItem> prompts)
+    {
+        RequestId = requestId;
+        Prompts = prompts;
+    }
+
+    public string RequestId { get; }
+
+    public IReadOnlyList<OpenCodeQuestionPromptViewItem> Prompts { get; }
+
+    public static OpenCodeQuestionRequestViewItem Create(OpenCodeQuestionRequest request)
+    {
+        return new OpenCodeQuestionRequestViewItem(
+            request.RequestId,
+            request.Questions.Select(OpenCodeQuestionPromptViewItem.Create).ToArray());
+    }
+
+    public OpenCodeQuestionResponse BuildResponse()
+    {
+        return new OpenCodeQuestionResponse(
+            RequestId,
+            Prompts.Select(prompt => (IReadOnlyList<string>)prompt.BuildAnswer().ToArray()).ToArray());
+    }
+}
+
+internal sealed class OpenCodeQuestionPromptViewItem : INotifyPropertyChanged
+{
+    private OpenCodeQuestionOptionViewItem? _selectedSingleOption;
+    private string? _customAnswer;
+
+    private OpenCodeQuestionPromptViewItem(
+        string header,
+        string question,
+        bool allowsMultiple,
+        bool allowsCustomAnswer,
+        IReadOnlyList<OpenCodeQuestionOptionViewItem> options)
+    {
+        Header = header;
+        Question = question;
+        AllowsMultiple = allowsMultiple;
+        AllowsCustomAnswer = allowsCustomAnswer;
+        Options = options;
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public string Header { get; }
+
+    public string Question { get; }
+
+    public bool AllowsMultiple { get; }
+
+    public bool AllowsCustomAnswer { get; }
+
+    public IReadOnlyList<OpenCodeQuestionOptionViewItem> Options { get; }
+
+    public bool IsSingleChoice => !AllowsMultiple;
+
+    public OpenCodeQuestionOptionViewItem? SelectedSingleOption
+    {
+        get => _selectedSingleOption;
+        set
+        {
+            if (ReferenceEquals(_selectedSingleOption, value))
+            {
+                return;
+            }
+
+            _selectedSingleOption = value;
+            foreach (var option in Options)
+            {
+                option.IsSelected = ReferenceEquals(option, value);
+            }
+
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedSingleOption)));
+        }
+    }
+
+    public string? CustomAnswer
+    {
+        get => _customAnswer;
+        set
+        {
+            if (string.Equals(_customAnswer, value, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _customAnswer = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CustomAnswer)));
+        }
+    }
+
+    public static OpenCodeQuestionPromptViewItem Create(OpenCodeQuestionPrompt prompt)
+    {
+        var options = prompt.Options.Select(option => new OpenCodeQuestionOptionViewItem(option.Label, option.Description)).ToArray();
+        return new OpenCodeQuestionPromptViewItem(prompt.Header, prompt.Question, prompt.AllowsMultiple, prompt.AllowsCustomAnswer, options);
+    }
+
+    public IEnumerable<string> BuildAnswer()
+    {
+        foreach (var option in Options.Where(option => option.IsSelected))
+        {
+            yield return option.Label;
+        }
+
+        if (AllowsCustomAnswer && !string.IsNullOrWhiteSpace(CustomAnswer))
+        {
+            yield return CustomAnswer.Trim();
+        }
+    }
+}
+
+internal sealed class OpenCodeQuestionOptionViewItem : INotifyPropertyChanged
+{
+    private bool _isSelected;
+
+    public OpenCodeQuestionOptionViewItem(string label, string description)
+    {
+        Label = label;
+        Description = description;
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public string Label { get; }
+
+    public string Description { get; }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected == value)
+            {
+                return;
+            }
+
+            _isSelected = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+        }
+    }
+}

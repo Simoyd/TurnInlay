@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-04-22
+Last updated: 2026-04-23
 
 This note is the shortest durable answer to "what is true right now?"
 
@@ -10,22 +10,101 @@ This note is the shortest durable answer to "what is true right now?"
 - `AGENTS.md` is the canonical base file and the core starting point for agents.
 - `.github/copilot-instructions.md` points Copilot/Codex back to `AGENTS.md` instead of duplicating policy.
 - A custom agent catalog now exists under `.github/agents/` for the six product-planning lanes this repo cares about most.
-- The main product boundary is locked as component-first: the reusable Avalonia control is the supported product, and the orchestration engine is sample code.
-- The repo philosophy is now explicitly locked against building another supported ADE shell.
+- The main product boundary is now locked as a control-first ADE framework foundation: the reusable Avalonia control is the anchor artifact, the reusable runtime/contracts are part of the supported foundation, and the reference starter path remains secondary.
+- The repo philosophy is now explicitly locked against shipping one final canonical ADE product or forcing one supported ADE shell shape.
 - ADE composition is treated as host-owned and business-specific rather than as a product contract this repo should define.
+- Common ADE fundamentals such as runtime startup, streaming session UX, approvals/questions, restore mechanics, and host hookup seams are now treated as framework concerns inside the supported foundation.
 - CLI clients, individual agents, and orchestration loops are treated as black-box backends behind narrow control-facing adapters.
 - Embedded editor, browser, and viewer surfaces are now explicitly outside the supported control boundary.
 - The contract direction now favors host-hookup methods, callbacks, and event subscriptions so custom ADEs can wire behavior around the control later.
 - The sample host direction is to delegate URL and file opens to the operating system instead of embedding those surfaces.
 - The upstream strategy is now explicitly minimal-refactor and merge-friendly: prefer additive generic hooks over invasive OpenCode rewrites.
+- Current adapter planning now allows a small early generic upstream seam set if it materially improves the runtime, restore, or packaging path for the supported integration.
+- The currently preferred early seam areas are programmatic startup, snapshot import or export, richer session events, approval hooks, and model or metadata access; host tool override/control hooks remain deferred for v1.
 - The active plan required an upstream investigation pass, and that pass is now complete.
 - A forked upstream research repo is attached locally as `upstream/opencode`, pointing at `Simoyd/opencode` and tracking upstream `anomalyco/opencode`.
 - The upstream investigation found that OpenCode already exposes strong reusable seams through its server, SSE event bus, and generated JS SDK, while the app and desktop packages are whole-shell surfaces rather than embeddable components.
 - The investigation also found rich existing UI capabilities upstream for model selection, variants, markdown, thinking, compaction, theme tokens, and shell-level file or link opens.
 - Transcript virtualization does not appear to be a first-class upstream message-list abstraction yet, so the Avalonia control should own its own performance strategy on top of upstream message and event data.
 - Any new upstream CLI or runtime seams should stay platform-neutral so future non-Avalonia controls could reuse them.
-- No solution, packages, or source code exist yet.
-- The first implementation authority lives in `plans/2026-04-22-opencode-avalonia-control-first-plan.md`.
+- `OpenCodeAvalonia.sln` now exists at the repo root.
+- The repo root now includes an MIT `LICENSE`.
+- The repo root now also includes a `NOTICE` file for upstream OpenCode attribution.
+- `README.md` is now aligned with current implementation truth and positions the project publicly as a control-first ADE framework foundation.
+- `README.md` now also includes a top-level disclaimer clarifying that OpenCodeAvalonia is an independent fork/framework and is not affiliated with or endorsed by the OpenCode team.
+- A six-lane cold-start market/discoverability review was completed to study how an unknowing AI researcher searches this category; the README now incorporates stronger embeddable AI UI, in-app AI integration, developer workflow infrastructure, host-managed policy, and resumable-session language.
+- Durable feature-consideration notes from that cold-start review now live at `docs/architecture/cold-start-discovery-feature-considerations.md`.
+- A separate six-lane website strategy/handoff review was completed to turn the repo's philosophy, SEO/discoverability research, and claim guardrails into a durable knowledge-transfer package for a future frontend implementer.
+- That website handoff now lives at `docs/reference/website-content-and-seo-handoff.md`.
+- First-wave product projects now exist under `src/`: `OpenCodeAvalonia.Core`, `OpenCodeAvalonia.Runtime`, and `OpenCodeAvalonia.Controls`.
+- First-wave test projects now exist under `tests/`: `OpenCodeAvalonia.Core.Tests`, `OpenCodeAvalonia.Runtime.Tests`, and `OpenCodeAvalonia.Controls.Tests`.
+- The first implementation pass is now targeting `.NET 8` with the current stable Avalonia line `12.0.1`.
+- `OpenCodeAvalonia.Core` now contains the first locked normalized contracts for runtime configuration, session state, capabilities, transcript messages, approvals, questions, external open requests, and the minimum session interfaces.
+- `OpenCodeAvalonia.Runtime` now implements a thin OpenCode-backed session around handwritten HTTP plus SSE that consumes the current upstream `{ type, properties }` event shape, filters session events correctly, retries SSE in the background, degrades to polling for active runs when the stream fails unexpectedly, and owns the supported runtime sidecar path.
+- The supported built-in runtime path now starts a pinned upstream-release OpenCode sidecar binary for the current RID, prefers app-local packaged assets under `runtimes/<rid>/native` when present, and otherwise installs the matching sidecar into a runtime-owned local cache.
+- The first locked supported RID matrix is now `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, and `osx-arm64`, using the upstream baseline x64 assets where upstream already does the same.
+- `OpenCodeControl` now exists as an embeddable `UserControl` with transcript, composer, status, cancellation, inline approvals, question handling, tool activity, error or retry UI, model picker, variant picker, explicit markdown rendering, reasoning, compaction markers, structured diagnostics, and message actions.
+- The black-box control path is implemented end to end.
+- Markdown is now an explicit normalized contract concern through `OpenCodeTextFormat`, `OpenCodeSessionCapabilities.SupportsMarkdown`, and the built-in `ShowMarkdown` feature toggle rather than only an implicit renderer choice over plain text.
+- The control transcript sync no longer clears and rebuilds the full transcript on every session refresh; it now applies selective updates by `OpenCodeSessionChangeKind` and reuses transcript items by stable message id.
+- The control transcript surface now uses true virtualization through a virtualized `ListBox`/`VirtualizingStackPanel` path instead of a fully realized scroll-wrapped `ItemsControl`.
+- The control now keeps bounded per-message transcript render caches plus bounded markdown parse/render caches so repeated tail updates do not rebuild older rich render state unnecessarily.
+- Markdown rendering now stays text-adjacent and safe: markdown-formatted text is rendered into structured text/code blocks, fenced code blocks support copy plus syntax highlighting, and raw HTML-like content remains text rather than live rendered content.
+- Host-facing approval/question event churn is now edge-triggered by pending request identity instead of re-raising on every refresh of the same pending request.
+- Contract/lifecycle hardening for work piece 1 is now landed: `OpenCodeControl` exposes `ResetAsync()`, active-session replacement now requires explicit reset, control-owned sessions are disposed only through explicit ownership rules, and stale approval/question host-bridge completions are session-bound.
+- The advanced host-provided session path remains present through `Session`, but is now explicitly contained as a preview/deferred path rather than silently replaceable.
+- The repo-local `upstream/opencode` checkout remains the authority for runtime surface design and the development source-launch fallback only; it is no longer the supported downstream runtime path.
+- The repo-local `upstream/opencode` plus Bun path is now explicitly gated behind `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=1` for development/testing only.
+- No upstream hooks or source changes were required for the first five steps, runtime streaming correctness hardening, or runtime product closure, and the `upstream/opencode` worktree remains source-clean.
+- The supported runtime path no longer depends on the current Windows `openai` repair workaround because it no longer launches the Bun/source checkout in normal downstream use.
+- The pre-reference integration closure pass is now landed: blocked-state prompt submission is closed in both UI and method paths, remaining async UI handlers route failures through `ErrorRaised`, and the original pre-reference gate was closed.
+- A fresh six-lane host-integration readiness review on `2026-04-23` found that the repo is close to sample/reference work, but recommends one narrow hardening/design gate before host development starts.
+- The pre-host hardening gate is now landed: session change notifications are flags-based, runtime refresh coalescing accumulates changed lanes, runtime command failures set `LastError` and recover through forced refresh, public `OpenCodeControl` events are raised on the Avalonia UI thread, built-in startup is guarded against concurrent start/reset races with cleanup-on-bind-failure, host-bridge approval/question awaits are reset-aware and cancellation-token-bound, programmatic submit now matches the UI gate, `HostBridge`/event precedence is documented and tested, and external-open URL classification only treats exact `http`/`https` schemes as URLs.
+- The focused execution record for that gate now lives in `plans/2026-04-23-pre-host-integration-hardening-plan.md`.
+- The short Reference Integration Slice design now lives in `plans/2026-04-23-reference-integration-slice-design-plan.md` and is ready for sample/reference implementation.
+- The sample/reference tool stance is now explicitly narrowed: samples should show host-mediated approval/question handling, external-open delegation, and tool activity visibility, but must not imply a v1 host tool override/control seam.
+- The sample-host layout direction is now narrowed to a tolerant, tabless, startup-free Zellij `swap_tiled_layout` subset for arranging existing host-owned panels as users add/remove agents or cycle layout modes; this remains sample-host behavior and does not move shell layout into the reusable control contract.
+- The durable decision for that sample-host panel layout subset lives in `docs/decisions/2026-04-23-sample-host-zellij-swap-layout-subset.md`.
+- The broader product roadmap still lives in `plans/2026-04-22-opencode-avalonia-control-first-plan.md`.
+- The completed execution authority for the first five implementation steps lives in `plans/2026-04-22-first-five-implementation-lock-plan.md`.
+- The active remaining-work execution authority now lives in `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md`.
+- The focused execution authority for public-facing positioning, README alignment, and MIT licensing now lives in `plans/2026-04-22-public-positioning-readme-and-license-plan.md`.
+- The focused execution authority for cold-start market discovery and README optimization now lives in `plans/2026-04-23-cold-start-market-discovery-and-readme-optimization-plan.md`.
+- The focused execution authority for website content/SEO knowledge transfer now lives in `plans/2026-04-23-website-content-and-seo-knowledge-transfer-plan.md`.
+- The completed execution record for pre-reference integration closure now lives in `plans/2026-04-23-pre-reference-integration-closure-plan.md`.
+- The completed six-lane host-integration readiness review now lives in `plans/2026-04-23-host-integration-readiness-review.md`.
+- The completed pre-host integration hardening execution record now lives in `plans/2026-04-23-pre-host-integration-hardening-plan.md`.
+- The ready-for-implementation Reference Integration Slice design now lives in `plans/2026-04-23-reference-integration-slice-design-plan.md`.
+- The completed execution record for remaining-work piece 1 now lives in `plans/2026-04-22-contract-and-lifecycle-hardening-lock-plan.md`.
+- The completed execution record for remaining-work piece 2 now lives in `plans/2026-04-22-runtime-streaming-correctness-lock-plan.md`.
+- The completed execution record for remaining-work piece 3 now lives in `plans/2026-04-22-stable-resume-snapshot-and-persistence-lock-plan.md`.
+- The completed execution record for Runtime Product Closure now lives in `plans/2026-04-22-runtime-product-closure-lock-plan.md`.
+- The completed execution record for forward work piece 2 now lives in `plans/2026-04-22-control-transcript-performance-baseline-lock-plan.md`.
+- The completed execution record for forward work piece `3` now lives in `plans/2026-04-23-explicit-markdown-and-rendering-polish-lock-plan.md`.
+- Adapter-strategy deep-dive docs now exist at `docs/architecture/adapter-strategy-decision-surface.md` and `docs/architecture/adapter-strategy-log.md` to drive the first concrete session-adapter choice.
+- Six xhigh review lanes were completed to pressure-test the adapter strategy before implementation starts.
+- The adapter strategy is now concretized around two mutually exclusive integration modes: a primary black-box control path with built-in runtime startup, and a retained advanced escape hatch for host-provided runtime or session integration.
+- `OpenCodeAvalonia.Runtime` is now expected as a first-wave product assembly for startup, transport, snapshot mechanics, and interim runtime packaging.
+- `OpenCodeAvalonia.Controls` should stay free of bundled runtime assets even if the downstream UX is self-contained.
+- Snapshot import or export may stay visible on the control as convenience, but snapshot semantics belong to the runtime or session seam.
+- The shared persistence boundary is now: host chooses enablement, storage root, autosave, and retention policy, while product code owns snapshot or cache format and restore mechanics inside the approved root.
+- The v1 restore guarantee is now stable resume from the last recoverable boundary rather than exact continuation of arbitrary in-flight runtime internals.
+- The built-in black-box path now accepts `StorageRoot` and `PersistenceOptions`, while autosave remains opt-in even when a storage root exists.
+- `OpenCodeRuntimeSession` now implements real runtime-owned stable-resume export/import with a versioned `OpenCodeSessionSnapshot` envelope instead of the previous skeleton.
+- The stable-resume envelope now carries captured/restored state, transcript/messages, tool activity, model/variant/agent metadata, pending interaction payloads when safely representable, checkpoint references, and restore notices.
+- Built-in runtime autosave now writes only at recoverable boundaries and only when persistence is enabled plus autosave is turned on.
+- Built-in runtime startup now discovers the latest compatible autosave for the active workspace from `StorageRoot` when persistence is enabled and restores it automatically into a fresh runtime-owned session boundary.
+- Stable restore on the built-in path now targets a fresh runtime-owned session boundary that restores normalized transcript/operator state rather than exact raw upstream in-flight continuation.
+- Pending approvals/questions now restore as local pending state only when their payload is fully self-contained and directly representable; otherwise they deterministically downgrade to `Ready` with a visible restore notice.
+- Workspace/file checkpoint references are now persisted best-effort; workspace mismatch or missing/unusable refs degrade restore fidelity gracefully without failing import.
+- Autosave retention is now enforced across workspace session directories, not only within the current session folder.
+- Snapshot imports now reject unsupported schema versions with a clear failure.
+- The first visible control pass is now explicitly phased: baseline transcript, composer, status, approval, and tool UI first, then thin rich surfaces, then markdown and performance polish.
+- The current packaging direction is self-contained UX through repo-owned runtime packaging first, while preserving a later pivot to an upstream dependency if one becomes available.
+- The current upstream seam gate is to use the existing server plus SSE surface first and add only the smallest generic early hooks for proven gaps such as filtered session events, snapshot import or export, or reusable startup.
+- The active first-five execution plan now defers advanced host-mode implementation and prefers the latest stable .NET LTS supported by the latest stable Avalonia line.
+- The active first-five execution plan also uses the repo-local `upstream/opencode` checkout as the development backing runtime source for the dev/test source-launch path only.
+- Bun is now a development-only prerequisite for that explicit source-launch fallback rather than a supported downstream dependency.
 
 ## Reference Repo Baseline
 This bootstrap was synthesized from tracked repo-owned markdown in three sibling repositories:
@@ -37,27 +116,43 @@ This bootstrap was synthesized from tracked repo-owned markdown in three sibling
 The transfer target was repo-operating discipline and documentation structure, not domain logic from those repos.
 
 ## Locked Product Direction
-- Build one reusable Avalonia control first.
+- Build a control-first ADE framework foundation around one reusable Avalonia control first.
 - Keep host-facing inputs and outputs explicit and small, even if the control grows richer built-in capabilities.
-- Treat the control as a black-box component that can sit inside another app's panel, tab, or workspace.
-- Do not treat this repo as the place to build a supported ADE shell.
+- Treat the control as the anchor artifact and main reusable black-box operator surface inside that foundation.
+- Do not treat this repo as the place to ship one final canonical ADE product or one required ADE shell shape.
 - Leave workflow composition, shell shape, and business-specific process to host apps.
 - Include rich control capabilities such as model selection, markdown, thinking, compaction rendering, and performance-conscious transcript handling, but keep them optional and host-overridable.
-- Keep the orchestration engine intentionally minimal and sample-like.
+- Keep the sample/reference starter path intentionally minimal, replaceable, and non-authoritative even though it is part of the downstream starter story.
 - Keep product assemblies under `src/` and sample assemblies under `samples/`.
 
 ## Immediate Next Steps
-1. turn the completed upstream investigation into a concrete generic adapter strategy
-2. create `OpenCodeAvalonia.sln`
-3. add `OpenCodeAvalonia.Core` and `OpenCodeAvalonia.Controls`
-4. land the minimum session, message, event, capability, and host-bridge contracts
-5. build the first `OpenCodeControl` vertical slice with transcript, composer, status, and cancellation
-6. add richer optional control surfaces, then the smallest sample orchestration loop and sample host
+1. implement `plans/2026-04-23-reference-integration-slice-design-plan.md`
+2. run the sample/reference validation added by that slice
+3. close with the full release-readiness validation matrix
+
+## Explicit Deferred Items
+- secured-remote `ServerEndpoint` auth/header hardening remains deferred unless that remote-connect scenario is promoted into the supported near-term path
+- sidecar integrity/signature verification remains deferred unless later release posture requires it
+- the advanced host-provided `Session` path remains a preview/deferred escape hatch and is not part of the currently hardened supported lane
+- host tool override/control mediation remains deferred; built-in OpenCode tool execution stays in the supported v1 black-box path
+- broader host-facing autosave-discovery convenience APIs remain deferred; the current supported behavior is runtime-owned autosave discovery/restore from `StorageRoot`
+- release posture work remains deferred until after host integration, including CI, package metadata, `dotnet pack`, native sidecar bundling rules, sidecar integrity verification, cross-platform CI execution, and the full release-regression matrix
 
 ## Validation State
 - Docs and planning bootstrap complete
 - Upstream research complete across six xhigh subagent lanes plus direct local verification against `upstream/opencode`
-- No code build or test lanes exist yet
+- Adapter-strategy review complete across six additional xhigh subagent lanes covering contract, upstream seams, restore, UI scope, packaging, and integrated sequencing
+- Host-integration readiness review complete across six xhigh-style lanes covering contracts, control embedding, runtime, sample design, validation/packaging, and docs/sequencing
+- `dotnet build OpenCodeAvalonia.sln` passes
+- `dotnet test OpenCodeAvalonia.sln` passes
+- Runtime smoke coverage now proves the supported packaged-sidecar path can start, create, stream, and cancel without relying on Bun, global `opencode`, or the repo-local upstream layout, and also proves the locked RID matrix assets are reachable.
+- Focused runtime tests now cover upstream `{ type, properties }` payload parsing, session filtering through `properties.sessionID`, `session.status` extraction from `properties.status`, unexpected SSE failure degrading to polling instead of faulting, and active-run settlement after degraded polling takeover
+- Focused runtime tests now also cover quiescent snapshot round-trip, interrupted-run downgrade, autosave on recoverable boundaries only, autosave discovery/restore from `StorageRoot`, corrupted-autosave fallback, workspace-mismatch warning, workspace-wide autosave retention across session directories, safe pending-approval restore, unsafe pending-approval downgrade, safe pending-question restore, unsafe pending-question downgrade, missing checkpoint-ref degradation, and unsupported schema-version failure
+- Contract tests now cover the minimum core invariants in `OpenCodeAvalonia.Core.Tests`
+- Contract tests now also prove the stable-resume envelope round-trips through JSON with typed message parts intact, including explicit markdown-formatted text parts
+- Control behavior tests now cover the baseline UI, thin rich surfaces, explicit reset/mode-transition rules, owned-vs-host session disposal rules, stale approval/question completion safety, and built-in tool activity visibility in `OpenCodeAvalonia.Controls.Tests`
+- Control behavior tests now also cover long transcript streaming updates without collection-reset churn, compaction-heavy incremental transcript updates, edge-triggered approval/question event behavior, blocked-state submit gating in UI and method paths, exception-safe UI-triggered error routing, true transcript virtualization through `VirtualizingStackPanel`, explicit markdown-capable rendering, raw markdown fallback when the markdown toggle is off, fenced code block copy/highlighting, structured diagnostics/message-action behavior, and bounded markdown/render cache behavior
+- Focused pre-host hardening tests now cover multi-lane session change flags, runtime command failure recovery, UI-thread-safe prompt events from background callers, reset-cancelled host-bridge awaits, `AllowUserInput`/state-aligned programmatic submit gating, combined change-set control sync, bridge-present/bridge-absent external-open precedence, and exact `http`/`https` external-open classification
 
 ## Reading Order For A Fresh Agent
 1. `AGENTS.md`

@@ -33,7 +33,7 @@ If a change starts to push sample orchestration concerns into the reusable contr
 - prefer `2` to `3` agents for normal work
 - use up to `6` total agents only when there are clearly separable planning or architecture tracks
 
-For product planning or boundary design, prefer `gpt-5.4` with `xhigh` reasoning when the tool exposes explicit controls.
+For product planning or boundary design, prefer `gpt-5.5` with `xhigh` reasoning when the tool exposes explicit controls.
 
 ## Future Git-Backed Parallelism
 If this repo later becomes Git-backed and uses parallel worktrees, adopt these rules:

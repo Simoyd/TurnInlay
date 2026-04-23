@@ -1,0 +1,1978 @@
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input.Platform;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using System.Collections.Specialized;
+using System.Reflection;
+using OpenCodeAvalonia.Core;
+
+namespace OpenCodeAvalonia.Controls.Tests;
+
+public sealed class OpenCodeControlTests : IDisposable
+{
+    private readonly HeadlessUnitTestSession _session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApp));
+
+    public void Dispose()
+    {
+        _session.Dispose();
+    }
+
+    [Fact]
+    public async Task ControlRendersBaselineTranscriptApprovalAndToolState()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(50);
+
+            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            var approvalCard = control.FindControl<Border>("ApprovalCard");
+            var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
+            var status = control.FindControl<TextBlock>("StatusTextBlock");
+
+            Assert.NotNull(transcript);
+            Assert.NotNull(approvalCard);
+            Assert.NotNull(toolItems);
+            Assert.NotNull(status);
+            Assert.NotNull(transcript!.ItemsSource);
+            Assert.Equal(2, ((IEnumerable<object>)transcript.ItemsSource!).Count());
+            Assert.True(approvalCard!.IsVisible);
+            Assert.NotNull(toolItems!.ItemsSource);
+            Assert.Single((IEnumerable<object>)toolItems.ItemsSource!);
+            Assert.Equal("Waiting for approval", status!.Text);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ControlShowsThinRichSurfacesAndRespectsToggles()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(50);
+
+            var modelPicker = control.FindControl<ComboBox>("ModelPicker");
+            var variantPicker = control.FindControl<ComboBox>("VariantPicker");
+            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+
+            Assert.NotNull(modelPicker);
+            Assert.NotNull(variantPicker);
+            Assert.NotNull(transcript);
+            Assert.True(modelPicker!.IsVisible);
+            Assert.True(variantPicker!.IsVisible);
+            var richMessage = ((IEnumerable<object>)transcript!.ItemsSource!).Single();
+            Assert.True(ReadBoolProperty(richMessage, "HasReasoning"));
+            Assert.True(ReadBoolProperty(richMessage, "HasCompactionMarkers"));
+            Assert.True(ReadBoolProperty(richMessage, "HasDiagnostics"));
+            Assert.True(ReadBoolProperty(richMessage, "CanCopy"));
+
+            control.FeatureToggles = new OpenCodeFeatureToggles
+            {
+                ShowModelPicker = false,
+                ShowVariantPicker = false,
+                ShowReasoning = false,
+                ShowCompactionMarkers = false,
+                ShowDiagnostics = false,
+                ShowMessageActions = false,
+            };
+
+            await Task.Delay(50);
+
+            Assert.False(modelPicker.IsVisible);
+            Assert.False(variantPicker.IsVisible);
+            richMessage = ((IEnumerable<object>)transcript.ItemsSource!).Single();
+            Assert.False(ReadBoolProperty(richMessage, "HasReasoning"));
+            Assert.False(ReadBoolProperty(richMessage, "HasCompactionMarkers"));
+            Assert.False(ReadBoolProperty(richMessage, "HasDiagnostics"));
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => Equals(button.Content, "Copy") && button.IsVisible);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ApprovalButtonsInvokeSessionResponses()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window { Content = control };
+
+            window.Show();
+            await Task.Delay(50);
+
+            var button = control.FindControl<Button>("ApprovalOnceButton");
+            Assert.NotNull(button);
+            button!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(50);
+
+            Assert.NotNull(fakeSession.LastApprovalDecision);
+            Assert.Equal(OpenCodeApprovalReply.Once, fakeSession.LastApprovalDecision!.Reply);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartAsyncFailsWhenPreviewSessionIsAlreadySet()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl
+            {
+                HostBridge = null,
+                RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = "C:\\repo",
+                },
+                Session = fakeSession,
+            };
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => control.StartAsync());
+            Assert.Contains("black-box mode", error.Message, StringComparison.Ordinal);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ReplacingPreviewSessionRequiresResetAsync()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var firstSession = FakeSession.CreateBaseline();
+            var secondSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = firstSession,
+            };
+
+            var error = Assert.Throws<InvalidOperationException>(() => control.Session = secondSession);
+            Assert.Contains("ResetAsync", error.Message, StringComparison.Ordinal);
+
+            await control.ResetAsync();
+            control.Session = secondSession;
+
+            Assert.Same(secondSession, control.Session);
+
+            await control.ResetAsync();
+            await firstSession.DisposeAsync();
+            await secondSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AssigningSessionWhileOwnedBlackBoxSessionIsActiveFailsUntilResetAsyncCalled()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var ownedSession = FakeSession.CreateBaseline();
+            var hostSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl();
+
+            BindOwnedSession(control, ownedSession);
+
+            var error = Assert.Throws<InvalidOperationException>(() => control.Session = hostSession);
+            Assert.Contains("ResetAsync", error.Message, StringComparison.Ordinal);
+
+            await control.ResetAsync();
+            control.Session = hostSession;
+
+            Assert.Equal(1, ownedSession.DisposeAsyncCallCount);
+            Assert.Same(hostSession, control.Session);
+
+            await control.ResetAsync();
+            await hostSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ResetAsyncDisposesOwnedSessionsAndClearsControlState()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var ownedSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl();
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            BindOwnedSession(control, ownedSession);
+            control.SetDraftText("draft text");
+            window.Show();
+            await Task.Delay(50);
+
+            await control.ResetAsync();
+            await Task.Delay(50);
+
+            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            var approvalCard = control.FindControl<Border>("ApprovalCard");
+            var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
+            var status = control.FindControl<TextBlock>("StatusTextBlock");
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            Assert.Equal(1, ownedSession.DisposeAsyncCallCount);
+            Assert.Null(control.Session);
+            Assert.NotNull(transcript);
+            Assert.NotNull(approvalCard);
+            Assert.NotNull(toolItems);
+            Assert.NotNull(status);
+            Assert.NotNull(composer);
+            Assert.NotNull(transcript!.ItemsSource);
+            Assert.Empty((IEnumerable<object>)transcript.ItemsSource!);
+            Assert.NotNull(toolItems!.ItemsSource);
+            Assert.Empty((IEnumerable<object>)toolItems.ItemsSource!);
+            Assert.False(approvalCard!.IsVisible);
+            Assert.Equal("Not started", status!.Text);
+            Assert.Equal(string.Empty, composer!.Text);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ResetAsyncDoesNotDisposeHostProvidedSessions()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+
+            await control.ResetAsync();
+
+            Assert.Equal(0, fakeSession.DisposeAsyncCallCount);
+            Assert.Null(control.Session);
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StaleApprovalCompletionAfterResetRebindDoesNotTargetNewSession()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var hostBridge = new FakeHostBridge();
+            var firstSession = FakeSession.CreateWithApproval("session-a", "approval-a");
+            var secondSession = FakeSession.CreateWithApproval("session-b", "approval-b");
+            var control = new OpenCodeControl
+            {
+                HostBridge = hostBridge,
+                Session = firstSession,
+            };
+
+            var request = await hostBridge.WaitForApprovalRequestAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal("approval-a", request.RequestId);
+
+            await control.ResetAsync();
+            control.HostBridge = null;
+            control.Session = secondSession;
+            hostBridge.CompleteApproval(new OpenCodeApprovalDecision("approval-a", OpenCodeApprovalReply.Once));
+            await Task.Delay(50);
+
+            Assert.Null(firstSession.LastApprovalDecision);
+            Assert.Null(secondSession.LastApprovalDecision);
+
+            await control.ResetAsync();
+            await firstSession.DisposeAsync();
+            await secondSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StaleQuestionCompletionAfterResetRebindDoesNotTargetNewSession()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var hostBridge = new FakeHostBridge();
+            var firstSession = FakeSession.CreateWithQuestion("session-a", "question-a");
+            var secondSession = FakeSession.CreateWithQuestion("session-b", "question-b");
+            var control = new OpenCodeControl
+            {
+                HostBridge = hostBridge,
+                Session = firstSession,
+            };
+
+            var request = await hostBridge.WaitForQuestionRequestAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal("question-a", request.RequestId);
+
+            await control.ResetAsync();
+            control.HostBridge = null;
+            control.Session = secondSession;
+            hostBridge.CompleteQuestion(new OpenCodeQuestionResponse("question-a", [["continue"]]));
+            await Task.Delay(50);
+
+            Assert.Null(firstSession.LastQuestionResponse);
+            Assert.Null(secondSession.LastQuestionResponse);
+
+            await control.ResetAsync();
+            await firstSession.DisposeAsync();
+            await secondSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ResetAsyncCancelsPendingHostBridgeApprovalAwait()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var hostBridge = new FakeHostBridge();
+            var fakeSession = FakeSession.CreateWithApproval("session-a", "approval-a");
+            var control = new OpenCodeControl
+            {
+                HostBridge = hostBridge,
+                Session = fakeSession,
+            };
+
+            await hostBridge.WaitForApprovalRequestAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(hostBridge.LastApprovalCancellationToken.IsCancellationRequested);
+
+            await control.ResetAsync();
+
+            Assert.True(hostBridge.LastApprovalCancellationToken.IsCancellationRequested);
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ToolActivityRemainsVisibleForOwnedSessionPath()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var ownedSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl();
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            BindOwnedSession(control, ownedSession);
+            window.Show();
+            await Task.Delay(50);
+
+            var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
+
+            Assert.NotNull(toolItems);
+            Assert.NotNull(toolItems!.ItemsSource);
+            Assert.Single((IEnumerable<object>)toolItems.ItemsSource!);
+
+            await control.ResetAsync();
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(OpenCodeSessionState.Uninitialized)]
+    [InlineData(OpenCodeSessionState.Initializing)]
+    [InlineData(OpenCodeSessionState.Running)]
+    [InlineData(OpenCodeSessionState.WaitingForTool)]
+    [InlineData(OpenCodeSessionState.WaitingForApproval)]
+    [InlineData(OpenCodeSessionState.Cancelling)]
+    [InlineData(OpenCodeSessionState.Faulted)]
+    [InlineData(OpenCodeSessionState.Disposed)]
+    public async Task SubmitPromptAsyncRejectsBlockedSessionStates(OpenCodeSessionState state)
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(state);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => control.SubmitPromptAsync("Inspect the repo"));
+
+            Assert.Contains(state.ToString(), error.Message, StringComparison.Ordinal);
+            Assert.Equal(0, fakeSession.SubmitAsyncCallCount);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SubmitPromptAsyncRejectsWhenUserInputIsDisabled()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+                AllowUserInput = false,
+            };
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => control.SubmitPromptAsync("Inspect the repo"));
+
+            Assert.Contains("disabled", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(0, fakeSession.SubmitAsyncCallCount);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PromptSubmittedEventRaisedFromBackgroundCallerRunsOnUiThread()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var raisedOnUiThread = false;
+
+            control.PromptSubmitted += (_, _) => raisedOnUiThread = Dispatcher.UIThread.CheckAccess();
+
+            await Task.Run(() => control.SubmitPromptAsync("Inspect the repo"));
+
+            Assert.True(raisedOnUiThread);
+            Assert.Equal(1, fakeSession.SubmitAsyncCallCount);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PublicComposerMethodsMarshalToUiThread()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var control = new OpenCodeControl();
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(composer);
+
+            await Task.Run(() =>
+            {
+                control.SetDraftText("draft");
+                control.AppendDraftText(" text");
+            });
+
+            Assert.Equal("draft text", composer!.Text);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task BlockedSubmitClickRaisesErrorWithoutCallingSession()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, statusText: "Running");
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            var errors = new List<string>();
+
+            control.ErrorRaised += (_, args) => errors.Add(args.Message);
+            control.SetDraftText("Blocked prompt");
+
+            window.Show();
+            await Task.Delay(75);
+
+            var submitButton = control.FindControl<Button>("SubmitButton");
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            Assert.NotNull(submitButton);
+            Assert.NotNull(composer);
+            Assert.False(submitButton!.IsEnabled);
+
+            InvokeNonPublicHandler(control, "OnSubmitClick", submitButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(75);
+
+            Assert.Single(errors);
+            Assert.Contains("Running", errors[0], StringComparison.Ordinal);
+            Assert.Equal(0, fakeSession.SubmitAsyncCallCount);
+            Assert.Equal("Blocked prompt", composer!.Text);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RetryMessageClickRoutesFailuresThroughErrorRaised()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+            fakeSession.RetryException = new InvalidOperationException("Retry failed for test.");
+
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            var errors = new List<string>();
+
+            control.ErrorRaised += (_, args) => errors.Add(args.Message);
+
+            window.Show();
+            await Task.Delay(100);
+
+            var retryButton = window.GetVisualDescendants()
+                .OfType<Button>()
+                .FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Retry"));
+
+            Assert.NotNull(retryButton);
+
+            retryButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(75);
+
+            Assert.Single(errors);
+            Assert.Equal("Retry failed for test.", errors[0]);
+            Assert.Equal(1, fakeSession.RetryLastTurnAsyncCallCount);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task LongTranscriptStreamingUpdatesReuseStableItemsWithoutCollectionReset()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(180);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 480,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            Assert.NotNull(transcript);
+            Assert.NotNull(transcript!.ItemsSource);
+
+            var itemsSource = Assert.IsAssignableFrom<INotifyCollectionChanged>(transcript.ItemsSource);
+            var collectionActions = new List<NotifyCollectionChangedAction>();
+            itemsSource.CollectionChanged += (_, args) =>
+            {
+                if (args.Action != NotifyCollectionChangedAction.Move)
+                {
+                    collectionActions.Add(args.Action);
+                }
+            };
+
+            var before = ((IEnumerable<object>)transcript.ItemsSource).ToArray();
+            var firstBefore = before[0];
+            var tailBefore = before[^1];
+
+            fakeSession.UpdateTailText("assistant streaming 1");
+            fakeSession.UpdateTailText("assistant streaming 2");
+            fakeSession.UpdateTailText("assistant streaming final");
+            await Task.Delay(75);
+
+            var after = ((IEnumerable<object>)transcript.ItemsSource).ToArray();
+
+            Assert.Equal(180, after.Length);
+            Assert.Same(firstBefore, after[0]);
+            Assert.Same(tailBefore, after[^1]);
+            Assert.DoesNotContain(NotifyCollectionChangedAction.Reset, collectionActions);
+            Assert.Equal("assistant streaming final", ReadFirstStringSegment(after[^1], "TextSegments"));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CompactionHeavyTranscriptAppendsIncrementallyWithoutResettingExistingItems()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(120, includeCompactionMarkers: true);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 480,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            Assert.NotNull(transcript);
+            Assert.NotNull(transcript!.ItemsSource);
+
+            var itemsSource = Assert.IsAssignableFrom<INotifyCollectionChanged>(transcript.ItemsSource);
+            var collectionActions = new List<NotifyCollectionChangedAction>();
+            itemsSource.CollectionChanged += (_, args) => collectionActions.Add(args.Action);
+
+            var before = ((IEnumerable<object>)transcript.ItemsSource).ToArray();
+            var firstBefore = before[0];
+
+            fakeSession.AppendAssistantMessage("msg-compaction-tail", "compaction summary", includeCompactionMarker: true, isOverflow: true);
+            await Task.Delay(75);
+
+            var after = ((IEnumerable<object>)transcript.ItemsSource).ToArray();
+
+            Assert.Equal(121, after.Length);
+            Assert.Same(firstBefore, after[0]);
+            Assert.Contains(collectionActions, action => action == NotifyCollectionChangedAction.Add);
+            Assert.DoesNotContain(NotifyCollectionChangedAction.Reset, collectionActions);
+            Assert.True(ReadBoolProperty(after[^1], "HasCompactionMarkers"));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ApprovalRequestedEventAndHostBridgeAreEdgeTriggeredForStablePendingApproval()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var hostBridge = new CountingPendingHostBridge();
+            var fakeSession = FakeSession.CreateWithApproval("session-edge", "approval-1");
+            var control = new OpenCodeControl
+            {
+                HostBridge = hostBridge,
+            };
+            var window = new Window { Content = control };
+            var approvalEvents = 0;
+
+            control.ApprovalRequested += (_, args) =>
+            {
+                if (args.Approval is not null)
+                {
+                    approvalEvents++;
+                }
+            };
+
+            control.Session = fakeSession;
+
+            window.Show();
+            await Task.Delay(75);
+
+            Assert.Equal(1, approvalEvents);
+            Assert.Equal(1, hostBridge.ApprovalRequestCount);
+
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.State);
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Approval);
+            await Task.Delay(75);
+
+            Assert.Equal(1, approvalEvents);
+            Assert.Equal(1, hostBridge.ApprovalRequestCount);
+
+            fakeSession.ReplacePendingApproval("approval-2");
+            await Task.Delay(75);
+
+            Assert.Equal(2, approvalEvents);
+            Assert.Equal(2, hostBridge.ApprovalRequestCount);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task QuestionRequestedEventAndHostBridgeAreEdgeTriggeredForStablePendingQuestion()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var hostBridge = new CountingPendingHostBridge();
+            var fakeSession = FakeSession.CreateWithQuestion("session-edge", "question-1");
+            var control = new OpenCodeControl
+            {
+                HostBridge = hostBridge,
+            };
+            var window = new Window { Content = control };
+            var questionEvents = 0;
+
+            control.ApprovalRequested += (_, args) =>
+            {
+                if (args.Question is not null)
+                {
+                    questionEvents++;
+                }
+            };
+
+            control.Session = fakeSession;
+
+            window.Show();
+            await Task.Delay(75);
+
+            Assert.Equal(1, questionEvents);
+            Assert.Equal(1, hostBridge.QuestionRequestCount);
+
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.State);
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Question);
+            await Task.Delay(75);
+
+            Assert.Equal(1, questionEvents);
+            Assert.Equal(1, hostBridge.QuestionRequestCount);
+
+            fakeSession.ReplacePendingQuestion("question-2");
+            await Task.Delay(75);
+
+            Assert.Equal(2, questionEvents);
+            Assert.Equal(2, hostBridge.QuestionRequestCount);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MultiLaneSessionChangeSyncsAllChangedControlSurfaces()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(1);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 480,
+                Content = control,
+            };
+            var approvalEvents = 0;
+
+            control.ApprovalRequested += (_, args) =>
+            {
+                if (args.Approval is not null)
+                {
+                    approvalEvents++;
+                }
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            fakeSession.ApplyCombinedTranscriptAndApprovalChange("msg-combined", "combined update", "approval-combined");
+            await Task.Delay(75);
+
+            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            var approvalCard = control.FindControl<Border>("ApprovalCard");
+
+            Assert.NotNull(transcript);
+            Assert.NotNull(approvalCard);
+            Assert.Equal(2, ((IEnumerable<object>)transcript!.ItemsSource!).Count());
+            Assert.True(approvalCard!.IsVisible);
+            Assert.Equal(1, approvalEvents);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptRenderingUsesVirtualizingStackPanelForLongSessions()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(320, includeCompactionMarkers: true);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 420,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var transcript = control.FindControl<ListBox>("TranscriptItems");
+            Assert.NotNull(transcript);
+
+            var panel = transcript!
+                .GetVisualDescendants()
+                .OfType<VirtualizingStackPanel>()
+                .SingleOrDefault();
+
+            Assert.NotNull(panel);
+            Assert.True(panel!.FirstRealizedIndex >= 0);
+            Assert.True(panel.LastRealizedIndex >= panel.FirstRealizedIndex);
+            Assert.True(panel.LastRealizedIndex - panel.FirstRealizedIndex + 1 < fakeSession.Messages.Count);
+
+            transcript.ScrollIntoView(fakeSession.Messages.Count - 1);
+            await Task.Delay(100);
+
+            Assert.True(panel.LastRealizedIndex >= fakeSession.Messages.Count - 1);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MarkdownFormattedMessagesRenderStructuredBlocks()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            Assert.NotNull(transcript);
+            Assert.NotNull(transcript!.ItemsSource);
+
+            var message = ((IEnumerable<object>)transcript.ItemsSource!).Single();
+            var blockKinds = ReadBlockKinds(message);
+
+            Assert.Contains("Heading", blockKinds);
+            Assert.Contains("ListItem", blockKinds);
+            Assert.Contains("CodeBlock", blockKinds);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MarkdownToggleFallsBackToRawParagraphRendering()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+                FeatureToggles = new OpenCodeFeatureToggles
+                {
+                    ShowMarkdown = false,
+                },
+            };
+
+            await Task.Delay(75);
+
+            Assert.NotNull(control.DataContext);
+            var messages = ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages").ToArray();
+            var message = Assert.Single(messages);
+            var blockKinds = ReadBlockKinds(message);
+
+            Assert.Single(blockKinds);
+            Assert.Equal("Paragraph", blockKinds[0]);
+            Assert.Contains("# Build Plan", ReadBlockDisplayText(message, 0), StringComparison.Ordinal);
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MixedTranscriptRenderingSupportsTextReasoningToolsFilesMarkdownAndDiagnostics()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMixedTranscript();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            Assert.NotNull(transcript);
+            Assert.NotNull(transcript!.ItemsSource);
+
+            var messages = ((IEnumerable<object>)transcript.ItemsSource!).ToArray();
+            Assert.Equal(2, messages.Length);
+
+            var mixedMessage = messages[1];
+            Assert.True(ReadBoolProperty(mixedMessage, "HasText"));
+            Assert.True(ReadBoolProperty(mixedMessage, "HasReasoning"));
+            Assert.True(ReadBoolProperty(mixedMessage, "HasToolSegments"));
+            Assert.True(ReadBoolProperty(mixedMessage, "HasFiles"));
+            Assert.True(ReadBoolProperty(mixedMessage, "HasDiagnostics"));
+            Assert.Contains("CodeBlock", ReadBlockKinds(mixedMessage));
+
+            var diagnostics = ReadProperty<IEnumerable<object>>(mixedMessage, "DiagnosticItems").ToArray();
+            Assert.Contains(diagnostics, item => string.Equals(ReadStringProperty(item, "Label"), "Tokens Total", StringComparison.Ordinal));
+            Assert.Contains(diagnostics, item => string.Equals(ReadStringProperty(item, "Value"), "42", StringComparison.Ordinal));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FencedCodeBlockCopyCopiesOnlyCodeContent()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            var invokedActions = new List<string>();
+
+            control.MessageInvoked += (_, args) => invokedActions.Add(args.Action);
+
+            window.Show();
+            await Task.Delay(100);
+
+            var copyCodeButton = window.GetVisualDescendants()
+                .OfType<Button>()
+                .FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Copy code"));
+
+            Assert.NotNull(copyCodeButton);
+            copyCodeButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            Assert.NotNull(window.Clipboard);
+            var clipboardText = await window.Clipboard!.TryGetTextAsync();
+            Assert.Equal("var answer = 42;\nConsole.WriteLine(answer);", clipboardText!.Replace("\r\n", "\n", StringComparison.Ordinal));
+            Assert.Contains("copy-code", invokedActions);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CodeBlocksExposeSyntaxHighlightTokens()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            Assert.NotNull(transcript);
+            Assert.NotNull(transcript!.ItemsSource);
+
+            var message = ((IEnumerable<object>)transcript.ItemsSource!).Single();
+            var codeBlock = ReadBlocks(message).First(block => string.Equals(ReadEnumName(block, "Kind"), "CodeBlock", StringComparison.Ordinal));
+            var codeLines = ReadProperty<IEnumerable<object>>(codeBlock, "CodeLines").ToArray();
+            var tokenKinds = codeLines
+                .SelectMany(line => ReadProperty<IEnumerable<object>>(line, "Tokens"))
+                .Select(token => ReadEnumName(token, "Kind"))
+                .ToArray();
+
+            Assert.Contains(tokenKinds, kind => string.Equals(kind, "Keyword", StringComparison.Ordinal) || string.Equals(kind, "Type", StringComparison.Ordinal));
+            Assert.Contains("Number", tokenKinds);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MarkdownMessageActionsRaiseExternalOpenRequests()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            OpenCodeExternalOpenRequest? raisedRequest = null;
+            OpenCodeControl.OpenCodeMessageInvokedEventArgs? invoked = null;
+
+            control.ExternalOpenRequested += (_, args) => raisedRequest = args.Request;
+            control.MessageInvoked += (_, args) => invoked = args;
+
+            window.Show();
+            await Task.Delay(100);
+
+            var openButton = window.GetVisualDescendants()
+                .OfType<Button>()
+                .FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Open"));
+
+            Assert.NotNull(openButton);
+            openButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            Assert.NotNull(raisedRequest);
+            Assert.Equal(OpenCodeExternalOpenKind.Url, raisedRequest!.Kind);
+            Assert.Equal("https://example.com/docs", raisedRequest.Target);
+            Assert.NotNull(invoked);
+            Assert.Equal("open-external", invoked!.Action);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ExternalOpenUsesHostBridgeAsHandlerAndEventAsNotificationWhenBridgeIsPresent()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            var hostBridge = new CountingPendingHostBridge();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+                HostBridge = hostBridge,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            OpenCodeControl.OpenCodeExternalOpenRequestedEventArgs? raised = null;
+
+            control.ExternalOpenRequested += (_, args) => raised = args;
+
+            window.Show();
+            await Task.Delay(100);
+
+            var openButton = window.GetVisualDescendants()
+                .OfType<Button>()
+                .FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Open"));
+
+            Assert.NotNull(openButton);
+            openButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            Assert.NotNull(raised);
+            Assert.True(raised!.HandledByHostBridge);
+            Assert.Equal(1, hostBridge.ExternalOpenRequestCount);
+            Assert.Equal("https://example.com/docs", hostBridge.LastExternalOpenRequest?.Target);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ExternalOpenWithoutHostBridgeLeavesEventAsInteractionPath()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            OpenCodeControl.OpenCodeExternalOpenRequestedEventArgs? raised = null;
+
+            control.ExternalOpenRequested += (_, args) => raised = args;
+
+            window.Show();
+            await Task.Delay(100);
+
+            var openButton = window.GetVisualDescendants()
+                .OfType<Button>()
+                .FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Open"));
+
+            Assert.NotNull(openButton);
+            openButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            Assert.NotNull(raised);
+            Assert.False(raised!.HandledByHostBridge);
+            Assert.Equal(OpenCodeExternalOpenKind.Url, raised.Request.Kind);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData("http://example.com", OpenCodeExternalOpenKind.Url)]
+    [InlineData("https://example.com", OpenCodeExternalOpenKind.Url)]
+    [InlineData("httpx://example.com", OpenCodeExternalOpenKind.File)]
+    public void RawExternalOpenClassificationOnlyTreatsHttpAndHttpsAsUrls(string target, OpenCodeExternalOpenKind expectedKind)
+    {
+        var request = CreateExternalRequestForTest(target);
+
+        Assert.Equal(expectedKind, request.Kind);
+    }
+
+    [Fact]
+    public async Task MarkdownAndMessageRenderCachesRemainBounded()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongMarkdownTranscript(320);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(100);
+
+            Assert.NotNull(control.DataContext);
+            var viewModel = control.DataContext!;
+            var messageCache = ReadPrivateDictionaryCount(viewModel, "_messageRenderCache");
+            var markdownCache = ReadPrivateDictionaryCount(viewModel, "_markdownRenderCache");
+
+            Assert.Equal(256, messageCache);
+            Assert.Equal(128, markdownCache);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    private sealed class FakeSession : IOpenCodeSession
+    {
+        private const string MarkdownSample = """
+# Build Plan
+
+- review transcript
+- render markdown
+
+```csharp
+var answer = 42;
+Console.WriteLine(answer);
+```
+
+[Docs](https://example.com/docs)
+""";
+
+        private FakeSession()
+        {
+        }
+
+        public string SessionId { get; private set; } = "ses-test";
+
+        public OpenCodeSessionState State { get; private set; } = OpenCodeSessionState.Ready;
+
+        public string StatusText { get; private set; } = "Ready";
+
+        public bool IsBusy => State != OpenCodeSessionState.Ready;
+
+        public bool CanCancel { get; private set; }
+
+        public string? LastError { get; private set; }
+
+        public IReadOnlyList<OpenCodeMessage> Messages { get; private set; } = Array.Empty<OpenCodeMessage>();
+
+        public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private set; } = Array.Empty<OpenCodeToolActivity>();
+
+        public OpenCodeApprovalRequest? PendingApproval { get; private set; }
+
+        public OpenCodeQuestionRequest? PendingQuestion { get; private set; }
+
+        public OpenCodeSessionCapabilities Capabilities { get; private set; } = OpenCodeSessionCapabilities.Empty;
+
+        public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed;
+
+        public OpenCodeApprovalDecision? LastApprovalDecision { get; private set; }
+
+        public OpenCodeQuestionResponse? LastQuestionResponse { get; private set; }
+
+        public int SubmitAsyncCallCount { get; private set; }
+
+        public int RetryLastTurnAsyncCallCount { get; private set; }
+
+        public int DisposeAsyncCallCount { get; private set; }
+
+        public Exception? SubmitException { get; set; }
+
+        public Exception? RetryException { get; set; }
+
+        public static FakeSession CreateBaseline()
+        {
+            var session = new FakeSession
+            {
+                State = OpenCodeSessionState.WaitingForApproval,
+                StatusText = "Waiting for approval",
+                CanCancel = true,
+                Messages =
+                [
+                    new OpenCodeMessage(
+                        "msg-user",
+                        OpenCodeMessageRole.User,
+                        DateTimeOffset.UtcNow.AddMinutes(-1),
+                        [new OpenCodeTextMessagePart("Inspect the repo")],
+                        new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                        Array.Empty<OpenCodeDiagnosticItem>(),
+                        OpenCodeMessageActionAvailability.Copy),
+                    new OpenCodeMessage(
+                        "msg-assistant",
+                        OpenCodeMessageRole.Assistant,
+                        DateTimeOffset.UtcNow,
+                        [new OpenCodeTextMessagePart("I need approval before editing files.")],
+                        new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                        Array.Empty<OpenCodeDiagnosticItem>(),
+                        OpenCodeMessageActionAvailability.Copy | OpenCodeMessageActionAvailability.Retry),
+                ],
+                ToolActivities =
+                [
+                    new OpenCodeToolActivity("call-1", "bash", OpenCodeToolStatus.Running, "Checking repo", "git status --short", DateTimeOffset.UtcNow),
+                ],
+                PendingApproval = new OpenCodeApprovalRequest(
+                    "perm-1",
+                    "ses-test",
+                    "edit",
+                    ["src/**"],
+                    "call-1",
+                    "msg-assistant",
+                    new Dictionary<string, string>()),
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsApprovalHandling = true,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                },
+            };
+
+            return session;
+        }
+
+        public static FakeSession CreateRich()
+        {
+            var models = new[]
+            {
+                new OpenCodeModelOption("openai", "gpt-5.4-mini-fast", "GPT 5.4 Mini Fast", ["balanced", "deep"], true, true),
+            };
+
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Ready",
+                Messages =
+                [
+                    new OpenCodeMessage(
+                        "msg-rich",
+                        OpenCodeMessageRole.Assistant,
+                        DateTimeOffset.UtcNow,
+                        [
+                            new OpenCodeTextMessagePart("Summary"),
+                            new OpenCodeReasoningMessagePart("Reasoning trace"),
+                            new OpenCodeCompactionMessagePart(true, false),
+                        ],
+                        new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast", "balanced"), "build"),
+                        [new OpenCodeDiagnosticItem("tokens.total", "42")],
+                        OpenCodeMessageActionAvailability.Copy | OpenCodeMessageActionAvailability.Retry),
+                ],
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsModelSelection = true,
+                    SupportsVariantSelection = true,
+                    SupportsReasoning = true,
+                    SupportsCompactionMarkers = true,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                    AvailableModels = models,
+                    CurrentModel = new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast", "balanced"),
+                    AvailableVariants = ["balanced", "deep"],
+                    CurrentVariant = "balanced",
+                },
+            };
+        }
+
+        public static FakeSession CreateWithState(OpenCodeSessionState state, string? statusText = null)
+        {
+            return new FakeSession
+            {
+                State = state,
+                StatusText = statusText ?? state.ToString(),
+                CanCancel = state is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool or OpenCodeSessionState.WaitingForApproval or OpenCodeSessionState.Cancelling,
+            };
+        }
+
+        public static FakeSession CreateLongTranscript(int count, bool includeCompactionMarkers = false)
+        {
+            var start = DateTimeOffset.UtcNow.AddMinutes(-count);
+            var messages = Enumerable.Range(0, count)
+                .Select(index => CreateMessage(
+                    $"msg-long-{index}",
+                    index % 2 == 0 ? OpenCodeMessageRole.User : OpenCodeMessageRole.Assistant,
+                    index % 2 == 0 ? $"user prompt {index}" : $"assistant response {index}",
+                    start.AddSeconds(index),
+                    includeCompactionMarker: includeCompactionMarkers && index > 0 && index % 12 == 0,
+                    isOverflow: includeCompactionMarkers && index > 0 && index % 24 == 0))
+                .ToArray();
+
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Ready",
+                Messages = messages,
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsCompactionMarkers = includeCompactionMarkers,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                },
+            };
+        }
+
+        public static FakeSession CreateMarkdownMessage()
+        {
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Ready",
+                Messages =
+                [
+                    CreateMessage(
+                        "msg-markdown",
+                        OpenCodeMessageRole.Assistant,
+                        MarkdownSample,
+                        DateTimeOffset.UtcNow,
+                        format: OpenCodeTextFormat.Markdown),
+                ],
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsMarkdown = true,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                },
+            };
+        }
+
+        public static FakeSession CreateMixedTranscript()
+        {
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Ready",
+                Messages =
+                [
+                    CreateMessage(
+                        "msg-user-plain",
+                        OpenCodeMessageRole.User,
+                        "Inspect the current control state.",
+                        DateTimeOffset.UtcNow.AddMinutes(-1),
+                        actions: OpenCodeMessageActionAvailability.Copy),
+                    new OpenCodeMessage(
+                        "msg-mixed",
+                        OpenCodeMessageRole.Assistant,
+                        DateTimeOffset.UtcNow,
+                        new OpenCodeMessagePart[]
+                        {
+                            new OpenCodeTextMessagePart("""
+# Summary
+
+```json
+{"value": 42}
+```
+""", OpenCodeTextFormat.Markdown),
+                            new OpenCodeReasoningMessagePart("Reasoning trace"),
+                            new OpenCodeToolMessagePart("tool-1", "bash", OpenCodeToolStatus.Completed, "Bash", "git status --short", null),
+                            new OpenCodeFileMessagePart("C:\\repo\\README.md", "text/markdown", "README.md"),
+                        },
+                        new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                        new OpenCodeDiagnosticItem[]
+                        {
+                            new("tokens.total", "42"),
+                            new("finish", "stop"),
+                        },
+                        OpenCodeMessageActionAvailability.Copy | OpenCodeMessageActionAvailability.Retry | OpenCodeMessageActionAvailability.OpenExternal),
+                ],
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsMarkdown = true,
+                    SupportsReasoning = true,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                },
+            };
+        }
+
+        public static FakeSession CreateLongMarkdownTranscript(int count)
+        {
+            var start = DateTimeOffset.UtcNow.AddMinutes(-count);
+            var messages = Enumerable.Range(0, count)
+                .Select(index => CreateMessage(
+                    $"msg-markdown-{index}",
+                    OpenCodeMessageRole.Assistant,
+                    $"""
+# Message {index}
+
+```csharp
+var value = {index};
+```
+""",
+                    start.AddSeconds(index),
+                    format: OpenCodeTextFormat.Markdown))
+                .ToArray();
+
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Ready",
+                Messages = messages,
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsMarkdown = true,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                },
+            };
+        }
+
+        public static FakeSession CreateWithApproval(string sessionId, string requestId)
+        {
+            var session = CreateBaseline();
+            session.SessionId = sessionId;
+            session.PendingApproval = new OpenCodeApprovalRequest(
+                requestId,
+                sessionId,
+                "edit",
+                ["src/**"],
+                "call-1",
+                "msg-assistant",
+                new Dictionary<string, string>());
+            return session;
+        }
+
+        public static FakeSession CreateWithQuestion(string sessionId, string requestId)
+        {
+            return new FakeSession
+            {
+                SessionId = sessionId,
+                State = OpenCodeSessionState.WaitingForApproval,
+                StatusText = "Waiting for input",
+                Messages =
+                [
+                    new OpenCodeMessage(
+                        "msg-assistant",
+                        OpenCodeMessageRole.Assistant,
+                        DateTimeOffset.UtcNow,
+                        [new OpenCodeTextMessagePart("I need an answer before continuing.")],
+                        new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                        Array.Empty<OpenCodeDiagnosticItem>(),
+                        OpenCodeMessageActionAvailability.Copy),
+                ],
+                PendingQuestion = new OpenCodeQuestionRequest(
+                    requestId,
+                    sessionId,
+                    [
+                        new OpenCodeQuestionPrompt(
+                            "Continue",
+                            "How should I continue?",
+                            [new OpenCodeQuestionOption("continue", "Proceed with the task")],
+                            false,
+                            false),
+                    ],
+                    "call-2",
+                    "msg-assistant"),
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsApprovalHandling = true,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                },
+            };
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            DisposeAsyncCallCount++;
+            return ValueTask.CompletedTask;
+        }
+
+        public void UpdateTailText(string text)
+        {
+            if (Messages.Count == 0)
+            {
+                return;
+            }
+
+            var tail = Messages[^1];
+            var updatedParts = tail.Parts
+                .Where(part => part is not OpenCodeTextMessagePart)
+                .Prepend(new OpenCodeTextMessagePart(text))
+                .ToArray();
+
+            Messages = Messages
+                .Take(Messages.Count - 1)
+                .Append(tail with { Parts = updatedParts })
+                .ToArray();
+
+            RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+        }
+
+        public void AppendAssistantMessage(string messageId, string text, bool includeCompactionMarker = false, bool isOverflow = false)
+        {
+            Messages = Messages
+                .Append(CreateMessage(
+                    messageId,
+                    OpenCodeMessageRole.Assistant,
+                    text,
+                    DateTimeOffset.UtcNow,
+                    includeCompactionMarker,
+                    isOverflow))
+                .ToArray();
+
+            RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+        }
+
+        public void ReplacePendingApproval(string requestId)
+        {
+            PendingApproval = new OpenCodeApprovalRequest(
+                requestId,
+                SessionId,
+                "edit",
+                ["src/**"],
+                "call-edge",
+                Messages.LastOrDefault()?.Id,
+                new Dictionary<string, string>());
+            State = OpenCodeSessionState.WaitingForApproval;
+            StatusText = "Waiting for approval";
+            RaiseChanged(OpenCodeSessionChangeKind.Approval);
+        }
+
+        public void ApplyCombinedTranscriptAndApprovalChange(string messageId, string text, string requestId)
+        {
+            Messages = Messages
+                .Append(CreateMessage(messageId, OpenCodeMessageRole.Assistant, text, DateTimeOffset.UtcNow))
+                .ToArray();
+            PendingApproval = new OpenCodeApprovalRequest(
+                requestId,
+                SessionId,
+                "edit",
+                ["src/**"],
+                "call-combined",
+                messageId,
+                new Dictionary<string, string>());
+            State = OpenCodeSessionState.WaitingForApproval;
+            StatusText = "Waiting for approval";
+            RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State);
+        }
+
+        public void ReplacePendingQuestion(string requestId)
+        {
+            PendingQuestion = new OpenCodeQuestionRequest(
+                requestId,
+                SessionId,
+                [
+                    new OpenCodeQuestionPrompt(
+                        "Continue",
+                        "How should I continue?",
+                        [new OpenCodeQuestionOption("continue", "Proceed with the task")],
+                        false,
+                        false),
+                ],
+                "call-edge-question",
+                Messages.LastOrDefault()?.Id);
+            State = OpenCodeSessionState.WaitingForApproval;
+            StatusText = "Waiting for input";
+            RaiseChanged(OpenCodeSessionChangeKind.Question);
+        }
+
+        public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task SubmitAsync(string text, CancellationToken cancellationToken = default)
+        {
+            SubmitAsyncCallCount++;
+            return SubmitException is null
+                ? Task.CompletedTask
+                : Task.FromException(SubmitException);
+        }
+
+        public Task CancelAsync(CancellationToken cancellationToken = default)
+        {
+            State = OpenCodeSessionState.Ready;
+            StatusText = "Ready";
+            RaiseChanged(OpenCodeSessionChangeKind.State);
+            return Task.CompletedTask;
+        }
+
+        public Task RetryLastTurnAsync(CancellationToken cancellationToken = default)
+        {
+            RetryLastTurnAsyncCallCount++;
+            return RetryException is null
+                ? Task.CompletedTask
+                : Task.FromException(RetryException);
+        }
+
+        public Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default)
+        {
+            Capabilities = Capabilities with { CurrentModel = selection };
+            RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
+            return Task.CompletedTask;
+        }
+
+        public Task SetVariantAsync(string? variant, CancellationToken cancellationToken = default)
+        {
+            Capabilities = Capabilities with { CurrentVariant = variant };
+            RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
+            return Task.CompletedTask;
+        }
+
+        public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
+        {
+            LastApprovalDecision = decision;
+            PendingApproval = null;
+            State = OpenCodeSessionState.Ready;
+            StatusText = "Ready";
+            RaiseChanged(OpenCodeSessionChangeKind.Approval);
+            return Task.CompletedTask;
+        }
+
+        public Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default)
+        {
+            LastQuestionResponse = response;
+            PendingQuestion = null;
+            RaiseChanged(OpenCodeSessionChangeKind.Question);
+            return Task.CompletedTask;
+        }
+
+        public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default)
+        {
+            PendingQuestion = null;
+            RaiseChanged(OpenCodeSessionChangeKind.Question);
+            return Task.CompletedTask;
+        }
+
+        public void RaiseChanged(OpenCodeSessionChangeKind kind)
+        {
+            Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(kind));
+        }
+
+        private static OpenCodeMessage CreateMessage(
+            string id,
+            OpenCodeMessageRole role,
+            string text,
+            DateTimeOffset createdAt,
+            bool includeCompactionMarker = false,
+            bool isOverflow = false,
+            OpenCodeTextFormat format = OpenCodeTextFormat.PlainText,
+            IReadOnlyList<OpenCodeMessagePart>? additionalParts = null,
+            IReadOnlyList<OpenCodeDiagnosticItem>? diagnostics = null,
+            OpenCodeMessageActionAvailability actions = OpenCodeMessageActionAvailability.Copy | OpenCodeMessageActionAvailability.Retry)
+        {
+            var parts = new List<OpenCodeMessagePart>
+            {
+                new OpenCodeTextMessagePart(text, format),
+            };
+
+            if (includeCompactionMarker)
+            {
+                parts.Add(new OpenCodeCompactionMessagePart(true, isOverflow));
+            }
+
+            if (additionalParts is not null)
+            {
+                parts.AddRange(additionalParts);
+            }
+
+            return new OpenCodeMessage(
+                id,
+                role,
+                createdAt,
+                parts,
+                new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                diagnostics ?? Array.Empty<OpenCodeDiagnosticItem>(),
+                actions);
+        }
+    }
+
+    private sealed class FakeHostBridge : IOpenCodeHostBridge
+    {
+        private readonly TaskCompletionSource<OpenCodeApprovalRequest> _approvalRequest = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<OpenCodeApprovalDecision> _approvalDecision = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<OpenCodeQuestionRequest> _questionRequest = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<OpenCodeQuestionResponse> _questionResponse = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public CancellationToken LastApprovalCancellationToken { get; private set; }
+
+        public Task<OpenCodeApprovalDecision> RequestApprovalAsync(OpenCodeApprovalRequest request, CancellationToken cancellationToken = default)
+        {
+            LastApprovalCancellationToken = cancellationToken;
+            _approvalRequest.TrySetResult(request);
+            return _approvalDecision.Task;
+        }
+
+        public Task<OpenCodeQuestionResponse> RequestQuestionAsync(OpenCodeQuestionRequest request, CancellationToken cancellationToken = default)
+        {
+            _questionRequest.TrySetResult(request);
+            return _questionResponse.Task;
+        }
+
+        public Task OpenExternalAsync(OpenCodeExternalOpenRequest request, CancellationToken cancellationToken = default)
+        {
+            return Task.CompletedTask;
+        }
+
+        public Task<OpenCodeApprovalRequest> WaitForApprovalRequestAsync() => _approvalRequest.Task;
+
+        public Task<OpenCodeQuestionRequest> WaitForQuestionRequestAsync() => _questionRequest.Task;
+
+        public void CompleteApproval(OpenCodeApprovalDecision decision)
+        {
+            _approvalDecision.TrySetResult(decision);
+        }
+
+        public void CompleteQuestion(OpenCodeQuestionResponse response)
+        {
+            _questionResponse.TrySetResult(response);
+        }
+    }
+
+    private sealed class CountingPendingHostBridge : IOpenCodeHostBridge
+    {
+        public int ApprovalRequestCount { get; private set; }
+
+        public int QuestionRequestCount { get; private set; }
+
+        public int ExternalOpenRequestCount { get; private set; }
+
+        public OpenCodeExternalOpenRequest? LastExternalOpenRequest { get; private set; }
+
+        public Task<OpenCodeApprovalDecision> RequestApprovalAsync(OpenCodeApprovalRequest request, CancellationToken cancellationToken = default)
+        {
+            ApprovalRequestCount++;
+            return new TaskCompletionSource<OpenCodeApprovalDecision>(TaskCreationOptions.RunContinuationsAsynchronously).Task;
+        }
+
+        public Task<OpenCodeQuestionResponse> RequestQuestionAsync(OpenCodeQuestionRequest request, CancellationToken cancellationToken = default)
+        {
+            QuestionRequestCount++;
+            return new TaskCompletionSource<OpenCodeQuestionResponse>(TaskCreationOptions.RunContinuationsAsynchronously).Task;
+        }
+
+        public Task OpenExternalAsync(OpenCodeExternalOpenRequest request, CancellationToken cancellationToken = default)
+        {
+            ExternalOpenRequestCount++;
+            LastExternalOpenRequest = request;
+            return Task.CompletedTask;
+        }
+    }
+
+    private static void BindOwnedSession(OpenCodeControl control, IOpenCodeSession session)
+    {
+        var method = typeof(OpenCodeControl).GetMethod("BindSession", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        method!.Invoke(control, new object?[] { session, true });
+    }
+
+    private static void InvokeNonPublicHandler(object target, string methodName, params object?[] arguments)
+    {
+        var method = target.GetType().GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        method!.Invoke(target, arguments);
+    }
+
+    private static OpenCodeExternalOpenRequest CreateExternalRequestForTest(string target)
+    {
+        var method = typeof(OpenCodeControl).GetMethod("TryCreateExternalRequest", BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        var arguments = new object?[] { target, null, null };
+        var result = (bool)method!.Invoke(null, arguments)!;
+        Assert.True(result);
+        return Assert.IsType<OpenCodeExternalOpenRequest>(arguments[1]);
+    }
+
+    private static bool ReadBoolProperty(object instance, string propertyName)
+    {
+        return (bool)(instance.GetType().GetProperty(propertyName)!.GetValue(instance) ?? false);
+    }
+
+    private static string ReadStringProperty(object instance, string propertyName)
+    {
+        return instance.GetType().GetProperty(propertyName)!.GetValue(instance)?.ToString() ?? string.Empty;
+    }
+
+    private static string ReadEnumName(object instance, string propertyName)
+    {
+        return ReadStringProperty(instance, propertyName);
+    }
+
+    private static T ReadProperty<T>(object instance, string propertyName)
+    {
+        return (T)instance.GetType().GetProperty(propertyName)!.GetValue(instance)!;
+    }
+
+    private static object[] ReadBlocks(object message)
+    {
+        return ReadProperty<IEnumerable<object>>(message, "TextBlocks").ToArray();
+    }
+
+    private static string[] ReadBlockKinds(object message)
+    {
+        return ReadBlocks(message)
+            .Select(block => ReadEnumName(block, "Kind"))
+            .ToArray();
+    }
+
+    private static string ReadBlockDisplayText(object message, int index)
+    {
+        return ReadStringProperty(ReadBlocks(message)[index], "DisplayText");
+    }
+
+    private static int ReadPrivateDictionaryCount(object instance, string fieldName)
+    {
+        var field = instance.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        var value = Assert.IsAssignableFrom<System.Collections.IDictionary>(field!.GetValue(instance));
+        return value.Count;
+    }
+
+    private static string ReadFirstStringSegment(object instance, string propertyName)
+    {
+        var value = instance.GetType().GetProperty(propertyName)!.GetValue(instance);
+        var segments = Assert.IsAssignableFrom<IEnumerable<string>>(value);
+        return segments.First();
+    }
+}
