@@ -1,0 +1,275 @@
+using System.Collections.ObjectModel;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
+using OpenCodeAvalonia.Controls;
+using OpenCodeAvalonia.Core;
+
+namespace OpenCodeAvalonia.SampleHost;
+
+public partial class MainWindow : Window
+{
+    private const int MaxDebugEntries = 300;
+
+    private readonly ObservableCollection<string> _debugEntries = new();
+    private readonly TextBox _workspacePathBox;
+    private readonly TextBox _storageRootBox;
+    private readonly CheckBox _autosaveCheckBox;
+    private readonly TextBlock _sampleStatusText;
+    private readonly Button _startButton;
+    private readonly Button _resetButton;
+    private readonly ListBox _debugLogList;
+
+    public MainWindow()
+        : this(SampleHostSettings.CreateDefault())
+    {
+    }
+
+    public MainWindow(SampleHostSettings settings)
+    {
+        InitializeComponent();
+
+        ControlSurface = this.FindControl<OpenCodeControl>("OpenCodeSurface") ?? throw new InvalidOperationException("OpenCodeSurface was not found.");
+        _workspacePathBox = this.FindControl<TextBox>("WorkspacePathBox") ?? throw new InvalidOperationException("WorkspacePathBox was not found.");
+        _storageRootBox = this.FindControl<TextBox>("StorageRootBox") ?? throw new InvalidOperationException("StorageRootBox was not found.");
+        _autosaveCheckBox = this.FindControl<CheckBox>("AutosaveCheckBox") ?? throw new InvalidOperationException("AutosaveCheckBox was not found.");
+        _sampleStatusText = this.FindControl<TextBlock>("SampleStatusText") ?? throw new InvalidOperationException("SampleStatusText was not found.");
+        _startButton = this.FindControl<Button>("StartButton") ?? throw new InvalidOperationException("StartButton was not found.");
+        _resetButton = this.FindControl<Button>("ResetButton") ?? throw new InvalidOperationException("ResetButton was not found.");
+        _debugLogList = this.FindControl<ListBox>("DebugLogList") ?? throw new InvalidOperationException("DebugLogList was not found.");
+
+        HostBridge = new SampleHostBridge(() => this, AppendDebugEntry);
+        ControlSurface.HostBridge = HostBridge;
+        ControlSurface.PlaceholderText = "Type a smoke-test prompt for the active workspace";
+
+        _workspacePathBox.Text = settings.WorkspacePath;
+        _storageRootBox.Text = settings.StorageRoot;
+        _autosaveCheckBox.IsChecked = settings.AutosaveEnabled;
+        _debugLogList.ItemsSource = _debugEntries;
+        _resetButton.IsEnabled = false;
+
+        WireControlEvents();
+        AppendDebugEntry("sample host initialized; no runtime session started yet");
+    }
+
+    public OpenCodeControl ControlSurface { get; }
+
+    public SampleHostBridge HostBridge { get; }
+
+    public IReadOnlyList<string> DebugLogEntries => _debugEntries;
+
+    public string WorkspacePath
+    {
+        get => _workspacePathBox.Text ?? string.Empty;
+        set => _workspacePathBox.Text = value;
+    }
+
+    public string StorageRoot
+    {
+        get => _storageRootBox.Text ?? string.Empty;
+        set => _storageRootBox.Text = value;
+    }
+
+    public bool AutosaveEnabled
+    {
+        get => _autosaveCheckBox.IsChecked == true;
+        set => _autosaveCheckBox.IsChecked = value;
+    }
+
+    public bool TryConfigureControlForStart(out string? errorMessage)
+    {
+        errorMessage = null;
+
+        string workspacePath;
+        try
+        {
+            workspacePath = NormalizePath(WorkspacePath);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Workspace path is invalid: {ex.Message}";
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(workspacePath) || !Directory.Exists(workspacePath))
+        {
+            errorMessage = "Workspace path must be an existing directory.";
+            return false;
+        }
+
+        ControlSurface.RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspacePath,
+        };
+
+        if (AutosaveEnabled)
+        {
+            string storageRoot;
+            try
+            {
+                storageRoot = NormalizePath(StorageRoot);
+                Directory.CreateDirectory(storageRoot);
+            }
+            catch (Exception ex)
+            {
+                errorMessage = $"Storage root is invalid: {ex.Message}";
+                return false;
+            }
+
+            ControlSurface.StorageRoot = storageRoot;
+            ControlSurface.PersistenceOptions = new OpenCodePersistenceOptions
+            {
+                Enabled = true,
+                AutosaveEnabled = true,
+                MaxAutosaveSnapshots = 1,
+            };
+        }
+        else
+        {
+            ControlSurface.StorageRoot = null;
+            ControlSurface.PersistenceOptions = OpenCodePersistenceOptions.Disabled;
+        }
+
+        ControlSurface.HostBridge = HostBridge;
+        WorkspacePath = workspacePath;
+        return true;
+    }
+
+    private async void OnStartClick(object? sender, RoutedEventArgs e)
+    {
+        if (!TryConfigureControlForStart(out var errorMessage))
+        {
+            SetSampleStatus(errorMessage ?? "Sample configuration is invalid.");
+            AppendDebugEntry(errorMessage ?? "sample configuration rejected");
+            return;
+        }
+
+        SetConfigurationEnabled(false);
+        _startButton.IsEnabled = false;
+        _resetButton.IsEnabled = false;
+        SetSampleStatus("Starting built-in runtime path...");
+        AppendDebugEntry($"starting control for workspace '{ControlSurface.RuntimeConfiguration?.WorkspacePath}'");
+
+        try
+        {
+            await ControlSurface.StartAsync();
+            SetSampleStatus("Control started. Use the embedded composer for prompt/cancel smoke tests.");
+            AppendDebugEntry("control start completed");
+            _resetButton.IsEnabled = true;
+        }
+        catch (Exception ex)
+        {
+            SetConfigurationEnabled(true);
+            _startButton.IsEnabled = true;
+            _resetButton.IsEnabled = true;
+            SetSampleStatus($"Start failed: {ex.Message}");
+            AppendDebugEntry($"start failed: {ex.Message}");
+        }
+    }
+
+    private async void OnResetClick(object? sender, RoutedEventArgs e)
+    {
+        _resetButton.IsEnabled = false;
+        SetSampleStatus("Resetting control...");
+        AppendDebugEntry("reset requested by sample host");
+
+        try
+        {
+            await ControlSurface.ResetAsync();
+            SetConfigurationEnabled(true);
+            _startButton.IsEnabled = true;
+            SetSampleStatus("Reset complete. Adjust sample settings and start again.");
+            AppendDebugEntry("control reset completed");
+        }
+        catch (Exception ex)
+        {
+            _resetButton.IsEnabled = true;
+            SetSampleStatus($"Reset failed: {ex.Message}");
+            AppendDebugEntry($"reset failed: {ex.Message}");
+        }
+    }
+
+    private void OnClearLogClick(object? sender, RoutedEventArgs e)
+    {
+        _debugEntries.Clear();
+        AppendDebugEntry("debug log cleared");
+    }
+
+    private void WireControlEvents()
+    {
+        ControlSurface.SessionStateChanged += (_, args) =>
+        {
+            SetSampleStatus($"Control state: {args.State} - {args.StatusText}");
+            AppendDebugEntry($"state: {args.State} - {args.StatusText}");
+        };
+        ControlSurface.PromptSubmitted += (_, text) => AppendDebugEntry($"prompt submitted: {TrimForLog(text)}");
+        ControlSurface.CancelRequested += (_, _) => AppendDebugEntry("cancel requested");
+        ControlSurface.ErrorRaised += (_, args) =>
+        {
+            SetSampleStatus($"Control error: {args.Message}");
+            AppendDebugEntry($"control error: {args.Message}");
+        };
+        ControlSurface.ApprovalRequested += (_, args) =>
+        {
+            var requestId = args.Approval?.RequestId ?? args.Question?.RequestId ?? "unknown";
+            var kind = args.Approval is not null ? "approval" : "question";
+            AppendDebugEntry($"{kind} requested: {requestId}; hostBridge={args.HandledByHostBridge}");
+        };
+        ControlSurface.ExternalOpenRequested += (_, args) =>
+            AppendDebugEntry($"external open requested: {args.Request.Kind} {args.Request.Target}; hostBridge={args.HandledByHostBridge}");
+        ControlSurface.MessageInvoked += (_, args) =>
+            AppendDebugEntry($"message action: {args.Action} on {args.MessageId}");
+    }
+
+    private void SetConfigurationEnabled(bool enabled)
+    {
+        _workspacePathBox.IsEnabled = enabled;
+        _storageRootBox.IsEnabled = enabled;
+        _autosaveCheckBox.IsEnabled = enabled;
+    }
+
+    private void SetSampleStatus(string message)
+    {
+        _sampleStatusText.Text = message;
+    }
+
+    private void AppendDebugEntry(string message)
+    {
+        var line = $"{DateTimeOffset.Now:HH:mm:ss} {message}";
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            AddDebugEntry(line);
+            return;
+        }
+
+        Dispatcher.UIThread.Post(() => AddDebugEntry(line));
+    }
+
+    private void AddDebugEntry(string line)
+    {
+        _debugEntries.Insert(0, line);
+        while (_debugEntries.Count > MaxDebugEntries)
+        {
+            _debugEntries.RemoveAt(_debugEntries.Count - 1);
+        }
+    }
+
+    private static string NormalizePath(string path)
+    {
+        path = (path ?? string.Empty).Trim().Trim('"');
+        if (path.StartsWith("~", StringComparison.Ordinal))
+        {
+            var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            path = Path.Combine(profile, path[1..].TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        }
+
+        return Path.GetFullPath(path);
+    }
+
+    private static string TrimForLog(string text)
+    {
+        text = text.ReplaceLineEndings(" ").Trim();
+        return text.Length <= 120 ? text : text[..117] + "...";
+    }
+}

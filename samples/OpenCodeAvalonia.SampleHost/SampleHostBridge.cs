@@ -1,0 +1,285 @@
+using System.Diagnostics;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Threading;
+using OpenCodeAvalonia.Core;
+
+namespace OpenCodeAvalonia.SampleHost;
+
+public sealed class SampleHostBridge : IOpenCodeHostBridge
+{
+    private readonly Func<Window?> _ownerProvider;
+    private readonly Action<string> _log;
+    private readonly Func<OpenCodeExternalOpenRequest, CancellationToken, Task>? _openExternalAsync;
+
+    public SampleHostBridge(
+        Func<Window?> ownerProvider,
+        Action<string> log,
+        Func<OpenCodeExternalOpenRequest, CancellationToken, Task>? openExternalAsync = null)
+    {
+        _ownerProvider = ownerProvider;
+        _log = log;
+        _openExternalAsync = openExternalAsync;
+    }
+
+    public async Task<OpenCodeApprovalDecision> RequestApprovalAsync(
+        OpenCodeApprovalRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        _log($"bridge approval request: {request.RequestId} {request.Permission}");
+        var decision = await InvokeOnUiThreadAsync(() => ShowApprovalDialogAsync(_ownerProvider(), request, cancellationToken)).ConfigureAwait(false);
+        _log($"bridge approval decision: {request.RequestId} {decision.Reply}");
+        return decision;
+    }
+
+    public async Task<OpenCodeQuestionResponse> RequestQuestionAsync(
+        OpenCodeQuestionRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        _log($"bridge question request: {request.RequestId} prompts={request.Questions.Count}");
+        var response = await InvokeOnUiThreadAsync(() => ShowQuestionDialogAsync(_ownerProvider(), request, cancellationToken)).ConfigureAwait(false);
+        _log($"bridge question response: {request.RequestId}");
+        return response;
+    }
+
+    public async Task OpenExternalAsync(OpenCodeExternalOpenRequest request, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        _log($"bridge external open: {request.Kind} {request.Target}");
+
+        if (_openExternalAsync is not null)
+        {
+            await _openExternalAsync(request, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = request.Target,
+            UseShellExecute = true,
+        });
+    }
+
+    private static Task<T> InvokeOnUiThreadAsync<T>(Func<Task<T>> action)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            return action();
+        }
+
+        var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                completion.SetResult(await action().ConfigureAwait(true));
+            }
+            catch (Exception ex)
+            {
+                completion.SetException(ex);
+            }
+        });
+
+        return completion.Task;
+    }
+
+    private static Task<OpenCodeApprovalDecision> ShowApprovalDialogAsync(Window? owner, OpenCodeApprovalRequest request, CancellationToken cancellationToken)
+    {
+        var fallback = new OpenCodeApprovalDecision(request.RequestId, OpenCodeApprovalReply.Reject, "Dialog closed without approval.");
+        var completion = new TaskCompletionSource<OpenCodeApprovalDecision>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dialog = new Window
+        {
+            Title = "Sample approval",
+            Width = 520,
+            SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            CanResize = true,
+        };
+
+        void Complete(OpenCodeApprovalDecision decision)
+        {
+            if (completion.TrySetResult(decision))
+            {
+                dialog.Close();
+            }
+        }
+
+        dialog.Content = new StackPanel
+        {
+            Margin = new Avalonia.Thickness(16),
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock { FontWeight = Avalonia.Media.FontWeight.Bold, Text = "Runtime requested approval" },
+                new TextBlock { Text = $"Permission: {request.Permission}", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                new TextBlock { Text = $"Patterns: {string.Join(", ", request.Patterns)}", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                new TextBlock { Opacity = 0.75, Text = $"Request: {request.RequestId}", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Spacing = 8,
+                    Children =
+                    {
+                        CreateButton("Allow once", () => Complete(new OpenCodeApprovalDecision(request.RequestId, OpenCodeApprovalReply.Once))),
+                        CreateButton("Always allow", () => Complete(new OpenCodeApprovalDecision(request.RequestId, OpenCodeApprovalReply.Always))),
+                        CreateButton("Reject", () => Complete(fallback)),
+                    },
+                },
+            },
+        };
+
+        return ShowSampleDialogAsync(dialog, owner, fallback, completion, cancellationToken);
+    }
+
+    private static Task<OpenCodeQuestionResponse> ShowQuestionDialogAsync(Window? owner, OpenCodeQuestionRequest request, CancellationToken cancellationToken)
+    {
+        var fallback = CreateDefaultQuestionResponse(request);
+        var completion = new TaskCompletionSource<OpenCodeQuestionResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dialog = new Window
+        {
+            Title = "Sample question",
+            Width = 560,
+            SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            CanResize = true,
+        };
+        var entries = new List<(OpenCodeQuestionPrompt Prompt, TextBox AnswerBox)>();
+        var promptsPanel = new StackPanel { Spacing = 10 };
+
+        foreach (var prompt in request.Questions)
+        {
+            var answerBox = new TextBox
+            {
+                PlaceholderText = prompt.AllowsMultiple ? "Comma-separated answers" : "Answer",
+                Text = prompt.Options.FirstOrDefault()?.Label ?? string.Empty,
+            };
+            entries.Add((prompt, answerBox));
+            promptsPanel.Children.Add(new Border
+            {
+                Padding = new Avalonia.Thickness(10),
+                Background = Avalonia.Media.Brushes.Transparent,
+                BorderThickness = new Avalonia.Thickness(1),
+                BorderBrush = Avalonia.Media.Brushes.Gray,
+                Child = new StackPanel
+                {
+                    Spacing = 6,
+                    Children =
+                    {
+                        new TextBlock { FontWeight = Avalonia.Media.FontWeight.Bold, Text = prompt.Header },
+                        new TextBlock { Text = prompt.Question, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                        new TextBlock { Opacity = 0.75, Text = FormatOptions(prompt), TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                        answerBox,
+                    },
+                },
+            });
+        }
+
+        void Complete(OpenCodeQuestionResponse response)
+        {
+            if (completion.TrySetResult(response))
+            {
+                dialog.Close();
+            }
+        }
+
+        dialog.Content = new StackPanel
+        {
+            Margin = new Avalonia.Thickness(16),
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock { FontWeight = Avalonia.Media.FontWeight.Bold, Text = "Runtime asked a question" },
+                promptsPanel,
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Spacing = 8,
+                    Children =
+                    {
+                        CreateButton("Submit", () => Complete(CreateQuestionResponse(request, entries))),
+                        CreateButton("Use defaults", () => Complete(fallback)),
+                    },
+                },
+            },
+        };
+
+        return ShowSampleDialogAsync(dialog, owner, fallback, completion, cancellationToken);
+    }
+
+    private static Task<T> ShowSampleDialogAsync<T>(Window dialog, Window? owner, T fallback, TaskCompletionSource<T> completion, CancellationToken cancellationToken)
+    {
+        dialog.Closed += (_, _) => completion.TrySetResult(fallback);
+        var registration = cancellationToken.Register(() => Dispatcher.UIThread.Post(() =>
+        {
+            completion.TrySetCanceled(cancellationToken);
+            dialog.Close();
+        }));
+        completion.Task.ContinueWith(_ => registration.Dispose(), TaskScheduler.Default);
+
+        if (owner is not null)
+        {
+            _ = dialog.ShowDialog(owner);
+        }
+        else
+        {
+            dialog.Show();
+        }
+
+        return completion.Task;
+    }
+
+    private static Button CreateButton(string content, Action onClick)
+    {
+        var button = new Button { Content = content };
+        button.Click += (_, _) => onClick();
+        return button;
+    }
+
+    private static OpenCodeQuestionResponse CreateQuestionResponse(
+        OpenCodeQuestionRequest request,
+        IReadOnlyList<(OpenCodeQuestionPrompt Prompt, TextBox AnswerBox)> entries)
+    {
+        var answers = entries
+            .Select(entry => ParseAnswer(entry.Prompt, entry.AnswerBox.Text ?? string.Empty))
+            .ToArray();
+        return new OpenCodeQuestionResponse(request.RequestId, answers);
+    }
+
+    private static OpenCodeQuestionResponse CreateDefaultQuestionResponse(OpenCodeQuestionRequest request)
+    {
+        var answers = request.Questions
+            .Select(prompt => (IReadOnlyList<string>)(prompt.Options.FirstOrDefault() is { } option
+                ? new[] { option.Label }
+                : Array.Empty<string>()))
+            .ToArray();
+        return new OpenCodeQuestionResponse(request.RequestId, answers);
+    }
+
+    private static IReadOnlyList<string> ParseAnswer(OpenCodeQuestionPrompt prompt, string rawAnswer)
+    {
+        var answers = rawAnswer
+            .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .ToArray();
+        if (answers.Length > 0)
+        {
+            return prompt.AllowsMultiple ? answers : new[] { answers[0] };
+        }
+
+        return prompt.Options.FirstOrDefault() is { } option
+            ? new[] { option.Label }
+            : Array.Empty<string>();
+    }
+
+    private static string FormatOptions(OpenCodeQuestionPrompt prompt)
+    {
+        if (prompt.Options.Count == 0)
+        {
+            return prompt.AllowsCustomAnswer ? "Custom answer allowed." : "No predefined options.";
+        }
+
+        var mode = prompt.AllowsMultiple ? "Choose one or more" : "Choose one";
+        return $"{mode}: {string.Join(", ", prompt.Options.Select(option => option.Label))}";
+    }
+}

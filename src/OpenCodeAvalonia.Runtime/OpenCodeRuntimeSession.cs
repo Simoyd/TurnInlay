@@ -8,7 +8,7 @@ using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Runtime;
 
-public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodeSnapshotSession
+public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeSnapshotSession
 {
     private static readonly TimeSpan EventReconnectDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan PollDelay = TimeSpan.FromMilliseconds(250);
@@ -164,29 +164,47 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodeSnapshot
         }
     }
 
-    public async Task SubmitAsync(string text, CancellationToken cancellationToken = default)
+    public Task SubmitAsync(string text, CancellationToken cancellationToken = default)
+    {
+        return SubmitAsync(new OpenCodePromptSubmission(text, Array.Empty<OpenCodePromptAttachment>()), cancellationToken);
+    }
+
+    public async Task SubmitAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(submission);
 
-        if (string.IsNullOrWhiteSpace(text))
+        var text = submission.Text ?? string.Empty;
+        var attachments = submission.Attachments ?? Array.Empty<OpenCodePromptAttachment>();
+        if (string.IsNullOrWhiteSpace(text) && attachments.Count == 0)
         {
-            throw new ArgumentException("Prompt text is required.", nameof(text));
+            throw new ArgumentException("Prompt text or at least one attachment is required.", nameof(submission));
         }
 
         EnsureInitialized();
         SetState(OpenCodeSessionState.Running, "Submitting prompt...");
 
         var model = _preferredModel ?? Capabilities.CurrentModel;
+        var parts = new List<Dictionary<string, object?>>
+        {
+            new()
+            {
+                ["type"] = "text",
+                ["text"] = text,
+            },
+        };
+
+        parts.AddRange(attachments.Select(attachment => new Dictionary<string, object?>
+        {
+            ["type"] = "file",
+            ["mime"] = attachment.MimeType,
+            ["filename"] = attachment.FileName,
+            ["url"] = attachment.Url,
+        }));
+
         var body = new Dictionary<string, object?>
         {
-            ["parts"] = new[]
-            {
-                new Dictionary<string, object?>
-                {
-                    ["type"] = "text",
-                    ["text"] = text,
-                },
-            },
+            ["parts"] = parts,
         };
 
         if (model is not null)
@@ -1046,19 +1064,44 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodeSnapshot
     {
         using var document = await SendAndReadDocumentAsync(HttpMethod.Get, "/provider", null, cancellationToken).ConfigureAwait(false);
         var models = new List<OpenCodeModelOption>();
+        var connectedProviderIds = ReadConnectedProviderIds(document.RootElement, out var hasConnectedProviderList);
+        var providerDefaults = ReadProviderDefaults(document.RootElement);
 
         if (document.RootElement.TryGetProperty("all", out var providers))
         {
             foreach (var provider in providers.EnumerateArray())
             {
+                var providerId = GetOptionalString(provider, "id");
+                if (string.IsNullOrWhiteSpace(providerId))
+                {
+                    continue;
+                }
+
+                if (hasConnectedProviderList && !connectedProviderIds.Contains(providerId))
+                {
+                    continue;
+                }
+
                 if (!provider.TryGetProperty("models", out var modelObject) || modelObject.ValueKind != JsonValueKind.Object)
                 {
                     continue;
                 }
 
+                var providerName = GetOptionalString(provider, "name") ?? providerId;
                 foreach (var modelProperty in modelObject.EnumerateObject())
                 {
                     var model = modelProperty.Value;
+                    if (string.Equals(GetOptionalString(model, "status"), "deprecated", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var modelProviderId = GetOptionalString(model, "providerID") ?? providerId;
+                    if (hasConnectedProviderList && !connectedProviderIds.Contains(modelProviderId))
+                    {
+                        continue;
+                    }
+
                     IReadOnlyList<string> variants = model.TryGetProperty("variants", out var variantObject) && variantObject.ValueKind == JsonValueKind.Object
                         ? variantObject.EnumerateObject().Select(property => property.Name).ToReadOnly()
                         : Array.Empty<string>();
@@ -1072,17 +1115,20 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodeSnapshot
                         && toolCall.GetBoolean();
 
                     models.Add(new OpenCodeModelOption(
-                        model.GetProperty("providerID").GetString() ?? provider.GetProperty("id").GetString() ?? string.Empty,
-                        model.GetProperty("id").GetString() ?? modelProperty.Name,
-                        model.GetProperty("name").GetString() ?? modelProperty.Name,
+                        modelProviderId,
+                        GetOptionalString(model, "id") ?? modelProperty.Name,
+                        GetOptionalString(model, "name") ?? modelProperty.Name,
                         variants,
                         supportsReasoning,
-                        supportsToolCalls));
+                        supportsToolCalls)
+                    {
+                        ProviderName = providerName,
+                    });
                 }
             }
         }
 
-        var current = _preferredModel;
+        var current = _preferredModel ?? ResolveDefaultModel(models, providerDefaults);
         var selected = current is null
             ? null
             : models.FirstOrDefault(option =>
@@ -1100,16 +1146,62 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodeSnapshot
             SupportsDiagnostics = true,
             SupportsMessageActions = true,
             AvailableModels = new ReadOnlyCollection<OpenCodeModelOption>(models),
-            CurrentModel = current,
+            CurrentModel = selected is null ? null : new OpenCodeModelSelection(selected.ProviderId, selected.ModelId, _preferredVariant),
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
             CurrentVariant = _preferredVariant,
         };
     }
 
+    private static HashSet<string> ReadConnectedProviderIds(JsonElement root, out bool hasConnectedProviderList)
+    {
+        hasConnectedProviderList = root.TryGetProperty("connected", out var connected) && connected.ValueKind == JsonValueKind.Array;
+        if (!hasConnectedProviderList)
+        {
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        return connected.EnumerateArray()
+            .Select(provider => provider.GetString())
+            .Where(provider => !string.IsNullOrWhiteSpace(provider))
+            .Select(provider => provider!)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static Dictionary<string, string> ReadProviderDefaults(JsonElement root)
+    {
+        if (!root.TryGetProperty("default", out var defaults) || defaults.ValueKind != JsonValueKind.Object)
+        {
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        return defaults.EnumerateObject()
+            .Where(property => property.Value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(property.Value.GetString()))
+            .ToDictionary(property => property.Name, property => property.Value.GetString()!, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static OpenCodeModelSelection? ResolveDefaultModel(
+        IReadOnlyList<OpenCodeModelOption> models,
+        IReadOnlyDictionary<string, string> providerDefaults)
+    {
+        var configuredDefault = models.FirstOrDefault(model =>
+            providerDefaults.TryGetValue(model.ProviderId, out var modelId)
+            && string.Equals(model.ModelId, modelId, StringComparison.OrdinalIgnoreCase));
+        var selected = configuredDefault ?? models.FirstOrDefault();
+        return selected is null ? null : new OpenCodeModelSelection(selected.ProviderId, selected.ModelId);
+    }
+
+    private static string? GetOptionalString(JsonElement element, string propertyName)
+    {
+        return element.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+    }
+
     private void UpdateCapabilitiesFromMessages(IReadOnlyList<OpenCodeMessage> messages)
     {
         var model = _preferredModel ?? messages
-            .LastOrDefault(message => message.Metadata.Model is not null)?.Metadata.Model;
+            .LastOrDefault(message => message.Metadata.Model is not null)?.Metadata.Model
+            ?? Capabilities.CurrentModel;
 
         var selected = model is null
             ? null

@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -114,6 +115,53 @@ public sealed class OpenCodeControlTests : IDisposable
             Assert.False(ReadBoolProperty(richMessage, "HasCompactionMarkers"));
             Assert.False(ReadBoolProperty(richMessage, "HasDiagnostics"));
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => Equals(button.Content, "Copy") && button.IsVisible);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ModelSelectorFiltersModelsBySelectedConnectedProvider()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var providerPicker = control.FindControl<ComboBox>("ProviderPicker");
+            var modelPicker = control.FindControl<ComboBox>("ModelPicker");
+
+            Assert.NotNull(providerPicker);
+            Assert.NotNull(modelPicker);
+            Assert.True(providerPicker!.IsVisible);
+            Assert.True(modelPicker!.IsVisible);
+            Assert.Equal(2, ((IEnumerable<object>)providerPicker.ItemsSource!).Count());
+            Assert.Single((IEnumerable<object>)modelPicker.ItemsSource!);
+            Assert.Equal("OpenAI", ReadProperty<string>(providerPicker.SelectedItem!, "DisplayName"));
+
+            var anthropicProvider = ((IEnumerable<object>)providerPicker.ItemsSource!)
+                .Single(item => ReadProperty<string>(item, "ProviderId") == "anthropic");
+            providerPicker.SelectedItem = anthropicProvider;
+            await Task.Delay(100);
+
+            Assert.Equal("anthropic", fakeSession.Capabilities.CurrentModel!.ProviderId);
+            var filteredModels = ((IEnumerable<object>)modelPicker.ItemsSource!).ToArray();
+            var filteredModel = Assert.Single(filteredModels);
+            Assert.Equal("Claude Opus", ReadProperty<string>(filteredModel, "DisplayName"));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -489,6 +537,77 @@ public sealed class OpenCodeControlTests : IDisposable
 
             Assert.True(raisedOnUiThread);
             Assert.Equal(1, fakeSession.SubmitAsyncCallCount);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SubmitPromptAsyncWithAttachmentsUsesStructuredSubmissionSession()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var attachment = new OpenCodePromptAttachment("data:image/png;base64,AAA", "image/png", "clipboard.png");
+
+            await control.SubmitPromptAsync(string.Empty, [attachment]);
+
+            Assert.Equal(1, fakeSession.SubmitAsyncCallCount);
+            Assert.NotNull(fakeSession.LastPromptSubmission);
+            Assert.Equal(string.Empty, fakeSession.LastPromptSubmission!.Text);
+            Assert.Equal(attachment, Assert.Single(fakeSession.LastPromptSubmission.Attachments));
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerEnterSubmitsAndModifiedEnterInsertsNewLine()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(composer);
+            composer!.Text = "line 1";
+            composer.CaretIndex = composer.Text.Length;
+            composer.SelectionStart = composer.CaretIndex;
+            composer.SelectionEnd = composer.CaretIndex;
+
+            var shiftEnter = CreateEnterKeyArgs(KeyModifiers.Shift);
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, shiftEnter);
+
+            Assert.True(shiftEnter.Handled);
+            Assert.Equal($"line 1{Environment.NewLine}", composer.Text);
+            Assert.Equal(0, fakeSession.SubmitAsyncCallCount);
+
+            var controlEnter = CreateEnterKeyArgs(KeyModifiers.Control);
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, controlEnter);
+
+            Assert.True(controlEnter.Handled);
+            Assert.Equal($"line 1{Environment.NewLine}{Environment.NewLine}", composer.Text);
+            Assert.Equal(0, fakeSession.SubmitAsyncCallCount);
+
+            var enter = CreateEnterKeyArgs(KeyModifiers.None);
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, enter);
+            await Task.Delay(100);
+
+            Assert.True(enter.Handled);
+            Assert.Equal(1, fakeSession.SubmitAsyncCallCount);
+            Assert.Equal(string.Empty, composer.Text);
 
             await control.ResetAsync();
             await fakeSession.DisposeAsync();
@@ -1279,7 +1398,7 @@ public sealed class OpenCodeControlTests : IDisposable
         }, CancellationToken.None);
     }
 
-    private sealed class FakeSession : IOpenCodeSession
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession
     {
         private const string MarkdownSample = """
 # Build Plan
@@ -1326,6 +1445,8 @@ Console.WriteLine(answer);
         public OpenCodeApprovalDecision? LastApprovalDecision { get; private set; }
 
         public OpenCodeQuestionResponse? LastQuestionResponse { get; private set; }
+
+        public OpenCodePromptSubmission? LastPromptSubmission { get; private set; }
 
         public int SubmitAsyncCallCount { get; private set; }
 
@@ -1390,7 +1511,14 @@ Console.WriteLine(answer);
         {
             var models = new[]
             {
-                new OpenCodeModelOption("openai", "gpt-5.4-mini-fast", "GPT 5.4 Mini Fast", ["balanced", "deep"], true, true),
+                new OpenCodeModelOption("openai", "gpt-5.4-mini-fast", "GPT 5.4 Mini Fast", ["balanced", "deep"], true, true)
+                {
+                    ProviderName = "OpenAI",
+                },
+                new OpenCodeModelOption("anthropic", "claude-opus", "Claude Opus", ["thinking"], true, true)
+                {
+                    ProviderName = "Anthropic",
+                },
             };
 
             return new FakeSession
@@ -1730,6 +1858,15 @@ var value = {index};
                 : Task.FromException(SubmitException);
         }
 
+        public Task SubmitAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default)
+        {
+            SubmitAsyncCallCount++;
+            LastPromptSubmission = submission;
+            return SubmitException is null
+                ? Task.CompletedTask
+                : Task.FromException(SubmitException);
+        }
+
         public Task CancelAsync(CancellationToken cancellationToken = default)
         {
             State = OpenCodeSessionState.Ready;
@@ -1905,6 +2042,16 @@ var value = {index};
         var method = typeof(OpenCodeControl).GetMethod("BindSession", BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
         method!.Invoke(control, new object?[] { session, true });
+    }
+
+    private static KeyEventArgs CreateEnterKeyArgs(KeyModifiers modifiers)
+    {
+        return new KeyEventArgs
+        {
+            RoutedEvent = InputElement.KeyDownEvent,
+            Key = Key.Enter,
+            KeyModifiers = modifiers,
+        };
     }
 
     private static void InvokeNonPublicHandler(object target, string methodName, params object?[] arguments)

@@ -137,7 +137,12 @@ public sealed record OpenCodeModelOption(
     string DisplayName,
     IReadOnlyList<string> Variants,
     bool SupportsReasoning,
-    bool SupportsToolCalls);
+    bool SupportsToolCalls)
+{
+    public string ProviderName { get; init; } = ProviderId;
+
+    public string ProviderDisplayName => string.IsNullOrWhiteSpace(ProviderName) ? ProviderId : ProviderName;
+}
 
 public sealed record OpenCodeDiagnosticItem(string Key, string Value);
 
@@ -301,6 +306,13 @@ public sealed record OpenCodeMessage(
     public bool HasCompactionMarker => Parts.OfType<OpenCodeCompactionMessagePart>().Any();
 }
 
+public sealed record OpenCodePromptAttachment(string Url, string MimeType, string? FileName);
+
+public sealed record OpenCodePromptSubmission(string Text, IReadOnlyList<OpenCodePromptAttachment> Attachments)
+{
+    public bool HasContent => !string.IsNullOrWhiteSpace(Text) || Attachments is { Count: > 0 };
+}
+
 public sealed class OpenCodeSessionChangedEventArgs : EventArgs
 {
     public OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind kind)
@@ -374,6 +386,11 @@ public interface IOpenCodeSession : IAsyncDisposable
     Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default);
 
     Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default);
+}
+
+public interface IOpenCodePromptSubmissionSession
+{
+    Task SubmitAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default);
 }
 
 public interface IOpenCodeSnapshotSession

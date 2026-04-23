@@ -149,6 +149,96 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ProviderCapabilitiesUseConnectedProvidersAndDefaults()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetProviderPayload(new
+        {
+            connected = new[] { "anthropic" },
+            @default = new Dictionary<string, string>
+            {
+                ["anthropic"] = "claude-opus",
+                ["openai"] = "gpt-5",
+            },
+            all = new object[]
+            {
+                new
+                {
+                    id = "anthropic",
+                    name = "Anthropic",
+                    models = new Dictionary<string, object>
+                    {
+                        ["claude-opus"] = new
+                        {
+                            id = "claude-opus",
+                            providerID = "anthropic",
+                            name = "Claude Opus",
+                            capabilities = new { reasoning = true, toolcall = true },
+                            variants = new Dictionary<string, object> { ["thinking"] = new { } },
+                        },
+                        ["claude-old"] = new
+                        {
+                            id = "claude-old",
+                            providerID = "anthropic",
+                            name = "Claude Old",
+                            status = "deprecated",
+                            capabilities = new { reasoning = false, toolcall = true },
+                        },
+                    },
+                },
+                new
+                {
+                    id = "openai",
+                    name = "OpenAI",
+                    models = new Dictionary<string, object>
+                    {
+                        ["gpt-5"] = new
+                        {
+                            id = "gpt-5",
+                            providerID = "openai",
+                            name = "GPT-5",
+                            capabilities = new { reasoning = true, toolcall = true },
+                        },
+                    },
+                },
+            },
+        });
+
+        await using var session = await server.CreateSessionAsync();
+
+        var model = Assert.Single(session.Capabilities.AvailableModels);
+        Assert.Equal("anthropic", model.ProviderId);
+        Assert.Equal("Anthropic", model.ProviderName);
+        Assert.Equal("claude-opus", model.ModelId);
+        Assert.Equal(new OpenCodeModelSelection("anthropic", "claude-opus"), session.Capabilities.CurrentModel);
+        Assert.Equal(new[] { "thinking" }, session.Capabilities.AvailableVariants);
+        Assert.DoesNotContain(session.Capabilities.AvailableModels, option => option.ModelId == "claude-old");
+        Assert.DoesNotContain(session.Capabilities.AvailableModels, option => option.ProviderId == "openai");
+    }
+
+    [Fact]
+    public async Task StructuredPromptSubmissionPostsTextAndFileParts()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var attachment = new OpenCodePromptAttachment("data:image/png;base64,AAA", "image/png", "clipboard.png");
+
+        await ((IOpenCodePromptSubmissionSession)session).SubmitAsync(new OpenCodePromptSubmission("Describe this image", [attachment]));
+
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var document = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var parts = document.RootElement.GetProperty("parts").EnumerateArray().ToArray();
+
+        Assert.Equal(2, parts.Length);
+        Assert.Equal("text", parts[0].GetProperty("type").GetString());
+        Assert.Equal("Describe this image", parts[0].GetProperty("text").GetString());
+        Assert.Equal("file", parts[1].GetProperty("type").GetString());
+        Assert.Equal("image/png", parts[1].GetProperty("mime").GetString());
+        Assert.Equal("clipboard.png", parts[1].GetProperty("filename").GetString());
+        Assert.Equal("data:image/png;base64,AAA", parts[1].GetProperty("url").GetString());
+    }
+
+    [Fact]
     public async Task FailedSubmitSetsErrorAndRefreshesBackToServerState()
     {
         using var server = new FakeOpenCodeServer();
@@ -787,6 +877,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private readonly Dictionary<string, JsonElement> _questionsBySession = new(StringComparer.Ordinal);
         private readonly List<SseStream> _eventStreams = [];
         private readonly FakeOpenCodeHttpHandler _handler;
+        private JsonElement _providerPayload;
         private int _eventConnectionCount;
         private int _permissionReplyCount;
         private int _questionReplyCount;
@@ -800,6 +891,7 @@ public sealed class OpenCodeRuntimeSessionTests
             SetMessages(SessionId, []);
             SetPermissions(SessionId, []);
             SetQuestions(SessionId, []);
+            SetProviderPayload(new { all = Array.Empty<object>() });
         }
 
         public string SessionId { get; } = $"ses_{Guid.NewGuid():N}";
@@ -807,6 +899,8 @@ public sealed class OpenCodeRuntimeSessionTests
         public int PermissionReplyCount => Volatile.Read(ref _permissionReplyCount);
 
         public int QuestionReplyCount => Volatile.Read(ref _questionReplyCount);
+
+        public string? LastPromptBodyJson { get; private set; }
 
         public void FailNextPrompt()
         {
@@ -1029,6 +1123,14 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        public void SetProviderPayload(object payload)
+        {
+            lock (_sync)
+            {
+                _providerPayload = SerializeToElement(payload);
+            }
+        }
+
         public void PushEvent(string type, object properties)
         {
             BroadcastEvent(new
@@ -1138,7 +1240,10 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Get && path == "/provider")
             {
-                return JsonResponse(new { all = Array.Empty<object>() });
+                lock (_sync)
+                {
+                    return JsonResponse(_providerPayload.Clone());
+                }
             }
 
             if (request.Method == HttpMethod.Post && path == "/session")
@@ -1191,6 +1296,8 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/prompt_async")
             {
+                LastPromptBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+
                 if (Interlocked.Exchange(ref _failNextPrompt, 0) == 1)
                 {
                     return new HttpResponseMessage(HttpStatusCode.InternalServerError)

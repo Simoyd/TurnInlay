@@ -47,6 +47,8 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     private OpenCodeSessionState _state;
     private OpenCodeApprovalRequest? _pendingApproval;
     private OpenCodeQuestionRequestViewItem? _pendingQuestion;
+    private IReadOnlyList<OpenCodeModelOption> _allAvailableModels = Array.Empty<OpenCodeModelOption>();
+    private OpenCodeModelProviderViewItem? _selectedModelProvider;
     private OpenCodeModelOption? _selectedModel;
     private string? _selectedVariant;
     private bool _showModelPicker;
@@ -61,6 +63,8 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     public ObservableCollection<OpenCodeMessageViewItem> Messages { get; } = new();
 
     public ObservableCollection<OpenCodeToolActivity> ToolActivities { get; } = new();
+
+    public ObservableCollection<OpenCodeModelProviderViewItem> AvailableModelProviders { get; } = new();
 
     public ObservableCollection<OpenCodeModelOption> AvailableModels { get; } = new();
 
@@ -136,6 +140,12 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     }
 
     public bool HasPendingQuestion => PendingQuestion is not null;
+
+    public OpenCodeModelProviderViewItem? SelectedModelProvider
+    {
+        get => _selectedModelProvider;
+        set => SetField(ref _selectedModelProvider, value);
+    }
 
     public OpenCodeModelOption? SelectedModel
     {
@@ -248,6 +258,21 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         return PendingQuestion?.BuildResponse();
     }
 
+    public OpenCodeModelOption? SelectModelProvider(string providerId)
+    {
+        var provider = AvailableModelProviders.FirstOrDefault(item =>
+            string.Equals(item.ProviderId, providerId, StringComparison.OrdinalIgnoreCase));
+        if (provider is null)
+        {
+            return null;
+        }
+
+        SelectedModelProvider = provider;
+        SyncProviderModels(provider.ProviderId);
+        SelectedModel = AvailableModels.FirstOrDefault();
+        return SelectedModel;
+    }
+
     private static OpenCodeQuestionRequestViewItem? BuildQuestionViewItem(
         OpenCodeQuestionRequest? request,
         OpenCodeQuestionRequestViewItem? current)
@@ -312,11 +337,34 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
     private void SyncCapabilities(IOpenCodeSession session, OpenCodeFeatureToggles toggles, bool diagnosticsEnabled)
     {
-        var orderedModels = session.Capabilities.AvailableModels
-            .OrderBy(model => model.DisplayName, StringComparer.OrdinalIgnoreCase)
+        _allAvailableModels = session.Capabilities.AvailableModels
+            .OrderBy(model => model.ProviderDisplayName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(model => model.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        SyncCollection(AvailableModels, orderedModels);
+        var providers = _allAvailableModels
+            .GroupBy(model => model.ProviderId, StringComparer.OrdinalIgnoreCase)
+            .Select(group => new OpenCodeModelProviderViewItem(
+                group.Key,
+                group.Select(model => model.ProviderDisplayName).FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)) ?? group.Key))
+            .OrderBy(provider => provider.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        SyncCollection(AvailableModelProviders, providers);
+
+        var selectedProviderId = session.Capabilities.CurrentModel?.ProviderId
+            ?? SelectedModelProvider?.ProviderId
+            ?? providers.FirstOrDefault()?.ProviderId;
+        if (selectedProviderId is not null && !providers.Any(provider => string.Equals(provider.ProviderId, selectedProviderId, StringComparison.OrdinalIgnoreCase)))
+        {
+            selectedProviderId = providers.FirstOrDefault()?.ProviderId;
+        }
+
+        SelectedModelProvider = selectedProviderId is null
+            ? null
+            : AvailableModelProviders.FirstOrDefault(provider => string.Equals(provider.ProviderId, selectedProviderId, StringComparison.OrdinalIgnoreCase));
+
+        SyncProviderModels(SelectedModelProvider?.ProviderId);
 
         SelectedModel = session.Capabilities.CurrentModel is null
             ? null
@@ -332,6 +380,17 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         ShowReasoning = toggles.ShowReasoning && session.Capabilities.SupportsReasoning;
         ShowCompactionMarkers = toggles.ShowCompactionMarkers && session.Capabilities.SupportsCompactionMarkers;
         ShowMessageActions = toggles.ShowMessageActions && session.Capabilities.SupportsMessageActions;
+    }
+
+    private void SyncProviderModels(string? providerId)
+    {
+        var providerModels = string.IsNullOrWhiteSpace(providerId)
+            ? Array.Empty<OpenCodeModelOption>()
+            : _allAvailableModels
+                .Where(model => string.Equals(model.ProviderId, providerId, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(model => model.DisplayName, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        SyncCollection(AvailableModels, providerModels);
     }
 
     private OpenCodeMessageRenderState GetOrCreateRenderState(OpenCodeMessage message, OpenCodeMessageRenderOptions options)
@@ -450,6 +509,8 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 }
+
+internal sealed record OpenCodeModelProviderViewItem(string ProviderId, string DisplayName);
 
 internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 {

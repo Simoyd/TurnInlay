@@ -14,6 +14,7 @@
     <media:SolidColorBrush x:Key="OpenCodeControlQuestionBackgroundBrush" Color="#102434" />
     <media:SolidColorBrush x:Key="OpenCodeControlErrorBackgroundBrush" Color="#3A1520" />
     <media:SolidColorBrush x:Key="OpenCodeControlCodeBackgroundBrush" Color="#0D1117" />
+    <media:SolidColorBrush x:Key="OpenCodeControlAttachmentBackgroundBrush" Color="#1D2633" />
   </UserControl.Resources>
   <Grid RowDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" RowSpacing="10" Margin="12">
     <ContentPresenter x:Name="HeaderPresenter" Grid.Row="0" />
@@ -22,10 +23,22 @@
       <StackPanel Spacing="8">
         <DockPanel>
           <TextBlock x:Name="StatusTextBlock" DockPanel.Dock="Left" FontWeight="Bold" Text="{Binding StatusText}" />
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-             <ComboBox x:Name="ModelPicker"
-                       automation:AutomationProperties.Name="Model selector"
-                       Width="220"
+           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+              <ComboBox x:Name="ProviderPicker"
+                        automation:AutomationProperties.Name="Provider selector"
+                        Width="160"
+                       IsVisible="{Binding ShowModelPicker}"
+                       ItemsSource="{Binding AvailableModelProviders}"
+                       SelectionChanged="OnProviderSelectionChanged">
+               <ComboBox.ItemTemplate>
+                 <DataTemplate>
+                   <TextBlock Text="{Binding DisplayName}" />
+                 </DataTemplate>
+               </ComboBox.ItemTemplate>
+             </ComboBox>
+              <ComboBox x:Name="ModelPicker"
+                        automation:AutomationProperties.Name="Model selector"
+                        Width="220"
                       IsVisible="{Binding ShowModelPicker}"
                       ItemsSource="{Binding AvailableModels}"
                       SelectionChanged="OnModelSelectionChanged">
@@ -276,7 +289,27 @@
 
     <StackPanel Grid.Row="6" Spacing="8">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-        <TextBox x:Name="ComposerTextBox" AcceptsReturn="True" MinHeight="64" TextWrapping="Wrap" PlaceholderText="Type a prompt" automation:AutomationProperties.Name="Prompt composer" />
+        <StackPanel Spacing="6">
+          <TextBox x:Name="ComposerTextBox" AcceptsReturn="True" MinHeight="64" TextWrapping="Wrap" PlaceholderText="Type a prompt" automation:AutomationProperties.Name="Prompt composer" />
+          <ItemsControl x:Name="ComposerAttachmentItems" IsVisible="False" automation:AutomationProperties.Name="Prompt attachments">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Margin="0,0,6,6" Padding="8,4" Background="{DynamicResource OpenCodeControlAttachmentBackgroundBrush}" CornerRadius="999">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock FontWeight="SemiBold" Text="{Binding Kind}" />
+                    <TextBlock Text="{Binding DisplayName}" />
+                    <Button Padding="4,0" Content="Remove" CommandParameter="{Binding}" Click="OnRemoveComposerAttachmentClick" automation:AutomationProperties.Name="Remove prompt attachment" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
         <StackPanel Grid.Column="1" Spacing="8">
           <Button x:Name="SubmitButton" Click="OnSubmitClick" Content="Submit" automation:AutomationProperties.Name="Submit prompt" />
           <Button x:Name="CancelButton" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />

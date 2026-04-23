@@ -1,7 +1,32 @@
 # 2026-04-23 Reference Integration Slice Design Plan
 
 ## Status
-Ready For Implementation
+Completed For Barebones First Pass
+
+## First-Pass Cut
+This pass intentionally narrows the reference integration slice to a barebones sample host debug container. The goal is to run the existing control in a host, smoke major control functionality, and expose integration issues quickly, not to polish a starter ADE.
+
+The six-agent planning pass for this turn converged on this minimum:
+- create only `samples/OpenCodeAvalonia.SampleHost` for now
+- use black-box `OpenCodeControl` startup only
+- attach a crude sample `HostBridge` for approvals, questions, and external opens
+- add a simple host debug log for control events and bridge calls
+- add deterministic sample-host composition/configuration tests that do not require provider credentials or a live runtime
+- defer `samples/OpenCodeAvalonia.SampleOrchestration` until repeated sample glue proves a tiny helper is needed
+
+## Assumptions And Unknowns
+Assumptions:
+- the first host sample should favor visible debug controls over polished ADE layout
+- the sample uses black-box control mode only and never sets the preview/deferred `Session` path
+- workspace identity is host/sample-owned through a command-line argument or editable text box
+- sample storage and autosave are host/sample-owned and opt-in
+- when present, `HostBridge` is the handler for approvals, questions, and external opens; public events are logged as notifications only
+- built-in OpenCode tool execution remains runtime-owned in v1
+
+Unknowns:
+- whether the local machine has provider credentials and runtime-sidecar access for a full manual prompt smoke
+- whether the first debug host will expose enough issue detail without a later side panel for snapshots/model/runtime metadata
+- whether sample orchestration will become useful after the first host repeats enough glue to justify extraction
 
 ## Why This Plan Exists
 The pre-host hardening pass closed the product-side gate needed before sample/reference host work starts. This plan defines the first sample/reference implementation slice so the sample code can demonstrate one integration path without becoming product authority.
@@ -31,7 +56,7 @@ The pre-host hardening pass closed the product-side gate needed before sample/re
 
 ## Implementation Scope
 - create `samples/OpenCodeAvalonia.SampleHost` as a runnable Avalonia app that embeds one `OpenCodeControl`
-- create `samples/OpenCodeAvalonia.SampleOrchestration` only if a small shared sample helper materially reduces host code repetition
+- defer `samples/OpenCodeAvalonia.SampleOrchestration` unless a small shared sample helper materially reduces host code repetition
 - add sample projects to `OpenCodeAvalonia.sln`
 - wire black-box startup from selected workspace and optional sample storage root
 - implement a sample `IOpenCodeHostBridge` for approvals, questions, and external opens
@@ -63,6 +88,38 @@ The pre-host hardening pass closed the product-side gate needed before sample/re
 - any focused sample smoke command added by the implementation pass
 
 ## Work Board
-- [ ] status: pending | owner: sample implementation agent | file scope: `samples/OpenCodeAvalonia.SampleHost`, solution file | deliverable: runnable black-box sample host | verification: build plus sample host smoke | blocker: none | done-when: host embeds and starts one control instance without advanced session mode
-- [ ] status: pending | owner: sample implementation agent | file scope: `samples/OpenCodeAvalonia.SampleOrchestration` if needed | deliverable: tiny optional starter helper only | verification: build/test | blocker: none | done-when: helper remains removable and non-authoritative
-- [ ] status: pending | owner: sample implementation agent | file scope: sample tests/docs | deliverable: sample smoke coverage and docs sync | verification: `dotnet test OpenCodeAvalonia.sln` | blocker: none | done-when: acceptance criteria and boundary notes are durable
+- [x] status: done | owner: root implementation agent | file scope: `samples/OpenCodeAvalonia.SampleHost`, solution file | deliverable: runnable black-box sample host debug container | verification: `dotnet build OpenCodeAvalonia.sln` | blocker: none | done-when: host embeds and starts one control instance without advanced session mode
+- [x] status: deferred | owner: root implementation agent | file scope: `samples/OpenCodeAvalonia.SampleOrchestration` if needed | deliverable: tiny optional starter helper only | verification: build/test | blocker: no repeated helper need in the barebones cut | done-when: deferral is explicit and the host stays non-authoritative
+- [x] status: done | owner: root implementation agent | file scope: sample tests | deliverable: deterministic sample smoke coverage | verification: `dotnet test OpenCodeAvalonia.sln` | blocker: none | done-when: composition, bridge binding, and configuration mapping are covered without requiring a live runtime
+- [x] status: done | owner: root implementation agent | file scope: `README.md`, `docs/architecture/current-state.md`, `docs/architecture/repo-map.md`, this plan | deliverable: docs reflect the landed debug-container sample host and non-authoritative boundary | verification: docs reviewed against implemented sample behavior plus build/test output | blocker: none | done-when: README run instructions, repo map, current state, and plan status match the sample exactly
+
+## Implementation Notes
+- Landed `samples/OpenCodeAvalonia.SampleHost` as an Avalonia desktop app with one embedded `OpenCodeControl`.
+- The sample host exposes only debug-container chrome: workspace path, sample storage root, autosave checkbox, start/reset buttons, sample status text, and host debug log.
+- Startup config uses black-box mode only by setting `RuntimeConfiguration`, optional `StorageRoot`, `PersistenceOptions`, and `HostBridge`, then calling `StartAsync()`.
+- The sample host never sets `Session`; advanced host-provided session mode remains out of this sample pass.
+- The sample `HostBridge` handles approvals/questions through crude dialogs and delegates external opens to the OS/default handler, with an injected callback seam used by tests.
+- No sample orchestration project was created in this pass.
+
+## Validation Results
+- `dotnet build OpenCodeAvalonia.sln` passed.
+- `dotnet test OpenCodeAvalonia.sln` passed.
+- Automated sample-host smoke coverage now runs in `tests/OpenCodeAvalonia.SampleHost.Tests` without provider credentials or live runtime startup.
+- Interactive GUI smoke was not launched in this turn because the sample host is a desktop app that stays open for operator testing.
+
+## Manual Smoke Command
+```bash
+dotnet run --project samples/OpenCodeAvalonia.SampleHost/OpenCodeAvalonia.SampleHost.csproj -- --workspace "<path-to-workspace>"
+```
+
+Optional autosave smoke path:
+```bash
+dotnet run --project samples/OpenCodeAvalonia.SampleHost/OpenCodeAvalonia.SampleHost.csproj -- --workspace "<path-to-workspace>" --storage-root "<sample-storage-path>" --autosave true
+```
+
+## Residual Risks / Follow-ups
+- Full runtime/manual prompt smoke still depends on local sidecar reachability and provider credentials.
+- Approval/question dialogs are intentionally crude and should be treated as a debug surface only.
+- The sample host does not yet include snapshot import/export buttons or a richer diagnostics side panel.
+- The Zellij-style layout subset remains deferred because this first debug container only needs one control plus one log panel.
+- If the sample host starts accumulating repeated startup or policy glue, revisit whether a tiny `OpenCodeAvalonia.SampleOrchestration` helper is justified.

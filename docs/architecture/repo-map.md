@@ -19,7 +19,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `docs/reference/` | Contract-level reference docs |
 | `plans/` | Dated execution plans for nontrivial work |
 | `src/` | Product code |
-| `samples/` | Planned reference starter code |
+| `samples/` | Reference starter code and runnable smoke/debug samples |
 | `tests/` | Automated verification |
 | `upstream/opencode/` | Forked upstream OpenCode research sub-repo used for seam inspection and merge-friendly planning |
 
@@ -30,11 +30,12 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `src/OpenCodeAvalonia.Core` | Durable contracts, message models, flags-based session change notifications, session interfaces, status vocabulary |
 | `src/OpenCodeAvalonia.Controls` | Reusable Avalonia `UserControl`, view models, UI-thread-safe control-facing events, reset/start lifecycle guards, host-bridge precedence, and black-box path surfaces |
 | `src/OpenCodeAvalonia.Runtime` | Reusable OpenCode-backed adapter, supported packaged sidecar runtime resolution for the locked RID matrix, dev-only repo-local upstream/Bun source launch, HTTP plus SSE transport, autosave restore/retention mechanics, accumulated refresh change sets, command failure recovery, and active-run polling fallback |
-| `samples/OpenCodeAvalonia.SampleOrchestration` | Reserved path for the planned baseline starter run loop; not landed yet |
-| `samples/OpenCodeAvalonia.SampleHost` | Reserved path for the planned runnable starter host; not landed yet |
+| `samples/OpenCodeAvalonia.SampleOrchestration` | Reserved/deferred path for a possible tiny baseline starter helper; not landed because the barebones host does not need it yet |
+| `samples/OpenCodeAvalonia.SampleHost` | Runnable Avalonia debug-container host that embeds one `OpenCodeControl`, uses black-box startup, logs host events, and routes approvals/questions/external opens through a sample `HostBridge` |
 | `tests/OpenCodeAvalonia.Core.Tests` | Contract and model tests for the locked first-wave core surface |
 | `tests/OpenCodeAvalonia.Controls.Tests` | Headless control behavior tests for the baseline and thin rich surfaces |
 | `tests/OpenCodeAvalonia.Runtime.Tests` | Runtime smoke coverage for supported sidecar startup, RID-matrix asset reachability, persistence restore/retention, create, stream, and cancel |
+| `tests/OpenCodeAvalonia.SampleHost.Tests` | Deterministic sample-host composition, configuration, autosave-policy, external-open delegation, and argument parsing smoke tests |
 | `tests/OpenCodeAvalonia.SampleOrchestration.Tests` | Reserved path for future sample orchestration smoke coverage; not landed yet |
 
 ## Current Docs Map
@@ -72,7 +73,10 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-23-pre-reference-integration-full-review.md` | Completed six-lane readiness review before reference integration |
 | `plans/2026-04-23-host-integration-readiness-review.md` | Completed six-lane host-integration readiness review before sample/reference implementation |
 | `plans/2026-04-23-pre-host-integration-hardening-plan.md` | Completed focused hardening plan closed before sample/reference host work starts |
-| `plans/2026-04-23-reference-integration-slice-design-plan.md` | Ready-for-implementation sample/reference host design plan |
+| `plans/2026-04-23-reference-integration-slice-design-plan.md` | Barebones sample-host debug-container execution record |
+| `plans/2026-04-23-sample-default-workspace-and-model-selector-plan.md` | Sample default-workspace and upstream-consistent connected-provider model selector execution record |
+| `plans/2026-04-23-opencode-1-14-22-runtime-bump-plan.md` | OpenCode `1.14.22` sidecar pin and local upstream checkout execution record |
+| `plans/2026-04-23-composer-attachments-and-enter-submit-plan.md` | Composer paste-attachment and Enter-submit execution record |
 | `plans/2026-04-22-remaining-work-replan.md` | Superseded checkpoint plan that carried the repo through work pieces 1-3 |
 | `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md` | Active structured forward plan after work pieces 1-3 |
 | `plans/2026-04-22-opencode-avalonia-control-first-plan.md` | Broader structured product roadmap |

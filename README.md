@@ -16,8 +16,8 @@ The goal is straightforward: become the best cross-platform open-source foundati
 
 Pre-release.
 
-Core assemblies, tests, runtime-owned sidecar startup, explicit markdown/rendering support, and the baseline black-box control path are already landed.
-The next unlanded work is the reference starter assets under `samples/` and the final release-readiness validation pass.
+Core assemblies, tests, runtime-owned sidecar startup, explicit markdown/rendering support, the baseline black-box control path, and a barebones debug-container sample host are already landed.
+The next unlanded work is final release-readiness validation and any follow-up sample refinement found during manual smoke testing.
 
 ## Why This Exists
 
@@ -52,7 +52,7 @@ Think of it as a reusable AI operator surface plus runtime/session infrastructur
   Automated coverage around contracts, runtime behavior, lifecycle rules, transcript performance, and control behavior.
 
 - `samples/`
-  A planned reference starter path for the smallest readable orchestration loop and runnable sample host. It is part of the downstream starter story, but it is not landed yet.
+  A barebones runnable sample host for smoke testing `OpenCodeControl` in a host. It is intentionally a debug container, not a finished ADE shell. Sample orchestration remains deferred until repeated sample glue justifies it.
 
 ## Where It Fits
 
@@ -83,16 +83,19 @@ The host (you) still owns shell composition, workflow doctrine, identity, approv
 
 - control-first framework foundation anchored by `OpenCodeControl`
 - reusable runtime and contract layers under `src/`
-- planned starter/reference path under `samples/`
+- starter/reference path under `samples/`
+- landed barebones sample host under `samples/OpenCodeAvalonia.SampleHost`
 - not a finished end-user shell product
 - not one canonical shell or workflow doctrine
 - not an embedded editor, browser, or general file-viewer shell
 
 ## Reference Starter Path
 
-The planned `samples/` projects are intended as a small starter path, not as the public product contract.
+The `samples/` path is intended as a small starter path, not as the public product contract.
 
-Once landed, they are meant to show one readable integration pattern that teams can evolve with normal engineering work and agent-assisted customization.
+The first landed sample is `samples/OpenCodeAvalonia.SampleHost`, a deliberately plain debug container that embeds one `OpenCodeControl`, starts the black-box runtime path from a host-provided workspace, logs control events, and routes approvals, questions, and external opens through a sample `HostBridge`.
+
+Sample orchestration is intentionally deferred in this first pass so sample glue does not become a second architecture authority.
 
 That path is there to help teams get moving faster, but it is not meant to define the architecture for everyone.
 
@@ -104,9 +107,10 @@ That path is there to help teams get moving faster, but it is not meant to defin
 - transcript rendering, composer input, status, cancellation, approvals, and question handling
 - tool activity visibility, retry and error handling, diagnostics, and message actions
 - explicit markdown rendering with safe text/code-block handling, copy affordances, and lightweight syntax highlighting
-- model selection, variant selection, reasoning display, and compaction markers
+- connected-provider model selection, variant selection, reasoning display, and compaction markers
 - snapshot export/import and opt-in autosave-based stable resume
 - incremental transcript syncing, virtualization, and bounded render caches
+- barebones sample host for manual control smoke testing
 - automated build and test validation in the current repo state
 
 This is active pre-release work, but it is already well past the idea stage.
@@ -162,6 +166,22 @@ The goal is not to ship one final IDE-style app for everyone. The goal is to giv
 dotnet build OpenCodeAvalonia.sln
 dotnet test OpenCodeAvalonia.sln
 ```
+
+## Run The Sample Host
+
+Without arguments, the sample defaults to `C:\Users\operator\source\repos\chat`.
+
+```bash
+dotnet run --project samples/OpenCodeAvalonia.SampleHost/OpenCodeAvalonia.SampleHost.csproj -- --workspace "<path-to-workspace>"
+```
+
+Optional autosave smoke path:
+
+```bash
+dotnet run --project samples/OpenCodeAvalonia.SampleHost/OpenCodeAvalonia.SampleHost.csproj -- --workspace "<path-to-workspace>" --storage-root "<sample-storage-path>" --autosave true
+```
+
+The sample host owns workspace and storage choices. External opens delegate to the OS/default handler, and v1 still has no host tool override/control seam.
 
 ## Documentation
 

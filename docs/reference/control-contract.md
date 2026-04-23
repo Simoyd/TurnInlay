@@ -32,6 +32,7 @@ Current public control methods:
 - `StartAsync(...)`
 - `ResetAsync()`
 - `SubmitPromptAsync(string text)`
+- `SubmitPromptAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)` when the active session supports structured prompt submissions
 - `SetDraftText(string text)`
 - `AppendDraftText(string text)`
 - `CancelCurrentRunAsync()`
@@ -58,21 +59,27 @@ Current event behavior notes:
 - When `HostBridge` is set, it is the handler for approvals, questions, and external opens; public events remain notifications and event args expose `HandledByHostBridge` where relevant. When `HostBridge` is absent, public events plus built-in inline UI remain the host interaction path.
 - `MessageInvoked` now covers message copy, retry, code-block copy, and open-external actions raised by the built-in transcript surfaces.
 - `SubmitPromptAsync(string text)` rejects non-empty prompts when `AllowUserInput` is false and unless the active session state is `Ready`; the built-in submit button and keyboard submit path use the same gate.
+- `SubmitPromptAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)` allows attachment-only submissions, but requires the active session to implement `IOpenCodePromptSubmissionSession` when attachments are present.
+- The built-in composer submits on plain Enter. Shift+Enter and Control+Enter insert a newline instead of submitting.
+- Pasting local files or folders into the built-in composer adds attachment chips backed by upstream-compatible `file://` prompt parts. Pasting a clipboard bitmap adds a PNG `data:` attachment. Plain text paste remains text insertion when no file or bitmap data is present.
 - Built-in async UI interaction paths now route submit, keyboard-submit, retry, copy, open, model, and variant failures through `ErrorRaised` instead of surfacing as unhandled UI-thread exceptions.
 - External-open URL classification treats only exact `http` and `https` schemes as URLs; other absolute schemes are surfaced as file/external targets for host policy.
 
 Current first-wave runtime and session contract shape:
 - `IOpenCodeSession` now includes `SubmitAsync`, `CancelAsync`, `RetryLastTurnAsync`, `SetModelAsync`, `SetVariantAsync`, `RespondToApprovalAsync`, `RespondToQuestionAsync`, and `RejectQuestionAsync`
+- `IOpenCodePromptSubmissionSession` is an optional extension for sessions that support structured prompt submissions with text plus `OpenCodePromptAttachment` file/image parts; `OpenCodeRuntimeSession` implements it for the built-in path.
 - `IOpenCodeSession` exposes normalized `Messages`, `ToolActivities`, `PendingApproval`, `PendingQuestion`, `Capabilities`, `State`, `StatusText`, and `LastError`
 - runtime command failures on submit, cancel, approval response, question response, and question rejection set `LastError`, notify the `Error` lane, force a refresh, and remain `Faulted` only if that refresh cannot recover server state
 - text-bearing message parts now carry explicit `OpenCodeTextFormat` metadata so markdown remains a structured text concern rather than an implicit plain-text rendering guess
 - `OpenCodeSessionCapabilities` now includes `SupportsMarkdown`, and the built-in runtime/parser path preserves explicit markdown metadata when upstream payloads surface `format`/`markdown` hints
+- `OpenCodeSessionCapabilities.AvailableModels` now contains connected-provider models from upstream `/provider.connected` when that field is present, excludes deprecated upstream model rows, and carries provider display names through `OpenCodeModelOption.ProviderName` without exposing raw upstream provider objects.
+- when no preferred model is supplied, the built-in runtime uses the upstream `/provider.default` model for the first connected provider that exposes one, then falls back to the first connected model.
 - `IOpenCodeHostBridge` currently covers approval requests, question requests, and external-open requests only; there is still no normalized host tool-request/decision seam in v1
 - `IOpenCodeSnapshotSession` now exports and imports a versioned runtime-owned stable-resume envelope on the built-in runtime path
-- The built-in runtime startup path now defaults to a supported packaged sidecar flow owned by `OpenCodeAvalonia.Runtime`; the repo-local `upstream/opencode` plus Bun lane is retained as a dev-only opt-in fallback and is not the normal host path
+- The built-in runtime startup path now defaults to a supported packaged sidecar flow owned by `OpenCodeAvalonia.Runtime`, currently pinned to upstream OpenCode `v1.14.22`; the repo-local `upstream/opencode` plus Bun lane is retained as a dev-only opt-in fallback and is not the normal host path
 
 Current implemented rich built-ins:
-- model picker
+- connected provider picker plus provider-filtered model picker
 - variant picker
 - explicit markdown-formatted text rendering with safe text fallback for raw/unsupported HTML-like content
 - fenced code-block copy and lightweight syntax highlighting
@@ -81,6 +88,7 @@ Current implemented rich built-ins:
 - structured diagnostics chips
 - copy, retry, code-block copy, and open-external message actions
 - file or URL external open requests
+- pasted file, folder, and clipboard-bitmap prompt attachments with lightweight composer chips
 - first sample-host readiness hooks: automation names on composer, submit/cancel, approval/question actions, model/variant selectors, and major transcript actions, plus resource-key brushes for the main status/transcript/tool/approval/question/error surfaces
 
 ## Current Transcript Rendering Rules
@@ -184,6 +192,7 @@ The sections below remain useful as forward contract direction, but the snapshot
 - `StartAsync(...)` for the built-in runtime-backed path only
 - `ResetAsync()` as the explicit lifecycle and mode-transition boundary
 - `SubmitPromptAsync(string text)`
+- `SubmitPromptAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)` for structured prompt submissions when supported by the active session
 - `SetDraftText(string text)`
 - `AppendDraftText(string text)`
 - `CancelCurrentRunAsync()`

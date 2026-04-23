@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using Avalonia;
@@ -7,6 +8,8 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using Avalonia.Media;
 using Avalonia.Threading;
 using OpenCodeAvalonia.Core;
@@ -96,12 +99,15 @@ public partial class OpenCodeControl : UserControl
 
     private readonly OpenCodeControlViewModel _viewModel = new();
     private readonly TextBox _composerTextBox;
+    private readonly ItemsControl _composerAttachmentItems;
     private readonly ContentPresenter _headerPresenter;
     private readonly ContentPresenter _footerPresenter;
     private readonly Button _cancelButton;
     private readonly Button _submitButton;
+    private readonly ComboBox _providerPicker;
     private readonly ComboBox _modelPicker;
     private readonly ComboBox _variantPicker;
+    private readonly ObservableCollection<ComposerAttachmentViewItem> _composerAttachments = new();
     private OpenCodeRuntimeConfiguration? _runtimeConfiguration;
     private IOpenCodeSession? _session;
     private IOpenCodeSession? _activeSession;
@@ -137,14 +143,18 @@ public partial class OpenCodeControl : UserControl
     {
         InitializeComponent();
         _composerTextBox = this.FindControl<TextBox>("ComposerTextBox") ?? throw new InvalidOperationException("ComposerTextBox was not found.");
+        _composerAttachmentItems = this.FindControl<ItemsControl>("ComposerAttachmentItems") ?? throw new InvalidOperationException("ComposerAttachmentItems was not found.");
         _headerPresenter = this.FindControl<ContentPresenter>("HeaderPresenter") ?? throw new InvalidOperationException("HeaderPresenter was not found.");
         _footerPresenter = this.FindControl<ContentPresenter>("FooterPresenter") ?? throw new InvalidOperationException("FooterPresenter was not found.");
         _cancelButton = this.FindControl<Button>("CancelButton") ?? throw new InvalidOperationException("CancelButton was not found.");
         _submitButton = this.FindControl<Button>("SubmitButton") ?? throw new InvalidOperationException("SubmitButton was not found.");
+        _providerPicker = this.FindControl<ComboBox>("ProviderPicker") ?? throw new InvalidOperationException("ProviderPicker was not found.");
         _modelPicker = this.FindControl<ComboBox>("ModelPicker") ?? throw new InvalidOperationException("ModelPicker was not found.");
         _variantPicker = this.FindControl<ComboBox>("VariantPicker") ?? throw new InvalidOperationException("VariantPicker was not found.");
         DataContext = _viewModel;
+        _composerAttachmentItems.ItemsSource = _composerAttachments;
         _composerTextBox.AddHandler(KeyDownEvent, OnComposerKeyDown, RoutingStrategies.Tunnel);
+        _composerTextBox.AddHandler(TextBox.PastingFromClipboardEvent, OnComposerPastingFromClipboard, RoutingStrategies.Bubble);
         ApplyPropertyState();
     }
 
@@ -352,9 +362,20 @@ public partial class OpenCodeControl : UserControl
         }
     }
 
-    public async Task SubmitPromptAsync(string text, CancellationToken cancellationToken = default)
+    public Task SubmitPromptAsync(string text, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(text))
+        return SubmitPromptAsync(text, Array.Empty<OpenCodePromptAttachment>(), cancellationToken);
+    }
+
+    public async Task SubmitPromptAsync(
+        string text,
+        IReadOnlyList<OpenCodePromptAttachment> attachments,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedText = text ?? string.Empty;
+        var normalizedAttachments = attachments ?? Array.Empty<OpenCodePromptAttachment>();
+        var submission = new OpenCodePromptSubmission(normalizedText, normalizedAttachments);
+        if (!submission.HasContent)
         {
             return;
         }
@@ -370,8 +391,20 @@ public partial class OpenCodeControl : UserControl
             throw new InvalidOperationException($"Prompt submission is not allowed while the session state is '{activeSession.State}'.");
         }
 
-        await activeSession.SubmitAsync(text, cancellationToken).ConfigureAwait(false);
-        await RaiseOnUiThreadAsync(PromptSubmitted, text).ConfigureAwait(false);
+        if (normalizedAttachments.Count == 0)
+        {
+            await activeSession.SubmitAsync(normalizedText, cancellationToken).ConfigureAwait(false);
+        }
+        else if (activeSession is IOpenCodePromptSubmissionSession promptSession)
+        {
+            await promptSession.SubmitAsync(submission, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            throw new InvalidOperationException("Prompt attachments require an active session that supports structured prompt submissions.");
+        }
+
+        await RaiseOnUiThreadAsync(PromptSubmitted, normalizedText).ConfigureAwait(false);
     }
 
     public void SetDraftText(string text)
@@ -506,6 +539,7 @@ public partial class OpenCodeControl : UserControl
         }
 
         _composerTextBox.Text = string.Empty;
+        ClearComposerAttachments();
         _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, FeatureToggles, DiagnosticsEnabled, AllowUserInput);
         ApplyPropertyState();
 
@@ -892,6 +926,7 @@ public partial class OpenCodeControl : UserControl
         _suppressSelectionEvents = true;
         try
         {
+            _providerPicker.SelectedItem = _viewModel.SelectedModelProvider;
             _modelPicker.SelectedItem = _viewModel.SelectedModel;
             _variantPicker.SelectedItem = _viewModel.SelectedVariant;
         }
@@ -908,11 +943,21 @@ public partial class OpenCodeControl : UserControl
 
     private void OnSubmitClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        RunUiAction(async () =>
+        RunUiAction(SubmitComposerDraftAsync);
+    }
+
+    private async Task SubmitComposerDraftAsync()
+    {
+        var text = _composerTextBox.Text ?? string.Empty;
+        var attachments = _composerAttachments
+            .Select(item => item.Attachment)
+            .ToArray();
+
+        await SubmitPromptAsync(text, attachments).ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            var text = _composerTextBox.Text ?? string.Empty;
-            await SubmitPromptAsync(text).ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(() => _composerTextBox.Text = string.Empty);
+            _composerTextBox.Text = string.Empty;
+            ClearComposerAttachments();
         });
     }
 
@@ -1084,6 +1129,37 @@ public partial class OpenCodeControl : UserControl
         });
     }
 
+    private void OnProviderSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSelectionEvents)
+        {
+            return;
+        }
+
+        if (_providerPicker.SelectedItem is not OpenCodeModelProviderViewItem selectedProvider)
+        {
+            return;
+        }
+
+        var selectedModel = _viewModel.SelectModelProvider(selectedProvider.ProviderId);
+        if (selectedModel is null)
+        {
+            return;
+        }
+
+        _suppressSelectionEvents = true;
+        try
+        {
+            _modelPicker.SelectedItem = selectedModel;
+        }
+        finally
+        {
+            _suppressSelectionEvents = false;
+        }
+
+        RunUiAction(() => SetModelAsync(new OpenCodeModelSelection(selectedModel.ProviderId, selectedModel.ModelId)));
+    }
+
     private void OnModelSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_suppressSelectionEvents)
@@ -1111,17 +1187,178 @@ public partial class OpenCodeControl : UserControl
 
     private void OnComposerKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Enter || !e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        if (e.Key != Key.Enter)
         {
             return;
         }
 
         e.Handled = true;
-        RunUiAction(async () =>
+
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
-            await SubmitPromptAsync(_composerTextBox.Text ?? string.Empty).ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(() => _composerTextBox.Text = string.Empty);
-        });
+            ReplaceComposerSelection(Environment.NewLine);
+            return;
+        }
+
+        RunUiAction(SubmitComposerDraftAsync);
+    }
+
+    private void OnComposerPastingFromClipboard(object? sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        RunUiAction(PasteComposerClipboardAsync);
+    }
+
+    private async Task PasteComposerClipboardAsync()
+    {
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is null)
+        {
+            return;
+        }
+
+        var attachments = await ReadClipboardAttachmentsAsync(clipboard).ConfigureAwait(false);
+        if (attachments.Count > 0)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => AddComposerAttachments(attachments));
+            return;
+        }
+
+        var text = await clipboard.TryGetTextAsync().ConfigureAwait(false);
+        if (!string.IsNullOrEmpty(text))
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => ReplaceComposerSelection(text));
+        }
+    }
+
+    private static async Task<IReadOnlyList<OpenCodePromptAttachment>> ReadClipboardAttachmentsAsync(IClipboard clipboard)
+    {
+        var attachments = new List<OpenCodePromptAttachment>();
+        var files = await clipboard.TryGetFilesAsync().ConfigureAwait(false);
+        if (files is not null)
+        {
+            foreach (var item in files)
+            {
+                using (item)
+                {
+                    var attachment = await TryCreateAttachmentFromStorageItemAsync(item).ConfigureAwait(false);
+                    if (attachment is not null)
+                    {
+                        attachments.Add(attachment);
+                    }
+                }
+            }
+        }
+
+        if (attachments.Count > 0)
+        {
+            return attachments;
+        }
+
+        var bitmap = await clipboard.TryGetBitmapAsync().ConfigureAwait(false);
+        if (bitmap is not null)
+        {
+            using (bitmap)
+            {
+                attachments.Add(CreateBitmapAttachment(bitmap));
+            }
+        }
+
+        return attachments;
+    }
+
+    private static async Task<OpenCodePromptAttachment?> TryCreateAttachmentFromStorageItemAsync(IStorageItem item)
+    {
+        var name = string.IsNullOrWhiteSpace(item.Name) ? "attachment" : item.Name;
+        var mimeType = item is IStorageFolder ? "application/x-directory" : GuessMimeType(name);
+
+        if (item.Path is { Scheme: var scheme } path && string.Equals(scheme, Uri.UriSchemeFile, StringComparison.OrdinalIgnoreCase))
+        {
+            return new OpenCodePromptAttachment(path.AbsoluteUri, mimeType, name);
+        }
+
+        if (item is not IStorageFile file)
+        {
+            return null;
+        }
+
+        await using var stream = await file.OpenReadAsync().ConfigureAwait(false);
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer).ConfigureAwait(false);
+        return new OpenCodePromptAttachment(
+            $"data:{mimeType};base64,{Convert.ToBase64String(buffer.ToArray())}",
+            mimeType,
+            name);
+    }
+
+    private static OpenCodePromptAttachment CreateBitmapAttachment(Bitmap bitmap)
+    {
+        using var stream = new MemoryStream();
+        bitmap.Save(stream);
+        return new OpenCodePromptAttachment(
+            $"data:image/png;base64,{Convert.ToBase64String(stream.ToArray())}",
+            "image/png",
+            "clipboard.png");
+    }
+
+    private void AddComposerAttachments(IEnumerable<OpenCodePromptAttachment> attachments)
+    {
+        foreach (var attachment in attachments)
+        {
+            _composerAttachments.Add(new ComposerAttachmentViewItem(attachment));
+        }
+
+        SyncComposerAttachmentVisibility();
+    }
+
+    private void ClearComposerAttachments()
+    {
+        _composerAttachments.Clear();
+        SyncComposerAttachmentVisibility();
+    }
+
+    private void SyncComposerAttachmentVisibility()
+    {
+        _composerAttachmentItems.IsVisible = _composerAttachments.Count > 0;
+    }
+
+    private void OnRemoveComposerAttachmentClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { CommandParameter: ComposerAttachmentViewItem item })
+        {
+            _composerAttachments.Remove(item);
+            SyncComposerAttachmentVisibility();
+        }
+    }
+
+    private void ReplaceComposerSelection(string text)
+    {
+        var current = _composerTextBox.Text ?? string.Empty;
+        var selectionStart = Math.Clamp(Math.Min(_composerTextBox.SelectionStart, _composerTextBox.SelectionEnd), 0, current.Length);
+        var selectionEnd = Math.Clamp(Math.Max(_composerTextBox.SelectionStart, _composerTextBox.SelectionEnd), 0, current.Length);
+        var next = current.Remove(selectionStart, selectionEnd - selectionStart).Insert(selectionStart, text);
+        var nextCaret = selectionStart + text.Length;
+
+        _composerTextBox.Text = next;
+        _composerTextBox.CaretIndex = nextCaret;
+        _composerTextBox.SelectionStart = nextCaret;
+        _composerTextBox.SelectionEnd = nextCaret;
+    }
+
+    private static string GuessMimeType(string fileName)
+    {
+        return Path.GetExtension(fileName).ToLowerInvariant() switch
+        {
+            ".png" => "image/png",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".gif" => "image/gif",
+            ".webp" => "image/webp",
+            ".bmp" => "image/bmp",
+            ".svg" => "image/svg+xml",
+            ".pdf" => "application/pdf",
+            ".txt" or ".md" or ".markdown" or ".cs" or ".csproj" or ".sln" or ".json" or ".xml" or ".xaml" or ".axaml" or ".yaml" or ".yml" or ".js" or ".jsx" or ".ts" or ".tsx" or ".css" or ".html" or ".htm" or ".py" or ".ps1" or ".sh" or ".sql" or ".log" => "text/plain",
+            _ => "application/octet-stream",
+        };
     }
 
     private IOpenCodeSession EnsureSession()
@@ -1162,6 +1399,27 @@ public partial class OpenCodeControl : UserControl
     {
         return string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
                || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class ComposerAttachmentViewItem
+    {
+        public ComposerAttachmentViewItem(OpenCodePromptAttachment attachment)
+        {
+            Attachment = attachment;
+            DisplayName = string.IsNullOrWhiteSpace(attachment.FileName) ? "attachment" : attachment.FileName;
+            Kind = attachment.MimeType switch
+            {
+                "application/x-directory" => "Folder",
+                var mime when mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase) => "Image",
+                _ => "File",
+            };
+        }
+
+        public OpenCodePromptAttachment Attachment { get; }
+
+        public string DisplayName { get; }
+
+        public string Kind { get; }
     }
 
     public sealed class OpenCodeSessionStateChangedEventArgs : EventArgs
