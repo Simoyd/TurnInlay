@@ -59,6 +59,8 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `docs/decisions/2026-04-22-rich-control-capabilities-and-host-overrides.md` | Decision record for rich built-ins, optional toggles, and host overrides |
 | `docs/decisions/2026-04-22-upstream-minimal-refactor-fork-strategy.md` | Decision record for merge-friendly upstream integration strategy |
 | `docs/decisions/2026-04-23-sample-host-zellij-swap-layout-subset.md` | Decision record for the sample host's tolerant, tabless Zellij `swap_tiled_layout` subset over existing panels |
+| `docs/decisions/2026-04-23-remote-dev-and-root-fast-forward.md` | Decision record for remote `dev` authority, task-branch local commits, and root fast-forward synchronization |
+| `docs/decisions/2026-04-23-worktree-branch-authority.md` | Decision record for task-worktree branch authority, merge-to-`origin/dev`, cleanup, and bare `push it` semantics |
 | `plans/2026-04-22-public-positioning-readme-and-license-plan.md` | Focused execution plan for public positioning, README alignment, and MIT licensing |
 | `plans/2026-04-23-cold-start-market-discovery-and-readme-optimization-plan.md` | Focused execution plan for cold-start search/discoverability research and README optimization |
 | `plans/2026-04-23-website-content-and-seo-knowledge-transfer-plan.md` | Focused execution plan for website content/SEO strategy and frontend knowledge transfer |
@@ -83,6 +85,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-23-collapsible-tool-usage-details-plan.md` | Collapsible transcript tool usage details execution record |
 | `plans/2026-04-23-composer-controls-and-context-size-plan.md` | Composer-contained selector/action controls and context-size text execution record |
 | `plans/2026-04-23-merge-dev-worktree-cleanup-policy-plan.md` | Merge-to-`origin/dev` root-sync and task-worktree cleanup policy execution record |
+| `plans/2026-04-24-push-it-workflow-clarification-plan.md` | Bare `push it` means merge-to-`origin/dev`, not task-branch push, workflow clarification record |
 | `plans/2026-04-22-remaining-work-replan.md` | Superseded checkpoint plan that carried the repo through work pieces 1-3 |
 | `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md` | Active structured forward plan after work pieces 1-3 |
 | `plans/2026-04-22-opencode-avalonia-control-first-plan.md` | Broader structured product roadmap |
