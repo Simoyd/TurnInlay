@@ -24,6 +24,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - The active remaining-work execution authority now lives in `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md`.
 - The focused pre-host hardening pass is complete and recorded in `plans/2026-04-23-pre-host-integration-hardening-plan.md`.
 - The upcoming sample/reference implementation is governed by `plans/2026-04-23-reference-integration-slice-design-plan.md`.
+- Normal write work now follows the worktree-first, branch-authority workflow captured below and locked by `docs/decisions/2026-04-23-worktree-branch-authority.md`.
 
 ## Fundamental Guardrails
 1. Docs must stay current on every substantive response.
@@ -34,16 +35,19 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 
 3. Keep all durable writes inside the assigned task worktree unless the user explicitly authorizes otherwise.
 
-4. Preserve the control-first product boundary.
+4. Treat the task branch, not the task worktree directory, as the durable authority.
+   A worktree is only the execution sandbox. Completed work must be committed to the task branch so the branch is the handoff surface.
+
+5. Preserve the control-first product boundary.
    The reusable Avalonia control is the anchor artifact inside a wider ADE framework foundation. Sample orchestration, demo hosts, and convenience tooling must not silently become the real architecture authority.
 
-5. Keep host-facing contracts small and stable.
+6. Keep host-facing contracts small and stable.
    Hide raw OpenCode runtime details behind normalized control-facing and host-facing interfaces.
 
-6. Keep product code and sample code separate.
+7. Keep product code and sample code separate.
    Product code belongs under `src/`. Sample and teaching code belongs under `samples/`.
 
-7. Avoid stray top-level notes.
+8. Avoid stray top-level notes.
    Durable docs belong under `docs/` and plans belong under `plans/`.
 
 ## Worktree-First Agent Workflow
@@ -53,14 +57,16 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - Treat the root checkout as protected.
 - Never edit, patch, format, merge, resolve conflicts, or commit from the root checkout during normal task work.
 - Never make feature or fix edits directly on `main` or `dev`.
-- For every write task, create a dedicated Git worktree from the latest `dev`.
+- For every write task, create a dedicated Git worktree from the latest `dev` only when the current thread does not already have an assigned task worktree.
+- Once a thread has an assigned task worktree, continue all follow-up reads, edits, patches, shell commands, tests, docs updates, and commits for that thread inside that same worktree until the user asks to merge, end, or explicitly switch.
+- Do not create a second task worktree in the same thread just because the scope changes, a follow-up request arrives, or documentation needs updating.
 - Use a short task branch name such as `ai/<task-name>`.
-- After creating the worktree, continue all implementation from inside that worktree.
-- All reads, edits, patches, shell commands, tests, and commits for the task must target the task worktree.
+- The worktree directory is an execution sandbox, not the authority. The task branch commit is the authority and handoff surface.
+- Completed write work must be committed to the task branch after validation. Do not ask for separate permission to commit routine completed work on the assigned task branch.
+- Ask before committing only if the requested commit would include secrets, unrelated user changes, unresolved conflicts, known failing validation that should block handoff, or files outside the assigned task scope.
 - If a tool cannot set its working directory to the task worktree, every file path passed to that tool must be prefixed with the task worktree path.
 - Before editing, and after any compaction, resume, or context reset, verify location with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`.
-- If currently in the root checkout, stop and move to or create the task worktree before doing anything.
-- Commit completed work on the task branch.
+- If currently in the root checkout, stop and move to or create the assigned task worktree before doing anything.
 - After committing, report the worktree path, branch name, commit hash, verification status, and a short summary.
 - Do not merge into `dev` unless explicitly asked.
 
@@ -172,12 +178,13 @@ If starting from the current empty baseline, use this structure.
 ## Planning Default
 Before any multi-file task or any task that changes product boundaries:
 
-1. create or enter the dedicated task worktree from local `dev` for write work
+1. enter the thread's assigned task worktree, or create one from local `dev` only if this thread does not already have one
 2. inspect current repo truth
 3. create or update a dated plan in `plans/YYYY-MM-DD-<slug>.md`
 4. list assumptions and unknowns
 5. implement or investigate
 6. update durable docs in the same turn
+7. validate and commit completed work to the task branch
 
 When more than one task worktree or agent is active, keep a flat checklist in the active dated plan with:
 
@@ -203,7 +210,7 @@ Every real dispatch should:
 3. tell the assignee to derive implementation and validation details from current repo state
 4. for write work, require a dedicated task worktree from local `dev` and prohibit edits in the protected root checkout or directly on `main`/`dev`
 5. assign one owned work unit with a clear boundary
-6. require end-to-end completion inside that boundary, including docs and validation
+6. require end-to-end completion inside that boundary, including docs, validation, and a task-branch commit
 7. leave blockers and residual risk explicit if the unit cannot close fully
 
 Prompts should point to durable files rather than copying detailed plans, findings, acceptance criteria, or product decisions into the prompt body. The referenced files are the authority; the prompt is only the routing slip.
