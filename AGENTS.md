@@ -25,6 +25,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - The focused pre-host hardening pass is complete and recorded in `plans/2026-04-23-pre-host-integration-hardening-plan.md`.
 - The upcoming sample/reference implementation is governed by `plans/2026-04-23-reference-integration-slice-design-plan.md`.
 - Normal write work now follows the worktree-first, branch-authority workflow captured below and locked by `docs/decisions/2026-04-23-worktree-branch-authority.md`.
+- Remote `dev` is the integration authority. The protected root checkout is expected to stay on local `dev`, task worktrees branch from fetched `origin/dev`, task branches are committed locally by default, and task branches are not pushed to the server.
 
 ## Fundamental Guardrails
 1. Docs must stay current on every substantive response.
@@ -53,16 +54,19 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 ## Worktree-First Agent Workflow
 
 ### 1. Normal Write Task
-- Use `dev` as the local integration branch.
-- Treat the root checkout as protected.
+- Use remote `dev` (`origin/dev`) as the integration authority.
+- Treat the root checkout as protected and keep it on local `dev`.
 - Never edit, patch, format, merge, resolve conflicts, or commit from the root checkout during normal task work.
+- Never go to another workspace, including the root checkout or another agent's worktree, to check out branches, switch branches, edit files, resolve conflicts, format, merge, commit, or otherwise advance your task.
+- The only routine cross-workspace exception is the post-merge root synchronization check described below; it is limited to status, branch, fetch, ancestry, and fast-forward operations and must not include checkout, edits, conflict resolution, or normal commits.
 - Never make feature or fix edits directly on `main` or `dev`.
-- For every write task, create a dedicated Git worktree from the latest `dev` only when the current thread does not already have an assigned task worktree.
+- For every write task, fetch remote refs and create a dedicated Git worktree from the latest `origin/dev` only when the current thread does not already have an assigned task worktree.
 - Once a thread has an assigned task worktree, continue all follow-up reads, edits, patches, shell commands, tests, docs updates, and commits for that thread inside that same worktree until the user asks to merge, end, or explicitly switch.
 - Do not create a second task worktree in the same thread just because the scope changes, a follow-up request arrives, or documentation needs updating.
 - Use a short task branch name such as `ai/<task-name>`.
 - The worktree directory is an execution sandbox, not the authority. The task branch commit is the authority and handoff surface.
 - Completed write work must be committed to the task branch after validation. Do not ask for separate permission to commit routine completed work on the assigned task branch.
+- Do not push task branches to the server. Keep task-branch commits local unless the user explicitly asks for a branch push.
 - Ask before committing only if the requested commit would include secrets, unrelated user changes, unresolved conflicts, known failing validation that should block handoff, or files outside the assigned task scope.
 - If a tool cannot set its working directory to the task worktree, every file path passed to that tool must be prefixed with the task worktree path.
 - Before editing, and after any compaction, resume, or context reset, verify location with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`.
@@ -70,26 +74,29 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - After committing, report the worktree path, branch name, commit hash, verification status, and a short summary.
 - Do not merge into `dev` unless explicitly asked.
 
-### 2. Merge To Dev
-When the user says “merge to dev” or clearly asks to integrate the task branch:
+### 2. Merge To Remote Dev
+When the user says “merge to dev” or clearly asks to integrate the task branch into `dev`:
 
 - Perform merge and conflict-resolution work from inside the thread's existing task worktree.
 - Do not edit, patch, resolve conflicts, or commit from the root checkout.
+- Do not check out local `dev` in the task worktree and do not switch branches in the root checkout or another workspace.
 - Verify task worktree location first with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`.
 - Ensure all task work is committed before merging.
-- Update local refs for `dev`.
-- Merge the latest `dev` into the task branch first if needed, resolving conflicts inside the task worktree.
-- If the merge is not clean, investigate both branches with two high-reasoning subagents: one for `dev`, one for the task branch.
+- Fetch the latest remote refs for `origin/dev`.
+- Merge or rebase the latest `origin/dev` into the task branch first if needed, resolving conflicts inside the task worktree and committing the integration result after validation.
+- If the integration is not clean, investigate both lines with two high-reasoning subagents: one for `origin/dev`, one for the task branch.
 - Have the subagents summarize intent, changed files, behavioral risks, and likely conflict causes.
 - Create a structured conflict-resolution plan from those findings.
 - Implement the plan in the task worktree, run verification, and commit the conflict-resolution result.
-- Merge the finalized task branch into `dev` from inside the task worktree.
-- Auto-complete the merge only if verification passes and confidence is high.
+- Before updating remote `dev`, verify `origin/dev` is an ancestor of the finalized task branch, such as with `git merge-base --is-ancestor origin/dev HEAD`. If it is not, fetch again and reintegrate; do not force-push or overwrite remote `dev`.
+- Update remote `dev` from inside the task worktree only by fast-forward push of the finalized task branch to `origin/dev`, for example `git push origin HEAD:dev`.
+- Do not push the task branch itself to the server as part of this flow.
+- Auto-complete the remote `dev` update only if verification passes, `origin/dev` is an ancestor of the finalized task branch, and confidence is high.
 - Stop and report only if there are significant problems, failing verification, risky deletions, or unresolved uncertainty.
-- After a successful merge into `dev`, report the final `dev` commit hash.
-- After a successful merge, check the root checkout with `git status --short`.
-- If the root checkout is clean, update it to the latest `dev`.
-- If the root checkout has any dirty or untracked files, do not touch it. Report that the merge succeeded but the root checkout was not updated because it is dirty, including the dirty file list.
+- After a successful update to remote `dev`, report the final remote `dev` commit hash.
+- After a successful update to remote `dev`, inspect the root checkout only with status, branch, fetch, ancestry, and fast-forward checks. Do not switch branches or make root edits.
+- If the root checkout is clean, already on local `dev`, and local `dev` is an ancestor of `origin/dev` such as verified with `git merge-base --is-ancestor dev origin/dev`, fast-forward local `dev` to the latest `origin/dev`.
+- If the root checkout is dirty, not on local `dev`, or local `dev` is not an ancestor of `origin/dev`, do not touch it. Report that remote `dev` was updated but the root checkout was not fast-forwarded, including the exact branch/status/divergence state.
 - Do not delete the task worktree unless explicitly asked.
 - Never merge `dev` into `main` unless explicitly asked.
 
@@ -178,13 +185,13 @@ If starting from the current empty baseline, use this structure.
 ## Planning Default
 Before any multi-file task or any task that changes product boundaries:
 
-1. enter the thread's assigned task worktree, or create one from local `dev` only if this thread does not already have one
+1. enter the thread's assigned task worktree, or fetch and create one from `origin/dev` only if this thread does not already have one
 2. inspect current repo truth
 3. create or update a dated plan in `plans/YYYY-MM-DD-<slug>.md`
 4. list assumptions and unknowns
 5. implement or investigate
 6. update durable docs in the same turn
-7. validate and commit completed work to the task branch
+7. validate and commit completed work to the task branch without pushing that task branch
 
 When more than one task worktree or agent is active, keep a flat checklist in the active dated plan with:
 
@@ -208,7 +215,7 @@ Every real dispatch should:
 1. tell the assignee to read `AGENTS.md` first
 2. point the assignee to the current repo authority docs for that area
 3. tell the assignee to derive implementation and validation details from current repo state
-4. for write work, require a dedicated task worktree from local `dev` and prohibit edits in the protected root checkout or directly on `main`/`dev`
+4. for write work, require a dedicated task worktree from fetched `origin/dev` and prohibit edits in the protected root checkout, other workspaces, or directly on `main`/`dev`
 5. assign one owned work unit with a clear boundary
 6. require end-to-end completion inside that boundary, including docs, validation, and a task-branch commit
 7. leave blockers and residual risk explicit if the unit cannot close fully

@@ -4,9 +4,14 @@ This note captures how Codex should work in this repository now that normal writ
 
 ## Current Repo Reality
 - the repo has product, sample, docs, and test projects
-- normal write work uses Git worktrees branched from local `dev`
-- the root checkout is protected and should not be edited during normal task work
+- normal write work uses Git worktrees branched from fetched `origin/dev`
+- remote `dev` is the integration authority
+- the root checkout is protected, should not be edited during normal task work, and should stay on local `dev`
 - feature and fix edits do not happen directly on `main` or `dev`
+- completed task work is committed to the local task branch by default
+- task branches are not pushed to the server unless the user explicitly asks for that branch push
+- merge-to-dev is the only routine server update, requires explicit user approval, and fast-forward-pushes the finalized task branch to remote `dev`
+- after a successful task merge to remote `dev`, root synchronization means fetching and fast-forwarding clean local `dev` to `origin/dev`
 - the reusable control is the product anchor; sample code remains secondary teaching material
 - a thread keeps using its first assigned task worktree until the user asks to merge, end, or explicitly switch
 - the worktree directory is only the execution sandbox; the task branch commit is the durable authority and handoff surface
@@ -15,13 +20,13 @@ This note captures how Codex should work in this repository now that normal writ
 1. read `AGENTS.md`
 2. read `docs/architecture/current-state.md`
 3. read the area-specific authority docs
-4. enter the thread's assigned task worktree, or create one from local `dev` only if the thread has no assigned task worktree yet
+4. enter the thread's assigned task worktree, or fetch and create one from `origin/dev` only if the thread has no assigned task worktree yet
 5. verify location with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`
 6. create or update a dated plan for nontrivial work
 7. make repo-local changes only inside the task worktree
 8. update durable docs in the same turn
 9. run the strongest honest validation available
-10. commit completed work to the task branch
+10. commit completed work to the task branch without pushing that task branch
 
 ## Product Boundary Rule
 Always preserve the repo split:
@@ -44,13 +49,22 @@ For product planning or boundary design, prefer `gpt-5.5` with `xhigh` reasoning
 ## Git Worktree Workflow
 Worktrees are required for normal write tasks:
 
-- use local `dev` as the integration branch
+- keep local `dev` checked out only in the protected root workspace during normal operation
+- use remote `dev` as the integration authority
 - give each task worktree one owned file scope and one end-to-end deliverable
 - do not create a second task worktree in a thread that already has one assigned
 - continue follow-up reads, edits, docs updates, validation, and commits in the thread's assigned task worktree
+- do not move into the root checkout or another agent's worktree to check out branches, switch branches, edit, resolve conflicts, merge, commit, or advance the task
+- the only routine cross-workspace exception is post-merge root synchronization, limited to status, branch, fetch, ancestry, and fast-forward operations
 - keep product and sample ownership boundaries explicit
 - do not let two active writers own the same files
-- merge back to local `dev` only when the user explicitly asks
+- commit completed work to the local task branch by default
+- do not push task branches to the server unless explicitly requested
+- merge back to remote `dev` only when the user explicitly asks
 - perform merge and conflict-resolution work from inside the task worktree
+- when merge-to-dev is authorized, fetch `origin/dev`, integrate it into the task branch, verify `origin/dev` is an ancestor of the finalized task branch with `git merge-base --is-ancestor origin/dev HEAD`, then fast-forward-push the task branch to remote `dev`
+- after remote `dev` is updated, fast-forward the root checkout only when it is clean, already on local `dev`, and local `dev` is an ancestor of `origin/dev` with `git merge-base --is-ancestor dev origin/dev`
+- do not check out branches in the root checkout during routine task or merge workflow
+- if root synchronization is dirty, not on local `dev`, or diverged from `origin/dev`, stop and report instead of switching root branches or resolving root conflicts
 - keep multi-agent state in the active dated plan, not only in chat
 - commit completed work to the task branch so the branch, not the worktree directory, is the authority
