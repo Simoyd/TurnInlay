@@ -70,7 +70,8 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - If the user wants another workspace for separate work, they will create a new context; the new context must create its own task worktree from fetched `origin/dev` instead of using this thread's worktree.
 - Use a short task branch name such as `ai/<task-name>`.
 - The worktree directory is an execution sandbox, not the authority. The task branch commit is the authority and handoff surface.
-- Completed write work must be committed to the task branch after validation. Do not ask for separate permission to commit routine completed work on the assigned task branch.
+- Completed write work must be committed to the task branch after validation. For this repo, a user request for write work is standing authorization for the routine local task-branch commit that completes the handoff; do not reinterpret generic commit-safety guidance as a reason to leave completed work uncommitted in the task worktree.
+- Do not ask for separate permission to commit routine completed work on the assigned task branch. Ask before committing only for the risk cases below.
 - Do not push task branches to the server. Keep task-branch commits local unless the user explicitly asks for a branch push.
 - Ask before committing only if the requested commit would include secrets, unrelated user changes, unresolved conflicts, known failing validation that should block handoff, or files outside the assigned task scope.
 - If a tool cannot set its working directory to the task worktree, every file path passed to that tool must be prefixed with the task worktree path.
@@ -200,7 +201,7 @@ Before any multi-file task or any task that changes product boundaries:
 4. list assumptions and unknowns
 5. implement or investigate
 6. update durable docs in the same turn
-7. validate and commit completed work to the task branch without pushing that task branch
+7. validate and commit completed work to the task branch without pushing that task branch; the local task-branch commit is part of completing the write task, not an optional follow-up that needs separate routine permission
 
 When more than one task worktree or agent is active, keep a flat checklist in the active dated plan with:
 

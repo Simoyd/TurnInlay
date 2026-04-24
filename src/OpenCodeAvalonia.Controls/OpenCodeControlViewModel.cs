@@ -59,6 +59,9 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     private bool _showReasoning;
     private bool _showCompactionMarkers;
     private bool _showMessageActions;
+    private bool _isThinking;
+    private string _thinkingIndicatorText = "Thinking";
+    private string _thinkingIndicatorDots = ".";
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -214,6 +217,24 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         private set => SetField(ref _showMessageActions, value);
     }
 
+    public bool IsThinking
+    {
+        get => _isThinking;
+        private set => SetField(ref _isThinking, value);
+    }
+
+    public string ThinkingIndicatorText
+    {
+        get => _thinkingIndicatorText;
+        private set => SetField(ref _thinkingIndicatorText, value);
+    }
+
+    public string ThinkingIndicatorDots
+    {
+        get => _thinkingIndicatorDots;
+        private set => SetField(ref _thinkingIndicatorDots, value);
+    }
+
     public void SyncFromSession(
         IOpenCodeSession session,
         OpenCodeControlSyncScope scope,
@@ -232,6 +253,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             CanCancel = session.CanCancel;
             CanSubmit = allowUserInput && OpenCodeControlSubmissionRules.CanSubmitPrompt(session.State);
             State = session.State;
+            SyncThinkingIndicator(session.State, session.StatusText);
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Error))
@@ -297,6 +319,44 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         SelectedModel = AvailableModels.FirstOrDefault();
         RefreshContextSizeText();
         return SelectedModel;
+    }
+
+    public void AdvanceThinkingIndicatorFrame(int frame)
+    {
+        ThinkingIndicatorDots = new string('.', frame % 3 + 1);
+    }
+
+    public void ResetThinkingIndicatorFrame()
+    {
+        ThinkingIndicatorDots = ".";
+    }
+
+    private void SyncThinkingIndicator(OpenCodeSessionState state, string statusText)
+    {
+        IsThinking = state is OpenCodeSessionState.Initializing
+            or OpenCodeSessionState.Running
+            or OpenCodeSessionState.WaitingForTool
+            or OpenCodeSessionState.Cancelling;
+
+        ThinkingIndicatorText = ResolveThinkingIndicatorText(state, statusText);
+    }
+
+    private static string ResolveThinkingIndicatorText(OpenCodeSessionState state, string statusText)
+    {
+        if (!string.IsNullOrWhiteSpace(statusText)
+            && !string.Equals(statusText, state.ToString(), StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(statusText, "Ready", StringComparison.OrdinalIgnoreCase))
+        {
+            return statusText;
+        }
+
+        return state switch
+        {
+            OpenCodeSessionState.Initializing => "Starting session",
+            OpenCodeSessionState.WaitingForTool => "Using tools",
+            OpenCodeSessionState.Cancelling => "Stopping",
+            _ => "Thinking",
+        };
     }
 
     private static OpenCodeQuestionRequestViewItem? BuildQuestionViewItem(

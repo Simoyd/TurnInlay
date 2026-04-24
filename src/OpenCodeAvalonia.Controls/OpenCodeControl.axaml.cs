@@ -107,6 +107,7 @@ public partial class OpenCodeControl : UserControl
             OpenCodeFeatureToggles.Default);
 
     private readonly OpenCodeControlViewModel _viewModel = new();
+    private readonly DispatcherTimer _thinkingAnimationTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
     private readonly ListBox _transcriptItems;
     private readonly TextBox _composerTextBox;
     private readonly ItemsControl _composerAttachmentItems;
@@ -154,6 +155,7 @@ public partial class OpenCodeControl : UserControl
     private bool _transcriptAutoFollow = true;
     private bool _suppressTranscriptScrollChanged;
     private bool _transcriptFollowQueued;
+    private int _thinkingAnimationFrame;
 
     public OpenCodeControl()
     {
@@ -177,7 +179,9 @@ public partial class OpenCodeControl : UserControl
         _composerTextBox.AddHandler(DragDrop.DragOverEvent, OnComposerDragOver, RoutingStrategies.Bubble);
         _composerTextBox.AddHandler(DragDrop.DropEvent, OnComposerDrop, RoutingStrategies.Bubble);
         _viewModel.Messages.CollectionChanged += OnTranscriptMessagesChanged;
+        _thinkingAnimationTimer.Tick += OnThinkingAnimationTick;
         AttachedToVisualTree += OnAttachedToVisualTree;
+        DetachedFromVisualTree += OnDetachedFromVisualTree;
         ApplyPropertyState();
     }
 
@@ -623,6 +627,12 @@ public partial class OpenCodeControl : UserControl
     {
         EnsureTranscriptScrollViewer();
         QueueTranscriptAutoFollow();
+        UpdateThinkingAnimation();
+    }
+
+    private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        _thinkingAnimationTimer.Stop();
     }
 
     private void OnTranscriptMessagesChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -1066,6 +1076,43 @@ public partial class OpenCodeControl : UserControl
         {
             _suppressSelectionEvents = false;
         }
+
+        UpdateThinkingAnimation();
+    }
+
+    private void UpdateThinkingAnimation()
+    {
+        if (_viewModel.IsThinking)
+        {
+            if (!_thinkingAnimationTimer.IsEnabled)
+            {
+                _thinkingAnimationFrame = 0;
+                _viewModel.ResetThinkingIndicatorFrame();
+                _thinkingAnimationTimer.Start();
+            }
+
+            return;
+        }
+
+        if (_thinkingAnimationTimer.IsEnabled)
+        {
+            _thinkingAnimationTimer.Stop();
+        }
+
+        _thinkingAnimationFrame = 0;
+        _viewModel.ResetThinkingIndicatorFrame();
+    }
+
+    private void OnThinkingAnimationTick(object? sender, EventArgs e)
+    {
+        if (!_viewModel.IsThinking)
+        {
+            UpdateThinkingAnimation();
+            return;
+        }
+
+        _thinkingAnimationFrame++;
+        _viewModel.AdvanceThinkingIndicatorFrame(_thinkingAnimationFrame);
     }
 
     private void InitializeComponent()

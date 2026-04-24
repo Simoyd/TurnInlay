@@ -9,7 +9,7 @@ If the user wants another independent workspace, they will open a new context. T
 
 The worktree directory is only the execution sandbox. The task branch commit is the durable authority and the handoff surface.
 
-Completed work must be committed to the task branch after validation. Agents should not ask for separate permission to commit routine completed work on the assigned task branch.
+Completed work must be committed to the task branch after validation. Agents should not ask for separate permission to commit routine completed work on the assigned task branch. The repo treats a user request for write work as standing authorization for this routine local task-branch commit; generic commit-safety caution must not leave completed work only in the task worktree.
 
 Task branches stay local by default. Agents must not push task branches to the server unless the user explicitly asks for that branch push.
 
@@ -32,6 +32,7 @@ Treating the branch as the authority keeps durable work in Git instead of leavin
 - Continue all reads, edits, patches, shell commands, tests, docs updates, and commits inside the thread's assigned task worktree.
 - Do not move into the root checkout or another agent's worktree to switch branches, edit, resolve conflicts, merge, commit, or advance the task.
 - Commit completed work to the task branch after validation.
+- Treat the local task-branch commit as the required durable handoff for completed write work, not as an optional extra operation.
 - Do not push task branches to the server by default.
 - Ask before committing only if the commit would include secrets, unrelated user changes, unresolved conflicts, known failing validation that should block handoff, or files outside the assigned task scope.
 - Merge work to `dev` only when the user explicitly asks.

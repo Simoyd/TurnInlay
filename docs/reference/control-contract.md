@@ -90,7 +90,8 @@ Current implemented rich built-ins:
 - composer-contained approval actions, send and stop actions, plus compact context-size text below the input surface, derived from the latest `tokens.total` diagnostic and shown with a percentage when selected-model context-window metadata exists
 - explicit markdown-formatted text rendering with safe text fallback for raw/unsupported HTML-like content
 - fenced code-block copy and lightweight syntax highlighting
-- collapsible reasoning section
+- collapsible reasoning section rendered before assistant output so visible transcript chronology follows reasoning then response
+- bottom thinking/activity strip directly above the composer for busy assistant states, with a lightweight animated ellipsis and no new host-facing API
 - collapsible transcript tool usage details with title, status, call id, input, output, error, and parsed metadata when available
 - compaction markers
 - structured diagnostics chips
@@ -110,6 +111,8 @@ Current implemented rich built-ins:
 - The current renderer is intentionally block-oriented: inline emphasis, inline code, and strike markers are simplified into text rather than styled spans, and full CommonMark features such as tables, nested lists, task lists, and raw HTML rendering are out of scope.
 - Repeated streaming updates touch the active tail message rather than force a full transcript collection reset.
 - On the built-in runtime path, `message.updated`, `message.part.updated`, and text/reasoning `message.part.delta` SSE events are applied to a runtime-owned live transcript cache so assistant bubbles can populate while generation is still in flight. Full transcript refresh remains the reconciliation fallback for reconnects, unsupported part shapes, out-of-order events, and stable-boundary updates.
+- When a message has both reasoning and assistant text, the control renders the reasoning section before the text output rather than below it.
+- While a session is starting, running, using tools, or cancelling, the control renders a bottom thinking/activity strip above the composer. The strip is derived from session state/status text and stays inside control-owned presentation state.
 - The transcript auto-follows new output while the operator is already at the bottom. Once the operator scrolls upward, the control preserves that reading position and does not force-scroll until the operator returns to the bottom.
 - The control status toolbar is reserved for compact session/status/model controls plus short active-only tool chips on a dedicated wrapping toolbar line. Tool chips show only pending/running tools with a short tool/status label and disappear once the tool is completed or errored. Verbose tool activity details are rendered in transcript/run detail surfaces, not in the top toolbar chrome.
 - Transcript tool usage renders as collapsed-by-default detail expanders. The collapsed header identifies the tool/status, and the expanded body shows the normalized details available on the message part. This remains a visibility surface only; it does not create host-side tool override/control mediation.
