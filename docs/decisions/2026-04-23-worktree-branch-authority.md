@@ -11,9 +11,9 @@ The worktree directory is only the execution sandbox. The task branch commit is 
 
 Completed work must be committed to the task branch after validation. Agents should not ask for separate permission to commit routine completed work on the assigned task branch.
 
-Task branches stay local by default. Agents must not push task branches to the server unless the user explicitly asks for that branch push.
+Task branches stay local by default. Agents must not push task branches to the server unless the user explicitly asks to push that specific task branch. A bare `push it` request after an agent has committed work on a task branch is not branch-push authorization; it means run the normal merge-to-`origin/dev` procedure for the committed task branch.
 
-When the user says `merge to dev`, `dev` means remote `origin/dev` unless the user explicitly says otherwise. After successfully fast-forward-pushing the finalized task branch to `origin/dev`, the agent must review the protected root checkout under the root-sync policy, fast-forward clean local `dev` when allowed, then close the completed task workspace by removing the task worktree and pruning stale worktree metadata.
+When the user says `merge to dev` or says `push it` with no other context after the agent has created a task-branch commit, `dev` means remote `origin/dev` unless the user explicitly says otherwise. After successfully fast-forward-pushing the finalized task branch to `origin/dev`, the agent must review the protected root checkout under the root-sync policy, fast-forward clean local `dev` when allowed, then close the completed task workspace by removing the task worktree and pruning stale worktree metadata.
 
 Worktree cleanup is only automatic for an authorized merge back to remote `origin/dev`, including the implied `origin/dev` target when the user says `dev`. For any other handoff or merge target, agents must not clean up the task worktree unless the user explicitly confirms cleanup, and must explicitly state that the task worktree has not been cleaned up.
 
@@ -33,6 +33,8 @@ Treating the branch as the authority keeps durable work in Git instead of leavin
 - Do not move into the root checkout or another agent's worktree to switch branches, edit, resolve conflicts, merge, commit, or advance the task.
 - Commit completed work to the task branch after validation.
 - Do not push task branches to the server by default.
+- Treat a bare `push it` request after a task-branch commit as authorization to merge the committed task branch to `origin/dev` through the normal merge-to-dev procedure.
+- Push the task branch itself only when the user explicitly asks to push that specific branch.
 - Ask before committing only if the commit would include secrets, unrelated user changes, unresolved conflicts, known failing validation that should block handoff, or files outside the assigned task scope.
 - Merge work to `dev` only when the user explicitly asks.
 - Treat `merge to dev` as merge to remote `origin/dev`, not only local `dev`.

@@ -32,7 +32,7 @@ This note is the shortest durable answer to "what is true right now?"
 - `OpenCodeAvalonia.sln` now exists at the repo root.
 - The repo root now includes an MIT `LICENSE`.
 - The repo root now also includes a `NOTICE` file for upstream OpenCode attribution.
-- Remote `dev` (`origin/dev`) is now the integration authority: task worktrees branch from fetched `origin/dev` under `C:\Users\operator\source\repos\worktrees`, task branches are committed locally by default and not pushed by default, authorized merge-to-dev work fast-forward-pushes the finalized task branch to remote `dev`, reviews and fast-forwards the protected root checkout only when clean/local-`dev`/ancestral, then removes the completed task worktree and prunes stale worktree metadata. Worktree cleanup is not automatic for non-`origin/dev` handoffs.
+- Remote `dev` (`origin/dev`) is now the integration authority: task worktrees branch from fetched `origin/dev` under `C:\Users\operator\source\repos\worktrees`, task branches are committed locally by default and not pushed by default, authorized merge-to-dev work fast-forward-pushes the finalized task branch to remote `dev`, reviews and fast-forwards the protected root checkout only when clean/local-`dev`/ancestral, then removes the completed task worktree and prunes stale worktree metadata. A bare `push it` request after a task-branch commit means run that normal merge-to-`origin/dev` procedure; pushing the task branch itself requires an explicit request to push that specific branch. Worktree cleanup is not automatic for non-`origin/dev` handoffs.
 - `README.md` is now aligned with current implementation truth and positions the project publicly as a control-first ADE framework foundation.
 - `README.md` now also includes a top-level disclaimer clarifying that OpenCodeAvalonia is an independent fork/framework and is not affiliated with or endorsed by the OpenCode team.
 - A six-lane cold-start market/discoverability review was completed to study how an unknowing AI researcher searches this category; the README now incorporates stronger embeddable AI UI, in-app AI integration, developer workflow infrastructure, host-managed policy, and resumable-session language.
@@ -97,6 +97,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The focused execution record for composer-contained selectors/actions and context-size text lives in `plans/2026-04-23-composer-controls-and-context-size-plan.md`.
 - The focused execution record for remote `dev` authority and root fast-forward policy lives in `plans/2026-04-23-remote-dev-and-root-fast-forward-policy-plan.md`.
 - The focused execution record for merge-to-`origin/dev` task-worktree cleanup policy lives in `plans/2026-04-23-merge-dev-worktree-cleanup-policy-plan.md`.
+- The focused execution record for the bare `push it` workflow clarification lives in `plans/2026-04-24-push-it-workflow-clarification-plan.md`.
 - The broader product roadmap still lives in `plans/2026-04-22-opencode-avalonia-control-first-plan.md`.
 - The completed execution authority for the first five implementation steps lives in `plans/2026-04-22-first-five-implementation-lock-plan.md`.
 - The active remaining-work execution authority now lives in `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md`.
