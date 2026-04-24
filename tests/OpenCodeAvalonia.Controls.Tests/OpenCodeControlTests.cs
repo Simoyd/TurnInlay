@@ -42,16 +42,19 @@ public sealed class OpenCodeControlTests : IDisposable
 
             var transcript = control.FindControl<ItemsControl>("TranscriptItems");
             var approvalCard = control.FindControl<Border>("ApprovalCard");
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
             var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
             var status = control.FindControl<TextBlock>("StatusTextBlock");
 
             Assert.NotNull(transcript);
             Assert.NotNull(approvalCard);
+            Assert.NotNull(composer);
             Assert.NotNull(toolItems);
             Assert.NotNull(status);
             Assert.NotNull(transcript!.ItemsSource);
             Assert.Equal(2, ((IEnumerable<object>)transcript.ItemsSource!).Count());
             Assert.True(approvalCard!.IsVisible);
+            Assert.False(composer!.IsVisible);
             Assert.NotNull(toolItems!.ItemsSource);
             Assert.Single((IEnumerable<object>)toolItems.ItemsSource!);
             Assert.True(toolItems.IsVisible);
@@ -364,6 +367,7 @@ public sealed class OpenCodeControlTests : IDisposable
             var control = new OpenCodeControl
             {
                 HostBridge = hostBridge,
+                RoutePendingRequestsToHostBridge = true,
                 Session = firstSession,
             };
 
@@ -397,6 +401,7 @@ public sealed class OpenCodeControlTests : IDisposable
             var control = new OpenCodeControl
             {
                 HostBridge = hostBridge,
+                RoutePendingRequestsToHostBridge = true,
                 Session = firstSession,
             };
 
@@ -429,6 +434,7 @@ public sealed class OpenCodeControlTests : IDisposable
             var control = new OpenCodeControl
             {
                 HostBridge = hostBridge,
+                RoutePendingRequestsToHostBridge = true,
                 Session = fakeSession,
             };
 
@@ -981,6 +987,46 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    public async Task PendingApprovalDoesNotRouteToHostBridgeByDefault()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var hostBridge = new CountingPendingHostBridge();
+            var fakeSession = FakeSession.CreateWithApproval("session-default", "approval-default");
+            var control = new OpenCodeControl
+            {
+                HostBridge = hostBridge,
+            };
+            var window = new Window { Content = control };
+            var approvalEvents = 0;
+            bool? handledByHostBridge = null;
+
+            control.ApprovalRequested += (_, args) =>
+            {
+                if (args.Approval is not null)
+                {
+                    approvalEvents++;
+                    handledByHostBridge = args.HandledByHostBridge;
+                }
+            };
+
+            control.Session = fakeSession;
+            window.Show();
+            await Task.Delay(75);
+
+            Assert.Equal(1, approvalEvents);
+            Assert.True(handledByHostBridge.HasValue);
+            Assert.False(handledByHostBridge.Value);
+            Assert.Equal(0, hostBridge.ApprovalRequestCount);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ApprovalRequestedEventAndHostBridgeAreEdgeTriggeredForStablePendingApproval()
     {
         await _session.Dispatch(async () =>
@@ -990,6 +1036,7 @@ public sealed class OpenCodeControlTests : IDisposable
             var control = new OpenCodeControl
             {
                 HostBridge = hostBridge,
+                RoutePendingRequestsToHostBridge = true,
             };
             var window = new Window { Content = control };
             var approvalEvents = 0;
@@ -1041,6 +1088,7 @@ public sealed class OpenCodeControlTests : IDisposable
             var control = new OpenCodeControl
             {
                 HostBridge = hostBridge,
+                RoutePendingRequestsToHostBridge = true,
             };
             var window = new Window { Content = control };
             var questionEvents = 0;

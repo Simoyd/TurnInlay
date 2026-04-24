@@ -510,6 +510,29 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ApprovalResponseSendsStringMessageWhenDecisionMessageIsMissing()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.SetPermissions(session.SessionId, [server.CreateApproval("perm-allow", "read", "call-1", "msg-1")]);
+        server.PushEvent("permission.asked", new
+        {
+            sessionID = session.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.WaitingForApproval && session.PendingApproval is not null,
+            TimeSpan.FromSeconds(3));
+
+        await session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-allow", OpenCodeApprovalReply.Once));
+
+        Assert.NotNull(server.LastPermissionReplyBodyJson);
+        using var document = JsonDocument.Parse(server.LastPermissionReplyBodyJson!);
+        Assert.Equal("once", document.RootElement.GetProperty("reply").GetString());
+        Assert.Equal(string.Empty, document.RootElement.GetProperty("message").GetString());
+    }
+
+    [Fact]
     public async Task QuiescentSnapshotRoundTripRestoresTranscript()
     {
         using var exportServer = new FakeOpenCodeServer();
@@ -1123,6 +1146,8 @@ public sealed class OpenCodeRuntimeSessionTests
 
         public string? LastPromptBodyJson { get; private set; }
 
+        public string? LastPermissionReplyBodyJson { get; private set; }
+
         public void FailNextPrompt()
         {
             Interlocked.Exchange(ref _failNextPrompt, 1);
@@ -1600,6 +1625,8 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Post && path.StartsWith("/permission/", StringComparison.Ordinal))
             {
+                LastPermissionReplyBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+
                 if (Interlocked.Exchange(ref _failNextPermissionReply, 0) == 1)
                 {
                     return new HttpResponseMessage(HttpStatusCode.InternalServerError)

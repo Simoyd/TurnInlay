@@ -364,21 +364,6 @@
       </ListBox>
 
       <StackPanel Grid.Row="3" Spacing="10">
-        <Border x:Name="ApprovalCard" Padding="14" Background="{DynamicResource OpenCodeControlApprovalBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlApprovalStrokeBrush}" BorderThickness="1" CornerRadius="16" IsVisible="{Binding HasPendingApproval}">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-            <StackPanel Spacing="6">
-              <TextBlock FontSize="14" FontWeight="SemiBold" Text="Approval required" />
-              <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding PendingApproval.Permission}" TextWrapping="Wrap" />
-              <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ApprovalPatternsText}" TextWrapping="Wrap" />
-            </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-              <Button x:Name="ApprovalOnceButton" Click="OnApprovalOnceClick" Content="Allow once" automation:AutomationProperties.Name="Allow approval once" />
-              <Button x:Name="ApprovalAlwaysButton" Classes="primary" Click="OnApprovalAlwaysClick" Content="Always allow" automation:AutomationProperties.Name="Always allow approval" />
-              <Button x:Name="ApprovalRejectButton" Classes="danger" Click="OnApprovalRejectClick" Content="Reject" automation:AutomationProperties.Name="Reject approval" />
-            </StackPanel>
-          </Grid>
-        </Border>
-
         <Border x:Name="QuestionCard" Padding="14" Background="{DynamicResource OpenCodeControlQuestionBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlQuestionStrokeBrush}" BorderThickness="1" CornerRadius="16" IsVisible="{Binding HasPendingQuestion}">
           <StackPanel DataContext="{Binding PendingQuestion}" Spacing="12">
             <TextBlock FontSize="14" FontWeight="SemiBold" Text="Input required" />
@@ -449,16 +434,33 @@
           </ItemsControl>
 
           <Border Padding="10" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16">
-            <Grid RowDefinitions="Auto,Auto" RowSpacing="10">
+            <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="10">
+              <Border x:Name="ApprovalCard" Padding="12" Background="#19202A" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingApproval}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+                  <StackPanel Spacing="5">
+                    <TextBlock FontSize="14" FontWeight="SemiBold" Text="Approval needed to continue" />
+                    <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding PendingApproval.Permission}" TextWrapping="Wrap" />
+                    <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ApprovalPatternsText}" TextWrapping="Wrap" />
+                  </StackPanel>
+                  <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="ApprovalOnceButton" Margin="0,0,8,0" Click="OnApprovalOnceClick" Content="Allow once" automation:AutomationProperties.Name="Allow approval once" />
+                    <Button x:Name="ApprovalAlwaysButton" Classes="primary" Margin="0,0,8,0" Click="OnApprovalAlwaysClick" Content="Always allow" automation:AutomationProperties.Name="Always allow approval" />
+                    <Button x:Name="ApprovalRejectButton" Classes="danger" Click="OnApprovalRejectClick" Content="Reject" automation:AutomationProperties.Name="Reject approval" />
+                  </WrapPanel>
+                </Grid>
+              </Border>
+
               <TextBox x:Name="ComposerTextBox"
+                       Grid.Row="1"
                        AcceptsReturn="True"
+                       IsVisible="{Binding HasNoPendingApproval}"
                        MinHeight="76"
                        MaxHeight="180"
                        TextWrapping="Wrap"
                        PlaceholderText="Ask about your code, paste files/images, or attach context"
                        automation:AutomationProperties.Name="Prompt composer" />
 
-              <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+              <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="10">
                 <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                   <ComboBox x:Name="ProviderPicker"
                             Margin="0,0,8,8"

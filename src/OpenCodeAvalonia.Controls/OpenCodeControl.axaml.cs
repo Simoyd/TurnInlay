@@ -42,6 +42,12 @@ public partial class OpenCodeControl : UserControl
             control => control.HostBridge,
             (control, value) => control.HostBridge = value);
 
+    public static readonly DirectProperty<OpenCodeControl, bool> RoutePendingRequestsToHostBridgeProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, bool>(
+            nameof(RoutePendingRequestsToHostBridge),
+            control => control.RoutePendingRequestsToHostBridge,
+            (control, value) => control.RoutePendingRequestsToHostBridge = value);
+
     public static readonly DirectProperty<OpenCodeControl, string?> StorageRootProperty =
         AvaloniaProperty.RegisterDirect<OpenCodeControl, string?>(
             nameof(StorageRoot),
@@ -117,6 +123,7 @@ public partial class OpenCodeControl : UserControl
     private IOpenCodeSession? _session;
     private IOpenCodeSession? _activeSession;
     private IOpenCodeHostBridge? _hostBridge;
+    private bool _routePendingRequestsToHostBridge;
     private string? _storageRoot;
     private OpenCodePersistenceOptions _persistenceOptions = OpenCodePersistenceOptions.Disabled;
     private bool _allowUserInput = true;
@@ -216,6 +223,18 @@ public partial class OpenCodeControl : UserControl
         set
         {
             SetAndRaise(HostBridgeProperty, ref _hostBridge, value);
+            ResetHostBridgeAwaitState();
+            ResetHandledPendingRequestState();
+            QueueSyncFromSession(OpenCodeControlSyncScope.Approval | OpenCodeControlSyncScope.Question);
+        }
+    }
+
+    public bool RoutePendingRequestsToHostBridge
+    {
+        get => _routePendingRequestsToHostBridge;
+        set
+        {
+            SetAndRaise(RoutePendingRequestsToHostBridgeProperty, ref _routePendingRequestsToHostBridge, value);
             ResetHostBridgeAwaitState();
             ResetHandledPendingRequestState();
             QueueSyncFromSession(OpenCodeControlSyncScope.Approval | OpenCodeControlSyncScope.Question);
@@ -695,7 +714,7 @@ public partial class OpenCodeControl : UserControl
                 _lastPublishedApprovalRequestId = approvalRequestId;
                 if (approval is not null)
                 {
-                    RaiseOnUiThread(ApprovalRequested, new OpenCodeApprovalRequestedEventArgs(approval, null, HostBridge is not null));
+                    RaiseOnUiThread(ApprovalRequested, new OpenCodeApprovalRequestedEventArgs(approval, null, ShouldRoutePendingRequestsToHostBridge));
                 }
             }
 
@@ -703,7 +722,7 @@ public partial class OpenCodeControl : UserControl
             {
                 _handledApprovalRequestId = null;
             }
-            else if (HostBridge is not null && !string.Equals(_handledApprovalRequestId, approval.RequestId, StringComparison.Ordinal))
+            else if (ShouldRoutePendingRequestsToHostBridge && !string.Equals(_handledApprovalRequestId, approval.RequestId, StringComparison.Ordinal))
             {
                 _handledApprovalRequestId = approval.RequestId;
                 _ = HandleApprovalThroughHostBridgeAsync(activeSession, approval);
@@ -719,7 +738,7 @@ public partial class OpenCodeControl : UserControl
                 _lastPublishedQuestionRequestId = questionRequestId;
                 if (question is not null)
                 {
-                    RaiseOnUiThread(ApprovalRequested, new OpenCodeApprovalRequestedEventArgs(null, question, HostBridge is not null));
+                    RaiseOnUiThread(ApprovalRequested, new OpenCodeApprovalRequestedEventArgs(null, question, ShouldRoutePendingRequestsToHostBridge));
                 }
             }
 
@@ -727,13 +746,15 @@ public partial class OpenCodeControl : UserControl
             {
                 _handledQuestionRequestId = null;
             }
-            else if (HostBridge is not null && !string.Equals(_handledQuestionRequestId, question.RequestId, StringComparison.Ordinal))
+            else if (ShouldRoutePendingRequestsToHostBridge && !string.Equals(_handledQuestionRequestId, question.RequestId, StringComparison.Ordinal))
             {
                 _handledQuestionRequestId = question.RequestId;
                 _ = HandleQuestionThroughHostBridgeAsync(activeSession, question);
             }
         }
     }
+
+    private bool ShouldRoutePendingRequestsToHostBridge => RoutePendingRequestsToHostBridge && HostBridge is not null;
 
     private static OpenCodeControlSyncScope MapSyncScope(OpenCodeSessionChangeKind changeKind)
     {
@@ -1027,7 +1048,7 @@ public partial class OpenCodeControl : UserControl
 
     private void ApplyPropertyState()
     {
-        _composerTextBox.IsEnabled = AllowUserInput;
+        _composerTextBox.IsEnabled = AllowUserInput && !_viewModel.HasPendingApproval;
         _composerTextBox.PlaceholderText = PlaceholderText;
         _headerPresenter.Content = HeaderContent;
         _footerPresenter.Content = FooterContent;

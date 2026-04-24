@@ -120,12 +120,15 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             if (SetField(ref _pendingApproval, value))
             {
                 OnPropertyChanged(nameof(HasPendingApproval));
+                OnPropertyChanged(nameof(HasNoPendingApproval));
                 OnPropertyChanged(nameof(ApprovalPatternsText));
             }
         }
     }
 
     public bool HasPendingApproval => PendingApproval is not null;
+
+    public bool HasNoPendingApproval => PendingApproval is null;
 
     public string ApprovalPatternsText => PendingApproval is null
         ? string.Empty

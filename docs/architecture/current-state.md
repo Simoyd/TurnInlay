@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-04-23
+Last updated: 2026-04-24
 
 This note is the shortest durable answer to "what is true right now?"
 
@@ -46,7 +46,7 @@ This note is the shortest durable answer to "what is true right now?"
 - `OpenCodeAvalonia.Runtime` now implements a thin OpenCode-backed session around handwritten HTTP plus SSE that consumes the current upstream `{ type, properties }` event shape, filters session events correctly, retries SSE in the background, degrades to polling for active runs when the stream fails unexpectedly, and owns the supported runtime sidecar path.
 - The supported built-in runtime path now starts a pinned upstream-release OpenCode sidecar binary for the current RID, currently `v1.14.22`, prefers app-local packaged assets under `runtimes/<rid>/native` when present, and otherwise installs the matching sidecar into a runtime-owned local cache.
 - The first locked supported RID matrix is now `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, and `osx-arm64`, using the upstream baseline x64 assets where upstream already does the same.
-- `OpenCodeControl` now exists as an embeddable `UserControl` with transcript, composer, status, cancellation, inline approvals, question handling, tool activity, error or retry UI, model picker, variant picker, explicit markdown rendering, reasoning, compaction markers, structured diagnostics, and message actions.
+- `OpenCodeControl` now exists as an embeddable `UserControl` with transcript, composer, status, cancellation, composer-contained approvals, question handling, tool activity, error or retry UI, model picker, variant picker, explicit markdown rendering, reasoning, compaction markers, structured diagnostics, and message actions.
 - `OpenCodeControl` now uses a control-owned release-oriented dark UI instead of the original prototype card layout: layered charcoal surfaces, compact status/model toolbar, chat-aligned transcript bubbles/cards, styled interaction callouts, and a rounded command composer.
 - The control transcript now auto-follows to the newest output only while the operator is already at the bottom; if the operator scrolls upward, new output no longer yanks the view down until they return to the bottom.
 - The top toolbar now includes compact active tool chips for pending/running tools on a dedicated wrapping toolbar line, using short tool/status labels; completed/error tool activity is removed from the toolbar and verbose details remain in transcript/run detail surfaces.
@@ -55,7 +55,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The composer now supports pasted prompt attachments through lightweight attachment chips: local files and folders use upstream-compatible `file://` prompt parts, clipboard bitmaps use PNG `data:` prompt parts, and normal text paste remains text insertion when no file or bitmap data is present.
 - The composer now also supports explicit file attachment through an `Attach` action and drag/drop file attachments when the host platform exposes those storage items.
 - The composer keyboard contract is now plain Enter to submit, while Shift+Enter and Control+Enter insert a newline instead of submitting.
-- The composer now keeps provider, model, variant, send, and stop controls inside the rounded input surface, with compact context-size text below it derived from the latest token diagnostics and a percentage when selected-model context-window metadata is available.
+- The composer now keeps approval actions, provider, model, variant, send, and stop controls inside the rounded input surface, with compact context-size text below it derived from the latest token diagnostics and a percentage when selected-model context-window metadata is available. Pending approvals hide normal prompt entry and present allow/reject as the active operator input.
 - The black-box control path is implemented end to end.
 - Markdown is now an explicit normalized contract concern through `OpenCodeTextFormat`, `OpenCodeSessionCapabilities.SupportsMarkdown`, and the built-in `ShowMarkdown` feature toggle rather than only an implicit renderer choice over plain text.
 - The built-in OpenCode runtime adapter now defaults upstream assistant `text` parts to Markdown when upstream omits explicit format metadata, because current OpenCode assistant responses are Markdown-shaped plain text; user/system text remains plain unless explicitly tagged Markdown.
@@ -82,7 +82,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The sample host owns workspace path input, optional sample-owned storage root, and opt-in autosave policy, then sets `RuntimeConfiguration`, `StorageRoot`, `PersistenceOptions`, and `HostBridge` before calling `StartAsync()`.
 - The sample host now defaults its workspace path to `C:\Users\operator\source\repos\chat`, while still allowing command-line or text-box overrides.
 - The sample host includes a crude host debug log for control events, bridge decisions, runtime errors, and external-open notifications without duplicating the transcript or becoming an ADE shell.
-- The sample host `HostBridge` handles approvals and questions with minimal dialogs and delegates external file/URL opens to the operating system or an injected test callback; it does not introduce host tool override/control mediation.
+- The sample host keeps `HostBridge` for delegated external file/URL opens, but the reusable control no longer routes approvals or questions to host-bridge dialogs by default. Built-in approvals are composer-contained unless a host explicitly opts into `RoutePendingRequestsToHostBridge`; the sample bridge dialog implementation remains available for that opt-in path and does not introduce host tool override/control mediation.
 - `samples/OpenCodeAvalonia.SampleOrchestration` remains intentionally deferred for this barebones first host pass because no repeated sample glue justified a separate helper yet.
 - `tests/OpenCodeAvalonia.SampleHost.Tests` now covers sample-host composition, black-box-mode configuration mapping, autosave policy mapping, external-open delegation, and argument parsing without requiring provider credentials or a live runtime.
 - The control model selector now follows the upstream OpenCode connected-provider shape more closely: `OpenCodeAvalonia.Runtime` reads `/provider.connected`, filters disconnected providers and deprecated models out of `AvailableModels`, preserves provider display names, chooses the upstream provider default or first connected model when no preferred model is set, and the control renders provider and model selectors instead of one flat model list.
@@ -190,7 +190,7 @@ The transfer target was repo-operating discipline and documentation structure, n
 - Control behavior tests now also cover long transcript streaming updates without collection-reset churn, compaction-heavy incremental transcript updates, edge-triggered approval/question event behavior, blocked-state submit gating in UI and method paths, exception-safe UI-triggered error routing, true transcript virtualization through `VirtualizingStackPanel`, explicit markdown-capable rendering, runtime-defaulted assistant Markdown rendering, raw markdown fallback when the markdown toggle is off, fenced code block copy/highlighting, structured diagnostics/message-action behavior, and bounded markdown/render cache behavior
 - Control behavior tests now also cover collapsible transcript tool-detail expanders backed by structured tool detail view items.
 - Control behavior tests now also cover composer context-size text formatting from `tokens.total` diagnostics with a selected-model context-window percentage.
-- Focused pre-host hardening tests now cover multi-lane session change flags, runtime command failure recovery, UI-thread-safe prompt events from background callers, reset-cancelled host-bridge awaits, `AllowUserInput`/state-aligned programmatic submit gating, combined change-set control sync, bridge-present/bridge-absent external-open precedence, and exact `http`/`https` external-open classification
+- Focused pre-host hardening tests now cover multi-lane session change flags, runtime command failure recovery, UI-thread-safe prompt events from background callers, reset-cancelled host-bridge awaits, opt-in pending-request routing to `HostBridge`, `AllowUserInput`/state-aligned programmatic submit gating, combined change-set control sync, bridge-present/bridge-absent external-open precedence, and exact `http`/`https` external-open classification
 - Sample-host tests now cover deterministic debug-container composition, configuration mapping, default workspace behavior, and external-open delegation without starting a real runtime.
 
 ## Reading Order For A Fresh Agent

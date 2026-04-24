@@ -417,7 +417,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
             await SendAsync(HttpMethod.Post, $"/permission/{decision.RequestId}/reply", new
             {
                 reply,
-                message = decision.Message,
+                message = decision.Message ?? string.Empty,
             }, cancellationToken).ConfigureAwait(false);
             QueueRefresh(OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State);
             EnsurePollingLoop();

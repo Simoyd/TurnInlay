@@ -20,6 +20,7 @@ Current public control inputs on `OpenCodeControl`:
 - `PersistenceOptions` for host-owned enablement, autosave, and retention settings on the built-in path
 - `Session` for the retained advanced escape hatch, still public but explicitly preview/deferred and mutually exclusive with built-in startup in one active instance
 - `HostBridge`
+- `RoutePendingRequestsToHostBridge`, defaulting false, for hosts that explicitly want `HostBridge` to own pending approval/question decisions instead of the built-in composer-contained UI
 - `AllowUserInput`
 - `PlaceholderText`
 - `CompactMode`
@@ -56,7 +57,7 @@ Current event behavior notes:
 - `OpenCodeSessionChangeKind` is now a `[Flags]` change set. A single `OpenCodeSessionChangedEventArgs.Kind` value may report multiple changed lanes such as `Transcript | Approval | State`, and consumers should use flag checks rather than assuming exactly one lane.
 - Public `OpenCodeControl` events are raised on `Dispatcher.UIThread`, so Avalonia host subscribers can update UI directly from those callbacks.
 - `ApprovalRequested` is edge-triggered for both pending approvals and pending questions; refreshes of the same pending request id do not re-raise the event.
-- When `HostBridge` is set, it is the handler for approvals, questions, and external opens; public events remain notifications and event args expose `HandledByHostBridge` where relevant. When `HostBridge` is absent, public events plus built-in inline UI remain the host interaction path.
+- When `HostBridge` is set, it remains the handler for external opens. Approval and question routing to `HostBridge` is opt-in through `RoutePendingRequestsToHostBridge`; otherwise public events plus built-in inline UI remain the host interaction path. Event args expose `HandledByHostBridge` where relevant.
 - `MessageInvoked` now covers message copy, retry, code-block copy, and open-external actions raised by the built-in transcript surfaces.
 - `SubmitPromptAsync(string text)` rejects non-empty prompts when `AllowUserInput` is false and unless the active session state is `Ready`; the built-in submit button and keyboard submit path use the same gate.
 - `SubmitPromptAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)` allows attachment-only submissions, but requires the active session to implement `IOpenCodePromptSubmissionSession` when attachments are present.
@@ -86,7 +87,7 @@ Current implemented rich built-ins:
 - compact active-only tool activity chips in the toolbar
 - composer-contained connected provider picker plus provider-filtered model picker
 - composer-contained variant picker
-- composer-contained send and stop actions plus compact context-size text below the input surface, derived from the latest `tokens.total` diagnostic and shown with a percentage when selected-model context-window metadata exists
+- composer-contained approval actions, send and stop actions, plus compact context-size text below the input surface, derived from the latest `tokens.total` diagnostic and shown with a percentage when selected-model context-window metadata exists
 - explicit markdown-formatted text rendering with safe text fallback for raw/unsupported HTML-like content
 - fenced code-block copy and lightweight syntax highlighting
 - collapsible reasoning section
@@ -97,6 +98,7 @@ Current implemented rich built-ins:
 - file or URL external open requests
 - pasted, picked, or drag/dropped file/folder prompt attachments plus clipboard-bitmap prompt attachments with lightweight composer chips
 - first sample-host readiness hooks: automation names on composer, submit/cancel, approval/question actions, model/variant selectors, and major transcript actions, plus resource-key brushes for the main status/transcript/tool/approval/question/error surfaces
+- composer-contained approvals: pending approval requests replace normal prompt entry with allow-once, always-allow, and reject actions inside the composer/input surface so approval is the active operator input rather than a separate modal or warning band
 
 ## Current Transcript Rendering Rules
 - Transcript items are reused by stable message id instead of clearing and rebuilding the full transcript collection on normal session refreshes.
@@ -121,7 +123,7 @@ Current implemented rich built-ins:
 - `ResetAsync()` disposes the active session only when the control created that session through the black-box path.
 - Host-provided sessions are never disposed by the control during `ResetAsync()`.
 - Control-owned sessions are not auto-disposed merely because the control detaches from the visual tree.
-- Host-bridge approval and question calls receive reset-aware cancellation tokens, abandoned awaits are cancelled through the control lifecycle, and completions are applied only when the originating bridge generation, session instance, and request id still match the active pending request.
+- Opt-in host-bridge approval and question calls receive reset-aware cancellation tokens, abandoned awaits are cancelled through the control lifecycle, and completions are applied only when the originating bridge generation, session instance, and request id still match the active pending request.
 - Public UI-affecting methods `SetDraftText(...)`, `AppendDraftText(...)`, and `FocusComposer()` marshal to the Avalonia UI thread when called from background host code.
 
 ## Current Stable Resume Rules
@@ -190,7 +192,8 @@ The sections below remain useful as forward contract direction, but the snapshot
 - `StorageRoot` or equivalent storage-policy input for snapshot or cache-backed restore when the built-in path manages persisted session state
 - `PersistenceOptions` or equivalent host-owned enablement, autosave, and retention settings for the built-in path
 - `Session`: optional advanced host-provided session adapter for one conversation for the retained preview/deferred power-user escape hatch and mutually exclusive with built-in startup
-- `HostBridge`: optional host callback surface for approvals, questions, external opens, or future host-specific actions
+- `HostBridge`: optional host callback surface for external opens and, when `RoutePendingRequestsToHostBridge` is enabled, approvals and questions
+- `RoutePendingRequestsToHostBridge`: optional boolean for hosts that explicitly want pending approval/question decisions routed out of the built-in UI
 - `AllowUserInput`: enables or disables prompt entry
 - `PlaceholderText`: prompt placeholder text
 - `CompactMode`: denser layout for smaller host surfaces
@@ -350,7 +353,7 @@ The first control slice should render:
 - prompt composer
 - submit and stop actions
 - explicit busy or status indicator
-- inline approval card when the session requests one
+- composer-contained approval actions when the session requests one
 - friendly error surface with retry path
 - visible tool activity and related run-state surfaces
 
