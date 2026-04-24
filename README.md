@@ -21,7 +21,7 @@ The next unlanded work is final release-readiness validation and any follow-up s
 
 ## Why This Exists
 
-AI-assisted development capability increasingly becomes part of a company's internal toolchain and workflow stack, not just another app on a desktop.
+AI-assisted development capability increasingly becomes part of a company's internal toolchain and workflow stack, not just another standalone app.
 
 For some teams, a finished vendor product is the right tradeoff. For others, it creates constraints:
 
@@ -37,14 +37,14 @@ OpenCodeAvalonia exists for teams that want reusable infrastructure, stable seam
 
 ## Why Avalonia
 
-Avalonia is the UI layer because this project is meant to be embedded into host-owned .NET software, not shipped as one fixed ADE or IDE shell. It gives the framework a desktop-first, cross-platform C#/XAML control surface for teams building internal tools, productivity apps, and developer workflow platforms around their own shell and policy.
+Avalonia is the UI layer because this project is meant to be embedded into host-owned .NET software, not shipped as one fixed ADE or IDE shell. It gives the framework a cross-platform C#/XAML control surface for teams building internal tools, productivity apps, and developer workflow platforms around their own shell and policy.
 
-- Compared with WPF or WinUI, Avalonia keeps familiar XAML-style desktop patterns without being Windows-only.
+- Compared with WPF or WinUI, Avalonia keeps familiar XAML-style application patterns without being Windows-only.
 - Compared with browser-shell or non-.NET UI stacks, it keeps the operator surface, domain models, tests, and host integration in the .NET ecosystem.
 - Because Avalonia renders its own cross-platform UI, `OpenCodeControl` can provide a consistent branded operator surface while the host owns composition, identity, storage, and surrounding tools.
 - Avalonia's official MCP tooling can also support AI-assisted UI work through docs/API guidance and, with the separately licensed DevTools setup, live visual-tree inspection; that tooling is part of the Avalonia ecosystem, not an OpenCodeAvalonia runtime feature.
 
-The point is not that every team should choose Avalonia. It is that teams already building or standardizing on cross-platform .NET desktop hosts can add OpenCode-backed session infrastructure without adopting someone else's shell.
+The point is not that every team should choose Avalonia. It is that teams already building or standardizing on Avalonia/.NET hosts across supported platforms can add OpenCode-backed session infrastructure without adopting someone else's shell.
 
 ## What This Repository Provides
 
