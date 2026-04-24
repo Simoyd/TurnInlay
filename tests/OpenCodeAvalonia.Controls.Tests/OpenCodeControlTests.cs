@@ -134,6 +134,99 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    public async Task ReasoningTraceRendersBeforeAssistantOutput()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var textBlocks = window.GetVisualDescendants().OfType<TextBlock>().Where(block => block.IsVisible).ToArray();
+            var reasoningText = Assert.Single(textBlocks.Where(block => Equals(block.Text, "Reasoning trace")).Take(1));
+            var outputText = Assert.Single(textBlocks.Where(block => Equals(block.Text, "Summary")).Take(1));
+            var reasoningPoint = reasoningText.TranslatePoint(new Point(0, 0), window);
+            var outputPoint = outputText.TranslatePoint(new Point(0, 0), window);
+
+            Assert.NotNull(reasoningPoint);
+            Assert.NotNull(outputPoint);
+            Assert.True(reasoningPoint!.Value.Y < outputPoint!.Value.Y);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ThinkingIndicatorShowsAboveComposerWhileSessionIsBusy()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var indicator = control.FindControl<Border>("ThinkingIndicatorCard");
+            var indicatorText = control.FindControl<TextBlock>("ThinkingIndicatorTextBlock");
+            var indicatorDots = control.FindControl<TextBlock>("ThinkingIndicatorDotsBlock");
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            Assert.NotNull(indicator);
+            Assert.NotNull(indicatorText);
+            Assert.NotNull(indicatorDots);
+            Assert.NotNull(composer);
+            Assert.True(indicator!.IsVisible);
+            Assert.Equal("Thinking", indicatorText!.Text);
+
+            var indicatorPoint = indicator.TranslatePoint(new Point(0, 0), window);
+            var composerPoint = composer!.TranslatePoint(new Point(0, 0), window);
+            Assert.NotNull(indicatorPoint);
+            Assert.NotNull(composerPoint);
+            Assert.True(indicatorPoint!.Value.Y < composerPoint!.Value.Y);
+
+            var initialDots = indicatorDots!.Text;
+            for (var attempt = 0; attempt < 10 && string.Equals(indicatorDots.Text, initialDots, StringComparison.Ordinal); attempt++)
+            {
+                await Task.Delay(100);
+            }
+
+            Assert.NotEqual(initialDots, indicatorDots.Text);
+
+            await fakeSession.CancelAsync();
+            await Task.Delay(75);
+
+            Assert.False(indicator.IsVisible);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ModelSelectorFiltersModelsBySelectedConnectedProvider()
     {
         await _session.Dispatch(async () =>

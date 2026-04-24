@@ -9,7 +9,8 @@ This note captures how Codex should work in this repository now that normal writ
 - remote `dev` is the integration authority
 - the root checkout is protected, should not be edited during normal task work, and should stay on local `dev`
 - feature and fix edits do not happen directly on `main` or `dev`
-- completed task work is committed to the local task branch by default
+- normal write tasks end with a local task-branch commit after validation
+- completed write work must not be left only in the task worktree
 - task branches are not pushed to the server unless the user explicitly asks to push that specific branch
 - a bare `push it` after the agent has committed work on a task branch means merge that task branch to `origin/dev` through the normal documented procedure, not push the task branch itself
 - merge-to-dev is the only routine server update, requires explicit user approval, and fast-forward-pushes the finalized task branch to remote `dev` (`origin/dev`)
@@ -30,7 +31,7 @@ This note captures how Codex should work in this repository now that normal writ
 7. make repo-local changes only inside the task worktree
 8. update durable docs in the same turn
 9. run the strongest honest validation available
-10. commit completed work to the task branch without pushing that task branch
+10. commit completed work to the task branch without pushing that task branch; this local commit is part of normal task completion
 
 ## Product Boundary Rule
 Always preserve the repo split:
@@ -66,7 +67,8 @@ Worktrees are required for normal write tasks:
 - the only routine cross-workspace exceptions are post-merge root synchronization and completed task-worktree removal after merge-to-`origin/dev`
 - keep product and sample ownership boundaries explicit
 - do not let two active writers own the same files
-- commit completed work to the local task branch by default
+- commit completed work to the local task branch as the required durable handoff
+- if validation fails after an otherwise complete change, document the failure and still commit the best complete task state unless a safe commit is blocked by secrets, unrelated user changes, unresolved conflicts, or out-of-scope files
 - do not push task branches to the server unless the user explicitly asks to push that specific branch
 - treat a bare `push it` request after a task-branch commit as authorization to merge the committed task branch to remote `dev` (`origin/dev`) through the normal merge-to-dev procedure
 - merge back to remote `dev` only when the user explicitly asks for merge-to-dev or gives the bare `push it` instruction after this agent created a task-branch commit

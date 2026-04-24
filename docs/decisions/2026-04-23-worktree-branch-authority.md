@@ -9,7 +9,7 @@ If the user wants another independent workspace, they will open a new context. T
 
 The worktree directory is only the execution sandbox. The task branch commit is the durable authority and the handoff surface.
 
-Completed work must be committed to the task branch after validation. Agents should not ask for separate permission to commit routine completed work on the assigned task branch.
+Normal write tasks end with a local commit on the task branch after validation. Agents should not ask whether routine completed work should be committed, and completed write work must not be left only in the task worktree.
 
 Task branches stay local by default. Agents must not push task branches to the server unless the user explicitly asks to push that specific task branch. A bare `push it` request after an agent has committed work on a task branch is not branch-push authorization; it means run the normal merge-to-`origin/dev` procedure for the committed task branch.
 
@@ -34,10 +34,12 @@ Treating the branch as the authority keeps durable work in Git instead of leavin
 - Continue all reads, edits, patches, shell commands, tests, docs updates, and commits inside the thread's assigned task worktree.
 - Do not move into the root checkout or another agent's worktree to switch branches, edit, resolve conflicts, merge, commit, or advance the task.
 - Commit completed work to the task branch after validation.
+- Treat the local task-branch commit as the required durable handoff for completed write work, not as an optional extra operation.
 - Do not push task branches to the server by default.
+- If a safe task-branch commit cannot be made because the worktree contains secrets, unrelated user changes, unresolved conflicts, or out-of-scope files, stop and report the blocker instead of committing those changes.
+- If validation fails after an otherwise complete change, document the failure and commit the best complete task state unless one of the safe-commit blockers above applies.
 - Treat a bare `push it` request after a task-branch commit as authorization to merge the committed task branch to `origin/dev` through the normal merge-to-dev procedure.
 - Push the task branch itself only when the user explicitly asks to push that specific branch.
-- Ask before committing only if the commit would include secrets, unrelated user changes, unresolved conflicts, known failing validation that should block handoff, or files outside the assigned task scope.
 - Merge work to `dev` only when the user explicitly asks.
 - Treat `merge to dev` as merge to remote `origin/dev`, not only local `dev`.
 - After a successful merge-to-`origin/dev`, review the protected root checkout under the root-sync policy and fast-forward local `dev` only when it is clean, already on `dev`, and ancestral to `origin/dev`.
