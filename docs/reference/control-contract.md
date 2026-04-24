@@ -72,6 +72,7 @@ Current first-wave runtime and session contract shape:
 - `IOpenCodeSession` exposes normalized `Messages`, `ToolActivities`, `PendingApproval`, `PendingQuestion`, `Capabilities`, `State`, `StatusText`, and `LastError`
 - runtime command failures on submit, cancel, approval response, question response, and question rejection set `LastError`, notify the `Error` lane, force a refresh, and remain `Faulted` only if that refresh cannot recover server state
 - text-bearing message parts now carry explicit `OpenCodeTextFormat` metadata so markdown remains a structured text concern rather than an implicit plain-text rendering guess
+- tool message parts preserve optional input and detail metadata when the upstream payload exposes those fields, so transcript tool usage can show more than the final summary/output string without exposing a host tool-control seam
 - `OpenCodeSessionCapabilities` now includes `SupportsMarkdown`, and the built-in runtime/parser path preserves explicit markdown metadata when upstream payloads surface `format`/`markdown` hints
 - `OpenCodeSessionCapabilities.AvailableModels` now contains connected-provider models from upstream `/provider.connected` when that field is present, excludes deprecated upstream model rows, and carries provider display names through `OpenCodeModelOption.ProviderName` without exposing raw upstream provider objects.
 - `OpenCodeModelOption.ContextWindowTokens` carries optional selected-model context-window metadata when the runtime can parse it from provider model data; the control uses it only to calculate a context-size percentage when token diagnostics are also available.
@@ -89,6 +90,7 @@ Current implemented rich built-ins:
 - explicit markdown-formatted text rendering with safe text fallback for raw/unsupported HTML-like content
 - fenced code-block copy and lightweight syntax highlighting
 - collapsible reasoning section
+- collapsible transcript tool usage details with title, status, call id, input, output, error, and parsed metadata when available
 - compaction markers
 - structured diagnostics chips
 - copy, retry, code-block copy, and open-external message actions
@@ -107,6 +109,7 @@ Current implemented rich built-ins:
 - On the built-in runtime path, `message.updated`, `message.part.updated`, and text/reasoning `message.part.delta` SSE events are applied to a runtime-owned live transcript cache so assistant bubbles can populate while generation is still in flight. Full transcript refresh remains the reconciliation fallback for reconnects, unsupported part shapes, out-of-order events, and stable-boundary updates.
 - The transcript auto-follows new output while the operator is already at the bottom. Once the operator scrolls upward, the control preserves that reading position and does not force-scroll until the operator returns to the bottom.
 - The control status toolbar is reserved for compact session/status/model controls plus short active-only tool chips on a dedicated wrapping toolbar line. Tool chips show only pending/running tools with a short tool/status label and disappear once the tool is completed or errored. Verbose tool activity details are rendered in transcript/run detail surfaces, not in the top toolbar chrome.
+- Transcript tool usage renders as collapsed-by-default detail expanders. The collapsed header identifies the tool/status, and the expanded body shows the normalized details available on the message part. This remains a visibility surface only; it does not create host-side tool override/control mediation.
 
 ## Current Lifecycle Rules
 - `ResetAsync()` is the explicit lifecycle boundary for an active control instance.

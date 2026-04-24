@@ -1277,6 +1277,21 @@ public sealed class OpenCodeControlTests : IDisposable
             Assert.True(ReadBoolProperty(mixedMessage, "HasDiagnostics"));
             Assert.Contains("CodeBlock", ReadBlockKinds(mixedMessage));
 
+            var toolSegments = ReadProperty<IEnumerable<object>>(mixedMessage, "ToolSegments").ToArray();
+            var toolSegment = Assert.Single(toolSegments);
+            Assert.Equal("bash", ReadProperty<string>(toolSegment, "ToolName"));
+            Assert.Equal("Completed", ReadProperty<string>(toolSegment, "StatusText"));
+            Assert.Equal("git status --short", ReadProperty<string>(toolSegment, "Output"));
+            Assert.Contains("git status --short", ReadProperty<string>(toolSegment, "Input"));
+            Assert.True(ReadBoolProperty(toolSegment, "HasOutput"));
+            Assert.True(ReadBoolProperty(toolSegment, "HasInput"));
+
+            var toolExpander = window.GetVisualDescendants()
+                .OfType<Expander>()
+                .FirstOrDefault(expander => expander.Header?.ToString()?.Contains("bash", StringComparison.OrdinalIgnoreCase) == true);
+            Assert.NotNull(toolExpander);
+            Assert.False(toolExpander!.IsExpanded);
+
             var diagnostics = ReadProperty<IEnumerable<object>>(mixedMessage, "DiagnosticItems").ToArray();
             Assert.Contains(diagnostics, item => string.Equals(ReadStringProperty(item, "Label"), "Tokens Total", StringComparison.Ordinal));
             Assert.Contains(diagnostics, item => string.Equals(ReadStringProperty(item, "Value"), "42", StringComparison.Ordinal));
@@ -1809,7 +1824,14 @@ Console.WriteLine(answer);
 ```
 """, OpenCodeTextFormat.Markdown),
                             new OpenCodeReasoningMessagePart("Reasoning trace"),
-                            new OpenCodeToolMessagePart("tool-1", "bash", OpenCodeToolStatus.Completed, "Bash", "git status --short", null),
+                            new OpenCodeToolMessagePart("tool-1", "bash", OpenCodeToolStatus.Completed, "Bash", "git status --short", null)
+                            {
+                                Input = "{\"command\":\"git status --short\"}",
+                                Details = new Dictionary<string, string>
+                                {
+                                    ["duration"] = "15ms",
+                                },
+                            },
                             new OpenCodeFileMessagePart("C:\\repo\\README.md", "text/markdown", "README.md"),
                         },
                         new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),

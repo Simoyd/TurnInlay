@@ -90,7 +90,14 @@ public sealed class OpenCodeContractsTests
                     {
                         new OpenCodeTextMessagePart("hello", OpenCodeTextFormat.Markdown),
                         new OpenCodeReasoningMessagePart("because"),
-                        new OpenCodeToolMessagePart("tool-1", "grep", OpenCodeToolStatus.Completed, "Grep", "done", null),
+                        new OpenCodeToolMessagePart("tool-1", "grep", OpenCodeToolStatus.Completed, "Grep", "done", null)
+                        {
+                            Input = "{\"pattern\":\"hello\"}",
+                            Details = new Dictionary<string, string>
+                            {
+                                ["duration"] = "10ms",
+                            },
+                        },
                     },
                     new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast", "high"), "agent"),
                     new OpenCodeDiagnosticItem[]
@@ -137,7 +144,12 @@ public sealed class OpenCodeContractsTests
                 Assert.Equal(OpenCodeTextFormat.Markdown, text.Format);
             },
             part => Assert.IsType<OpenCodeReasoningMessagePart>(part),
-            part => Assert.IsType<OpenCodeToolMessagePart>(part));
+            part =>
+            {
+                var tool = Assert.IsType<OpenCodeToolMessagePart>(part);
+                Assert.Contains("hello", tool.Input ?? string.Empty);
+                Assert.Equal("10ms", tool.Details["duration"]);
+            });
         Assert.Single(restored.CheckpointReferences);
         Assert.Single(restored.RestoreNotices);
     }
