@@ -35,3 +35,4 @@ Date: 2026-04-24
 - `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptAutoFollows"` passed after integration.
 - `dotnet build OpenCodeAvalonia.sln` passed after integration.
 - `dotnet test OpenCodeAvalonia.sln` passed after integration.
+- After `origin/dev` advanced again with README-only positioning work, the task branch merged the latest tip and `dotnet build OpenCodeAvalonia.sln` plus `dotnet test OpenCodeAvalonia.sln` passed again.
