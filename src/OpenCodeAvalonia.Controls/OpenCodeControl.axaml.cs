@@ -22,6 +22,8 @@ namespace OpenCodeAvalonia.Controls;
 
 public partial class OpenCodeControl : UserControl
 {
+    private const double TranscriptBottomTolerance = 8;
+
     private static readonly IOpenCodeSession EmptySessionInstance = new EmptySession();
 
     public static readonly DirectProperty<OpenCodeControl, OpenCodeRuntimeConfiguration?> RuntimeConfigurationProperty =
@@ -152,8 +154,8 @@ public partial class OpenCodeControl : UserControl
     private bool _hasPublishedState;
     private bool _suppressSelectionEvents;
     private ScrollViewer? _transcriptScrollViewer;
-    private bool _transcriptAutoFollow = true;
-    private bool _suppressTranscriptScrollChanged;
+    private bool _transcriptBottomLocked = true;
+    private bool _transcriptProgrammaticScroll;
     private bool _transcriptFollowQueued;
     private int _thinkingAnimationFrame;
 
@@ -579,7 +581,7 @@ public partial class OpenCodeControl : UserControl
 
         _composerTextBox.Text = string.Empty;
         ClearComposerAttachments();
-        _transcriptAutoFollow = true;
+        _transcriptBottomLocked = true;
         _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, FeatureToggles, DiagnosticsEnabled, AllowUserInput);
         ApplyPropertyState();
 
@@ -642,14 +644,43 @@ public partial class OpenCodeControl : UserControl
 
     private void OnTranscriptScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
-        if (_suppressTranscriptScrollChanged || sender is not ScrollViewer scrollViewer)
+        if (sender is not ScrollViewer scrollViewer)
         {
             return;
         }
 
-        if (Math.Abs(e.OffsetDelta.Y) > 0.1)
+        if (_transcriptProgrammaticScroll)
         {
-            _transcriptAutoFollow = IsTranscriptAtBottom(scrollViewer);
+            if (_transcriptBottomLocked && !IsTranscriptAtBottom(scrollViewer))
+            {
+                QueueTranscriptAutoFollow();
+            }
+
+            return;
+        }
+
+        var movedVertically = Math.Abs(e.OffsetDelta.Y) > 0.1;
+        if (movedVertically && e.OffsetDelta.Y < 0 && !IsTranscriptAtBottom(scrollViewer))
+        {
+            _transcriptBottomLocked = false;
+            return;
+        }
+
+        var atBottom = IsTranscriptAtBottom(scrollViewer);
+        if (atBottom || (movedVertically && e.OffsetDelta.Y > 0 && WasTranscriptAtPreviousBottom(scrollViewer, e)))
+        {
+            _transcriptBottomLocked = true;
+            if (!atBottom)
+            {
+                QueueTranscriptAutoFollow();
+            }
+
+            return;
+        }
+
+        if (_transcriptBottomLocked && HasTranscriptExtentChanged(e))
+        {
+            QueueTranscriptAutoFollow();
         }
     }
 
@@ -991,7 +1022,7 @@ public partial class OpenCodeControl : UserControl
 
     private void QueueTranscriptAutoFollow()
     {
-        if (!_transcriptAutoFollow || _transcriptFollowQueued)
+        if (!_transcriptBottomLocked || _transcriptFollowQueued)
         {
             return;
         }
@@ -1006,37 +1037,67 @@ public partial class OpenCodeControl : UserControl
 
     private void FollowTranscriptToBottomIfNeeded()
     {
-        if (!_transcriptAutoFollow)
+        if (!_transcriptBottomLocked)
         {
             return;
         }
 
         EnsureTranscriptScrollViewer();
-        if (_viewModel.Messages.Count > 0)
-        {
-            _transcriptItems.ScrollIntoView(_viewModel.Messages[^1]);
-        }
-
-        if (_transcriptScrollViewer is null)
-        {
-            return;
-        }
-
-        _suppressTranscriptScrollChanged = true;
+        _transcriptProgrammaticScroll = true;
         try
         {
-            _transcriptScrollViewer.ScrollToEnd();
+            if (_viewModel.Messages.Count > 0)
+            {
+                _transcriptItems.ScrollIntoView(_viewModel.Messages[^1]);
+            }
+
+            _transcriptScrollViewer?.ScrollToEnd();
         }
         finally
         {
-            _suppressTranscriptScrollChanged = false;
+            _transcriptProgrammaticScroll = false;
+        }
+
+        if (_transcriptBottomLocked)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_transcriptBottomLocked)
+                {
+                    return;
+                }
+
+                _transcriptProgrammaticScroll = true;
+                try
+                {
+                    _transcriptScrollViewer?.ScrollToEnd();
+                }
+                finally
+                {
+                    _transcriptProgrammaticScroll = false;
+                }
+            }, DispatcherPriority.Background);
         }
     }
 
     private static bool IsTranscriptAtBottom(ScrollViewer scrollViewer)
     {
         var bottom = Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height);
-        return bottom - scrollViewer.Offset.Y <= 8;
+        return bottom - scrollViewer.Offset.Y <= TranscriptBottomTolerance;
+    }
+
+    private static bool HasTranscriptExtentChanged(ScrollChangedEventArgs e)
+    {
+        return Math.Abs(e.ExtentDelta.Y) > 0.1
+            || Math.Abs(e.ViewportDelta.Y) > 0.1;
+    }
+
+    private static bool WasTranscriptAtPreviousBottom(ScrollViewer scrollViewer, ScrollChangedEventArgs e)
+    {
+        var previousExtent = scrollViewer.Extent.Height - e.ExtentDelta.Y;
+        var previousViewport = scrollViewer.Viewport.Height - e.ViewportDelta.Y;
+        var previousBottom = Math.Max(0, previousExtent - previousViewport);
+        return scrollViewer.Offset.Y >= previousBottom - TranscriptBottomTolerance;
     }
 
     private void RunUiAction(Func<Task> action)
