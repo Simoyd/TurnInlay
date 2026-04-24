@@ -215,7 +215,10 @@
                     Padding="16,14">
               <StackPanel Spacing="10">
                 <DockPanel>
-                  <TextBlock DockPanel.Dock="Left" FontSize="12" FontWeight="SemiBold" Foreground="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" Text="{Binding Role}" />
+                  <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                    <Border Width="3" Height="14" Background="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" CornerRadius="999" />
+                    <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" Text="{Binding Role}" />
+                  </StackPanel>
                   <TextBlock HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Timestamp}" />
                 </DockPanel>
 
