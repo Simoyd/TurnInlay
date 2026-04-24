@@ -32,7 +32,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 2. Every agent must have the full current `AGENTS.md` before substantive work.
    After resume, compaction, or context loss, reload this file first.
 
-3. Keep all durable writes inside this repository workspace unless the user explicitly authorizes otherwise.
+3. Keep all durable writes inside the assigned task worktree unless the user explicitly authorizes otherwise.
 
 4. Preserve the control-first product boundary.
    The reusable Avalonia control is the anchor artifact inside a wider ADE framework foundation. Sample orchestration, demo hosts, and convenience tooling must not silently become the real architecture authority.
@@ -45,6 +45,47 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 
 7. Avoid stray top-level notes.
    Durable docs belong under `docs/` and plans belong under `plans/`.
+
+## Worktree-First Agent Workflow
+
+### 1. Normal Write Task
+- Use `dev` as the local integration branch.
+- Treat the root checkout as protected.
+- Never edit, patch, format, merge, resolve conflicts, or commit from the root checkout during normal task work.
+- Never make feature or fix edits directly on `main` or `dev`.
+- For every write task, create a dedicated Git worktree from the latest `dev`.
+- Use a short task branch name such as `ai/<task-name>`.
+- After creating the worktree, continue all implementation from inside that worktree.
+- All reads, edits, patches, shell commands, tests, and commits for the task must target the task worktree.
+- If a tool cannot set its working directory to the task worktree, every file path passed to that tool must be prefixed with the task worktree path.
+- Before editing, and after any compaction, resume, or context reset, verify location with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`.
+- If currently in the root checkout, stop and move to or create the task worktree before doing anything.
+- Commit completed work on the task branch.
+- After committing, report the worktree path, branch name, commit hash, verification status, and a short summary.
+- Do not merge into `dev` unless explicitly asked.
+
+### 2. Merge To Dev
+When the user says “merge to dev” or clearly asks to integrate the task branch:
+
+- Perform merge and conflict-resolution work from inside the thread's existing task worktree.
+- Do not edit, patch, resolve conflicts, or commit from the root checkout.
+- Verify task worktree location first with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`.
+- Ensure all task work is committed before merging.
+- Update local refs for `dev`.
+- Merge the latest `dev` into the task branch first if needed, resolving conflicts inside the task worktree.
+- If the merge is not clean, investigate both branches with two high-reasoning subagents: one for `dev`, one for the task branch.
+- Have the subagents summarize intent, changed files, behavioral risks, and likely conflict causes.
+- Create a structured conflict-resolution plan from those findings.
+- Implement the plan in the task worktree, run verification, and commit the conflict-resolution result.
+- Merge the finalized task branch into `dev` from inside the task worktree.
+- Auto-complete the merge only if verification passes and confidence is high.
+- Stop and report only if there are significant problems, failing verification, risky deletions, or unresolved uncertainty.
+- After a successful merge into `dev`, report the final `dev` commit hash.
+- After a successful merge, check the root checkout with `git status --short`.
+- If the root checkout is clean, update it to the latest `dev`.
+- If the root checkout has any dirty or untracked files, do not touch it. Report that the merge succeeded but the root checkout was not updated because it is dirty, including the dirty file list.
+- Do not delete the task worktree unless explicitly asked.
+- Never merge `dev` into `main` unless explicitly asked.
 
 ## Fresh Agent Start Here
 Read these in order when getting oriented:
@@ -95,7 +136,7 @@ See `docs/architecture/product-boundary.md` and `docs/reference/control-contract
 - If the tooling exposes explicit controls, set the model and reasoning level deliberately instead of relying on inheritance.
 - Prefer `2` to `3` agents for normal parallel work.
 - Use up to `6` total agents only for clearly separated, bounded tracks.
-- Keep the root/integration agent responsible for synthesis, durable docs, and final boundary decisions.
+- Keep the coordinating integration agent responsible for synthesis, durable docs, and final boundary decisions.
 
 ## Canonical Repo Layout
 If starting from the current empty baseline, use this structure.
@@ -131,13 +172,14 @@ If starting from the current empty baseline, use this structure.
 ## Planning Default
 Before any multi-file task or any task that changes product boundaries:
 
-1. inspect current repo truth
-2. create or update a dated plan in `plans/YYYY-MM-DD-<slug>.md`
-3. list assumptions and unknowns
-4. implement or investigate
-5. update durable docs in the same turn
+1. create or enter the dedicated task worktree from local `dev` for write work
+2. inspect current repo truth
+3. create or update a dated plan in `plans/YYYY-MM-DD-<slug>.md`
+4. list assumptions and unknowns
+5. implement or investigate
+6. update durable docs in the same turn
 
-When more than one workspace or agent is active, keep a flat checklist in the active dated plan with:
+When more than one task worktree or agent is active, keep a flat checklist in the active dated plan with:
 
 - status
 - owner
@@ -149,6 +191,8 @@ When more than one workspace or agent is active, keep a flat checklist in the ac
 
 Do not leave important multi-agent state only in chat.
 
+Historical plans are execution records, not workflow authority. If an older plan uses pre-worktree owner labels, follow the current worktree-first workflow instead.
+
 ## Dispatch Prompt Standard
 Sub-agent prompts are procedural scaffolding, not new product authority.
 
@@ -157,9 +201,10 @@ Every real dispatch should:
 1. tell the assignee to read `AGENTS.md` first
 2. point the assignee to the current repo authority docs for that area
 3. tell the assignee to derive implementation and validation details from current repo state
-4. assign one owned work unit with a clear boundary
-5. require end-to-end completion inside that boundary, including docs and validation
-6. leave blockers and residual risk explicit if the unit cannot close fully
+4. for write work, require a dedicated task worktree from local `dev` and prohibit edits in the protected root checkout or directly on `main`/`dev`
+5. assign one owned work unit with a clear boundary
+6. require end-to-end completion inside that boundary, including docs and validation
+7. leave blockers and residual risk explicit if the unit cannot close fully
 
 Prompts should point to durable files rather than copying detailed plans, findings, acceptance criteria, or product decisions into the prompt body. The referenced files are the authority; the prompt is only the routing slip.
 
