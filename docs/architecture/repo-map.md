@@ -82,6 +82,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-23-composer-attachments-and-enter-submit-plan.md` | Composer paste-attachment and Enter-submit execution record |
 | `plans/2026-04-23-control-release-ui-refresh-plan.md` | Release-oriented dark `OpenCodeControl` UI refresh execution record |
 | `plans/2026-04-23-transcript-autofollow-and-toolbar-cleanup-plan.md` | Transcript bottom-follow and top-toolbar cleanup execution record |
+| `plans/2026-04-24-transcript-bottom-lock-plan.md` | Robust transcript bottom-lock behavior execution record |
 | `plans/2026-04-23-compact-active-tool-chips-plan.md` | Compact active-only toolbar tool chips and transcript role-label colors execution record |
 | `plans/2026-04-23-collapsible-tool-usage-details-plan.md` | Collapsible transcript tool usage details execution record |
 | `plans/2026-04-24-code-block-bottom-clipping-fix-plan.md` | Transcript code-block bottom clipping fix execution record |

@@ -24,9 +24,14 @@ Date: 2026-04-24
 | --- | --- | --- | --- | --- | --- | --- |
 | completed | OpenCode | `src/OpenCodeAvalonia.Controls`, `tests/OpenCodeAvalonia.Controls.Tests` | Bottom-follow fix for tall code blocks | focused control test passed | none | test proves the tail code line is not below viewport |
 | completed | OpenCode | `docs/architecture/current-state.md`, `docs/reference/control-contract.md` | Durable docs update if behavior changes | doc review | none | docs mention resilient code-block tail follow |
+| completed | OpenCode | `src/OpenCodeAvalonia.Controls`, docs, tests | Integrated latest `origin/dev` bottom-lock work and preserved code-block regression coverage | merge conflict review plus post-integration validation passed | none | bottom-lock implementation remains the base and code-block clipping coverage remains present |
 | completed | OpenCode | solution | Build/test validation | `dotnet build OpenCodeAvalonia.sln`, `dotnet test OpenCodeAvalonia.sln` passed | none | validation result recorded |
 
 ## Validation Record
 - `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptAutoFollowsWhenTailCodeBlockExpandsAfterLayout"` passed.
 - `dotnet build OpenCodeAvalonia.sln` passed.
 - `dotnet test OpenCodeAvalonia.sln` passed.
+- After `origin/dev` advanced to `823e9c4`, the task branch merged that bottom-lock work, resolved the transcript/docs conflicts by keeping the broader bottom-lock implementation and preserving this task's tall markdown code-block regression coverage, then re-ran validation.
+- `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptAutoFollows"` passed after integration.
+- `dotnet build OpenCodeAvalonia.sln` passed after integration.
+- `dotnet test OpenCodeAvalonia.sln` passed after integration.
