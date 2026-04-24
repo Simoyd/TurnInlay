@@ -287,6 +287,100 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task FullRefreshDoesNotReplaceAccumulatedStreamingTextWithStaleSnapshot()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var transcriptChangeCount = 0;
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                Interlocked.Increment(ref transcriptChangeCount);
+            }
+        };
+        var accumulatedText = string.Join('\n', Enumerable.Range(1, 8).Select(index => $"streamed line {index}"));
+
+        server.SetStatus(session.SessionId, new
+        {
+            type = "busy",
+        });
+        server.PushEvent("session.status", new
+        {
+            sessionID = session.SessionId,
+            status = new
+            {
+                type = "busy",
+            },
+        });
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = "msg_streaming_refresh",
+                sessionID = session.SessionId,
+                role = "assistant",
+                agent = "assistant",
+                time = new
+                {
+                    created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                },
+                providerID = "opencode",
+                modelID = "gpt-5-nano",
+            },
+        });
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part_streaming_refresh_text",
+                sessionID = session.SessionId,
+                messageID = "msg_streaming_refresh",
+                type = "text",
+                text = string.Empty,
+            },
+        });
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg_streaming_refresh",
+            partID = "part_streaming_refresh_text",
+            field = "text",
+            delta = accumulatedText,
+        });
+
+        await WaitUntilAsync(
+            () => GetFirstTextPart(session, "msg_streaming_refresh") == accumulatedText,
+            TimeSpan.FromSeconds(3));
+
+        var changesBeforeStaleRefresh = Volatile.Read(ref transcriptChangeCount);
+        server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_streaming_refresh", "streamed line 1\nstreamed line 2")]);
+        server.PushEvent("session.updated", new
+        {
+            sessionID = session.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => Volatile.Read(ref transcriptChangeCount) > changesBeforeStaleRefresh,
+            TimeSpan.FromSeconds(3));
+        Assert.Equal(accumulatedText, GetFirstTextPart(session, "msg_streaming_refresh"));
+
+        server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_streaming_refresh", accumulatedText + "\nfinal line")]);
+        server.PushEvent("session.updated", new
+        {
+            sessionID = session.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => GetFirstTextPart(session, "msg_streaming_refresh") == accumulatedText + "\nfinal line",
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
     public async Task ToolPartsPreserveInputAndStructuredDetails()
     {
         using var server = new FakeOpenCodeServer();

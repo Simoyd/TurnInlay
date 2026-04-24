@@ -1278,7 +1278,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
 
             await Task.WhenAll(messagesTask, statusTask, approvalTask, questionTask).ConfigureAwait(false);
 
-            var messageSnapshot = messagesTask.Result;
+            var messageSnapshot = MergeRefreshedSnapshotWithLiveState(messagesTask.Result);
             _liveMessages = messageSnapshot.Messages;
             _livePartIdsByMessageId = messageSnapshot.PartIdsByMessageId;
             _livePendingApproval = approvalTask.Result;
@@ -1347,6 +1347,120 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
         }
 
         SetState(nextState, statusText);
+    }
+
+    private LiveMessageSnapshot MergeRefreshedSnapshotWithLiveState(LiveMessageSnapshot refreshed)
+    {
+        if (_liveMessages.Count == 0 || !ShouldPreserveLiveStreamingTextOnRefresh())
+        {
+            return refreshed;
+        }
+
+        var messages = refreshed.Messages.ToList();
+        var partIdsByMessageId = refreshed.PartIdsByMessageId.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value.ToList(),
+            StringComparer.Ordinal);
+
+        foreach (var liveMessage in _liveMessages)
+        {
+            var refreshedIndex = messages.FindIndex(message => string.Equals(message.Id, liveMessage.Id, StringComparison.Ordinal));
+            var livePartIds = GetLivePartIdsSnapshot(liveMessage, _livePartIdsByMessageId);
+            if (refreshedIndex < 0)
+            {
+                messages = UpsertLiveMessage(messages, liveMessage).ToList();
+                partIdsByMessageId[liveMessage.Id] = livePartIds;
+                continue;
+            }
+
+            var refreshedMessage = messages[refreshedIndex];
+            var refreshedPartIds = GetLivePartIdsSnapshot(refreshedMessage, partIdsByMessageId);
+            var merged = PreserveLongerLiveTextParts(refreshedMessage, refreshedPartIds, liveMessage, livePartIds);
+            messages[refreshedIndex] = merged.Message;
+            partIdsByMessageId[merged.Message.Id] = merged.PartIds;
+        }
+
+        return new LiveMessageSnapshot(messages.ToReadOnly(), partIdsByMessageId);
+    }
+
+    private bool ShouldPreserveLiveStreamingTextOnRefresh()
+    {
+        return _upstreamBusy
+            || State is OpenCodeSessionState.Running
+                or OpenCodeSessionState.WaitingForTool
+                or OpenCodeSessionState.Cancelling;
+    }
+
+    private static (OpenCodeMessage Message, List<string> PartIds) PreserveLongerLiveTextParts(
+        OpenCodeMessage refreshedMessage,
+        IReadOnlyList<string> refreshedPartIds,
+        OpenCodeMessage liveMessage,
+        IReadOnlyList<string> livePartIds)
+    {
+        var parts = refreshedMessage.Parts.ToList();
+        var partIds = refreshedPartIds.ToList();
+        for (var liveIndex = 0; liveIndex < liveMessage.Parts.Count; liveIndex++)
+        {
+            var livePartId = liveIndex < livePartIds.Count
+                ? livePartIds[liveIndex]
+                : liveIndex.ToString(CultureInfo.InvariantCulture);
+            var refreshedIndex = partIds.FindIndex(id => string.Equals(id, livePartId, StringComparison.Ordinal));
+            if (refreshedIndex < 0 && liveIndex < parts.Count && HasSameTextPartKind(parts[liveIndex], liveMessage.Parts[liveIndex]))
+            {
+                refreshedIndex = liveIndex;
+            }
+
+            if (refreshedIndex < 0 || refreshedIndex >= parts.Count)
+            {
+                continue;
+            }
+
+            if (!TryPreserveLongerLiveTextPart(parts[refreshedIndex], liveMessage.Parts[liveIndex], out var mergedPart))
+            {
+                continue;
+            }
+
+            parts[refreshedIndex] = mergedPart;
+            partIds[refreshedIndex] = livePartId;
+        }
+
+        return (refreshedMessage with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
+    }
+
+    private static bool HasSameTextPartKind(OpenCodeMessagePart refreshedPart, OpenCodeMessagePart livePart)
+    {
+        return refreshedPart is OpenCodeTextMessagePart && livePart is OpenCodeTextMessagePart
+            || refreshedPart is OpenCodeReasoningMessagePart && livePart is OpenCodeReasoningMessagePart;
+    }
+
+    private static bool TryPreserveLongerLiveTextPart(
+        OpenCodeMessagePart refreshedPart,
+        OpenCodeMessagePart livePart,
+        out OpenCodeMessagePart mergedPart)
+    {
+        switch (refreshedPart, livePart)
+        {
+            case (OpenCodeTextMessagePart refreshedText, OpenCodeTextMessagePart liveText)
+                when liveText.Text.Length > refreshedText.Text.Length:
+                mergedPart = refreshedText with { Text = liveText.Text };
+                return true;
+            case (OpenCodeReasoningMessagePart refreshedReasoning, OpenCodeReasoningMessagePart liveReasoning)
+                when liveReasoning.Text.Length > refreshedReasoning.Text.Length:
+                mergedPart = refreshedReasoning with { Text = liveReasoning.Text };
+                return true;
+            default:
+                mergedPart = refreshedPart;
+                return false;
+        }
+    }
+
+    private static List<string> GetLivePartIdsSnapshot(
+        OpenCodeMessage message,
+        IReadOnlyDictionary<string, List<string>> partIdsByMessageId)
+    {
+        return partIdsByMessageId.TryGetValue(message.Id, out var partIds)
+            ? partIds.ToList()
+            : Enumerable.Range(0, message.Parts.Count).Select(index => index.ToString(CultureInfo.InvariantCulture)).ToList();
     }
 
     private async Task<LiveMessageSnapshot> LoadMessagesAsync(CancellationToken cancellationToken)

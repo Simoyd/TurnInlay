@@ -1138,6 +1138,53 @@ Folders in the parent directory
     }
 
     [Fact]
+    public async Task TranscriptAutoFollowSurvivesBurstyTailResizeUpdates()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(80);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 620,
+                Height = 500,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(250);
+
+            var transcript = control.FindControl<ListBox>("TranscriptItems");
+            Assert.NotNull(transcript);
+            var scrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+            Assert.NotNull(scrollViewer);
+            Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            fakeSession.AppendAssistantMessage("msg-burst-resize-tail", "streaming tail seed");
+            await Task.Delay(120);
+            fakeSession.UpdateTailText(CreateMultilineText("burst tail", 18));
+            await Task.Delay(40);
+            fakeSession.UpdateTailText(CreateMultilineText("burst tail", 7));
+            await Task.Delay(40);
+            fakeSession.UpdateTailText(CreateMultilineText("burst tail", 96));
+            await Task.Delay(40);
+            fakeSession.UpdateTailText(CreateMultilineText("burst tail", 42));
+            await Task.Delay(40);
+            fakeSession.UpdateTailText(CreateMultilineText("burst tail", 120));
+            await Task.Delay(450);
+
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to stay bottom-locked through bursty tail resizing. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PendingApprovalDoesNotRouteToHostBridgeByDefault()
     {
         await _session.Dispatch(async () =>

@@ -659,14 +659,25 @@ public partial class OpenCodeControl : UserControl
             return;
         }
 
+        var atBottom = IsTranscriptAtBottom(scrollViewer);
+        var extentChanged = HasTranscriptExtentChanged(e);
+        if (_transcriptBottomLocked && extentChanged && (atBottom || WasTranscriptAtPreviousBottom(scrollViewer, e)))
+        {
+            if (!atBottom)
+            {
+                QueueTranscriptAutoFollow();
+            }
+
+            return;
+        }
+
         var movedVertically = Math.Abs(e.OffsetDelta.Y) > 0.1;
-        if (movedVertically && e.OffsetDelta.Y < 0 && !IsTranscriptAtBottom(scrollViewer))
+        if (movedVertically && e.OffsetDelta.Y < 0 && !atBottom)
         {
             _transcriptBottomLocked = false;
             return;
         }
 
-        var atBottom = IsTranscriptAtBottom(scrollViewer);
         if (atBottom || (movedVertically && e.OffsetDelta.Y > 0 && WasTranscriptAtPreviousBottom(scrollViewer, e)))
         {
             _transcriptBottomLocked = true;
@@ -678,7 +689,7 @@ public partial class OpenCodeControl : UserControl
             return;
         }
 
-        if (_transcriptBottomLocked && HasTranscriptExtentChanged(e))
+        if (_transcriptBottomLocked && extentChanged)
         {
             QueueTranscriptAutoFollow();
         }
