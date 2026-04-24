@@ -78,7 +78,8 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-23-pre-host-integration-hardening-plan.md` | Completed focused hardening plan closed before sample/reference host work starts |
 | `plans/2026-04-23-reference-integration-slice-design-plan.md` | Barebones sample-host debug-container execution record |
 | `plans/2026-04-23-sample-default-workspace-and-model-selector-plan.md` | Sample default-workspace and upstream-consistent connected-provider model selector execution record |
-| `plans/2026-04-23-opencode-1-14-22-runtime-bump-plan.md` | OpenCode `1.14.22` sidecar pin and local upstream checkout execution record |
+| `plans/2026-04-24-opencode-1-14-24-runtime-bump-plan.md` | OpenCode `1.14.24` sidecar pin and local upstream checkout execution record |
+| `plans/2026-04-23-opencode-1-14-22-runtime-bump-plan.md` | Historical OpenCode `1.14.22` sidecar pin and local upstream checkout execution record |
 | `plans/2026-04-23-composer-attachments-and-enter-submit-plan.md` | Composer paste-attachment and Enter-submit execution record |
 | `plans/2026-04-23-control-release-ui-refresh-plan.md` | Release-oriented dark `OpenCodeControl` UI refresh execution record |
 | `plans/2026-04-23-transcript-autofollow-and-toolbar-cleanup-plan.md` | Transcript bottom-follow and top-toolbar cleanup execution record |

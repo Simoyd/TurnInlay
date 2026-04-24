@@ -80,7 +80,7 @@ Current first-wave runtime and session contract shape:
 - when no preferred model is supplied, the built-in runtime uses the upstream `/provider.default` model for the first connected provider that exposes one, then falls back to the first connected model.
 - `IOpenCodeHostBridge` currently covers approval requests, question requests, and external-open requests only; there is still no normalized host tool-request/decision seam in v1
 - `IOpenCodeSnapshotSession` now exports and imports a versioned runtime-owned stable-resume envelope on the built-in runtime path
-- The built-in runtime startup path now defaults to a supported packaged sidecar flow owned by `OpenCodeAvalonia.Runtime`, currently pinned to upstream OpenCode `v1.14.22`; the repo-local `upstream/opencode` plus Bun lane is retained as a dev-only opt-in fallback and is not the normal host path
+- The built-in runtime startup path now defaults to a supported packaged sidecar flow owned by `OpenCodeAvalonia.Runtime`, currently pinned to upstream OpenCode `v1.14.24`; the repo-local `upstream/opencode` plus Bun lane is retained as a dev-only opt-in fallback and is not the normal host path
 
 Current implemented rich built-ins:
 - release-oriented dark-mode visual system owned by the reusable control, including layered charcoal surfaces, chat-aligned transcript presentation, compact toolbar/status treatment, styled callout cards, blue user role labels, green assistant role labels, and a rounded command composer

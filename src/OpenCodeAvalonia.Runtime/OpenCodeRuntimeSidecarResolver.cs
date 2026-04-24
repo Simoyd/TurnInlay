@@ -7,7 +7,7 @@ namespace OpenCodeAvalonia.Runtime;
 
 internal static class OpenCodeRuntimeSidecarResolver
 {
-    private const string ReleaseVersion = "1.14.22";
+    private const string ReleaseVersion = "1.14.24";
     private const string ReleaseRepository = "anomalyco/opencode";
     private static readonly SemaphoreSlim InstallLock = new(1, 1);
     private static readonly ReadOnlyCollection<OpenCodeRuntimeSidecarAsset> SupportedAssets =
