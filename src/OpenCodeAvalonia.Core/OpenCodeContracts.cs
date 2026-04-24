@@ -283,7 +283,12 @@ public sealed record OpenCodeToolMessagePart(
     OpenCodeToolStatus Status,
     string? Title,
     string? Summary,
-    string? ErrorText) : OpenCodeMessagePart;
+    string? ErrorText) : OpenCodeMessagePart
+{
+    public string? Input { get; init; }
+
+    public IReadOnlyDictionary<string, string> Details { get; init; } = new Dictionary<string, string>();
+}
 
 public sealed record OpenCodeMessage(
     string Id,

@@ -293,9 +293,52 @@
                 <ItemsControl IsVisible="{Binding HasToolSegments}" ItemsSource="{Binding ToolSegments}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                      <Border Padding="10" Background="#1E2A38" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="10">
-                        <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding}" TextWrapping="Wrap" />
-                      </Border>
+                      <Expander Header="{Binding Header}" IsExpanded="False" automation:AutomationProperties.Name="Tool usage details">
+                        <Border Padding="12" Background="#1E2A38" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="10">
+                          <StackPanel Spacing="8">
+                            <Grid IsVisible="{Binding HasTitle}" ColumnDefinitions="90,*" ColumnSpacing="10">
+                              <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Title" />
+                              <TextBlock Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Title}" TextWrapping="Wrap" />
+                            </Grid>
+                            <Grid IsVisible="{Binding HasCallId}" ColumnDefinitions="90,*" ColumnSpacing="10">
+                              <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Call id" />
+                              <TextBlock Grid.Column="1" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding CallId}" TextWrapping="Wrap" />
+                            </Grid>
+                            <Grid ColumnDefinitions="90,*" ColumnSpacing="10">
+                              <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Status" />
+                              <TextBlock Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding StatusText}" TextWrapping="Wrap" />
+                            </Grid>
+                            <StackPanel IsVisible="{Binding HasInput}" Spacing="4">
+                              <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Input" />
+                              <Border Padding="10" Background="#17202A" BorderBrush="#2A3442" BorderThickness="1" CornerRadius="8">
+                                <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Input}" TextWrapping="Wrap" />
+                              </Border>
+                            </StackPanel>
+                            <StackPanel IsVisible="{Binding HasOutput}" Spacing="4">
+                              <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Output" />
+                              <Border Padding="10" Background="#17202A" BorderBrush="#2A3442" BorderThickness="1" CornerRadius="8">
+                                <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Output}" TextWrapping="Wrap" />
+                              </Border>
+                            </StackPanel>
+                            <StackPanel IsVisible="{Binding HasError}" Spacing="4">
+                              <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="#FFB7C8" Text="Error" />
+                              <Border Padding="10" Background="#2A1821" BorderBrush="#7A3448" BorderThickness="1" CornerRadius="8">
+                                <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="#FFB7C8" Text="{Binding ErrorText}" TextWrapping="Wrap" />
+                              </Border>
+                            </StackPanel>
+                            <ItemsControl IsVisible="{Binding HasDetails}" ItemsSource="{Binding Details}">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                  <Grid Margin="0,0,0,4" ColumnDefinitions="90,*" ColumnSpacing="10">
+                                    <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Label}" />
+                                    <TextBlock Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Value}" TextWrapping="Wrap" />
+                                  </Grid>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </StackPanel>
+                        </Border>
+                      </Expander>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
