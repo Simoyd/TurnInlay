@@ -11,8 +11,9 @@ This note captures how Codex should work in this repository now that normal writ
 - feature and fix edits do not happen directly on `main` or `dev`
 - completed task work is committed to the local task branch by default
 - task branches are not pushed to the server unless the user explicitly asks for that branch push
-- merge-to-dev is the only routine server update, requires explicit user approval, and fast-forward-pushes the finalized task branch to remote `dev`
+- merge-to-dev is the only routine server update, requires explicit user approval, and fast-forward-pushes the finalized task branch to remote `dev` (`origin/dev`)
 - after a successful task merge to remote `dev`, root synchronization means fetching and fast-forwarding clean local `dev` to `origin/dev`
+- after merge-to-`origin/dev` and root sync review, the completed task worktree is removed and stale worktree metadata is pruned
 - the reusable control is the product anchor; sample code remains secondary teaching material
 - a thread keeps using its first assigned task worktree until the user asks to merge, end, or explicitly switch
 - each task worktree is exclusive to one agent thread; separate workspace ownership requires a separate user-created context with its own worktree
@@ -61,7 +62,7 @@ Worktrees are required for normal write tasks:
 - if the user wants a separate workspace, they will create a new context and that context will create its own worktree from fetched `origin/dev`
 - continue follow-up reads, edits, docs updates, validation, and commits in the thread's assigned task worktree
 - do not move into the root checkout or another agent's worktree to check out branches, switch branches, edit, resolve conflicts, merge, commit, or advance the task
-- the only routine cross-workspace exception is post-merge root synchronization, limited to status, branch, fetch, ancestry, and fast-forward operations
+- the only routine cross-workspace exceptions are post-merge root synchronization and completed task-worktree removal after merge-to-`origin/dev`
 - keep product and sample ownership boundaries explicit
 - do not let two active writers own the same files
 - commit completed work to the local task branch by default
@@ -70,6 +71,8 @@ Worktrees are required for normal write tasks:
 - perform merge and conflict-resolution work from inside the task worktree
 - when merge-to-dev is authorized, fetch `origin/dev`, integrate it into the task branch, verify `origin/dev` is an ancestor of the finalized task branch with `git merge-base --is-ancestor origin/dev HEAD`, then fast-forward-push the task branch to remote `dev`
 - after remote `dev` is updated, fast-forward the root checkout only when it is clean, already on local `dev`, and local `dev` is an ancestor of `origin/dev` with `git merge-base --is-ancestor dev origin/dev`
+- after remote `dev` is updated and the root checkout sync decision is complete, remove the completed task worktree, prune stale worktree metadata, and delete the local task branch only if its tip is reachable from `origin/dev`
+- do not clean up the task worktree for any non-`origin/dev` handoff, task-branch push, or ambiguous merge request unless the user explicitly confirms cleanup; state explicitly that cleanup was not performed
 - do not check out branches in the root checkout during routine task or merge workflow
 - if root synchronization is dirty, not on local `dev`, or diverged from `origin/dev`, stop and report instead of switching root branches or resolving root conflicts
 - keep multi-agent state in the active dated plan, not only in chat

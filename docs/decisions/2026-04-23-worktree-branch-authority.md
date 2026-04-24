@@ -13,6 +13,10 @@ Completed work must be committed to the task branch after validation. Agents sho
 
 Task branches stay local by default. Agents must not push task branches to the server unless the user explicitly asks for that branch push.
 
+When the user says `merge to dev`, `dev` means remote `origin/dev` unless the user explicitly says otherwise. After successfully fast-forward-pushing the finalized task branch to `origin/dev`, the agent must review the protected root checkout under the root-sync policy, fast-forward clean local `dev` when allowed, then close the completed task workspace by removing the task worktree and pruning stale worktree metadata.
+
+Worktree cleanup is only automatic for an authorized merge back to remote `origin/dev`, including the implied `origin/dev` target when the user says `dev`. For any other handoff or merge target, agents must not clean up the task worktree unless the user explicitly confirms cleanup, and must explicitly state that the task worktree has not been cleaned up.
+
 ## Rationale
 Using one exclusive worktree per thread avoids fragmented state, accidental movement into another task's workspace, and confusion over which sandbox owns follow-up changes.
 
@@ -31,3 +35,9 @@ Treating the branch as the authority keeps durable work in Git instead of leavin
 - Do not push task branches to the server by default.
 - Ask before committing only if the commit would include secrets, unrelated user changes, unresolved conflicts, known failing validation that should block handoff, or files outside the assigned task scope.
 - Merge work to `dev` only when the user explicitly asks.
+- Treat `merge to dev` as merge to remote `origin/dev`, not only local `dev`.
+- After a successful merge-to-`origin/dev`, review the protected root checkout under the root-sync policy and fast-forward local `dev` only when it is clean, already on `dev`, and ancestral to `origin/dev`.
+- After the remote `origin/dev` update and root checkout review/sync decision, remove the completed task worktree and prune stale worktree metadata.
+- Before removing the task worktree, verify it has no uncommitted changes and its finalized branch tip is reachable from `origin/dev`; if not, leave the worktree in place and report the blocker.
+- Delete the local task branch only after the worktree is removed and the branch tip is confirmed reachable from `origin/dev`.
+- Do not clean up the task worktree for a non-`origin/dev` handoff or ambiguous merge request unless the user explicitly confirms cleanup; explicitly state that cleanup was not performed.

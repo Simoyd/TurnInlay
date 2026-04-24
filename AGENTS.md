@@ -25,7 +25,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - The focused pre-host hardening pass is complete and recorded in `plans/2026-04-23-pre-host-integration-hardening-plan.md`.
 - The upcoming sample/reference implementation is governed by `plans/2026-04-23-reference-integration-slice-design-plan.md`.
 - Normal write work now follows the worktree-first, branch-authority workflow captured below and locked by `docs/decisions/2026-04-23-worktree-branch-authority.md`. Task worktrees for this repo must be created under `C:\Users\operator\source\repos\worktrees`.
-- Remote `dev` is the integration authority. The protected root checkout is expected to stay on local `dev`, task worktrees branch from fetched `origin/dev`, task branches are committed locally by default, and task branches are not pushed to the server.
+- Remote `dev` is the integration authority. The protected root checkout is expected to stay on local `dev`, task worktrees branch from fetched `origin/dev`, task branches are committed locally by default, task branches are not pushed to the server, and authorized merge-to-dev work closes by updating `origin/dev`, reviewing/root-syncing the clean root checkout when allowed, then removing the completed task worktree.
 
 ## Fundamental Guardrails
 1. Docs must stay current on every substantive response.
@@ -61,7 +61,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - Treat the root checkout as protected and keep it on local `dev`.
 - Never edit, patch, format, merge, resolve conflicts, or commit from the root checkout during normal task work.
 - Never go to another workspace, including the root checkout or another agent's worktree, to check out branches, switch branches, edit files, resolve conflicts, format, merge, commit, or otherwise advance your task.
-- The only routine cross-workspace exception is the post-merge root synchronization check described below; it is limited to status, branch, fetch, ancestry, and fast-forward operations and must not include checkout, edits, conflict resolution, or normal commits.
+- The only routine cross-workspace exceptions are the post-merge root synchronization check and completed task-worktree removal described below. Root synchronization is limited to status, branch, fetch, ancestry, and fast-forward operations and must not include checkout, edits, conflict resolution, or normal commits.
 - Never make feature or fix edits directly on `main` or `dev`.
 - For every write task, fetch remote refs and create a dedicated Git worktree under `C:\Users\operator\source\repos\worktrees` from the latest `origin/dev` only when the current thread does not already have an assigned task worktree.
 - A task worktree is exclusive to the agent thread that created or was assigned it. No other thread should enter it for write work or use it as a scratch workspace.
@@ -79,8 +79,8 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - After committing, report the worktree path, branch name, commit hash, verification status, and a short summary.
 - Do not merge into `dev` unless explicitly asked.
 
-### 2. Merge To Remote Dev
-When the user says “merge to dev” or clearly asks to integrate the task branch into `dev`:
+### 2. Merge To Remote Dev And Close Worktree
+When the user says “merge to dev” or clearly asks to integrate the task branch into `dev`, treat `dev` as remote `origin/dev` unless the user explicitly says otherwise:
 
 - Perform merge and conflict-resolution work from inside the thread's existing task worktree.
 - Do not edit, patch, resolve conflicts, or commit from the root checkout.
@@ -102,7 +102,11 @@ When the user says “merge to dev” or clearly asks to integrate the task bran
 - After a successful update to remote `dev`, inspect the root checkout only with status, branch, fetch, ancestry, and fast-forward checks. Do not switch branches or make root edits.
 - If the root checkout is clean, already on local `dev`, and local `dev` is an ancestor of `origin/dev` such as verified with `git merge-base --is-ancestor dev origin/dev`, fast-forward local `dev` to the latest `origin/dev`.
 - If the root checkout is dirty, not on local `dev`, or local `dev` is not an ancestor of `origin/dev`, do not touch it. Report that remote `dev` was updated but the root checkout was not fast-forwarded, including the exact branch/status/divergence state.
-- Do not delete the task worktree unless explicitly asked.
+- After the remote `origin/dev` update and root checkout review/sync decision are complete, close the completed task workspace by removing the thread's task worktree. This cleanup is part of an authorized merge-to-dev flow, not a separate optional step.
+- Before removing the task worktree, verify there are no uncommitted changes in that worktree and that the finalized task branch commit is reachable from `origin/dev`. If either check fails, do not remove the worktree; stop and report the exact blocker.
+- After removing the task worktree, run the appropriate Git worktree prune or list check so stale worktree metadata is not left behind.
+- Deleting the local task branch is allowed only after the task worktree is removed and the task branch tip is confirmed reachable from `origin/dev`; otherwise leave the branch and report why.
+- For any handoff other than merge back to remote `origin/dev`, including an explicit merge to another target, a task-branch push, a local-only handoff, or an ambiguous merge request, do not clean up the task worktree unless the user explicitly confirms cleanup. In that case, ask for cleanup confirmation when needed and explicitly say that the task worktree has not been cleaned up.
 - Never merge `dev` into `main` unless explicitly asked.
 
 ## Fresh Agent Start Here
