@@ -261,7 +261,7 @@
                 <ItemsControl IsVisible="{Binding HasToolSegments}" ItemsSource="{Binding ToolSegments}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                      <Expander Header="{Binding Header}" IsExpanded="False" automation:AutomationProperties.Name="Tool usage details">
+                      <Expander Header="{Binding Header}" IsExpanded="{Binding IsExpandedByDefault, Mode=OneWay}" automation:AutomationProperties.Name="Tool usage details">
                         <Border Padding="12" Background="#1E2A38" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="10">
                           <StackPanel Spacing="8">
                             <Grid IsVisible="{Binding HasTitle}" ColumnDefinitions="90,*" ColumnSpacing="10">
