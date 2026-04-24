@@ -70,10 +70,11 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - If the user wants another workspace for separate work, they will create a new context; the new context must create its own task worktree from fetched `origin/dev` instead of using this thread's worktree.
 - Use a short task branch name such as `ai/<task-name>`.
 - The worktree directory is an execution sandbox, not the authority. The task branch commit is the authority and handoff surface.
-- Completed write work must be committed to the task branch after validation. For this repo, a user request for write work is standing authorization for the routine local task-branch commit that completes the handoff; do not reinterpret generic commit-safety guidance as a reason to leave completed work uncommitted in the task worktree.
-- Do not ask for separate permission to commit routine completed work on the assigned task branch. Ask before committing only for the risk cases below.
+- Normal write tasks end with a local commit on the task branch after validation. Do not leave completed write work only in the task worktree.
+- Do not ask whether routine completed write work should be committed. Commit it locally to the task branch as part of completion.
 - Do not push task branches to the server. Keep task-branch commits local unless the user explicitly asks for a branch push.
-- Ask before committing only if the requested commit would include secrets, unrelated user changes, unresolved conflicts, known failing validation that should block handoff, or files outside the assigned task scope.
+- If a safe task-branch commit cannot be made because the worktree contains secrets, unrelated user changes, unresolved conflicts, or out-of-scope files, stop and report the blocker instead of committing those changes.
+- If validation fails after an otherwise complete change, document the failure in the plan/final response and commit the best complete task state unless one of the blockers above prevents a safe commit.
 - If a tool cannot set its working directory to the task worktree, every file path passed to that tool must be prefixed with the task worktree path.
 - Before editing, and after any compaction, resume, or context reset, verify location with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`.
 - If currently in the root checkout, stop and move to the assigned task worktree, or create one only if this thread has no assigned task worktree yet.
@@ -201,7 +202,7 @@ Before any multi-file task or any task that changes product boundaries:
 4. list assumptions and unknowns
 5. implement or investigate
 6. update durable docs in the same turn
-7. validate and commit completed work to the task branch without pushing that task branch; the local task-branch commit is part of completing the write task, not an optional follow-up that needs separate routine permission
+7. validate and commit completed work to the task branch without pushing that task branch; the local task-branch commit is part of completing the write task
 
 When more than one task worktree or agent is active, keep a flat checklist in the active dated plan with:
 

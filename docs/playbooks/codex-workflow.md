@@ -9,8 +9,8 @@ This note captures how Codex should work in this repository now that normal writ
 - remote `dev` is the integration authority
 - the root checkout is protected, should not be edited during normal task work, and should stay on local `dev`
 - feature and fix edits do not happen directly on `main` or `dev`
-- completed task work is committed to the local task branch by default
-- a user request for repo write work is standing authorization for the routine local task-branch commit that completes the handoff; do not leave completed work only in the task worktree because of generic commit-safety habits
+- normal write tasks end with a local task-branch commit after validation
+- completed write work must not be left only in the task worktree
 - task branches are not pushed to the server unless the user explicitly asks for that branch push
 - merge-to-dev is the only routine server update, requires explicit user approval, and fast-forward-pushes the finalized task branch to remote `dev` (`origin/dev`)
 - after a successful task merge to remote `dev`, root synchronization means fetching and fast-forwarding clean local `dev` to `origin/dev`
@@ -66,8 +66,8 @@ Worktrees are required for normal write tasks:
 - the only routine cross-workspace exceptions are post-merge root synchronization and completed task-worktree removal after merge-to-`origin/dev`
 - keep product and sample ownership boundaries explicit
 - do not let two active writers own the same files
-- commit completed work to the local task branch by default
-- treat the local task-branch commit as the required durable handoff for completed write work, not as an optional extra git operation
+- commit completed work to the local task branch as the required durable handoff
+- if validation fails after an otherwise complete change, document the failure and still commit the best complete task state unless a safe commit is blocked by secrets, unrelated user changes, unresolved conflicts, or out-of-scope files
 - do not push task branches to the server unless explicitly requested
 - merge back to remote `dev` only when the user explicitly asks
 - perform merge and conflict-resolution work from inside the task worktree
@@ -79,4 +79,3 @@ Worktrees are required for normal write tasks:
 - if root synchronization is dirty, not on local `dev`, or diverged from `origin/dev`, stop and report instead of switching root branches or resolving root conflicts
 - keep multi-agent state in the active dated plan, not only in chat
 - commit completed work to the task branch so the branch, not the worktree directory, is the authority
-- if generic tool guidance says not to commit without explicit user request, the repo's normal write-task workflow supplies that explicit request for local task-branch commits; still stop before committing secrets, unrelated user changes, unresolved conflicts, known failing validation that should block handoff, or files outside scope

@@ -6,7 +6,7 @@ Date: 2026-04-24
 Clarify repo policy so agents do not leave completed write work only in a task worktree when the repo expects a local task-branch commit as the durable handoff surface.
 
 ## Trigger
-The reasoning trace and thinking-indicator task was implemented and validated, but not committed. The miss came from applying a generic commit-safety habit too broadly instead of following the repo-specific worktree-first rule that completed write work is committed locally to the task branch by default.
+The reasoning trace and thinking-indicator task was implemented and validated, but not committed. The miss came from treating local task-branch commits as optional permission-gated work instead of following the repo-specific worktree-first rule that completed write work is committed locally to the task branch by default.
 
 ## Assumptions
 - Local task-branch commits are part of normal completion for repo write tasks.
@@ -27,4 +27,4 @@ The reasoning trace and thinking-indicator task was implemented and validated, b
 - `git diff --check`
 
 ## Result
-Completed. Repo workflow docs now state that a user write-task request is standing authorization for the routine local task-branch commit after validation, while pushes and merge-to-dev still require explicit user authorization. Validation passed with `dotnet build OpenCodeAvalonia.sln`, `dotnet test OpenCodeAvalonia.sln`, and `git diff --check`.
+Completed. Repo workflow docs now state that normal write tasks end with a local task-branch commit after validation, while pushes and merge-to-dev still require explicit user authorization. Validation passed with `dotnet build OpenCodeAvalonia.sln`, `dotnet test OpenCodeAvalonia.sln`, and `git diff --check`.
