@@ -40,6 +40,7 @@ This note is the shortest durable answer to "what is true right now?"
 - Durable feature-consideration notes from that cold-start review now live at `docs/architecture/cold-start-discovery-feature-considerations.md`.
 - A separate six-lane website strategy/handoff review was completed to turn the repo's philosophy, SEO/discoverability research, and claim guardrails into a durable knowledge-transfer package for a future frontend implementer.
 - That website handoff now lives at `docs/reference/website-content-and-seo-handoff.md`.
+- A focused six-lane README positioning pass was completed for the "why Avalonia" question; `README.md` now includes a concise section that frames Avalonia as the boundary-aligned cross-platform .NET desktop control layer without claiming one canonical ADE shell or universal UI-framework superiority.
 - First-wave product projects now exist under `src/`: `OpenCodeAvalonia.Core`, `OpenCodeAvalonia.Runtime`, and `OpenCodeAvalonia.Controls`.
 - First-wave test projects now exist under `tests/`: `OpenCodeAvalonia.Core.Tests`, `OpenCodeAvalonia.Runtime.Tests`, and `OpenCodeAvalonia.Controls.Tests`.
 - The first implementation pass is now targeting `.NET 8` with the current stable Avalonia line `12.0.1`.
@@ -106,6 +107,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The focused execution authority for public-facing positioning, README alignment, and MIT licensing now lives in `plans/2026-04-22-public-positioning-readme-and-license-plan.md`.
 - The focused execution authority for cold-start market discovery and README optimization now lives in `plans/2026-04-23-cold-start-market-discovery-and-readme-optimization-plan.md`.
 - The focused execution authority for website content/SEO knowledge transfer now lives in `plans/2026-04-23-website-content-and-seo-knowledge-transfer-plan.md`.
+- The focused execution record for README Why Avalonia positioning lives in `plans/2026-04-24-readme-why-avalonia-positioning-plan.md`.
 - The completed execution record for pre-reference integration closure now lives in `plans/2026-04-23-pre-reference-integration-closure-plan.md`.
 - The completed six-lane host-integration readiness review now lives in `plans/2026-04-23-host-integration-readiness-review.md`.
 - The completed pre-host integration hardening execution record now lives in `plans/2026-04-23-pre-host-integration-hardening-plan.md`.

@@ -64,6 +64,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-22-public-positioning-readme-and-license-plan.md` | Focused execution plan for public positioning, README alignment, and MIT licensing |
 | `plans/2026-04-23-cold-start-market-discovery-and-readme-optimization-plan.md` | Focused execution plan for cold-start search/discoverability research and README optimization |
 | `plans/2026-04-23-website-content-and-seo-knowledge-transfer-plan.md` | Focused execution plan for website content/SEO strategy and frontend knowledge transfer |
+| `plans/2026-04-24-readme-why-avalonia-positioning-plan.md` | Focused execution record for the README Why Avalonia positioning addition |
 | `plans/2026-04-22-first-five-implementation-lock-plan.md` | Separate execution-lock plan for the first five implementation steps |
 | `plans/2026-04-22-contract-and-lifecycle-hardening-lock-plan.md` | Focused execution-lock plan for remaining-work piece 1 |
 | `plans/2026-04-22-runtime-streaming-correctness-lock-plan.md` | Focused execution-lock plan for remaining-work piece 2 |
