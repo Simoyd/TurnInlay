@@ -89,12 +89,15 @@ public sealed class OpenCodeControlTests : IDisposable
             var modelPicker = control.FindControl<ComboBox>("ModelPicker");
             var variantPicker = control.FindControl<ComboBox>("VariantPicker");
             var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
 
             Assert.NotNull(modelPicker);
             Assert.NotNull(variantPicker);
             Assert.NotNull(transcript);
+            Assert.NotNull(contextSize);
             Assert.True(modelPicker!.IsVisible);
             Assert.True(variantPicker!.IsVisible);
+            Assert.Equal("Context 4.1K (1%)", contextSize!.Text);
             var richMessage = ((IEnumerable<object>)transcript!.ItemsSource!).Single();
             Assert.True(ReadBoolProperty(richMessage, "HasReasoning"));
             Assert.True(ReadBoolProperty(richMessage, "HasCompactionMarkers"));
@@ -1660,10 +1663,12 @@ Console.WriteLine(answer);
                 new OpenCodeModelOption("openai", "gpt-5.4-mini-fast", "GPT 5.4 Mini Fast", ["balanced", "deep"], true, true)
                 {
                     ProviderName = "OpenAI",
+                    ContextWindowTokens = 409_600,
                 },
                 new OpenCodeModelOption("anthropic", "claude-opus", "Claude Opus", ["thinking"], true, true)
                 {
                     ProviderName = "Anthropic",
+                    ContextWindowTokens = 200_000,
                 },
             };
 
@@ -1683,7 +1688,7 @@ Console.WriteLine(answer);
                             new OpenCodeCompactionMessagePart(true, false),
                         ],
                         new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast", "balanced"), "build"),
-                        [new OpenCodeDiagnosticItem("tokens.total", "42")],
+                        [new OpenCodeDiagnosticItem("tokens.total", "4100")],
                         OpenCodeMessageActionAvailability.Copy | OpenCodeMessageActionAvailability.Retry),
                 ],
                 Capabilities = new OpenCodeSessionCapabilities

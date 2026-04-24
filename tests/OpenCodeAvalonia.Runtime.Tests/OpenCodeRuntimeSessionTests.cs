@@ -212,6 +212,7 @@ public sealed class OpenCodeRuntimeSessionTests
                             id = "claude-opus",
                             providerID = "anthropic",
                             name = "Claude Opus",
+                            limit = new { context = 200000 },
                             capabilities = new { reasoning = true, toolcall = true },
                             variants = new Dictionary<string, object> { ["thinking"] = new { } },
                         },
@@ -248,6 +249,7 @@ public sealed class OpenCodeRuntimeSessionTests
         var model = Assert.Single(session.Capabilities.AvailableModels);
         Assert.Equal("anthropic", model.ProviderId);
         Assert.Equal("Anthropic", model.ProviderName);
+        Assert.Equal(200000, model.ContextWindowTokens);
         Assert.Equal("claude-opus", model.ModelId);
         Assert.Equal(new OpenCodeModelSelection("anthropic", "claude-opus"), session.Capabilities.CurrentModel);
         Assert.Equal(new[] { "thinking" }, session.Capabilities.AvailableVariants);
