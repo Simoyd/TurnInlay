@@ -1212,6 +1212,34 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    public async Task RuntimeDefaultedAssistantMarkdownRendersStructuredBlocks()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRuntimeDefaultedAssistantMarkdownMessage();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+
+            await Task.Delay(75);
+
+            Assert.NotNull(control.DataContext);
+            var messages = ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages").ToArray();
+            var message = Assert.Single(messages);
+            var blockKinds = ReadBlockKinds(message);
+
+            Assert.Contains("Heading", blockKinds);
+            Assert.Contains("ListItem", blockKinds);
+            Assert.Contains("CodeBlock", blockKinds);
+            Assert.DoesNotContain("# Markdown Test", ReadBlockDisplayText(message, 0), StringComparison.Ordinal);
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task MarkdownToggleFallsBackToRawParagraphRendering()
     {
         await _session.Dispatch(async () =>
@@ -1563,6 +1591,19 @@ Console.WriteLine(answer);
 [Docs](https://example.com/docs)
 """;
 
+        private const string RuntimeDefaultedMarkdownSample = """
+# Markdown Test
+
+## List
+
+- First bullet
+- Second bullet
+
+```js
+console.log("markdown");
+```
+""";
+
         private FakeSession()
         {
         }
@@ -1769,6 +1810,30 @@ Console.WriteLine(answer);
                         "msg-markdown",
                         OpenCodeMessageRole.Assistant,
                         MarkdownSample,
+                        DateTimeOffset.UtcNow,
+                        format: OpenCodeTextFormat.Markdown),
+                ],
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsMarkdown = true,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                },
+            };
+        }
+
+        public static FakeSession CreateRuntimeDefaultedAssistantMarkdownMessage()
+        {
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Ready",
+                Messages =
+                [
+                    CreateMessage(
+                        "msg-runtime-default-markdown",
+                        OpenCodeMessageRole.Assistant,
+                        RuntimeDefaultedMarkdownSample,
                         DateTimeOffset.UtcNow,
                         format: OpenCodeTextFormat.Markdown),
                 ],

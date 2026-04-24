@@ -53,6 +53,46 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task AssistantTextWithoutExplicitFormatDefaultsToMarkdown()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_markdown", "# Ready")]);
+        server.PushEvent("message.updated", new
+        {
+            sessionID = session.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message =>
+                message.Parts.OfType<OpenCodeTextMessagePart>().Any(part =>
+                    part.Text == "# Ready" && part.Format == OpenCodeTextFormat.Markdown)),
+            TimeSpan.FromSeconds(3));
+
+        Assert.True(session.Capabilities.SupportsMarkdown);
+    }
+
+    [Fact]
+    public async Task UserTextWithoutExplicitFormatRemainsPlainText()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        server.SetMessages(session.SessionId, [server.CreateUserMessage("msg_user", "# Literal user input")]);
+        server.PushEvent("message.updated", new
+        {
+            sessionID = session.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message =>
+                message.Parts.OfType<OpenCodeTextMessagePart>().Any(part =>
+                    part.Text == "# Literal user input" && part.Format == OpenCodeTextFormat.PlainText)),
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
     public async Task MessagePartEventsRefreshActiveToolActivity()
     {
         using var server = new FakeOpenCodeServer();
@@ -989,6 +1029,30 @@ public sealed class OpenCodeRuntimeSessionTests
                     {
                         providerID = "opencode",
                         modelID = "gpt-5-nano",
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "text",
+                        text,
+                    },
+                },
+            };
+        }
+
+        public object CreateUserMessage(string id, string text)
+        {
+            return new
+            {
+                info = new
+                {
+                    id,
+                    role = "user",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     },
                 },
                 parts = new object[]

@@ -1804,12 +1804,14 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
                 case "text":
                     parts.Add(new OpenCodeTextMessagePart(
                         part.GetProperty("text").GetString() ?? string.Empty,
-                        ParseTextFormat(part)));
+                        ParseTextFormat(
+                            part,
+                            role == OpenCodeMessageRole.Assistant ? OpenCodeTextFormat.Markdown : OpenCodeTextFormat.PlainText)));
                     break;
                 case "reasoning":
                     parts.Add(new OpenCodeReasoningMessagePart(
                         part.GetProperty("text").GetString() ?? string.Empty,
-                        ParseTextFormat(part)));
+                        ParseTextFormat(part, OpenCodeTextFormat.PlainText)));
                     break;
                 case "compaction":
                     parts.Add(new OpenCodeCompactionMessagePart(
@@ -1865,7 +1867,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
             actions);
     }
 
-    private static OpenCodeTextFormat ParseTextFormat(JsonElement part)
+    private static OpenCodeTextFormat ParseTextFormat(JsonElement part, OpenCodeTextFormat defaultFormat)
     {
         if (part.TryGetProperty("format", out var format) && format.ValueKind == JsonValueKind.String)
         {
@@ -1875,16 +1877,23 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
             {
                 return OpenCodeTextFormat.Markdown;
             }
+
+            if (string.Equals(value, "text", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(value, "plain", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(value, "plaintext", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(value, "text/plain", StringComparison.OrdinalIgnoreCase))
+            {
+                return OpenCodeTextFormat.PlainText;
+            }
         }
 
         if (part.TryGetProperty("markdown", out var markdown)
-            && markdown.ValueKind is JsonValueKind.True or JsonValueKind.False
-            && markdown.GetBoolean())
+            && markdown.ValueKind is JsonValueKind.True or JsonValueKind.False)
         {
-            return OpenCodeTextFormat.Markdown;
+            return markdown.GetBoolean() ? OpenCodeTextFormat.Markdown : OpenCodeTextFormat.PlainText;
         }
 
-        return OpenCodeTextFormat.PlainText;
+        return defaultFormat;
     }
 
     private static OpenCodeToolMessagePart ParseToolPart(JsonElement part)
