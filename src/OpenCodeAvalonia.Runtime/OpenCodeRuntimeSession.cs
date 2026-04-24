@@ -13,6 +13,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
     private static readonly TimeSpan EventReconnectDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan PollDelay = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan RefreshDebounceDelay = TimeSpan.FromMilliseconds(75);
+    private static readonly TimeSpan StreamingDeltaNotifyInterval = TimeSpan.FromMilliseconds(50);
+    private const int StreamingDeltaNotifyCharacterThreshold = 12;
     private static readonly UpstreamSessionStatus IdleStatus = new("idle");
     private static readonly JsonSerializerOptions SnapshotJsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -43,12 +45,15 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
     private string? _preferredVariant;
     private string? _preferredAgent;
     private IReadOnlyList<OpenCodeMessage> _liveMessages = Array.Empty<OpenCodeMessage>();
+    private Dictionary<string, List<string>> _livePartIdsByMessageId = new(StringComparer.Ordinal);
     private OpenCodeApprovalRequest? _livePendingApproval;
     private OpenCodeQuestionRequest? _livePendingQuestion;
     private OpenCodeApprovalRequest? _restoredPendingApproval;
     private OpenCodeQuestionRequest? _restoredPendingQuestion;
     private OpenCodeSessionSnapshot? _lastRecoverableSnapshot;
     private string? _lastAutosaveFingerprint;
+    private int _pendingStreamingDeltaCharacters;
+    private DateTimeOffset _lastStreamingDeltaNotificationUtc = DateTimeOffset.MinValue;
 
     public OpenCodeRuntimeSession(OpenCodeRuntimeConfiguration configuration)
         : this(configuration, null, null, null)
@@ -632,7 +637,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
             {
                 if (builder.Length > 0)
                 {
-                    HandleServerSentEvent(builder.ToString());
+                    await HandleServerSentEventAsync(builder.ToString(), cancellationToken).ConfigureAwait(false);
                     builder.Clear();
                 }
 
@@ -653,7 +658,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
         }
     }
 
-    private void HandleServerSentEvent(string payload)
+    private async Task HandleServerSentEventAsync(string payload, CancellationToken cancellationToken)
     {
         using var document = JsonDocument.Parse(payload);
         var root = document.RootElement;
@@ -715,10 +720,40 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
                 QueueRefresh(OpenCodeSessionChangeKind.Question);
                 return;
             case "message.updated":
+                if (!await TryApplyMessageUpdatedAsync(properties, cancellationToken).ConfigureAwait(false))
+                {
+                    QueueRefresh(OpenCodeSessionChangeKind.Transcript);
+                }
+
+                return;
             case "message.removed":
+                if (!await TryApplyMessageRemovedAsync(properties, cancellationToken).ConfigureAwait(false))
+                {
+                    QueueRefresh(OpenCodeSessionChangeKind.Transcript);
+                }
+
+                return;
             case "message.part.updated":
+                if (!await TryApplyPartUpdatedAsync(properties, cancellationToken).ConfigureAwait(false))
+                {
+                    QueueRefresh(OpenCodeSessionChangeKind.Transcript);
+                }
+
+                return;
             case "message.part.delta":
+                if (!await TryApplyPartDeltaAsync(properties, cancellationToken).ConfigureAwait(false))
+                {
+                    QueueRefresh(OpenCodeSessionChangeKind.Transcript);
+                }
+
+                return;
             case "message.part.removed":
+                if (!await TryApplyPartRemovedAsync(properties, cancellationToken).ConfigureAwait(false))
+                {
+                    QueueRefresh(OpenCodeSessionChangeKind.Transcript);
+                }
+
+                return;
             case "session.created":
             case "session.updated":
             case "session.deleted":
@@ -786,6 +821,331 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
 
         _retryAttempt = null;
         _retryMessage = null;
+    }
+
+    private async Task<bool> TryApplyMessageUpdatedAsync(JsonElement properties, CancellationToken cancellationToken)
+    {
+        if (!properties.TryGetProperty("info", out var info) || info.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        var messageId = GetOptionalString(info, "id");
+        if (string.IsNullOrWhiteSpace(messageId))
+        {
+            return false;
+        }
+
+        await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureInitialized();
+            var existing = _liveMessages.FirstOrDefault(message => string.Equals(message.Id, messageId, StringComparison.Ordinal));
+            var message = ParseMessageInfo(info, existing?.Parts ?? Array.Empty<OpenCodeMessagePart>());
+            _liveMessages = UpsertLiveMessage(_liveMessages, message);
+            if (!_livePartIdsByMessageId.ContainsKey(message.Id))
+            {
+                _livePartIdsByMessageId[message.Id] = [];
+            }
+
+            ApplyLiveTranscriptMutation();
+        }
+        finally
+        {
+            _refreshLock.Release();
+        }
+
+        NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities);
+        return true;
+    }
+
+    private async Task<bool> TryApplyMessageRemovedAsync(JsonElement properties, CancellationToken cancellationToken)
+    {
+        var messageId = GetOptionalString(properties, "messageID");
+        if (string.IsNullOrWhiteSpace(messageId))
+        {
+            return false;
+        }
+
+        await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var changed = false;
+        try
+        {
+            EnsureInitialized();
+            var messages = _liveMessages.ToList();
+            if (messages.RemoveAll(message => string.Equals(message.Id, messageId, StringComparison.Ordinal)) == 0)
+            {
+                return false;
+            }
+
+            _liveMessages = messages.ToReadOnly();
+            _livePartIdsByMessageId.Remove(messageId);
+            ApplyLiveTranscriptMutation();
+            changed = true;
+        }
+        finally
+        {
+            _refreshLock.Release();
+        }
+
+        if (changed)
+        {
+            NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities);
+        }
+
+        return changed;
+    }
+
+    private async Task<bool> TryApplyPartUpdatedAsync(JsonElement properties, CancellationToken cancellationToken)
+    {
+        if (!properties.TryGetProperty("part", out var partElement) || partElement.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        if (!TryParseLivePartIdentity(partElement, out var partId, out var messageId))
+        {
+            return false;
+        }
+
+        await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureInitialized();
+            var messageIndex = FindLiveMessageIndex(messageId);
+            if (messageIndex < 0)
+            {
+                return false;
+            }
+
+            var message = _liveMessages[messageIndex];
+            if (!TryParseMessagePart(partElement, GetDefaultTextFormat(message.Role), out var part))
+            {
+                return false;
+            }
+
+            var parts = message.Parts.ToList();
+            var partIds = GetLivePartIds(message.Id, parts.Count);
+            var partIndex = partIds.FindIndex(id => string.Equals(id, partId, StringComparison.Ordinal));
+            if (partIndex >= 0)
+            {
+                parts[partIndex] = part;
+            }
+            else
+            {
+                partIndex = GetPartInsertIndex(partIds, partId);
+                partIds.Insert(partIndex, partId);
+                parts.Insert(partIndex, part);
+            }
+
+            ReplaceLiveMessagePartList(messageIndex, message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
+            ApplyLiveTranscriptMutation();
+        }
+        finally
+        {
+            _refreshLock.Release();
+        }
+
+        NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities);
+        return true;
+    }
+
+    private async Task<bool> TryApplyPartRemovedAsync(JsonElement properties, CancellationToken cancellationToken)
+    {
+        var messageId = GetOptionalString(properties, "messageID");
+        var partId = GetOptionalString(properties, "partID");
+        if (string.IsNullOrWhiteSpace(messageId) || string.IsNullOrWhiteSpace(partId))
+        {
+            return false;
+        }
+
+        await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var changed = false;
+        try
+        {
+            EnsureInitialized();
+            var messageIndex = FindLiveMessageIndex(messageId);
+            if (messageIndex < 0)
+            {
+                return false;
+            }
+
+            var message = _liveMessages[messageIndex];
+            var parts = message.Parts.ToList();
+            var partIds = GetLivePartIds(message.Id, parts.Count);
+            var partIndex = partIds.FindIndex(id => string.Equals(id, partId, StringComparison.Ordinal));
+            if (partIndex < 0 || partIndex >= parts.Count)
+            {
+                return false;
+            }
+
+            partIds.RemoveAt(partIndex);
+            parts.RemoveAt(partIndex);
+            ReplaceLiveMessagePartList(messageIndex, message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
+            ApplyLiveTranscriptMutation();
+            changed = true;
+        }
+        finally
+        {
+            _refreshLock.Release();
+        }
+
+        if (changed)
+        {
+            NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities);
+        }
+
+        return changed;
+    }
+
+    private async Task<bool> TryApplyPartDeltaAsync(JsonElement properties, CancellationToken cancellationToken)
+    {
+        var messageId = GetOptionalString(properties, "messageID");
+        var partId = GetOptionalString(properties, "partID");
+        var field = GetOptionalString(properties, "field");
+        var delta = GetOptionalString(properties, "delta");
+        if (string.IsNullOrWhiteSpace(messageId)
+            || string.IsNullOrWhiteSpace(partId)
+            || !string.Equals(field, "text", StringComparison.Ordinal)
+            || string.IsNullOrEmpty(delta))
+        {
+            return false;
+        }
+
+        var shouldNotify = false;
+        await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureInitialized();
+            var messageIndex = FindLiveMessageIndex(messageId);
+            if (messageIndex < 0 || !_livePartIdsByMessageId.TryGetValue(messageId, out var partIds))
+            {
+                return false;
+            }
+
+            var partIndex = partIds.FindIndex(id => string.Equals(id, partId, StringComparison.Ordinal));
+            var message = _liveMessages[messageIndex];
+            if (partIndex < 0 || partIndex >= message.Parts.Count)
+            {
+                return false;
+            }
+
+            var parts = message.Parts.ToList();
+            OpenCodeMessagePart? updated = parts[partIndex] switch
+            {
+                OpenCodeTextMessagePart text => text with { Text = text.Text + delta },
+                OpenCodeReasoningMessagePart reasoning => reasoning with { Text = reasoning.Text + delta },
+                _ => null,
+            };
+            if (updated is null)
+            {
+                return false;
+            }
+
+            parts[partIndex] = updated;
+            ReplaceLiveMessagePartList(messageIndex, message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
+            RebuildCombinedState();
+            _pendingStreamingDeltaCharacters += delta.Length;
+            var now = DateTimeOffset.UtcNow;
+            shouldNotify = _pendingStreamingDeltaCharacters >= StreamingDeltaNotifyCharacterThreshold
+                || now - _lastStreamingDeltaNotificationUtc >= StreamingDeltaNotifyInterval;
+            if (shouldNotify)
+            {
+                _pendingStreamingDeltaCharacters = 0;
+                _lastStreamingDeltaNotificationUtc = now;
+            }
+        }
+        finally
+        {
+            _refreshLock.Release();
+        }
+
+        if (shouldNotify)
+        {
+            NotifyChanged(OpenCodeSessionChangeKind.Transcript);
+        }
+
+        return true;
+    }
+
+    private void ApplyLiveTranscriptMutation()
+    {
+        RebuildCombinedState();
+        UpdateCapabilitiesFromMessages(Messages);
+        _pendingStreamingDeltaCharacters = 0;
+        _lastStreamingDeltaNotificationUtc = DateTimeOffset.MinValue;
+    }
+
+    private int FindLiveMessageIndex(string messageId)
+    {
+        for (var index = 0; index < _liveMessages.Count; index++)
+        {
+            if (string.Equals(_liveMessages[index].Id, messageId, StringComparison.Ordinal))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    private List<string> GetLivePartIds(string messageId, int partCount)
+    {
+        if (_livePartIdsByMessageId.TryGetValue(messageId, out var partIds))
+        {
+            return partIds;
+        }
+
+        partIds = Enumerable.Range(0, partCount)
+            .Select(index => index.ToString(CultureInfo.InvariantCulture))
+            .ToList();
+        _livePartIdsByMessageId[messageId] = partIds;
+        return partIds;
+    }
+
+    private void ReplaceLiveMessagePartList(int messageIndex, OpenCodeMessage message, List<string> partIds)
+    {
+        var messages = _liveMessages.ToList();
+        messages[messageIndex] = message;
+        _liveMessages = messages.ToReadOnly();
+        _livePartIdsByMessageId[message.Id] = partIds;
+    }
+
+    private static IReadOnlyList<OpenCodeMessage> UpsertLiveMessage(IReadOnlyList<OpenCodeMessage> messages, OpenCodeMessage message)
+    {
+        var next = messages.ToList();
+        var existingIndex = next.FindIndex(item => string.Equals(item.Id, message.Id, StringComparison.Ordinal));
+        if (existingIndex >= 0)
+        {
+            next[existingIndex] = message;
+            return next.ToReadOnly();
+        }
+
+        var insertIndex = next.FindIndex(item => item.CreatedAt > message.CreatedAt
+            || (item.CreatedAt == message.CreatedAt && string.CompareOrdinal(item.Id, message.Id) > 0));
+        if (insertIndex < 0)
+        {
+            next.Add(message);
+        }
+        else
+        {
+            next.Insert(insertIndex, message);
+        }
+
+        return next.ToReadOnly();
+    }
+
+    private static int GetPartInsertIndex(IReadOnlyList<string> partIds, string partId)
+    {
+        for (var index = 0; index < partIds.Count; index++)
+        {
+            if (string.CompareOrdinal(partIds[index], partId) > 0)
+            {
+                return index;
+            }
+        }
+
+        return partIds.Count;
     }
 
     private void QueueRefresh(OpenCodeSessionChangeKind kind)
@@ -901,8 +1261,9 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
 
             await Task.WhenAll(messagesTask, statusTask, approvalTask, questionTask).ConfigureAwait(false);
 
-            var messages = messagesTask.Result;
-            _liveMessages = messages;
+            var messageSnapshot = messagesTask.Result;
+            _liveMessages = messageSnapshot.Messages;
+            _livePartIdsByMessageId = messageSnapshot.PartIdsByMessageId;
             _livePendingApproval = approvalTask.Result;
             _livePendingQuestion = questionTask.Result;
             RebuildCombinedState();
@@ -971,10 +1332,19 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
         SetState(nextState, statusText);
     }
 
-    private async Task<IReadOnlyList<OpenCodeMessage>> LoadMessagesAsync(CancellationToken cancellationToken)
+    private async Task<LiveMessageSnapshot> LoadMessagesAsync(CancellationToken cancellationToken)
     {
         using var document = await SendAndReadDocumentAsync(HttpMethod.Get, $"/session/{SessionId}/message", null, cancellationToken).ConfigureAwait(false);
-        return document.RootElement.EnumerateArray().Select(ParseMessage).ToReadOnly();
+        var messages = new List<OpenCodeMessage>();
+        var partIdsByMessageId = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var item in document.RootElement.EnumerateArray())
+        {
+            var parsed = ParseMessageWithPartIds(item);
+            messages.Add(parsed.Message);
+            partIdsByMessageId[parsed.Message.Id] = parsed.PartIds.ToList();
+        }
+
+        return new LiveMessageSnapshot(messages.ToReadOnly(), partIdsByMessageId);
     }
 
     private async Task<UpstreamSessionStatus> LoadSessionStatusAsync(CancellationToken cancellationToken)
@@ -1788,51 +2158,56 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
 
     private OpenCodeMessage ParseMessage(JsonElement element)
     {
+        return ParseMessageWithPartIds(element).Message;
+    }
+
+    private ParsedMessage ParseMessageWithPartIds(JsonElement element)
+    {
         var info = element.GetProperty("info");
+        var role = ParseRole(info.GetProperty("role").GetString());
+        var defaultTextFormat = GetDefaultTextFormat(role);
+        var parts = new List<OpenCodeMessagePart>();
+        var partIds = new List<string>();
+        var partIndex = 0;
+
+        foreach (var part in element.GetProperty("parts").EnumerateArray())
+        {
+            var type = GetOptionalString(part, "type");
+            if (string.Equals(type, "step-finish", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (TryParseMessagePart(part, defaultTextFormat, out var messagePart))
+            {
+                parts.Add(messagePart);
+                partIds.Add(GetOptionalString(part, "id") ?? partIndex.ToString(CultureInfo.InvariantCulture));
+                partIndex++;
+            }
+        }
+
+        return new ParsedMessage(ParseMessageInfo(info, new ReadOnlyCollection<OpenCodeMessagePart>(parts), element), partIds);
+    }
+
+    private OpenCodeMessage ParseMessageInfo(
+        JsonElement info,
+        IReadOnlyList<OpenCodeMessagePart> parts,
+        JsonElement? fullMessage = null)
+    {
         var role = ParseRole(info.GetProperty("role").GetString());
         var createdAt = ParseUnixTime(info.GetProperty("time").GetProperty("created").GetInt64());
         var model = ParseModel(info);
         var agent = info.TryGetProperty("agent", out var agentProperty) ? agentProperty.GetString() : null;
-        var parts = new List<OpenCodeMessagePart>();
         var diagnostics = new List<OpenCodeDiagnosticItem>();
 
-        foreach (var part in element.GetProperty("parts").EnumerateArray())
+        if (fullMessage is { } message && message.TryGetProperty("parts", out var messageParts))
         {
-            var type = part.GetProperty("type").GetString();
-            switch (type)
+            foreach (var part in messageParts.EnumerateArray())
             {
-                case "text":
-                    parts.Add(new OpenCodeTextMessagePart(
-                        part.GetProperty("text").GetString() ?? string.Empty,
-                        ParseTextFormat(
-                            part,
-                            role == OpenCodeMessageRole.Assistant ? OpenCodeTextFormat.Markdown : OpenCodeTextFormat.PlainText)));
-                    break;
-                case "reasoning":
-                    parts.Add(new OpenCodeReasoningMessagePart(
-                        part.GetProperty("text").GetString() ?? string.Empty,
-                        ParseTextFormat(part, OpenCodeTextFormat.PlainText)));
-                    break;
-                case "compaction":
-                    parts.Add(new OpenCodeCompactionMessagePart(
-                        part.TryGetProperty("auto", out var auto) && auto.GetBoolean(),
-                        part.TryGetProperty("overflow", out var overflow) && overflow.GetBoolean()));
-                    break;
-                case "file":
-                    parts.Add(new OpenCodeFileMessagePart(
-                        part.GetProperty("url").GetString() ?? string.Empty,
-                        part.GetProperty("mime").GetString() ?? string.Empty,
-                        part.TryGetProperty("filename", out var filename) ? filename.GetString() : null));
-                    break;
-                case "tool":
-                    parts.Add(ParseToolPart(part));
-                    break;
-                case "step-finish":
+                if (string.Equals(GetOptionalString(part, "type"), "step-finish", StringComparison.Ordinal))
+                {
                     AddDiagnostics(part, diagnostics);
-                    break;
-                case "subtask":
-                    parts.Add(new OpenCodeTextMessagePart(part.GetProperty("description").GetString() ?? string.Empty));
-                    break;
+                }
             }
         }
 
@@ -1861,10 +2236,60 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
             info.GetProperty("id").GetString() ?? string.Empty,
             role,
             createdAt,
-            new ReadOnlyCollection<OpenCodeMessagePart>(parts),
+            parts,
             new OpenCodeMessageMetadata(model, agent),
             new ReadOnlyCollection<OpenCodeDiagnosticItem>(diagnostics),
             actions);
+    }
+
+    private static bool TryParseLivePartIdentity(JsonElement part, out string partId, out string messageId)
+    {
+        partId = GetOptionalString(part, "id") ?? string.Empty;
+        messageId = GetOptionalString(part, "messageID") ?? string.Empty;
+        return !string.IsNullOrWhiteSpace(partId) && !string.IsNullOrWhiteSpace(messageId);
+    }
+
+    private static bool TryParseMessagePart(JsonElement part, OpenCodeTextFormat defaultTextFormat, out OpenCodeMessagePart messagePart)
+    {
+        messagePart = null!;
+        var type = GetOptionalString(part, "type");
+        switch (type)
+        {
+            case "text":
+                messagePart = new OpenCodeTextMessagePart(
+                    GetOptionalString(part, "text") ?? string.Empty,
+                    ParseTextFormat(part, defaultTextFormat));
+                return true;
+            case "reasoning":
+                messagePart = new OpenCodeReasoningMessagePart(
+                    GetOptionalString(part, "text") ?? string.Empty,
+                    ParseTextFormat(part, OpenCodeTextFormat.PlainText));
+                return true;
+            case "compaction":
+                messagePart = new OpenCodeCompactionMessagePart(
+                    part.TryGetProperty("auto", out var auto) && auto.ValueKind == JsonValueKind.True,
+                    part.TryGetProperty("overflow", out var overflow) && overflow.ValueKind == JsonValueKind.True);
+                return true;
+            case "file":
+                messagePart = new OpenCodeFileMessagePart(
+                    GetOptionalString(part, "url") ?? string.Empty,
+                    GetOptionalString(part, "mime") ?? string.Empty,
+                    GetOptionalString(part, "filename"));
+                return true;
+            case "tool":
+                messagePart = ParseToolPart(part);
+                return true;
+            case "subtask":
+                messagePart = new OpenCodeTextMessagePart(GetOptionalString(part, "description") ?? string.Empty);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static OpenCodeTextFormat GetDefaultTextFormat(OpenCodeMessageRole role)
+    {
+        return role == OpenCodeMessageRole.Assistant ? OpenCodeTextFormat.Markdown : OpenCodeTextFormat.PlainText;
     }
 
     private static OpenCodeTextFormat ParseTextFormat(JsonElement part, OpenCodeTextFormat defaultFormat)
@@ -1912,13 +2337,59 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
         var title = state.TryGetProperty("title", out var titleProperty) ? titleProperty.GetString() : null;
         var summary = state.TryGetProperty("output", out var output) ? output.GetString() : null;
         var errorText = state.TryGetProperty("error", out var error) ? error.GetString() : null;
+        var input = TryReadToolDetail(part, state, "input")
+                    ?? TryReadToolDetail(part, state, "arguments")
+                    ?? TryReadToolDetail(part, state, "args")
+                    ?? TryReadToolDetail(part, state, "params")
+                    ?? TryReadToolDetail(part, state, "parameters");
+        var details = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        AddToolDetail(details, part, state, "description");
+        AddToolDetail(details, part, state, "metadata");
+        AddToolDetail(details, part, state, "time");
+
         return new OpenCodeToolMessagePart(
             part.GetProperty("callID").GetString() ?? string.Empty,
             part.GetProperty("tool").GetString() ?? string.Empty,
             mappedStatus,
             title,
             summary,
-            errorText);
+            errorText)
+        {
+            Input = input,
+            Details = new ReadOnlyDictionary<string, string>(details),
+        };
+    }
+
+    private static void AddToolDetail(Dictionary<string, string> details, JsonElement part, JsonElement state, string propertyName)
+    {
+        var value = TryReadToolDetail(part, state, propertyName);
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            details[propertyName] = value;
+        }
+    }
+
+    private static string? TryReadToolDetail(JsonElement part, JsonElement state, string propertyName)
+    {
+        if (part.TryGetProperty(propertyName, out var partValue))
+        {
+            return FormatToolDetail(partValue);
+        }
+
+        return state.TryGetProperty(propertyName, out var stateValue)
+            ? FormatToolDetail(stateValue)
+            : null;
+    }
+
+    private static string? FormatToolDetail(JsonElement value)
+    {
+        return value.ValueKind switch
+        {
+            JsonValueKind.Null or JsonValueKind.Undefined => null,
+            JsonValueKind.String => value.GetString(),
+            _ => JsonSerializer.Serialize(value, SnapshotJsonOptions),
+        };
     }
 
     private static OpenCodeMessageRole ParseRole(string? role)
@@ -2100,6 +2571,12 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
     }
+
+    private sealed record LiveMessageSnapshot(
+        IReadOnlyList<OpenCodeMessage> Messages,
+        Dictionary<string, List<string>> PartIdsByMessageId);
+
+    private sealed record ParsedMessage(OpenCodeMessage Message, IReadOnlyList<string> PartIds);
 
     private readonly record struct UpstreamSessionStatus(string Type, int? RetryAttempt = null, string? RetryMessage = null);
 }

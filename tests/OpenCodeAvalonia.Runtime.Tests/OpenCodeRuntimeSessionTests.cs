@@ -132,6 +132,146 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task MessagePartDeltasPopulateAssistantTextBeforeFullMessageRefresh()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var transcriptChangeCount = 0;
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                Interlocked.Increment(ref transcriptChangeCount);
+            }
+        };
+
+        server.PushEvent("message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = "msg_streaming",
+                sessionID = session.SessionId,
+                role = "assistant",
+                agent = "assistant",
+                time = new
+                {
+                    created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                },
+                providerID = "opencode",
+                modelID = "gpt-5-nano",
+            },
+        });
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part_streaming_text",
+                sessionID = session.SessionId,
+                messageID = "msg_streaming",
+                type = "text",
+                text = string.Empty,
+            },
+            time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+        });
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg_streaming",
+            partID = "part_streaming_text",
+            field = "text",
+            delta = "Hello ",
+        });
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg_streaming",
+            partID = "part_streaming_text",
+            field = "text",
+            delta = "streaming now",
+        });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message =>
+                    message.Id == "msg_streaming"
+                    && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "Hello streaming now"))
+                && Volatile.Read(ref transcriptChangeCount) > 0,
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task ToolPartsPreserveInputAndStructuredDetails()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        server.SetMessages(session.SessionId,
+        [
+            new
+            {
+                info = new
+                {
+                    id = "msg_tool_detail",
+                    role = "assistant",
+                    agent = "assistant",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "tool",
+                        callID = "call-detail",
+                        tool = "bash",
+                        input = new
+                        {
+                            command = "git status --short",
+                        },
+                        state = new
+                        {
+                            status = "completed",
+                            title = "Inspect working tree",
+                            output = "clean",
+                            metadata = new
+                            {
+                                exitCode = 0,
+                            },
+                        },
+                    },
+                },
+            },
+        ]);
+
+        server.PushEvent("message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = "msg_tool_detail",
+                sessionID = session.SessionId,
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message =>
+                message.Parts.OfType<OpenCodeToolMessagePart>().Any(part => part.CallId == "call-detail")),
+            TimeSpan.FromSeconds(3));
+
+        var tool = session.Messages
+            .SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>())
+            .Single(part => part.CallId == "call-detail");
+
+        Assert.Contains("git status --short", tool.Input ?? string.Empty);
+        Assert.Equal("clean", tool.Summary);
+        Assert.True(tool.Details.TryGetValue("metadata", out var metadata));
+        Assert.Contains("exitCode", metadata);
+    }
+
+    [Fact]
     public async Task SessionStatusEventsUsePropertiesStatus()
     {
         using var server = new FakeOpenCodeServer();
