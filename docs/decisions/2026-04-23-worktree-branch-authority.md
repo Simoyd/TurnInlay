@@ -9,6 +9,8 @@ The worktree directory is only the execution sandbox. The task branch commit is 
 
 Completed work must be committed to the task branch after validation. Agents should not ask for separate permission to commit routine completed work on the assigned task branch.
 
+Task branches stay local by default. Agents must not push task branches to the server unless the user explicitly asks for that branch push.
+
 ## Rationale
 Using one worktree per thread avoids fragmented state, accidental movement into another task's workspace, and confusion over which sandbox owns follow-up changes.
 
@@ -17,6 +19,8 @@ Treating the branch as the authority keeps durable work in Git instead of leavin
 ## Rules
 - Do not create a second task worktree in the same thread because scope changes, a follow-up request arrives, or documentation needs updating.
 - Continue all reads, edits, patches, shell commands, tests, docs updates, and commits inside the thread's assigned task worktree.
+- Do not move into the root checkout or another agent's worktree to switch branches, edit, resolve conflicts, merge, commit, or advance the task.
 - Commit completed work to the task branch after validation.
+- Do not push task branches to the server by default.
 - Ask before committing only if the commit would include secrets, unrelated user changes, unresolved conflicts, known failing validation that should block handoff, or files outside the assigned task scope.
 - Merge work to `dev` only when the user explicitly asks.

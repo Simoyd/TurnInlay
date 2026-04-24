@@ -13,7 +13,7 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 1. tell the assignee to read `AGENTS.md` first
 2. point the assignee to the current repo authority docs for the owned area
 3. say that the prompt is procedural only and does not replace repo authority
-4. for write work, require a dedicated task worktree from local `dev` when the thread does not already have one, and prohibit edits in the protected root checkout or directly on `main`/`dev`
+4. for write work, require a dedicated task worktree from fetched `origin/dev` when the thread does not already have one, and prohibit edits in the protected root checkout, other workspaces, or directly on `main`/`dev`
 5. require the thread to keep using its assigned task worktree until the user asks to merge, end, or explicitly switch
 6. require one owned work unit with a clear boundary
 7. require end-to-end completion inside that boundary, including docs, validation, and a commit to the task branch
@@ -27,6 +27,9 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 - Keep prompts short enough that file authority remains the working context.
 - Do not create a second task worktree in the same thread because a follow-up request changed scope or documentation needs updating.
 - Do not leave completed work only in a worktree directory; the branch commit is the durable authority.
+- Do not instruct agents to move into the root checkout or another agent's worktree to check out branches, switch branches, edit, resolve conflicts, merge, commit, or advance a task.
+- Do not instruct agents to push task branches to the server unless the user explicitly requested that branch push.
+- Do not instruct agents to merge back to `dev` unless the user explicitly requested merge-to-dev.
 
 ## Model And Reasoning Defaults
 - default sub-agent model: `gpt-5.5`
@@ -53,7 +56,9 @@ You own <work unit> for this pass.
 
 Before substantive work, read `AGENTS.md` in full and then read the current repo docs, plan file, and code that govern this area. This prompt is procedural only; it does not replace repo authority. Derive the exact implementation, sequencing, and validation details from the referenced files and current repo state.
 
-For write work, use the thread's assigned task worktree. If the thread has no assigned task worktree yet, create one from local `dev`. Do not switch to a new worktree in the same thread unless the user explicitly asks. Do not edit, patch, format, merge, resolve conflicts, or commit from the protected root checkout or directly on `main`/`dev`. Treat the worktree as an execution sandbox and the task branch commit as the durable authority.
+For write work, use the thread's assigned task worktree. If the thread has no assigned task worktree yet, fetch and create one from `origin/dev`. Do not switch to a new worktree in the same thread unless the user explicitly asks. Do not edit, patch, format, merge, resolve conflicts, commit, switch branches, or check out branches from the protected root checkout or another workspace. Do not edit directly on `main` or `dev`. Treat the worktree as an execution sandbox and the task branch commit as the durable authority.
+
+Commit completed work to the local task branch by default after validation. Do not push task branches to the server unless the user explicitly asks for that branch push. Do not merge back to remote `dev` unless the user explicitly asks for merge-to-dev.
 
 Work the assigned unit end to end within its owned scope. Inspect the current state, make the necessary repo-local changes inside the task worktree, keep docs current in the same turn, carry the unit through the strongest honest validation you can justify, and commit completed work to the task branch. Do not stop at analysis, scaffolding, TODOs, or partial progress if more real completion is possible inside the scope.
 
