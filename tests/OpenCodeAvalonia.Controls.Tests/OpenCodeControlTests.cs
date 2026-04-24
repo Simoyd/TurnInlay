@@ -1071,6 +1071,7 @@ public sealed class OpenCodeControlTests : IDisposable
 
             Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to stay locked to bottom while the tail message grew. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
+            InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
             scrollViewer.Offset = new Vector(scrollViewer.Offset.X, 0);
             await Task.Delay(100);
             fakeSession.AppendAssistantMessage("msg-no-follow-tail", "new message while reading above");
@@ -1078,6 +1079,7 @@ public sealed class OpenCodeControlTests : IDisposable
 
             Assert.True(scrollViewer.Offset.Y < Math.Max(1, scrollViewer.Extent.Height - scrollViewer.Viewport.Height - 40));
 
+            InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
             scrollViewer.Offset = new Vector(scrollViewer.Offset.X, Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height));
             await Task.Delay(150);
             Assert.True(IsAtScrollBottom(scrollViewer), $"Expected direct return to the bottom to relock follow mode. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
@@ -1177,6 +1179,48 @@ Folders in the parent directory
             await Task.Delay(450);
 
             Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to stay bottom-locked through bursty tail resizing. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptAutoFollowCorrectsNonUserOffsetDrift()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(80);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 620,
+                Height = 500,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(250);
+
+            var transcript = control.FindControl<ListBox>("TranscriptItems");
+            Assert.NotNull(transcript);
+            var scrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+            Assert.NotNull(scrollViewer);
+            Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, 0);
+            await Task.Delay(250);
+
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected non-user offset drift to be forced back to bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            fakeSession.UpdateTailText(CreateMultilineText("drift corrected tail", 120));
+            await Task.Delay(450);
+
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected bottom follow to remain locked after non-user drift. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
             window.Close();
             await fakeSession.DisposeAsync();
