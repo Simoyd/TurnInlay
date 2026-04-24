@@ -1379,6 +1379,52 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    public async Task ToolOnlyAssistantMessageUsesToolTranscriptPresentation()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateToolOnlyTranscript(OpenCodeToolStatus.Running);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            Assert.NotNull(transcript);
+            Assert.NotNull(transcript!.ItemsSource);
+
+            var message = Assert.Single((IEnumerable<object>)transcript.ItemsSource!);
+            Assert.Equal("Tool", ReadProperty<string>(message, "Role"));
+            Assert.True(ReadBoolProperty(message, "HasToolSegments"));
+            Assert.False(ReadBoolProperty(message, "HasText"));
+
+            var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
+            Assert.Equal("bash", ReadProperty<string>(toolSegment, "ToolName"));
+            Assert.Equal("Running", ReadProperty<string>(toolSegment, "StatusText"));
+            Assert.True(ReadBoolProperty(toolSegment, "IsExpandedByDefault"));
+
+            var toolExpander = window.GetVisualDescendants()
+                .OfType<Expander>()
+                .FirstOrDefault(expander => expander.Header?.ToString()?.Contains("bash", StringComparison.OrdinalIgnoreCase) == true);
+            Assert.NotNull(toolExpander);
+            Assert.True(toolExpander!.IsExpanded);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task FencedCodeBlockCopyCopiesOnlyCodeContent()
     {
         await _session.Dispatch(async () =>
@@ -1962,6 +2008,37 @@ console.log("markdown");
                     SupportsDiagnostics = true,
                     SupportsMessageActions = true,
                 },
+            };
+        }
+
+        public static FakeSession CreateToolOnlyTranscript(OpenCodeToolStatus status)
+        {
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.WaitingForTool,
+                StatusText = "Running tools",
+                Messages =
+                [
+                    new OpenCodeMessage(
+                        "msg-tool-only",
+                        OpenCodeMessageRole.Assistant,
+                        DateTimeOffset.UtcNow,
+                        new OpenCodeMessagePart[]
+                        {
+                            new OpenCodeToolMessagePart("tool-1", "bash", status, "List parent directories", "AudioTunePipeline\nBlazorApp1", null)
+                            {
+                                Input = "{\"command\":\"ls ..\"}",
+                            },
+                        },
+                        new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                        Array.Empty<OpenCodeDiagnosticItem>(),
+                        OpenCodeMessageActionAvailability.None),
+                ],
+                ToolActivities =
+                [
+                    new OpenCodeToolActivity("tool-1", "bash", status, "List parent directories", "ls ..", DateTimeOffset.UtcNow),
+                ],
+                Capabilities = new OpenCodeSessionCapabilities(),
             };
         }
 

@@ -92,6 +92,7 @@ Current implemented rich built-ins:
 - fenced code-block copy and lightweight syntax highlighting
 - collapsible reasoning section
 - collapsible transcript tool usage details with title, status, call id, input, output, error, and parsed metadata when available
+- tool-only upstream assistant messages are presented with a `Tool` display role and tool styling, and pending/running tool detail expanders open by default so live tool output remains visibly separate from assistant text
 - compaction markers
 - structured diagnostics chips
 - copy, retry, code-block copy, and open-external message actions
@@ -113,6 +114,8 @@ Current implemented rich built-ins:
 - The transcript auto-follows new output while the operator is already at the bottom. Once the operator scrolls upward, the control preserves that reading position and does not force-scroll until the operator returns to the bottom.
 - The control status toolbar is reserved for compact session/status/model controls plus short active-only tool chips on a dedicated wrapping toolbar line. Tool chips show only pending/running tools with a short tool/status label and disappear once the tool is completed or errored. Verbose tool activity details are rendered in transcript/run detail surfaces, not in the top toolbar chrome.
 - Transcript tool usage renders as collapsed-by-default detail expanders. The collapsed header identifies the tool/status, and the expanded body shows the normalized details available on the message part. This remains a visibility surface only; it does not create host-side tool override/control mediation.
+- When upstream reports a message whose visible content is only tool parts, the control presents that transcript item as `Tool` instead of `Assistant`; mixed assistant text/tool messages remain assistant entries with embedded tool details.
+- Pending/running tool detail expanders open by default; completed/error details remain collapsed by default to preserve compact transcript history.
 
 ## Current Lifecycle Rules
 - `ResetAsync()` is the explicit lifecycle boundary for an active control instance.

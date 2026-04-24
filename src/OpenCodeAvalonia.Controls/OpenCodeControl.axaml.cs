@@ -1766,6 +1766,11 @@ public sealed class MessageHorizontalAlignmentConverter : Avalonia.Data.Converte
     {
         return value is string role && string.Equals(role, nameof(OpenCodeMessageRole.User), StringComparison.OrdinalIgnoreCase);
     }
+
+    internal static bool IsToolRole(object? value)
+    {
+        return value is string role && string.Equals(role, OpenCodeMessageViewItem.ToolDisplayRole, StringComparison.OrdinalIgnoreCase);
+    }
 }
 
 public sealed class MessageActionAlignmentConverter : Avalonia.Data.Converters.IValueConverter
@@ -1804,8 +1809,13 @@ public sealed class MessageBubbleBackgroundConverter : Avalonia.Data.Converters.
 
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
-        return MessageHorizontalAlignmentConverter.IsUserRole(value)
-            ? Brush.Parse("#252B35")
+        if (MessageHorizontalAlignmentConverter.IsUserRole(value))
+        {
+            return Brush.Parse("#252B35");
+        }
+
+        return MessageHorizontalAlignmentConverter.IsToolRole(value)
+            ? Brush.Parse("#17202A")
             : Brush.Parse("#1A1F27");
     }
 
@@ -1821,8 +1831,13 @@ public sealed class MessageBubbleBorderBrushConverter : Avalonia.Data.Converters
 
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
-        return MessageHorizontalAlignmentConverter.IsUserRole(value)
-            ? Brush.Parse("#3A4656")
+        if (MessageHorizontalAlignmentConverter.IsUserRole(value))
+        {
+            return Brush.Parse("#3A4656");
+        }
+
+        return MessageHorizontalAlignmentConverter.IsToolRole(value)
+            ? Brush.Parse("#2F4053")
             : Brush.Parse("#293240");
     }
 
@@ -1841,6 +1856,11 @@ public sealed class MessageRoleForegroundConverter : Avalonia.Data.Converters.IV
         if (MessageHorizontalAlignmentConverter.IsUserRole(value))
         {
             return Brush.Parse("#7AA2F7");
+        }
+
+        if (MessageHorizontalAlignmentConverter.IsToolRole(value))
+        {
+            return Brush.Parse("#7DD3FC");
         }
 
         return value is string role && string.Equals(role, nameof(OpenCodeMessageRole.Assistant), StringComparison.OrdinalIgnoreCase)

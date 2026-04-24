@@ -640,6 +640,8 @@ internal sealed record OpenCodeToolActivityChipViewItem(string ToolName, string 
 
 internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 {
+    internal const string ToolDisplayRole = "Tool";
+
     private int _renderFingerprint;
     private string _role = string.Empty;
     private string _timestamp = string.Empty;
@@ -768,7 +770,8 @@ internal sealed class OpenCodeToolDetailViewItem
         string? input,
         string? output,
         string? errorText,
-        IReadOnlyList<OpenCodeDiagnosticViewItem> details)
+        IReadOnlyList<OpenCodeDiagnosticViewItem> details,
+        bool isExpandedByDefault)
     {
         CallId = callId;
         ToolName = toolName;
@@ -779,6 +782,7 @@ internal sealed class OpenCodeToolDetailViewItem
         Output = output;
         ErrorText = errorText;
         Details = details;
+        IsExpandedByDefault = isExpandedByDefault;
     }
 
     public string CallId { get; }
@@ -798,6 +802,8 @@ internal sealed class OpenCodeToolDetailViewItem
     public string? ErrorText { get; }
 
     public IReadOnlyList<OpenCodeDiagnosticViewItem> Details { get; }
+
+    public bool IsExpandedByDefault { get; }
 
     public bool HasCallId => !string.IsNullOrWhiteSpace(CallId);
 
@@ -828,7 +834,8 @@ internal sealed class OpenCodeToolDetailViewItem
             part.Input,
             part.Summary,
             part.ErrorText,
-            part.Details.Select(detail => OpenCodeDiagnosticViewItem.Create(new OpenCodeDiagnosticItem(detail.Key, detail.Value))).ToArray());
+            part.Details.Select(detail => OpenCodeDiagnosticViewItem.Create(new OpenCodeDiagnosticItem(detail.Key, detail.Value))).ToArray(),
+            part.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running);
     }
 
     private static string FormatToolStatus(OpenCodeToolStatus status)
@@ -1271,7 +1278,7 @@ internal sealed class OpenCodeMessageRenderState
 
         return new OpenCodeMessageRenderState(
             fingerprint,
-            message.Role.ToString(),
+            ResolveDisplayRole(message.Role, textBlocks.Count, reasoningSegments.Length, toolSegments.Length, compactionSegments.Length, files.Length),
             message.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture),
             textSegments,
             textBlocks.ToArray(),
@@ -1283,6 +1290,24 @@ internal sealed class OpenCodeMessageRenderState
             options.ShowMessageActions ? message.AvailableActions : OpenCodeMessageActionAvailability.None,
             string.Join(Environment.NewLine, textSegments.Concat(reasoningSegments)),
             primaryExternalTarget);
+    }
+
+    private static string ResolveDisplayRole(
+        OpenCodeMessageRole role,
+        int textBlockCount,
+        int reasoningCount,
+        int toolCount,
+        int compactionCount,
+        int fileCount)
+    {
+        return role == OpenCodeMessageRole.Assistant
+               && toolCount > 0
+               && textBlockCount == 0
+               && reasoningCount == 0
+               && compactionCount == 0
+               && fileCount == 0
+            ? OpenCodeMessageViewItem.ToolDisplayRole
+            : role.ToString();
     }
 
     public static int ComputeFingerprint(OpenCodeMessage message, OpenCodeMessageRenderOptions options)
