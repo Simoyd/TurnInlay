@@ -10,7 +10,8 @@ This note captures how Codex should work in this repository now that normal writ
 - the root checkout is protected, should not be edited during normal task work, and should stay on local `dev`
 - feature and fix edits do not happen directly on `main` or `dev`
 - completed task work is committed to the local task branch by default
-- task branches are not pushed to the server unless the user explicitly asks for that branch push
+- task branches are not pushed to the server unless the user explicitly asks to push that specific branch
+- a bare `push it` after the agent has committed work on a task branch means merge that task branch to `origin/dev` through the normal documented procedure, not push the task branch itself
 - merge-to-dev is the only routine server update, requires explicit user approval, and fast-forward-pushes the finalized task branch to remote `dev` (`origin/dev`)
 - after a successful task merge to remote `dev`, root synchronization means fetching and fast-forwarding clean local `dev` to `origin/dev`
 - after merge-to-`origin/dev` and root sync review, the completed task worktree is removed and stale worktree metadata is pruned
@@ -66,8 +67,9 @@ Worktrees are required for normal write tasks:
 - keep product and sample ownership boundaries explicit
 - do not let two active writers own the same files
 - commit completed work to the local task branch by default
-- do not push task branches to the server unless explicitly requested
-- merge back to remote `dev` only when the user explicitly asks
+- do not push task branches to the server unless the user explicitly asks to push that specific branch
+- treat a bare `push it` request after a task-branch commit as authorization to merge the committed task branch to remote `dev` (`origin/dev`) through the normal merge-to-dev procedure
+- merge back to remote `dev` only when the user explicitly asks for merge-to-dev or gives the bare `push it` instruction after this agent created a task-branch commit
 - perform merge and conflict-resolution work from inside the task worktree
 - when merge-to-dev is authorized, fetch `origin/dev`, integrate it into the task branch, verify `origin/dev` is an ancestor of the finalized task branch with `git merge-base --is-ancestor origin/dev HEAD`, then fast-forward-push the task branch to remote `dev`
 - after remote `dev` is updated, fast-forward the root checkout only when it is clean, already on local `dev`, and local `dev` is an ancestor of `origin/dev` with `git merge-base --is-ancestor dev origin/dev`
