@@ -80,6 +80,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-23-control-release-ui-refresh-plan.md` | Release-oriented dark `OpenCodeControl` UI refresh execution record |
 | `plans/2026-04-23-transcript-autofollow-and-toolbar-cleanup-plan.md` | Transcript bottom-follow and top-toolbar cleanup execution record |
 | `plans/2026-04-23-compact-active-tool-chips-plan.md` | Compact active-only toolbar tool chips and transcript role-label colors execution record |
+| `plans/2026-04-23-composer-controls-and-context-size-plan.md` | Composer-contained selector/action controls and context-size text execution record |
 | `plans/2026-04-22-remaining-work-replan.md` | Superseded checkpoint plan that carried the repo through work pieces 1-3 |
 | `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md` | Active structured forward plan after work pieces 1-3 |
 | `plans/2026-04-22-opencode-avalonia-control-first-plan.md` | Broader structured product roadmap |

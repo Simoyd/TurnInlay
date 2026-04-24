@@ -6,6 +6,8 @@ This note captures how Codex should work in this repository now that normal writ
 - the repo has product, sample, docs, and test projects
 - normal write work uses Git worktrees branched from local `dev`
 - the root checkout is protected and should not be edited during normal task work
+- feature and fix edits do not happen directly on `main` or `dev`
+- the reusable control is the product anchor; sample code remains secondary teaching material
 - a thread keeps using its first assigned task worktree until the user asks to merge, end, or explicitly switch
 - the worktree directory is only the execution sandbox; the task branch commit is the durable authority and handoff surface
 
@@ -14,11 +16,12 @@ This note captures how Codex should work in this repository now that normal writ
 2. read `docs/architecture/current-state.md`
 3. read the area-specific authority docs
 4. enter the thread's assigned task worktree, or create one from local `dev` only if the thread has no assigned task worktree yet
-5. create or update a dated plan for nontrivial work
-6. make the repo-local changes inside the task worktree
-7. update durable docs in the same turn
-8. run the strongest honest validation available
-9. commit completed work to the task branch
+5. verify location with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`
+6. create or update a dated plan for nontrivial work
+7. make repo-local changes only inside the task worktree
+8. update durable docs in the same turn
+9. run the strongest honest validation available
+10. commit completed work to the task branch
 
 ## Product Boundary Rule
 Always preserve the repo split:
@@ -38,14 +41,16 @@ If a change starts to push sample orchestration concerns into the reusable contr
 
 For product planning or boundary design, prefer `gpt-5.5` with `xhigh` reasoning when the tool exposes explicit controls.
 
-## Git-Backed Worktree Rules
-Use these rules for normal write work:
+## Git Worktree Workflow
+Worktrees are required for normal write tasks:
 
-- keep one integration surface: local `dev`
-- give each task branch one owned file scope and one end-to-end deliverable
+- use local `dev` as the integration branch
+- give each task worktree one owned file scope and one end-to-end deliverable
 - do not create a second task worktree in a thread that already has one assigned
 - continue follow-up reads, edits, docs updates, validation, and commits in the thread's assigned task worktree
 - keep product and sample ownership boundaries explicit
 - do not let two active writers own the same files
+- merge back to local `dev` only when the user explicitly asks
+- perform merge and conflict-resolution work from inside the task worktree
 - keep multi-agent state in the active dated plan, not only in chat
 - commit completed work to the task branch so the branch, not the worktree directory, is the authority

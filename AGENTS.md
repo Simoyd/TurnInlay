@@ -142,7 +142,7 @@ See `docs/architecture/product-boundary.md` and `docs/reference/control-contract
 - If the tooling exposes explicit controls, set the model and reasoning level deliberately instead of relying on inheritance.
 - Prefer `2` to `3` agents for normal parallel work.
 - Use up to `6` total agents only for clearly separated, bounded tracks.
-- Keep the root/integration agent responsible for synthesis, durable docs, and final boundary decisions.
+- Keep the coordinating integration agent responsible for synthesis, durable docs, and final boundary decisions.
 
 ## Canonical Repo Layout
 If starting from the current empty baseline, use this structure.
@@ -186,7 +186,7 @@ Before any multi-file task or any task that changes product boundaries:
 6. update durable docs in the same turn
 7. validate and commit completed work to the task branch
 
-When more than one workspace or agent is active, keep a flat checklist in the active dated plan with:
+When more than one task worktree or agent is active, keep a flat checklist in the active dated plan with:
 
 - status
 - owner
@@ -197,6 +197,8 @@ When more than one workspace or agent is active, keep a flat checklist in the ac
 - done-when
 
 Do not leave important multi-agent state only in chat.
+
+Historical plans are execution records, not workflow authority. If an older plan uses pre-worktree owner labels, follow the current worktree-first workflow instead.
 
 ## Dispatch Prompt Standard
 Sub-agent prompts are procedural scaffolding, not new product authority.

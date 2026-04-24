@@ -1123,6 +1123,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
                         supportsToolCalls)
                     {
                         ProviderName = providerName,
+                        ContextWindowTokens = ReadContextWindowTokens(model),
                     });
                 }
             }
@@ -1195,6 +1196,39 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
         return element.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
+    }
+
+    private static long? ReadContextWindowTokens(JsonElement model)
+    {
+        return GetOptionalLong(model, "context")
+            ?? GetOptionalLong(model, "contextWindow")
+            ?? GetOptionalLong(model, "contextWindowTokens")
+            ?? GetOptionalLong(model, "context_length")
+            ?? GetNestedOptionalLong(model, "limit", "context")
+            ?? GetNestedOptionalLong(model, "limits", "context")
+            ?? GetNestedOptionalLong(model, "tokens", "context");
+    }
+
+    private static long? GetNestedOptionalLong(JsonElement element, string propertyName, string nestedPropertyName)
+    {
+        return element.TryGetProperty(propertyName, out var nested) && nested.ValueKind == JsonValueKind.Object
+            ? GetOptionalLong(nested, nestedPropertyName)
+            : null;
+    }
+
+    private static long? GetOptionalLong(JsonElement element, string propertyName)
+    {
+        if (!element.TryGetProperty(propertyName, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.Number when value.TryGetInt64(out var number) && number > 0 => number,
+            JsonValueKind.String when long.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) && number > 0 => number,
+            _ => null,
+        };
     }
 
     private void UpdateCapabilitiesFromMessages(IReadOnlyList<OpenCodeMessage> messages)
