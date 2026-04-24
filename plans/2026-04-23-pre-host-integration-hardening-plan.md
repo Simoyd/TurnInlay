@@ -175,7 +175,7 @@ Done when:
 - Residual release-posture work remains intentionally deferred until after host integration: CI, package metadata, native sidecar package inclusion policy, sidecar integrity verification, deterministic-vs-real-sidecar smoke taxonomy, and the full release-readiness regression matrix.
 
 ## Historical Dispatch Prompt For Implementation Agent
-This completed prompt predates the worktree-first workflow and is retained as execution history only. Do not reuse it as live dispatch guidance; future write-task prompts must require a dedicated task worktree from local `dev`, keep the root checkout protected, and prohibit feature edits directly on `main` or `dev`.
+This completed prompt predates the current worktree-first workflow and is retained as execution history only. Do not reuse it as live dispatch guidance; future write-task prompts must require the thread's assigned exclusive task worktree, creating one from `dev` only when the thread does not already have one, keep the root checkout protected, prohibit sharing another thread's worktree, and prohibit feature edits directly on `main` or `dev`.
 
 ```text
 You own the Pre-Host-Integration Hardening pass for OpenCodeAvalonia.
