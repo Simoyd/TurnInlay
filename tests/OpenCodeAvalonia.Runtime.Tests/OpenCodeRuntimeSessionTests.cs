@@ -92,6 +92,77 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ToolPartsPreserveInputAndStructuredDetails()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        server.SetMessages(session.SessionId,
+        [
+            new
+            {
+                info = new
+                {
+                    id = "msg_tool_detail",
+                    role = "assistant",
+                    agent = "assistant",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "tool",
+                        callID = "call-detail",
+                        tool = "bash",
+                        input = new
+                        {
+                            command = "git status --short",
+                        },
+                        state = new
+                        {
+                            status = "completed",
+                            title = "Inspect working tree",
+                            output = "clean",
+                            metadata = new
+                            {
+                                exitCode = 0,
+                            },
+                        },
+                    },
+                },
+            },
+        ]);
+
+        server.PushEvent("message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = "msg_tool_detail",
+                sessionID = session.SessionId,
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message =>
+                message.Parts.OfType<OpenCodeToolMessagePart>().Any(part => part.CallId == "call-detail")),
+            TimeSpan.FromSeconds(3));
+
+        var tool = session.Messages
+            .SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>())
+            .Single(part => part.CallId == "call-detail");
+
+        Assert.Contains("git status --short", tool.Input ?? string.Empty);
+        Assert.Equal("clean", tool.Summary);
+        Assert.True(tool.Details.TryGetValue("metadata", out var metadata));
+        Assert.Contains("exitCode", metadata);
+    }
+
+    [Fact]
     public async Task SessionStatusEventsUsePropertiesStatus()
     {
         using var server = new FakeOpenCodeServer();

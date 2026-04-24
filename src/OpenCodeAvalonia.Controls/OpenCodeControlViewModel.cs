@@ -643,7 +643,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     private IReadOnlyList<string> _textSegments = Array.Empty<string>();
     private IReadOnlyList<OpenCodeTextBlockViewItem> _textBlocks = Array.Empty<OpenCodeTextBlockViewItem>();
     private IReadOnlyList<string> _reasoningSegments = Array.Empty<string>();
-    private IReadOnlyList<string> _toolSegments = Array.Empty<string>();
+    private IReadOnlyList<OpenCodeToolDetailViewItem> _toolSegments = Array.Empty<OpenCodeToolDetailViewItem>();
     private IReadOnlyList<string> _compactionSegments = Array.Empty<string>();
     private IReadOnlyList<OpenCodeExternalTargetViewItem> _files = Array.Empty<OpenCodeExternalTargetViewItem>();
     private IReadOnlyList<OpenCodeDiagnosticViewItem> _diagnosticItems = Array.Empty<OpenCodeDiagnosticViewItem>();
@@ -670,7 +670,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 
     public IReadOnlyList<string> ReasoningSegments => _reasoningSegments;
 
-    public IReadOnlyList<string> ToolSegments => _toolSegments;
+    public IReadOnlyList<OpenCodeToolDetailViewItem> ToolSegments => _toolSegments;
 
     public IReadOnlyList<string> CompactionSegments => _compactionSegments;
 
@@ -753,6 +753,93 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 }
 
 internal sealed record OpenCodeExternalTargetViewItem(string MessageId, string Target, string DisplayName, OpenCodeExternalOpenKind Kind);
+
+internal sealed class OpenCodeToolDetailViewItem
+{
+    public OpenCodeToolDetailViewItem(
+        string callId,
+        string toolName,
+        string statusText,
+        string header,
+        string? title,
+        string? input,
+        string? output,
+        string? errorText,
+        IReadOnlyList<OpenCodeDiagnosticViewItem> details)
+    {
+        CallId = callId;
+        ToolName = toolName;
+        StatusText = statusText;
+        Header = header;
+        Title = title;
+        Input = input;
+        Output = output;
+        ErrorText = errorText;
+        Details = details;
+    }
+
+    public string CallId { get; }
+
+    public string ToolName { get; }
+
+    public string StatusText { get; }
+
+    public string Header { get; }
+
+    public string? Title { get; }
+
+    public string? Input { get; }
+
+    public string? Output { get; }
+
+    public string? ErrorText { get; }
+
+    public IReadOnlyList<OpenCodeDiagnosticViewItem> Details { get; }
+
+    public bool HasCallId => !string.IsNullOrWhiteSpace(CallId);
+
+    public bool HasTitle => !string.IsNullOrWhiteSpace(Title) && !string.Equals(Title, ToolName, StringComparison.OrdinalIgnoreCase);
+
+    public bool HasInput => !string.IsNullOrWhiteSpace(Input);
+
+    public bool HasOutput => !string.IsNullOrWhiteSpace(Output);
+
+    public bool HasError => !string.IsNullOrWhiteSpace(ErrorText);
+
+    public bool HasDetails => Details.Count > 0;
+
+    public static OpenCodeToolDetailViewItem Create(OpenCodeToolMessagePart part)
+    {
+        var toolName = string.IsNullOrWhiteSpace(part.ToolName) ? "tool" : part.ToolName;
+        var statusText = FormatToolStatus(part.Status);
+        var header = string.IsNullOrWhiteSpace(part.Title) || string.Equals(part.Title, toolName, StringComparison.OrdinalIgnoreCase)
+            ? $"{toolName} - {statusText}"
+            : $"{toolName} - {part.Title} - {statusText}";
+
+        return new OpenCodeToolDetailViewItem(
+            part.CallId,
+            toolName,
+            statusText,
+            header,
+            part.Title,
+            part.Input,
+            part.Summary,
+            part.ErrorText,
+            part.Details.Select(detail => OpenCodeDiagnosticViewItem.Create(new OpenCodeDiagnosticItem(detail.Key, detail.Value))).ToArray());
+    }
+
+    private static string FormatToolStatus(OpenCodeToolStatus status)
+    {
+        return status switch
+        {
+            OpenCodeToolStatus.Pending => "Pending",
+            OpenCodeToolStatus.Running => "Running",
+            OpenCodeToolStatus.Completed => "Completed",
+            OpenCodeToolStatus.Error => "Error",
+            _ => status.ToString(),
+        };
+    }
+}
 
 internal sealed record OpenCodeDiagnosticViewItem(string Label, string Value)
 {
@@ -1066,7 +1153,7 @@ internal sealed class OpenCodeMessageRenderState
         IReadOnlyList<string> textSegments,
         IReadOnlyList<OpenCodeTextBlockViewItem> textBlocks,
         IReadOnlyList<string> reasoningSegments,
-        IReadOnlyList<string> toolSegments,
+        IReadOnlyList<OpenCodeToolDetailViewItem> toolSegments,
         IReadOnlyList<string> compactionSegments,
         IReadOnlyList<OpenCodeExternalTargetViewItem> files,
         IReadOnlyList<OpenCodeDiagnosticViewItem> diagnosticItems,
@@ -1101,7 +1188,7 @@ internal sealed class OpenCodeMessageRenderState
 
     public IReadOnlyList<string> ReasoningSegments { get; }
 
-    public IReadOnlyList<string> ToolSegments { get; }
+    public IReadOnlyList<OpenCodeToolDetailViewItem> ToolSegments { get; }
 
     public IReadOnlyList<string> CompactionSegments { get; }
 
@@ -1152,12 +1239,7 @@ internal sealed class OpenCodeMessageRenderState
 
         var toolSegments = message.Parts
             .OfType<OpenCodeToolMessagePart>()
-            .Select(part => part.Status switch
-            {
-                OpenCodeToolStatus.Error => $"{part.ToolName}: {part.ErrorText}",
-                OpenCodeToolStatus.Completed when !string.IsNullOrWhiteSpace(part.Summary) => $"{part.ToolName}: {part.Summary}",
-                _ => $"{part.ToolName}: {part.Status}",
-            })
+            .Select(OpenCodeToolDetailViewItem.Create)
             .ToArray();
 
         var compactionSegments = options.ShowCompactionMarkers
@@ -1245,6 +1327,12 @@ internal sealed class OpenCodeMessageRenderState
                     hash.Add(tool.Title, StringComparer.Ordinal);
                     hash.Add(tool.Summary, StringComparer.Ordinal);
                     hash.Add(tool.ErrorText, StringComparer.Ordinal);
+                    hash.Add(tool.Input, StringComparer.Ordinal);
+                    foreach (var detail in tool.Details.OrderBy(detail => detail.Key, StringComparer.Ordinal))
+                    {
+                        hash.Add(detail.Key, StringComparer.Ordinal);
+                        hash.Add(detail.Value, StringComparer.Ordinal);
+                    }
                     break;
             }
         }

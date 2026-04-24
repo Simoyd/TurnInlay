@@ -1903,13 +1903,59 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
         var title = state.TryGetProperty("title", out var titleProperty) ? titleProperty.GetString() : null;
         var summary = state.TryGetProperty("output", out var output) ? output.GetString() : null;
         var errorText = state.TryGetProperty("error", out var error) ? error.GetString() : null;
+        var input = TryReadToolDetail(part, state, "input")
+                    ?? TryReadToolDetail(part, state, "arguments")
+                    ?? TryReadToolDetail(part, state, "args")
+                    ?? TryReadToolDetail(part, state, "params")
+                    ?? TryReadToolDetail(part, state, "parameters");
+        var details = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        AddToolDetail(details, part, state, "description");
+        AddToolDetail(details, part, state, "metadata");
+        AddToolDetail(details, part, state, "time");
+
         return new OpenCodeToolMessagePart(
             part.GetProperty("callID").GetString() ?? string.Empty,
             part.GetProperty("tool").GetString() ?? string.Empty,
             mappedStatus,
             title,
             summary,
-            errorText);
+            errorText)
+        {
+            Input = input,
+            Details = new ReadOnlyDictionary<string, string>(details),
+        };
+    }
+
+    private static void AddToolDetail(Dictionary<string, string> details, JsonElement part, JsonElement state, string propertyName)
+    {
+        var value = TryReadToolDetail(part, state, propertyName);
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            details[propertyName] = value;
+        }
+    }
+
+    private static string? TryReadToolDetail(JsonElement part, JsonElement state, string propertyName)
+    {
+        if (part.TryGetProperty(propertyName, out var partValue))
+        {
+            return FormatToolDetail(partValue);
+        }
+
+        return state.TryGetProperty(propertyName, out var stateValue)
+            ? FormatToolDetail(stateValue)
+            : null;
+    }
+
+    private static string? FormatToolDetail(JsonElement value)
+    {
+        return value.ValueKind switch
+        {
+            JsonValueKind.Null or JsonValueKind.Undefined => null,
+            JsonValueKind.String => value.GetString(),
+            _ => JsonSerializer.Serialize(value, SnapshotJsonOptions),
+        };
     }
 
     private static OpenCodeMessageRole ParseRole(string? role)
