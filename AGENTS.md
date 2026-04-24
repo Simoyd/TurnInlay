@@ -26,6 +26,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - The upcoming sample/reference implementation is governed by `plans/2026-04-23-reference-integration-slice-design-plan.md`.
 - Normal write work now follows the worktree-first, branch-authority workflow captured below and locked by `docs/decisions/2026-04-23-worktree-branch-authority.md`. Task worktrees for this repo must be created under `C:\Users\operator\source\repos\worktrees`.
 - Remote `dev` is the integration authority. The protected root checkout is expected to stay on local `dev`, task worktrees branch from fetched `origin/dev`, task branches are committed locally by default, task branches are not pushed to the server, and authorized merge-to-dev work closes by updating `origin/dev`, reviewing/root-syncing the clean root checkout when allowed, then removing the completed task worktree. If the user says `push it` with no other context after an agent has committed work on a task branch, treat that as authorization to run the normal merge-to-`origin/dev` procedure, not as permission to push the task branch itself.
+- Final responses after branch, worktree, commit, push, merge, or blocked write work must end with one single-sentence state line that tells the user the quality/state and where the work currently lives.
 
 ## Fundamental Guardrails
 1. Docs must stay current on every substantive response.
@@ -79,7 +80,19 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - After committing, report the worktree path, branch name, commit hash, verification status, and a short summary.
 - Do not merge into `dev` unless explicitly asked.
 
-### 2. Merge To Remote Dev And Close Worktree
+### 2. Final Response State Line
+- Every final response that reports branch, worktree, commit, push, merge, cleanup, blocked, incomplete, or handoff state must make its very last line a single sentence that states the current quality/state and where the work lives now.
+- The state line must be one sentence only; do not put bullets, extra notes, caveats, or another sentence after it.
+- Larger status, validation details, changed files, blockers, and nuance may appear earlier in the response, but the final line must be enough for a client showing only the last few lines.
+- For completed local task-branch work, include that the work is committed, the task branch, and the worktree path or commit hash.
+- For authorized merge-to-dev or bare `push it` closeout, include that the work was pushed to `origin/dev`, whether cleanup completed, and the final remote commit hash when available.
+- For blocked or incomplete work, include the blocking nuance and whether the current state is committed, uncommitted in a worktree, pushed to `origin/dev`, or awaiting user input.
+- Example local handoff: No problems; the work is committed on branch `ai/example` at commit `abc1234` in worktree `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-example`.
+- Example pushed handoff: No problems; the work is pushed to `origin/dev` at commit `abc1234` and the task worktree was cleaned up.
+- Example nuanced handoff: There are validation nuances around the sample host smoke path, but the work is committed on branch `ai/example` at commit `abc1234` in worktree `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-example`.
+- Example blocked handoff: Blocked on the provider credential decision; the partial work is uncommitted in worktree `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-example` on branch `ai/example`.
+
+### 3. Merge To Remote Dev And Close Worktree
 When the user says “merge to dev”, says `push it` with no other context after this agent has created a task-branch commit, or otherwise clearly asks to integrate the task branch into `dev`, treat `dev` as remote `origin/dev` unless the user explicitly says otherwise:
 
 - Perform merge and conflict-resolution work from inside the thread's existing task worktree.

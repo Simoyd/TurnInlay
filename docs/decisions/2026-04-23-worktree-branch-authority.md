@@ -17,6 +17,8 @@ When the user says `merge to dev` or says `push it` with no other context after 
 
 Worktree cleanup is only automatic for an authorized merge back to remote `origin/dev`, including the implied `origin/dev` target when the user says `dev`. For any other handoff or merge target, agents must not clean up the task worktree unless the user explicitly confirms cleanup, and must explicitly state that the task worktree has not been cleaned up.
 
+After any final response that reports branch, worktree, commit, push, merge, cleanup, blocked, incomplete, or handoff state, the very last line must be one single sentence that says the current quality/state and where the work lives now. Detailed status may appear earlier, but the last line must be enough for a client that only shows the last few lines.
+
 ## Rationale
 Using one exclusive worktree per thread avoids fragmented state, accidental movement into another task's workspace, and confusion over which sandbox owns follow-up changes.
 
@@ -43,3 +45,4 @@ Treating the branch as the authority keeps durable work in Git instead of leavin
 - Before removing the task worktree, verify it has no uncommitted changes and its finalized branch tip is reachable from `origin/dev`; if not, leave the worktree in place and report the blocker.
 - Delete the local task branch only after the worktree is removed and the branch tip is confirmed reachable from `origin/dev`.
 - Do not clean up the task worktree for a non-`origin/dev` handoff or ambiguous merge request unless the user explicitly confirms cleanup; explicitly state that cleanup was not performed.
+- End every branch/worktree closeout response with a single-sentence final state line that names the current quality/state and location, such as committed local task branch plus worktree or commit, pushed `origin/dev` plus remote commit, or blocked/incomplete state plus where the partial work lives.

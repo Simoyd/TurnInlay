@@ -18,6 +18,7 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 6. require one owned work unit with a clear boundary
 7. require end-to-end completion inside that boundary, including docs, validation, and a commit to the task branch
 8. require explicit blocker notes if the unit cannot close fully
+9. require the final response to end with one single-sentence state line naming the quality/state and where the work lives
 
 ## What Every Dispatch Should Avoid
 - Do not paste long implementation checklists when those checklists already exist in a plan.
@@ -33,6 +34,7 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 - Do not instruct agents to push task branches to the server unless the user explicitly requested a push of that specific branch. A bare `push it` should be treated as merge-to-`origin/dev` authorization for the committed task branch, not task-branch push permission.
 - Do not instruct agents to merge back to `dev` unless the user explicitly requested merge-to-dev or gave the bare `push it` instruction after that agent created a task-branch commit.
 - Do not instruct agents to clean up or remove a task worktree for any handoff other than merge back to remote `origin/dev`, including implied `origin/dev` when the user says `dev`; if cleanup is not authorized, require the agent to state that the task worktree has not been cleaned up.
+- Do not let branch/worktree closeout responses end without a single-sentence final state line that a truncated client can show as the handoff state.
 
 ## Model And Reasoning Defaults
 - default sub-agent model: `gpt-5.5`
@@ -49,6 +51,7 @@ If the tool exposes explicit model or reasoning controls, set them deliberately.
 5. validation expectation
 6. task-branch commit expectation
 7. closeout expectation
+8. final one-sentence state line expectation
 
 For complex work, the prompt should name the plan file that owns the details and instruct the assignee to execute that plan. The plan, not the prompt, should carry detailed sequencing, findings, decisions, and done-when criteria.
 
@@ -66,4 +69,6 @@ Commit completed work to the local task branch by default after validation. Do n
 Work the assigned unit end to end within its owned scope. Inspect the current state, make the necessary repo-local changes inside the task worktree, keep docs current in the same turn, carry the unit through the strongest honest validation you can justify, and commit completed work to the task branch. Do not stop at analysis, scaffolding, TODOs, or partial progress if more real completion is possible inside the scope.
 
 If you hit a real blocker or dependency, make it explicit and durable in the repo. Record what is blocked, what was finished, what remains, and the next honest step.
+
+In the final response, you may include detailed status first, but the very last line must be one sentence that states the quality/state and where the work lives now, for example committed on the local task branch with branch/worktree or commit, pushed to `origin/dev` with remote commit and cleanup state, or blocked/incomplete with the blocker and current work location.
 ```
