@@ -75,6 +75,7 @@ Current first-wave runtime and session contract shape:
 - tool message parts preserve optional input and detail metadata when the upstream payload exposes those fields, so transcript tool usage can show more than the final summary/output string without exposing a host tool-control seam
 - `OpenCodeSessionCapabilities` now includes `SupportsMarkdown`, and the built-in runtime/parser path preserves explicit markdown metadata when upstream payloads surface `format`/`markdown` hints
 - `OpenCodeSessionCapabilities.AvailableModels` now contains connected-provider models from upstream `/provider.connected` when that field is present, excludes deprecated upstream model rows, and carries provider display names through `OpenCodeModelOption.ProviderName` without exposing raw upstream provider objects.
+- `OpenCodeModelOption.ContextWindowTokens` carries optional selected-model context-window metadata when the runtime can parse it from provider model data; the control uses it only to calculate a context-size percentage when token diagnostics are also available.
 - when no preferred model is supplied, the built-in runtime uses the upstream `/provider.default` model for the first connected provider that exposes one, then falls back to the first connected model.
 - `IOpenCodeHostBridge` currently covers approval requests, question requests, and external-open requests only; there is still no normalized host tool-request/decision seam in v1
 - `IOpenCodeSnapshotSession` now exports and imports a versioned runtime-owned stable-resume envelope on the built-in runtime path
@@ -83,8 +84,9 @@ Current first-wave runtime and session contract shape:
 Current implemented rich built-ins:
 - release-oriented dark-mode visual system owned by the reusable control, including layered charcoal surfaces, chat-aligned transcript presentation, compact toolbar/status treatment, styled callout cards, blue user role labels, green assistant role labels, and a rounded command composer
 - compact active-only tool activity chips in the toolbar
-- connected provider picker plus provider-filtered model picker
-- variant picker
+- composer-contained connected provider picker plus provider-filtered model picker
+- composer-contained variant picker
+- composer-contained send and stop actions plus compact context-size text below the input surface, derived from the latest `tokens.total` diagnostic and shown with a percentage when selected-model context-window metadata exists
 - explicit markdown-formatted text rendering with safe text fallback for raw/unsupported HTML-like content
 - fenced code-block copy and lightweight syntax highlighting
 - collapsible reasoning section

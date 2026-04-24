@@ -126,7 +126,7 @@
 
       <Border Grid.Row="1" Padding="12" Background="{DynamicResource OpenCodeControlPanelBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16">
         <Grid RowDefinitions="Auto,Auto" RowSpacing="8">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <Grid>
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
               <Border Width="10" Height="10" Background="{DynamicResource OpenCodeControlAccentBrush}" CornerRadius="999" />
               <TextBlock FontSize="15" FontWeight="SemiBold" Text="OpenCode" />
@@ -134,41 +134,6 @@
                 <TextBlock x:Name="StatusTextBlock" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding StatusText}" />
               </Border>
             </StackPanel>
-
-            <WrapPanel Grid.Column="1" HorizontalAlignment="Right" Orientation="Horizontal">
-              <ComboBox x:Name="ProviderPicker"
-                        Margin="0,0,8,0"
-                        automation:AutomationProperties.Name="Provider selector"
-                        Width="150"
-                        IsVisible="{Binding ShowModelPicker}"
-                        ItemsSource="{Binding AvailableModelProviders}"
-                        SelectionChanged="OnProviderSelectionChanged">
-                <ComboBox.ItemTemplate>
-                  <DataTemplate>
-                    <TextBlock Text="{Binding DisplayName}" />
-                  </DataTemplate>
-                </ComboBox.ItemTemplate>
-              </ComboBox>
-              <ComboBox x:Name="ModelPicker"
-                        Margin="0,0,8,0"
-                        automation:AutomationProperties.Name="Model selector"
-                        Width="210"
-                        IsVisible="{Binding ShowModelPicker}"
-                        ItemsSource="{Binding AvailableModels}"
-                        SelectionChanged="OnModelSelectionChanged">
-                <ComboBox.ItemTemplate>
-                  <DataTemplate>
-                    <TextBlock Text="{Binding DisplayName}" />
-                  </DataTemplate>
-                </ComboBox.ItemTemplate>
-              </ComboBox>
-              <ComboBox x:Name="VariantPicker"
-                        automation:AutomationProperties.Name="Variant selector"
-                        Width="135"
-                        IsVisible="{Binding ShowVariantPicker}"
-                        ItemsSource="{Binding AvailableVariants}"
-                        SelectionChanged="OnVariantSelectionChanged" />
-            </WrapPanel>
           </Grid>
 
           <ItemsControl x:Name="ToolActivityItems"
@@ -481,27 +446,64 @@
           </ItemsControl>
 
           <Border Padding="10" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16">
-            <TextBox x:Name="ComposerTextBox"
-                     AcceptsReturn="True"
-                     MinHeight="76"
-                     MaxHeight="180"
-                     TextWrapping="Wrap"
-                     PlaceholderText="Ask about your code, paste files/images, or attach context"
-                     automation:AutomationProperties.Name="Prompt composer" />
+            <Grid RowDefinitions="Auto,Auto" RowSpacing="10">
+              <TextBox x:Name="ComposerTextBox"
+                       AcceptsReturn="True"
+                       MinHeight="76"
+                       MaxHeight="180"
+                       TextWrapping="Wrap"
+                       PlaceholderText="Ask about your code, paste files/images, or attach context"
+                       automation:AutomationProperties.Name="Prompt composer" />
+
+              <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <ComboBox x:Name="ProviderPicker"
+                            Margin="0,0,8,8"
+                            automation:AutomationProperties.Name="Provider selector"
+                            Width="150"
+                            IsVisible="{Binding ShowModelPicker}"
+                            ItemsSource="{Binding AvailableModelProviders}"
+                            SelectionChanged="OnProviderSelectionChanged">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate>
+                        <TextBlock Text="{Binding DisplayName}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <ComboBox x:Name="ModelPicker"
+                            Margin="0,0,8,8"
+                            automation:AutomationProperties.Name="Model selector"
+                            Width="210"
+                            IsVisible="{Binding ShowModelPicker}"
+                            ItemsSource="{Binding AvailableModels}"
+                            SelectionChanged="OnModelSelectionChanged">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate>
+                        <TextBlock Text="{Binding DisplayName}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <ComboBox x:Name="VariantPicker"
+                            Margin="0,0,8,8"
+                            automation:AutomationProperties.Name="Variant selector"
+                            Width="135"
+                            IsVisible="{Binding ShowVariantPicker}"
+                            ItemsSource="{Binding AvailableVariants}"
+                            SelectionChanged="OnVariantSelectionChanged" />
+                  <Button x:Name="AttachButton" Classes="ghost" Margin="0,0,8,8" Click="OnAttachClick" Content="Attach" automation:AutomationProperties.Name="Attach prompt file" />
+                </WrapPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <Button x:Name="CancelButton" Classes="danger" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
+                  <Button x:Name="SubmitButton" Classes="primary" Click="OnSubmitClick" Content="Send" automation:AutomationProperties.Name="Submit prompt" />
+                </StackPanel>
+              </Grid>
+            </Grid>
           </Border>
 
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-              <Button x:Name="AttachButton" Classes="ghost" Click="OnAttachClick" Content="Attach" automation:AutomationProperties.Name="Attach prompt file" />
-              <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Enter sends. Shift+Enter or Ctrl+Enter adds a line." />
-            </StackPanel>
-
-            <TextBlock Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Paste images, PDFs, folders, or source files" />
-
-            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
-              <Button x:Name="CancelButton" Classes="danger" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
-              <Button x:Name="SubmitButton" Classes="primary" Click="OnSubmitClick" Content="Send" automation:AutomationProperties.Name="Submit prompt" />
-            </StackPanel>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Enter sends. Shift+Enter or Ctrl+Enter adds a line." />
+            <TextBlock x:Name="ContextSizeTextBlock" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ContextSizeText}" automation:AutomationProperties.Name="Context size" />
           </Grid>
 
           <ContentPresenter x:Name="FooterPresenter" />

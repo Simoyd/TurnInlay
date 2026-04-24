@@ -141,6 +141,8 @@ public sealed record OpenCodeModelOption(
 {
     public string ProviderName { get; init; } = ProviderId;
 
+    public long? ContextWindowTokens { get; init; }
+
     public string ProviderDisplayName => string.IsNullOrWhiteSpace(ProviderName) ? ProviderId : ProviderName;
 }
 

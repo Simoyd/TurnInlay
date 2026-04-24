@@ -13,9 +13,10 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 1. tell the assignee to read `AGENTS.md` first
 2. point the assignee to the current repo authority docs for the owned area
 3. say that the prompt is procedural only and does not replace repo authority
-4. require one owned work unit with a clear boundary
-5. require end-to-end completion inside that boundary, including docs and validation
-6. require explicit blocker notes if the unit cannot close fully
+4. for write work, require a dedicated task worktree from local `dev` and prohibit edits in the protected root checkout or directly on `main`/`dev`
+5. require one owned work unit with a clear boundary
+6. require end-to-end completion inside that boundary, including docs and validation
+7. require explicit blocker notes if the unit cannot close fully
 
 ## What Every Dispatch Should Avoid
 - Do not paste long implementation checklists when those checklists already exist in a plan.
@@ -48,7 +49,9 @@ You own <work unit> for this pass.
 
 Before substantive work, read `AGENTS.md` in full and then read the current repo docs, plan file, and code that govern this area. This prompt is procedural only; it does not replace repo authority. Derive the exact implementation, sequencing, and validation details from the referenced files and current repo state.
 
-Work the assigned unit end to end within its owned scope. Inspect the current state, make the necessary repo-local changes, keep docs current in the same turn, and carry the unit through the strongest honest validation you can justify. Do not stop at analysis, scaffolding, TODOs, or partial progress if more real completion is possible inside the scope.
+For write work, create or enter the assigned Git worktree from local `dev` before editing. Do not edit, patch, format, merge, resolve conflicts, or commit from the protected root checkout or directly on `main`/`dev`.
+
+Work the assigned unit end to end within its owned scope. Inspect the current state, make the necessary repo-local changes inside the task worktree, keep docs current in the same turn, and carry the unit through the strongest honest validation you can justify. Do not stop at analysis, scaffolding, TODOs, or partial progress if more real completion is possible inside the scope.
 
 If you hit a real blocker or dependency, make it explicit and durable in the repo. Record what is blocked, what was finished, what remains, and the next honest step.
 ```

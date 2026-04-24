@@ -53,6 +53,8 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     private string? _selectedVariant;
     private bool _showModelPicker;
     private bool _showVariantPicker;
+    private long? _contextTokenCount;
+    private string _contextSizeText = "Context --";
     private bool _showDiagnostics;
     private bool _showReasoning;
     private bool _showCompactionMarkers;
@@ -152,7 +154,13 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     public OpenCodeModelOption? SelectedModel
     {
         get => _selectedModel;
-        set => SetField(ref _selectedModel, value);
+        set
+        {
+            if (SetField(ref _selectedModel, value))
+            {
+                RefreshContextSizeText();
+            }
+        }
     }
 
     public string? SelectedVariant
@@ -171,6 +179,12 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     {
         get => _showVariantPicker;
         private set => SetField(ref _showVariantPicker, value);
+    }
+
+    public string ContextSizeText
+    {
+        get => _contextSizeText;
+        private set => SetField(ref _contextSizeText, value);
     }
 
     public bool ShowDiagnostics
@@ -278,6 +292,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         SelectedModelProvider = provider;
         SyncProviderModels(provider.ProviderId);
         SelectedModel = AvailableModels.FirstOrDefault();
+        RefreshContextSizeText();
         return SelectedModel;
     }
 
@@ -341,6 +356,9 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             _messagesById.Remove(removed.Id);
             Messages.RemoveAt(Messages.Count - 1);
         }
+
+        _contextTokenCount = ExtractLatestContextTokenCount(source);
+        RefreshContextSizeText();
     }
 
     private void SyncCapabilities(IOpenCodeSession session, OpenCodeFeatureToggles toggles, bool diagnosticsEnabled)
@@ -388,6 +406,93 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         ShowReasoning = toggles.ShowReasoning && session.Capabilities.SupportsReasoning;
         ShowCompactionMarkers = toggles.ShowCompactionMarkers && session.Capabilities.SupportsCompactionMarkers;
         ShowMessageActions = toggles.ShowMessageActions && session.Capabilities.SupportsMessageActions;
+        RefreshContextSizeText();
+    }
+
+    private void RefreshContextSizeText()
+    {
+        if (_contextTokenCount is null)
+        {
+            ContextSizeText = "Context --";
+            return;
+        }
+
+        var text = $"Context {FormatTokenCount(_contextTokenCount.Value)}";
+        var contextWindow = SelectedModel?.ContextWindowTokens;
+        if (contextWindow is > 0)
+        {
+            var percentage = Math.Clamp((int)Math.Round(_contextTokenCount.Value * 100d / contextWindow.Value, MidpointRounding.AwayFromZero), 0, 100);
+            if (_contextTokenCount.Value > 0 && percentage == 0)
+            {
+                percentage = 1;
+            }
+
+            text = $"{text} ({percentage.ToString(CultureInfo.InvariantCulture)}%)";
+        }
+
+        ContextSizeText = text;
+    }
+
+    private static long? ExtractLatestContextTokenCount(IEnumerable<OpenCodeMessage> messages)
+    {
+        foreach (var message in messages.Reverse())
+        {
+            foreach (var diagnostic in message.Diagnostics)
+            {
+                if (IsContextTokenDiagnostic(diagnostic.Key) && TryParseTokenCount(diagnostic.Value, out var count))
+                {
+                    return count;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsContextTokenDiagnostic(string key)
+    {
+        return string.Equals(key, "tokens.total", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(key, "total", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool TryParseTokenCount(string value, out long count)
+    {
+        if (long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out count) && count >= 0)
+        {
+            return true;
+        }
+
+        var normalized = value.Replace(",", string.Empty, StringComparison.Ordinal);
+        if (double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) && parsed >= 0)
+        {
+            count = (long)Math.Round(parsed, MidpointRounding.AwayFromZero);
+            return true;
+        }
+
+        count = 0;
+        return false;
+    }
+
+    private static string FormatTokenCount(long count)
+    {
+        if (count >= 1_000_000)
+        {
+            return $"{FormatCompactNumber(count / 1_000_000d)}M";
+        }
+
+        if (count >= 1_000)
+        {
+            return $"{FormatCompactNumber(count / 1_000d)}K";
+        }
+
+        return count.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static string FormatCompactNumber(double value)
+    {
+        return value >= 10
+            ? value.ToString("0", CultureInfo.InvariantCulture)
+            : value.ToString("0.#", CultureInfo.InvariantCulture);
     }
 
     private void SyncProviderModels(string? providerId)

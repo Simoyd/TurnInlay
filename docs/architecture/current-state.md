@@ -53,6 +53,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The composer now supports pasted prompt attachments through lightweight attachment chips: local files and folders use upstream-compatible `file://` prompt parts, clipboard bitmaps use PNG `data:` prompt parts, and normal text paste remains text insertion when no file or bitmap data is present.
 - The composer now also supports explicit file attachment through an `Attach` action and drag/drop file attachments when the host platform exposes those storage items.
 - The composer keyboard contract is now plain Enter to submit, while Shift+Enter and Control+Enter insert a newline instead of submitting.
+- The composer now keeps provider, model, variant, send, and stop controls inside the rounded input surface, with compact context-size text below it derived from the latest token diagnostics and a percentage when selected-model context-window metadata is available.
 - The black-box control path is implemented end to end.
 - Markdown is now an explicit normalized contract concern through `OpenCodeTextFormat`, `OpenCodeSessionCapabilities.SupportsMarkdown`, and the built-in `ShowMarkdown` feature toggle rather than only an implicit renderer choice over plain text.
 - The control transcript sync no longer clears and rebuilds the full transcript on every session refresh; it now applies selective updates by `OpenCodeSessionChangeKind` and reuses transcript items by stable message id.
@@ -89,6 +90,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The focused execution record for transcript auto-follow and toolbar cleanup lives in `plans/2026-04-23-transcript-autofollow-and-toolbar-cleanup-plan.md`.
 - The focused execution record for compact active tool chips and role label colors lives in `plans/2026-04-23-compact-active-tool-chips-plan.md`.
 - The focused execution record for collapsible transcript tool usage details lives in `plans/2026-04-23-collapsible-tool-usage-details-plan.md`.
+- The focused execution record for composer-contained selectors/actions and context-size text lives in `plans/2026-04-23-composer-controls-and-context-size-plan.md`.
 - The broader product roadmap still lives in `plans/2026-04-22-opencode-avalonia-control-first-plan.md`.
 - The completed execution authority for the first five implementation steps lives in `plans/2026-04-22-first-five-implementation-lock-plan.md`.
 - The active remaining-work execution authority now lives in `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md`.
@@ -173,12 +175,14 @@ The transfer target was repo-operating discipline and documentation structure, n
 - Focused runtime tests now cover upstream `{ type, properties }` payload parsing, session filtering through `properties.sessionID`, `session.status` extraction from `properties.status`, unexpected SSE failure degrading to polling instead of faulting, and active-run settlement after degraded polling takeover
 - Focused runtime tests now also cover connected-provider filtering, deprecated-model filtering, provider display-name preservation, and provider-default current model selection from `/provider`.
 - Focused runtime tests now also cover preserving upstream tool input and detail metadata on normalized tool message parts.
+- Focused runtime tests now also cover optional selected-model context-window metadata parsing for composer context-size percentage display.
 - Focused runtime tests now also cover quiescent snapshot round-trip, interrupted-run downgrade, autosave on recoverable boundaries only, autosave discovery/restore from `StorageRoot`, corrupted-autosave fallback, workspace-mismatch warning, workspace-wide autosave retention across session directories, safe pending-approval restore, unsafe pending-approval downgrade, safe pending-question restore, unsafe pending-question downgrade, missing checkpoint-ref degradation, and unsupported schema-version failure
 - Contract tests now cover the minimum core invariants in `OpenCodeAvalonia.Core.Tests`
 - Contract tests now also prove the stable-resume envelope round-trips through JSON with typed message parts intact, including explicit markdown-formatted text parts
 - Control behavior tests now cover the baseline UI, thin rich surfaces, explicit reset/mode-transition rules, owned-vs-host session disposal rules, stale approval/question completion safety, and built-in tool activity visibility in `OpenCodeAvalonia.Controls.Tests`
 - Control behavior tests now also cover long transcript streaming updates without collection-reset churn, compaction-heavy incremental transcript updates, edge-triggered approval/question event behavior, blocked-state submit gating in UI and method paths, exception-safe UI-triggered error routing, true transcript virtualization through `VirtualizingStackPanel`, explicit markdown-capable rendering, raw markdown fallback when the markdown toggle is off, fenced code block copy/highlighting, structured diagnostics/message-action behavior, and bounded markdown/render cache behavior
 - Control behavior tests now also cover collapsible transcript tool-detail expanders backed by structured tool detail view items.
+- Control behavior tests now also cover composer context-size text formatting from `tokens.total` diagnostics with a selected-model context-window percentage.
 - Focused pre-host hardening tests now cover multi-lane session change flags, runtime command failure recovery, UI-thread-safe prompt events from background callers, reset-cancelled host-bridge awaits, `AllowUserInput`/state-aligned programmatic submit gating, combined change-set control sync, bridge-present/bridge-absent external-open precedence, and exact `http`/`https` external-open classification
 - Sample-host tests now cover deterministic debug-container composition, configuration mapping, default workspace behavior, and external-open delegation without starting a real runtime.
 
