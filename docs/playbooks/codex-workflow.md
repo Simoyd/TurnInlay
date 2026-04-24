@@ -14,13 +14,14 @@ This note captures how Codex should work in this repository now that normal writ
 - after a successful task merge to remote `dev`, root synchronization means fetching and fast-forwarding clean local `dev` to `origin/dev`
 - the reusable control is the product anchor; sample code remains secondary teaching material
 - a thread keeps using its first assigned task worktree until the user asks to merge, end, or explicitly switch
+- each task worktree is exclusive to one agent thread; separate workspace ownership requires a separate user-created context with its own worktree
 - the worktree directory is only the execution sandbox; the task branch commit is the durable authority and handoff surface
 
 ## Default Workflow
 1. read `AGENTS.md`
 2. read `docs/architecture/current-state.md`
 3. read the area-specific authority docs
-4. enter the thread's assigned task worktree, or fetch and create one from `origin/dev` only if the thread has no assigned task worktree yet
+4. enter the thread's assigned exclusive task worktree, or fetch and create one from `origin/dev` only if the thread has no assigned task worktree yet
 5. verify location with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`
 6. create or update a dated plan for nontrivial work
 7. make repo-local changes only inside the task worktree
@@ -52,7 +53,10 @@ Worktrees are required for normal write tasks:
 - keep local `dev` checked out only in the protected root workspace during normal operation
 - use remote `dev` as the integration authority
 - give each task worktree one owned file scope and one end-to-end deliverable
+- keep each task worktree exclusive to the thread that created or was assigned it
 - do not create a second task worktree in a thread that already has one assigned
+- do not share, borrow, or reuse another thread's task worktree for write work
+- if the user wants a separate workspace, they will create a new context and that context will create its own worktree from fetched `origin/dev`
 - continue follow-up reads, edits, docs updates, validation, and commits in the thread's assigned task worktree
 - do not move into the root checkout or another agent's worktree to check out branches, switch branches, edit, resolve conflicts, merge, commit, or advance the task
 - the only routine cross-workspace exception is post-merge root synchronization, limited to status, branch, fetch, ancestry, and fast-forward operations

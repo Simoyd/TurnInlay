@@ -34,21 +34,24 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 2. Every agent must have the full current `AGENTS.md` before substantive work.
    After resume, compaction, or context loss, reload this file first.
 
-3. Keep all durable writes inside the assigned task worktree unless the user explicitly authorizes otherwise.
+3. Keep all durable writes inside the current thread's assigned exclusive task worktree unless the user explicitly authorizes otherwise.
 
 4. Treat the task branch, not the task worktree directory, as the durable authority.
    A worktree is only the execution sandbox. Completed work must be committed to the task branch so the branch is the handoff surface.
 
-5. Preserve the control-first product boundary.
+5. Treat each task worktree as owned by exactly one agent thread.
+   Do not share, borrow, or reuse another thread's task worktree for write work. If the user wants another independent workspace, they will open a new context; that context creates its own task worktree from fetched `origin/dev`.
+
+6. Preserve the control-first product boundary.
    The reusable Avalonia control is the anchor artifact inside a wider ADE framework foundation. Sample orchestration, demo hosts, and convenience tooling must not silently become the real architecture authority.
 
-6. Keep host-facing contracts small and stable.
+7. Keep host-facing contracts small and stable.
    Hide raw OpenCode runtime details behind normalized control-facing and host-facing interfaces.
 
-7. Keep product code and sample code separate.
+8. Keep product code and sample code separate.
    Product code belongs under `src/`. Sample and teaching code belongs under `samples/`.
 
-8. Avoid stray top-level notes.
+9. Avoid stray top-level notes.
    Durable docs belong under `docs/` and plans belong under `plans/`.
 
 ## Worktree-First Agent Workflow
@@ -61,8 +64,10 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - The only routine cross-workspace exception is the post-merge root synchronization check described below; it is limited to status, branch, fetch, ancestry, and fast-forward operations and must not include checkout, edits, conflict resolution, or normal commits.
 - Never make feature or fix edits directly on `main` or `dev`.
 - For every write task, fetch remote refs and create a dedicated Git worktree from the latest `origin/dev` only when the current thread does not already have an assigned task worktree.
+- A task worktree is exclusive to the agent thread that created or was assigned it. No other thread should enter it for write work or use it as a scratch workspace.
 - Once a thread has an assigned task worktree, continue all follow-up reads, edits, patches, shell commands, tests, docs updates, and commits for that thread inside that same worktree until the user asks to merge, end, or explicitly switch.
 - Do not create a second task worktree in the same thread just because the scope changes, a follow-up request arrives, or documentation needs updating.
+- If the user wants another workspace for separate work, they will create a new context; the new context must create its own task worktree from fetched `origin/dev` instead of using this thread's worktree.
 - Use a short task branch name such as `ai/<task-name>`.
 - The worktree directory is an execution sandbox, not the authority. The task branch commit is the authority and handoff surface.
 - Completed write work must be committed to the task branch after validation. Do not ask for separate permission to commit routine completed work on the assigned task branch.
@@ -70,7 +75,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - Ask before committing only if the requested commit would include secrets, unrelated user changes, unresolved conflicts, known failing validation that should block handoff, or files outside the assigned task scope.
 - If a tool cannot set its working directory to the task worktree, every file path passed to that tool must be prefixed with the task worktree path.
 - Before editing, and after any compaction, resume, or context reset, verify location with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`.
-- If currently in the root checkout, stop and move to or create the assigned task worktree before doing anything.
+- If currently in the root checkout, stop and move to the assigned task worktree, or create one only if this thread has no assigned task worktree yet.
 - After committing, report the worktree path, branch name, commit hash, verification status, and a short summary.
 - Do not merge into `dev` unless explicitly asked.
 
@@ -185,7 +190,7 @@ If starting from the current empty baseline, use this structure.
 ## Planning Default
 Before any multi-file task or any task that changes product boundaries:
 
-1. enter the thread's assigned task worktree, or fetch and create one from `origin/dev` only if this thread does not already have one
+1. enter the thread's assigned exclusive task worktree, or fetch and create one from `origin/dev` only if this thread does not already have one
 2. inspect current repo truth
 3. create or update a dated plan in `plans/YYYY-MM-DD-<slug>.md`
 4. list assumptions and unknowns
@@ -215,7 +220,7 @@ Every real dispatch should:
 1. tell the assignee to read `AGENTS.md` first
 2. point the assignee to the current repo authority docs for that area
 3. tell the assignee to derive implementation and validation details from current repo state
-4. for write work, require a dedicated task worktree from fetched `origin/dev` and prohibit edits in the protected root checkout, other workspaces, or directly on `main`/`dev`
+4. for write work, require the thread's exclusive task worktree, creating one from fetched `origin/dev` only if the thread does not already have one, and prohibit edits in the protected root checkout, other workspaces, or directly on `main`/`dev`
 5. assign one owned work unit with a clear boundary
 6. require end-to-end completion inside that boundary, including docs, validation, and a task-branch commit
 7. leave blockers and residual risk explicit if the unit cannot close fully
