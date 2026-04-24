@@ -87,6 +87,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The focused execution record for the control release UI refresh lives in `plans/2026-04-23-control-release-ui-refresh-plan.md`.
 - The focused execution record for transcript auto-follow and toolbar cleanup lives in `plans/2026-04-23-transcript-autofollow-and-toolbar-cleanup-plan.md`.
 - The focused execution record for compact active tool chips and role label colors lives in `plans/2026-04-23-compact-active-tool-chips-plan.md`.
+- The focused execution record for incremental assistant text streaming lives in `plans/2026-04-23-incremental-assistant-streaming-plan.md`.
 - The broader product roadmap still lives in `plans/2026-04-22-opencode-avalonia-control-first-plan.md`.
 - The completed execution authority for the first five implementation steps lives in `plans/2026-04-22-first-five-implementation-lock-plan.md`.
 - The active remaining-work execution authority now lives in `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md`.
@@ -169,6 +170,7 @@ The transfer target was repo-operating discipline and documentation structure, n
 - `dotnet test OpenCodeAvalonia.sln` passes
 - Runtime smoke coverage now proves the supported packaged-sidecar path can start, create, stream, and cancel without relying on Bun, global `opencode`, or the repo-local upstream layout, and also proves the locked RID matrix assets are reachable.
 - Focused runtime tests now cover upstream `{ type, properties }` payload parsing, session filtering through `properties.sessionID`, `session.status` extraction from `properties.status`, unexpected SSE failure degrading to polling instead of faulting, and active-run settlement after degraded polling takeover
+- Focused runtime tests now also cover live assistant text streaming from `message.part.delta` SSE events before the full message endpoint exposes finalized text; the built-in runtime applies supported message/part/delta events to a live transcript cache and keeps full refresh as reconciliation fallback.
 - Focused runtime tests now also cover connected-provider filtering, deprecated-model filtering, provider display-name preservation, and provider-default current model selection from `/provider`.
 - Focused runtime tests now also cover quiescent snapshot round-trip, interrupted-run downgrade, autosave on recoverable boundaries only, autosave discovery/restore from `StorageRoot`, corrupted-autosave fallback, workspace-mismatch warning, workspace-wide autosave retention across session directories, safe pending-approval restore, unsafe pending-approval downgrade, safe pending-question restore, unsafe pending-question downgrade, missing checkpoint-ref degradation, and unsupported schema-version failure
 - Contract tests now cover the minimum core invariants in `OpenCodeAvalonia.Core.Tests`

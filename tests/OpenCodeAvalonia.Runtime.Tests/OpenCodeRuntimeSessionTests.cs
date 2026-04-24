@@ -92,6 +92,75 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task MessagePartDeltasPopulateAssistantTextBeforeFullMessageRefresh()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var transcriptChangeCount = 0;
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                Interlocked.Increment(ref transcriptChangeCount);
+            }
+        };
+
+        server.PushEvent("message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = "msg_streaming",
+                sessionID = session.SessionId,
+                role = "assistant",
+                agent = "assistant",
+                time = new
+                {
+                    created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                },
+                providerID = "opencode",
+                modelID = "gpt-5-nano",
+            },
+        });
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part_streaming_text",
+                sessionID = session.SessionId,
+                messageID = "msg_streaming",
+                type = "text",
+                text = string.Empty,
+            },
+            time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+        });
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg_streaming",
+            partID = "part_streaming_text",
+            field = "text",
+            delta = "Hello ",
+        });
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg_streaming",
+            partID = "part_streaming_text",
+            field = "text",
+            delta = "streaming now",
+        });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message =>
+                    message.Id == "msg_streaming"
+                    && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "Hello streaming now"))
+                && Volatile.Read(ref transcriptChangeCount) > 0,
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
     public async Task SessionStatusEventsUsePropertiesStatus()
     {
         using var server = new FakeOpenCodeServer();

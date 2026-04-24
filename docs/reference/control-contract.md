@@ -101,7 +101,8 @@ Current implemented rich built-ins:
 - When `SupportsMarkdown` and the `ShowMarkdown` toggle are both enabled, markdown-formatted text is rendered as structured text blocks, quote/list markers, fenced code blocks, and external-open affordances rather than as a separate browser/document surface.
 - When markdown is disabled or unavailable, the same message parts fall back to raw text rendering without changing the normalized transcript model.
 - Raw HTML and unsupported HTML-like content remain text/safe-rendered; they do not become live embedded UI or browser content.
-- Repeated streaming updates are expected to touch the active tail message rather than force a full transcript collection reset.
+- Repeated streaming updates touch the active tail message rather than force a full transcript collection reset.
+- On the built-in runtime path, `message.updated`, `message.part.updated`, and text/reasoning `message.part.delta` SSE events are applied to a runtime-owned live transcript cache so assistant bubbles can populate while generation is still in flight. Full transcript refresh remains the reconciliation fallback for reconnects, unsupported part shapes, out-of-order events, and stable-boundary updates.
 - The transcript auto-follows new output while the operator is already at the bottom. Once the operator scrolls upward, the control preserves that reading position and does not force-scroll until the operator returns to the bottom.
 - The control status toolbar is reserved for compact session/status/model controls plus short active-only tool chips on a dedicated wrapping toolbar line. Tool chips show only pending/running tools with a short tool/status label and disappear once the tool is completed or errored. Verbose tool activity details are rendered in transcript/run detail surfaces, not in the top toolbar chrome.
 
