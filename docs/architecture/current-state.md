@@ -8,6 +8,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The repo started empty and is now bootstrapped with docs, planning, and Codex-facing agent setup.
 - The repo is now a local git repository.
 - `AGENTS.md` is the canonical base file and the core starting point for agents.
+- Normal write work now requires one assigned exclusive task worktree per agent thread. A thread reuses its existing task worktree for follow-up work, does not create additional worktrees in that same thread, and does not share another thread's worktree; separate workspace ownership requires a separate user-created context with its own worktree.
 - `.github/copilot-instructions.md` points Copilot/Codex back to `AGENTS.md` instead of duplicating policy.
 - A custom agent catalog now exists under `.github/agents/` for the six product-planning lanes this repo cares about most.
 - The main product boundary is now locked as a control-first ADE framework foundation: the reusable Avalonia control is the anchor artifact, the reusable runtime/contracts are part of the supported foundation, and the reference starter path remains secondary.
