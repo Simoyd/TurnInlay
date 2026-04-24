@@ -53,6 +53,45 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task MessagePartEventsRefreshActiveToolActivity()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        server.SetMessages(session.SessionId, [server.CreateToolMessage("msg_tool", "call-1", "bash", "running")]);
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part_tool",
+                sessionID = session.SessionId,
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.ToolActivities.Any(activity =>
+                activity.ToolName == "bash" && activity.Status == OpenCodeToolStatus.Running),
+            TimeSpan.FromSeconds(3));
+
+        server.SetMessages(session.SessionId, [server.CreateToolMessage("msg_tool", "call-1", "bash", "completed")]);
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part_tool",
+                sessionID = session.SessionId,
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.ToolActivities.Any(activity =>
+                activity.ToolName == "bash" && activity.Status == OpenCodeToolStatus.Completed),
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
     public async Task SessionStatusEventsUsePropertiesStatus()
     {
         using var server = new FakeOpenCodeServer();
@@ -956,6 +995,43 @@ public sealed class OpenCodeRuntimeSessionTests
                     {
                         type = "text",
                         text,
+                    },
+                },
+            };
+        }
+
+        public object CreateToolMessage(string id, string callId, string toolName, string status)
+        {
+            return new
+            {
+                info = new
+                {
+                    id,
+                    role = "assistant",
+                    agent = "assistant",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                    model = new
+                    {
+                        providerID = "opencode",
+                        modelID = "gpt-5-nano",
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "tool",
+                        callID = callId,
+                        tool = toolName,
+                        state = new
+                        {
+                            status,
+                            title = toolName,
+                            output = status == "completed" ? "done" : null,
+                        },
                     },
                 },
             };

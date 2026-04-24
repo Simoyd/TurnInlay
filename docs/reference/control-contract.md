@@ -62,6 +62,7 @@ Current event behavior notes:
 - `SubmitPromptAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)` allows attachment-only submissions, but requires the active session to implement `IOpenCodePromptSubmissionSession` when attachments are present.
 - The built-in composer submits on plain Enter. Shift+Enter and Control+Enter insert a newline instead of submitting.
 - Pasting local files or folders into the built-in composer adds attachment chips backed by upstream-compatible `file://` prompt parts. Pasting a clipboard bitmap adds a PNG `data:` attachment. Plain text paste remains text insertion when no file or bitmap data is present.
+- The built-in composer also exposes an `Attach` action for file picker selection and accepts drag/drop file attachments when Avalonia exposes file storage items for the platform.
 - Built-in async UI interaction paths now route submit, keyboard-submit, retry, copy, open, model, and variant failures through `ErrorRaised` instead of surfacing as unhandled UI-thread exceptions.
 - External-open URL classification treats only exact `http` and `https` schemes as URLs; other absolute schemes are surfaced as file/external targets for host policy.
 
@@ -79,6 +80,8 @@ Current first-wave runtime and session contract shape:
 - The built-in runtime startup path now defaults to a supported packaged sidecar flow owned by `OpenCodeAvalonia.Runtime`, currently pinned to upstream OpenCode `v1.14.22`; the repo-local `upstream/opencode` plus Bun lane is retained as a dev-only opt-in fallback and is not the normal host path
 
 Current implemented rich built-ins:
+- release-oriented dark-mode visual system owned by the reusable control, including layered charcoal surfaces, chat-aligned transcript presentation, compact toolbar/status treatment, styled callout cards, blue user role labels, green assistant role labels, and a rounded command composer
+- compact active-only tool activity chips in the toolbar
 - connected provider picker plus provider-filtered model picker
 - variant picker
 - explicit markdown-formatted text rendering with safe text fallback for raw/unsupported HTML-like content
@@ -88,7 +91,7 @@ Current implemented rich built-ins:
 - structured diagnostics chips
 - copy, retry, code-block copy, and open-external message actions
 - file or URL external open requests
-- pasted file, folder, and clipboard-bitmap prompt attachments with lightweight composer chips
+- pasted, picked, or drag/dropped file/folder prompt attachments plus clipboard-bitmap prompt attachments with lightweight composer chips
 - first sample-host readiness hooks: automation names on composer, submit/cancel, approval/question actions, model/variant selectors, and major transcript actions, plus resource-key brushes for the main status/transcript/tool/approval/question/error surfaces
 
 ## Current Transcript Rendering Rules
@@ -99,6 +102,8 @@ Current implemented rich built-ins:
 - When markdown is disabled or unavailable, the same message parts fall back to raw text rendering without changing the normalized transcript model.
 - Raw HTML and unsupported HTML-like content remain text/safe-rendered; they do not become live embedded UI or browser content.
 - Repeated streaming updates are expected to touch the active tail message rather than force a full transcript collection reset.
+- The transcript auto-follows new output while the operator is already at the bottom. Once the operator scrolls upward, the control preserves that reading position and does not force-scroll until the operator returns to the bottom.
+- The control status toolbar is reserved for compact session/status/model controls plus short active-only tool chips on a dedicated wrapping toolbar line. Tool chips show only pending/running tools with a short tool/status label and disappear once the tool is completed or errored. Verbose tool activity details are rendered in transcript/run detail surfaces, not in the top toolbar chrome.
 
 ## Current Lifecycle Rules
 - `ResetAsync()` is the explicit lifecycle boundary for an active control instance.

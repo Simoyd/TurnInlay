@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Globalization;
 using Avalonia;
@@ -7,11 +8,13 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Runtime;
 
@@ -98,10 +101,12 @@ public partial class OpenCodeControl : UserControl
             OpenCodeFeatureToggles.Default);
 
     private readonly OpenCodeControlViewModel _viewModel = new();
+    private readonly ListBox _transcriptItems;
     private readonly TextBox _composerTextBox;
     private readonly ItemsControl _composerAttachmentItems;
     private readonly ContentPresenter _headerPresenter;
     private readonly ContentPresenter _footerPresenter;
+    private readonly Button _attachButton;
     private readonly Button _cancelButton;
     private readonly Button _submitButton;
     private readonly ComboBox _providerPicker;
@@ -115,7 +120,7 @@ public partial class OpenCodeControl : UserControl
     private string? _storageRoot;
     private OpenCodePersistenceOptions _persistenceOptions = OpenCodePersistenceOptions.Disabled;
     private bool _allowUserInput = true;
-    private string? _placeholderText = "Type a prompt";
+    private string? _placeholderText = "Ask about your code, paste files/images, or attach context";
     private bool _compactMode;
     private object? _headerContent;
     private object? _footerContent;
@@ -138,14 +143,20 @@ public partial class OpenCodeControl : UserControl
     private string? _lastRaisedErrorText;
     private bool _hasPublishedState;
     private bool _suppressSelectionEvents;
+    private ScrollViewer? _transcriptScrollViewer;
+    private bool _transcriptAutoFollow = true;
+    private bool _suppressTranscriptScrollChanged;
+    private bool _transcriptFollowQueued;
 
     public OpenCodeControl()
     {
         InitializeComponent();
+        _transcriptItems = this.FindControl<ListBox>("TranscriptItems") ?? throw new InvalidOperationException("TranscriptItems was not found.");
         _composerTextBox = this.FindControl<TextBox>("ComposerTextBox") ?? throw new InvalidOperationException("ComposerTextBox was not found.");
         _composerAttachmentItems = this.FindControl<ItemsControl>("ComposerAttachmentItems") ?? throw new InvalidOperationException("ComposerAttachmentItems was not found.");
         _headerPresenter = this.FindControl<ContentPresenter>("HeaderPresenter") ?? throw new InvalidOperationException("HeaderPresenter was not found.");
         _footerPresenter = this.FindControl<ContentPresenter>("FooterPresenter") ?? throw new InvalidOperationException("FooterPresenter was not found.");
+        _attachButton = this.FindControl<Button>("AttachButton") ?? throw new InvalidOperationException("AttachButton was not found.");
         _cancelButton = this.FindControl<Button>("CancelButton") ?? throw new InvalidOperationException("CancelButton was not found.");
         _submitButton = this.FindControl<Button>("SubmitButton") ?? throw new InvalidOperationException("SubmitButton was not found.");
         _providerPicker = this.FindControl<ComboBox>("ProviderPicker") ?? throw new InvalidOperationException("ProviderPicker was not found.");
@@ -155,6 +166,11 @@ public partial class OpenCodeControl : UserControl
         _composerAttachmentItems.ItemsSource = _composerAttachments;
         _composerTextBox.AddHandler(KeyDownEvent, OnComposerKeyDown, RoutingStrategies.Tunnel);
         _composerTextBox.AddHandler(TextBox.PastingFromClipboardEvent, OnComposerPastingFromClipboard, RoutingStrategies.Bubble);
+        DragDrop.SetAllowDrop(_composerTextBox, true);
+        _composerTextBox.AddHandler(DragDrop.DragOverEvent, OnComposerDragOver, RoutingStrategies.Bubble);
+        _composerTextBox.AddHandler(DragDrop.DropEvent, OnComposerDrop, RoutingStrategies.Bubble);
+        _viewModel.Messages.CollectionChanged += OnTranscriptMessagesChanged;
+        AttachedToVisualTree += OnAttachedToVisualTree;
         ApplyPropertyState();
     }
 
@@ -540,6 +556,7 @@ public partial class OpenCodeControl : UserControl
 
         _composerTextBox.Text = string.Empty;
         ClearComposerAttachments();
+        _transcriptAutoFollow = true;
         _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, FeatureToggles, DiagnosticsEnabled, AllowUserInput);
         ApplyPropertyState();
 
@@ -583,6 +600,30 @@ public partial class OpenCodeControl : UserControl
         QueueSyncFromSession(MapSyncScope(e.Kind));
     }
 
+    private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        EnsureTranscriptScrollViewer();
+        QueueTranscriptAutoFollow();
+    }
+
+    private void OnTranscriptMessagesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        QueueTranscriptAutoFollow();
+    }
+
+    private void OnTranscriptScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        if (_suppressTranscriptScrollChanged || sender is not ScrollViewer scrollViewer)
+        {
+            return;
+        }
+
+        if (Math.Abs(e.OffsetDelta.Y) > 0.1)
+        {
+            _transcriptAutoFollow = IsTranscriptAtBottom(scrollViewer);
+        }
+    }
+
     private void FlushQueuedSyncFromSession()
     {
         while (true)
@@ -615,6 +656,11 @@ public partial class OpenCodeControl : UserControl
 
         _viewModel.SyncFromSession(activeSession, scope, FeatureToggles, DiagnosticsEnabled, AllowUserInput);
         ApplyPropertyState();
+
+        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript))
+        {
+            QueueTranscriptAutoFollow();
+        }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.State)
             && (!_hasPublishedState
@@ -898,6 +944,70 @@ public partial class OpenCodeControl : UserControl
         await Dispatcher.UIThread.InvokeAsync(action);
     }
 
+    private void EnsureTranscriptScrollViewer()
+    {
+        if (_transcriptScrollViewer is not null)
+        {
+            return;
+        }
+
+        _transcriptScrollViewer = _transcriptItems.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        if (_transcriptScrollViewer is not null)
+        {
+            _transcriptScrollViewer.ScrollChanged += OnTranscriptScrollChanged;
+        }
+    }
+
+    private void QueueTranscriptAutoFollow()
+    {
+        if (!_transcriptAutoFollow || _transcriptFollowQueued)
+        {
+            return;
+        }
+
+        _transcriptFollowQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _transcriptFollowQueued = false;
+            FollowTranscriptToBottomIfNeeded();
+        }, DispatcherPriority.Background);
+    }
+
+    private void FollowTranscriptToBottomIfNeeded()
+    {
+        if (!_transcriptAutoFollow)
+        {
+            return;
+        }
+
+        EnsureTranscriptScrollViewer();
+        if (_viewModel.Messages.Count > 0)
+        {
+            _transcriptItems.ScrollIntoView(_viewModel.Messages[^1]);
+        }
+
+        if (_transcriptScrollViewer is null)
+        {
+            return;
+        }
+
+        _suppressTranscriptScrollChanged = true;
+        try
+        {
+            _transcriptScrollViewer.ScrollToEnd();
+        }
+        finally
+        {
+            _suppressTranscriptScrollChanged = false;
+        }
+    }
+
+    private static bool IsTranscriptAtBottom(ScrollViewer scrollViewer)
+    {
+        var bottom = Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height);
+        return bottom - scrollViewer.Offset.Y <= 8;
+    }
+
     private void RunUiAction(Func<Task> action)
     {
         _ = RunUiActionAsync(action);
@@ -921,6 +1031,7 @@ public partial class OpenCodeControl : UserControl
         _composerTextBox.PlaceholderText = PlaceholderText;
         _headerPresenter.Content = HeaderContent;
         _footerPresenter.Content = FooterContent;
+        _attachButton.IsEnabled = AllowUserInput;
         _cancelButton.IsEnabled = _viewModel.CanCancel;
         _submitButton.IsEnabled = _viewModel.CanSubmit;
         _suppressSelectionEvents = true;
@@ -946,6 +1057,11 @@ public partial class OpenCodeControl : UserControl
         RunUiAction(SubmitComposerDraftAsync);
     }
 
+    private void OnAttachClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        RunUiAction(AttachFilesAsync);
+    }
+
     private async Task SubmitComposerDraftAsync()
     {
         var text = _composerTextBox.Text ?? string.Empty;
@@ -959,6 +1075,44 @@ public partial class OpenCodeControl : UserControl
             _composerTextBox.Text = string.Empty;
             ClearComposerAttachments();
         });
+    }
+
+    private async Task AttachFilesAsync()
+    {
+        var storageProvider = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (storageProvider is null || !storageProvider.CanOpen)
+        {
+            return;
+        }
+
+        var files = await storageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Attach files",
+            AllowMultiple = true,
+        }).ConfigureAwait(false);
+
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        var attachments = new List<OpenCodePromptAttachment>();
+        foreach (var file in files)
+        {
+            using (file)
+            {
+                var attachment = await TryCreateAttachmentFromStorageItemAsync(file).ConfigureAwait(false);
+                if (attachment is not null)
+                {
+                    attachments.Add(attachment);
+                }
+            }
+        }
+
+        if (attachments.Count > 0)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => AddComposerAttachments(attachments));
+        }
     }
 
     private void OnCancelClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -1209,6 +1363,20 @@ public partial class OpenCodeControl : UserControl
         RunUiAction(PasteComposerClipboardAsync);
     }
 
+    private void OnComposerDragOver(object? sender, DragEventArgs e)
+    {
+        e.DragEffects = e.DataTransfer.Contains(DataFormat.File)
+            ? DragDropEffects.Copy
+            : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnComposerDrop(object? sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        RunUiAction(() => AddDataTransferAttachmentsAsync(e.DataTransfer));
+    }
+
     private async Task PasteComposerClipboardAsync()
     {
         var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
@@ -1228,6 +1396,33 @@ public partial class OpenCodeControl : UserControl
         if (!string.IsNullOrEmpty(text))
         {
             await Dispatcher.UIThread.InvokeAsync(() => ReplaceComposerSelection(text));
+        }
+    }
+
+    private async Task AddDataTransferAttachmentsAsync(IDataTransfer data)
+    {
+        var items = data.TryGetFiles();
+        if (items is null)
+        {
+            return;
+        }
+
+        var attachments = new List<OpenCodePromptAttachment>();
+        foreach (var item in items)
+        {
+            using (item)
+            {
+                var attachment = await TryCreateAttachmentFromStorageItemAsync(item).ConfigureAwait(false);
+                if (attachment is not null)
+                {
+                    attachments.Add(attachment);
+                }
+            }
+        }
+
+        if (attachments.Count > 0)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => AddComposerAttachments(attachments));
         }
     }
 
@@ -1524,6 +1719,127 @@ public sealed class MessageActionVisibilityConverter : Avalonia.Data.Converters.
     {
         return value is OpenCodeMessageViewItem message
             && (message.CanCopy || message.CanRetry || message.CanOpenExternal);
+    }
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        throw new NotSupportedException();
+    }
+}
+
+public sealed class MessageHorizontalAlignmentConverter : Avalonia.Data.Converters.IValueConverter
+{
+    public static MessageHorizontalAlignmentConverter Instance { get; } = new();
+
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        return IsUserRole(value) ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+    }
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        throw new NotSupportedException();
+    }
+
+    internal static bool IsUserRole(object? value)
+    {
+        return value is string role && string.Equals(role, nameof(OpenCodeMessageRole.User), StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+public sealed class MessageActionAlignmentConverter : Avalonia.Data.Converters.IValueConverter
+{
+    public static MessageActionAlignmentConverter Instance { get; } = new();
+
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        return MessageHorizontalAlignmentConverter.IsUserRole(value) ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+    }
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        throw new NotSupportedException();
+    }
+}
+
+public sealed class MessageMaxWidthConverter : Avalonia.Data.Converters.IValueConverter
+{
+    public static MessageMaxWidthConverter Instance { get; } = new();
+
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        return MessageHorizontalAlignmentConverter.IsUserRole(value) ? 720d : 920d;
+    }
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        throw new NotSupportedException();
+    }
+}
+
+public sealed class MessageBubbleBackgroundConverter : Avalonia.Data.Converters.IValueConverter
+{
+    public static MessageBubbleBackgroundConverter Instance { get; } = new();
+
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        return MessageHorizontalAlignmentConverter.IsUserRole(value)
+            ? Brush.Parse("#252B35")
+            : Brush.Parse("#1A1F27");
+    }
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        throw new NotSupportedException();
+    }
+}
+
+public sealed class MessageBubbleBorderBrushConverter : Avalonia.Data.Converters.IValueConverter
+{
+    public static MessageBubbleBorderBrushConverter Instance { get; } = new();
+
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        return MessageHorizontalAlignmentConverter.IsUserRole(value)
+            ? Brush.Parse("#3A4656")
+            : Brush.Parse("#293240");
+    }
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        throw new NotSupportedException();
+    }
+}
+
+public sealed class MessageRoleForegroundConverter : Avalonia.Data.Converters.IValueConverter
+{
+    public static MessageRoleForegroundConverter Instance { get; } = new();
+
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        if (MessageHorizontalAlignmentConverter.IsUserRole(value))
+        {
+            return Brush.Parse("#7AA2F7");
+        }
+
+        return value is string role && string.Equals(role, nameof(OpenCodeMessageRole.Assistant), StringComparison.OrdinalIgnoreCase)
+            ? Brush.Parse("#8FD694")
+            : Brush.Parse("#B9C4D2");
+    }
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        throw new NotSupportedException();
+    }
+}
+
+public sealed class PositiveCountVisibilityConverter : Avalonia.Data.Converters.IValueConverter
+{
+    public static PositiveCountVisibilityConverter Instance { get; } = new();
+
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        return value is int count && count > 0;
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)

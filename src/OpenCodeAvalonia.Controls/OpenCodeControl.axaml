@@ -7,119 +7,238 @@
     xmlns:media="using:Avalonia.Media"
     xmlns:controls="clr-namespace:OpenCodeAvalonia.Controls">
   <UserControl.Resources>
-    <media:SolidColorBrush x:Key="OpenCodeControlStatusBackgroundBrush" Color="#10131A" />
-    <media:SolidColorBrush x:Key="OpenCodeControlTranscriptItemBackgroundBrush" Color="#141922" />
-    <media:SolidColorBrush x:Key="OpenCodeControlToolBackgroundBrush" Color="#18202C" />
-    <media:SolidColorBrush x:Key="OpenCodeControlApprovalBackgroundBrush" Color="#2B1C0F" />
-    <media:SolidColorBrush x:Key="OpenCodeControlQuestionBackgroundBrush" Color="#102434" />
-    <media:SolidColorBrush x:Key="OpenCodeControlErrorBackgroundBrush" Color="#3A1520" />
-    <media:SolidColorBrush x:Key="OpenCodeControlCodeBackgroundBrush" Color="#0D1117" />
-    <media:SolidColorBrush x:Key="OpenCodeControlAttachmentBackgroundBrush" Color="#1D2633" />
+    <media:SolidColorBrush x:Key="OpenCodeControlBackgroundBrush" Color="#151922" />
+    <media:SolidColorBrush x:Key="OpenCodeControlPanelBrush" Color="#1B202A" />
+    <media:SolidColorBrush x:Key="OpenCodeControlPanelElevatedBrush" Color="#202631" />
+    <media:SolidColorBrush x:Key="OpenCodeControlPanelSubtleBrush" Color="#171C25" />
+    <media:SolidColorBrush x:Key="OpenCodeControlStrokeBrush" Color="#303846" />
+    <media:SolidColorBrush x:Key="OpenCodeControlStrokeSoftBrush" Color="#26303D" />
+    <media:SolidColorBrush x:Key="OpenCodeControlTextBrush" Color="#E8ECF2" />
+    <media:SolidColorBrush x:Key="OpenCodeControlTextMutedBrush" Color="#9AA6B4" />
+    <media:SolidColorBrush x:Key="OpenCodeControlTextFaintBrush" Color="#6F7B89" />
+    <media:SolidColorBrush x:Key="OpenCodeControlAccentBrush" Color="#7AA2F7" />
+    <media:SolidColorBrush x:Key="OpenCodeControlAccentStrongBrush" Color="#8CB4FF" />
+    <media:SolidColorBrush x:Key="OpenCodeControlAccentPressedBrush" Color="#6087D8" />
+    <media:SolidColorBrush x:Key="OpenCodeControlComposerBrush" Color="#20252E" />
+    <media:SolidColorBrush x:Key="OpenCodeControlComposerInputBrush" Color="#1A1F28" />
+    <media:SolidColorBrush x:Key="OpenCodeControlAttachmentBackgroundBrush" Color="#27313F" />
+    <media:SolidColorBrush x:Key="OpenCodeControlToolBackgroundBrush" Color="#202B39" />
+    <media:SolidColorBrush x:Key="OpenCodeControlApprovalBackgroundBrush" Color="#2D2417" />
+    <media:SolidColorBrush x:Key="OpenCodeControlApprovalStrokeBrush" Color="#6C5128" />
+    <media:SolidColorBrush x:Key="OpenCodeControlQuestionBackgroundBrush" Color="#172A3A" />
+    <media:SolidColorBrush x:Key="OpenCodeControlQuestionStrokeBrush" Color="#2C5877" />
+    <media:SolidColorBrush x:Key="OpenCodeControlErrorBackgroundBrush" Color="#321B24" />
+    <media:SolidColorBrush x:Key="OpenCodeControlErrorStrokeBrush" Color="#7A3448" />
+    <media:SolidColorBrush x:Key="OpenCodeControlCodeBackgroundBrush" Color="#111821" />
   </UserControl.Resources>
-  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" RowSpacing="10" Margin="12">
-    <ContentPresenter x:Name="HeaderPresenter" Grid.Row="0" />
 
-    <Border Grid.Row="1" Padding="10" Background="{DynamicResource OpenCodeControlStatusBackgroundBrush}" CornerRadius="8">
-      <StackPanel Spacing="8">
-        <DockPanel>
-          <TextBlock x:Name="StatusTextBlock" DockPanel.Dock="Left" FontWeight="Bold" Text="{Binding StatusText}" />
-           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-              <ComboBox x:Name="ProviderPicker"
-                        automation:AutomationProperties.Name="Provider selector"
-                        Width="160"
-                       IsVisible="{Binding ShowModelPicker}"
-                       ItemsSource="{Binding AvailableModelProviders}"
-                       SelectionChanged="OnProviderSelectionChanged">
-               <ComboBox.ItemTemplate>
-                 <DataTemplate>
-                   <TextBlock Text="{Binding DisplayName}" />
-                 </DataTemplate>
-               </ComboBox.ItemTemplate>
-             </ComboBox>
-              <ComboBox x:Name="ModelPicker"
-                        automation:AutomationProperties.Name="Model selector"
-                        Width="220"
-                      IsVisible="{Binding ShowModelPicker}"
-                      ItemsSource="{Binding AvailableModels}"
-                      SelectionChanged="OnModelSelectionChanged">
-              <ComboBox.ItemTemplate>
-                <DataTemplate>
-                  <TextBlock Text="{Binding DisplayName}" />
-                </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
-             <ComboBox x:Name="VariantPicker"
-                       automation:AutomationProperties.Name="Variant selector"
-                       Width="160"
-                      IsVisible="{Binding ShowVariantPicker}"
-                      ItemsSource="{Binding AvailableVariants}"
-                      SelectionChanged="OnVariantSelectionChanged" />
-          </StackPanel>
-        </DockPanel>
+  <UserControl.Styles>
+    <Style Selector="TextBlock">
+      <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI, Inter, Arial" />
+      <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI, Inter, Arial" />
+      <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
+      <Setter Property="Background" Value="{DynamicResource OpenCodeControlPanelElevatedBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlStrokeBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="12,7" />
+      <Setter Property="MinHeight" Value="34" />
+    </Style>
+    <Style Selector="Button:pointerover">
+      <Setter Property="Background" Value="#283141" />
+      <Setter Property="BorderBrush" Value="#435066" />
+    </Style>
+    <Style Selector="Button.primary">
+      <Setter Property="Foreground" Value="#0F1622" />
+      <Setter Property="Background" Value="{DynamicResource OpenCodeControlAccentStrongBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlAccentStrongBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.primary:pointerover">
+      <Setter Property="Background" Value="#A5C3FF" />
+      <Setter Property="BorderBrush" Value="#A5C3FF" />
+    </Style>
+    <Style Selector="Button.danger">
+      <Setter Property="Background" Value="#2A2028" />
+      <Setter Property="BorderBrush" Value="#694153" />
+      <Setter Property="Foreground" Value="#FFB7C8" />
+    </Style>
+    <Style Selector="Button.ghost">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextMutedBrush}" />
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="MinHeight" Value="28" />
+    </Style>
+    <Style Selector="Button.ghost:pointerover">
+      <Setter Property="Background" Value="#242B36" />
+      <Setter Property="BorderBrush" Value="#303846" />
+      <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI, Inter, Arial" />
+      <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
+      <Setter Property="Background" Value="{DynamicResource OpenCodeControlPanelSubtleBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlStrokeSoftBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="Padding" Value="10,5" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI, Inter, Arial" />
+      <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
+      <Setter Property="Background" Value="{DynamicResource OpenCodeControlComposerInputBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlStrokeSoftBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="12,9" />
+      <Setter Property="SelectionBrush" Value="#3B5F9C" />
+    </Style>
+    <Style Selector="TextBox#ComposerTextBox">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="Padding" Value="4,2" />
+    </Style>
+    <Style Selector="ListBox#TranscriptItems">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="ListBox#TranscriptItems > ListBoxItem">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
+    </Style>
+  </UserControl.Styles>
 
-        <ItemsControl x:Name="ToolActivityItems" ItemsSource="{Binding ToolActivities}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate>
-              <Border Padding="8" CornerRadius="6" Background="{DynamicResource OpenCodeControlToolBackgroundBrush}">
-                <StackPanel>
-                  <TextBlock FontWeight="SemiBold" Text="{Binding ToolName}" />
-                  <TextBlock Text="{Binding Status}" />
-                  <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
-                </StackPanel>
+  <Border Background="{DynamicResource OpenCodeControlBackgroundBrush}" Padding="16" ClipToBounds="True">
+    <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="12">
+      <ContentPresenter x:Name="HeaderPresenter" Grid.Row="0" />
+
+      <Border Grid.Row="1" Padding="12" Background="{DynamicResource OpenCodeControlPanelBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16">
+        <Grid RowDefinitions="Auto,Auto" RowSpacing="8">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <Border Width="10" Height="10" Background="{DynamicResource OpenCodeControlAccentBrush}" CornerRadius="999" />
+              <TextBlock FontSize="15" FontWeight="SemiBold" Text="OpenCode" />
+              <Border Padding="10,5" Background="{DynamicResource OpenCodeControlPanelSubtleBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="999">
+                <TextBlock x:Name="StatusTextBlock" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding StatusText}" />
               </Border>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </StackPanel>
-    </Border>
+            </StackPanel>
 
-    <ListBox x:Name="TranscriptItems"
-             Grid.Row="2"
-             Background="Transparent"
-             BorderThickness="0"
-             ItemsSource="{Binding Messages}"
-             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-      <ListBox.Styles>
-        <Style Selector="ListBox#TranscriptItems > ListBoxItem">
-          <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-          <Setter Property="Margin" Value="0" />
-          <Setter Property="Padding" Value="0" />
-        </Style>
-      </ListBox.Styles>
-      <ListBox.ItemsPanel>
-        <ItemsPanelTemplate>
-          <VirtualizingStackPanel CacheLength="0.5" />
-        </ItemsPanelTemplate>
-      </ListBox.ItemsPanel>
-      <ListBox.ItemTemplate>
+            <WrapPanel Grid.Column="1" HorizontalAlignment="Right" Orientation="Horizontal">
+              <ComboBox x:Name="ProviderPicker"
+                        Margin="0,0,8,0"
+                        automation:AutomationProperties.Name="Provider selector"
+                        Width="150"
+                        IsVisible="{Binding ShowModelPicker}"
+                        ItemsSource="{Binding AvailableModelProviders}"
+                        SelectionChanged="OnProviderSelectionChanged">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding DisplayName}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <ComboBox x:Name="ModelPicker"
+                        Margin="0,0,8,0"
+                        automation:AutomationProperties.Name="Model selector"
+                        Width="210"
+                        IsVisible="{Binding ShowModelPicker}"
+                        ItemsSource="{Binding AvailableModels}"
+                        SelectionChanged="OnModelSelectionChanged">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding DisplayName}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <ComboBox x:Name="VariantPicker"
+                        automation:AutomationProperties.Name="Variant selector"
+                        Width="135"
+                        IsVisible="{Binding ShowVariantPicker}"
+                        ItemsSource="{Binding AvailableVariants}"
+                        SelectionChanged="OnVariantSelectionChanged" />
+            </WrapPanel>
+          </Grid>
+
+          <ItemsControl x:Name="ToolActivityItems"
+                        Grid.Row="1"
+                        IsVisible="{Binding ActiveToolActivityChips.Count, Converter={x:Static controls:PositiveCountVisibilityConverter.Instance}}"
+                        ItemsSource="{Binding ActiveToolActivityChips}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Margin="0,0,6,0" Padding="8,4" Background="{DynamicResource OpenCodeControlToolBackgroundBrush}" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="999">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding ToolName}" />
+                    <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding StatusText}" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Grid>
+      </Border>
+
+      <ListBox x:Name="TranscriptItems"
+               Grid.Row="2"
+               ItemsSource="{Binding Messages}"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate>
+            <VirtualizingStackPanel CacheLength="0.5" />
+          </ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.ItemTemplate>
           <DataTemplate>
-            <Border Margin="0,0,0,10" Padding="10" Background="{DynamicResource OpenCodeControlTranscriptItemBackgroundBrush}" CornerRadius="8">
-              <StackPanel Spacing="8">
+            <Border Margin="0,2,0,18"
+                    MaxWidth="{Binding Role, Converter={x:Static controls:MessageMaxWidthConverter.Instance}}"
+                    HorizontalAlignment="{Binding Role, Converter={x:Static controls:MessageHorizontalAlignmentConverter.Instance}}"
+                    Background="{Binding Role, Converter={x:Static controls:MessageBubbleBackgroundConverter.Instance}}"
+                    BorderBrush="{Binding Role, Converter={x:Static controls:MessageBubbleBorderBrushConverter.Instance}}"
+                    BorderThickness="1"
+                    CornerRadius="18"
+                    Padding="16,14">
+              <StackPanel Spacing="10">
                 <DockPanel>
-                  <TextBlock DockPanel.Dock="Left" FontWeight="Bold" Text="{Binding Role}" />
-                  <TextBlock HorizontalAlignment="Right" Opacity="0.7" Text="{Binding Timestamp}" />
+                  <TextBlock DockPanel.Dock="Left" FontSize="12" FontWeight="SemiBold" Foreground="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" Text="{Binding Role}" />
+                  <TextBlock HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Timestamp}" />
                 </DockPanel>
 
                 <ItemsControl IsVisible="{Binding HasText}" ItemsSource="{Binding TextBlocks}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                      <StackPanel Spacing="6">
-                        <TextBlock IsVisible="{Binding IsParagraph}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
-                        <TextBlock IsVisible="{Binding IsHeading}" FontSize="{Binding HeadingFontSize}" FontWeight="Bold" Text="{Binding DisplayText}" TextWrapping="Wrap" />
-                        <Border IsVisible="{Binding IsQuote}" Padding="10,6" Background="#1A2430" BorderBrush="#37506A" BorderThickness="1,0,0,0" CornerRadius="6">
-                          <TextBlock FontStyle="Italic" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                      <StackPanel Spacing="8">
+                        <TextBlock IsVisible="{Binding IsParagraph}" FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                        <TextBlock IsVisible="{Binding IsHeading}" FontSize="{Binding HeadingFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                        <Border IsVisible="{Binding IsQuote}" Padding="12,8" Background="#202B38" BorderBrush="#536986" BorderThickness="2,0,0,0" CornerRadius="8">
+                          <TextBlock FontStyle="Italic" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                         </Border>
-                        <TextBlock IsVisible="{Binding IsListItem}" Margin="6,0,0,0" Text="{Binding DisplayText}" TextWrapping="Wrap" />
-                        <Border IsVisible="{Binding IsHorizontalRule}" Height="1" Background="#304050" />
-                        <Border IsVisible="{Binding IsCodeBlock}" Background="#0D1117" BorderBrush="#263241" BorderThickness="1" CornerRadius="8">
+                        <TextBlock IsVisible="{Binding IsListItem}" Margin="8,0,0,0" FontSize="15" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                        <Border IsVisible="{Binding IsHorizontalRule}" Height="1" Background="{DynamicResource OpenCodeControlStrokeBrush}" />
+                        <Border IsVisible="{Binding IsCodeBlock}" Background="{DynamicResource OpenCodeControlCodeBackgroundBrush}" BorderBrush="#2A3442" BorderThickness="1" CornerRadius="12" ClipToBounds="True">
                           <StackPanel Spacing="0">
-                            <Border Padding="10,8" Background="#161B22">
+                            <Border Padding="12,9" Background="#17202A" BorderBrush="#2A3442" BorderThickness="0,0,0,1">
                               <DockPanel>
-                                <TextBlock DockPanel.Dock="Left" FontFamily="Cascadia Mono,Consolas,monospace" FontWeight="SemiBold" Text="{Binding LanguageLabel}" />
-                                <Button DockPanel.Dock="Right" Click="OnCopyCodeBlockClick" CommandParameter="{Binding}" Content="Copy code" IsVisible="{Binding CanCopyCode}" automation:AutomationProperties.Name="Copy code block" />
+                                <TextBlock DockPanel.Dock="Left" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding LanguageLabel}" />
+                                <Button Classes="ghost" DockPanel.Dock="Right" Click="OnCopyCodeBlockClick" CommandParameter="{Binding}" Content="Copy code" IsVisible="{Binding CanCopyCode}" automation:AutomationProperties.Name="Copy code block" />
                               </DockPanel>
                             </Border>
-                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Padding="10">
+                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Padding="12">
                               <ItemsControl ItemsSource="{Binding CodeLines}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate>
@@ -132,6 +251,7 @@
                                       <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                           <TextBlock FontFamily="Cascadia Mono,Consolas,monospace"
+                                                     FontSize="13"
                                                      Foreground="{Binding Kind, Converter={x:Static controls:SyntaxTokenForegroundConverter.Instance}}"
                                                      Text="{Binding Text}" />
                                         </DataTemplate>
@@ -151,7 +271,7 @@
                           </ItemsControl.ItemsPanel>
                           <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                              <Button Margin="0,0,8,0" Click="OnOpenExternalClick" CommandParameter="{Binding}" Content="{Binding DisplayName}" automation:AutomationProperties.Name="Open external target" />
+                              <Button Classes="ghost" Margin="0,0,8,0" Click="OnOpenExternalClick" CommandParameter="{Binding}" Content="{Binding DisplayName}" automation:AutomationProperties.Name="Open external target" />
                             </DataTemplate>
                           </ItemsControl.ItemTemplate>
                         </ItemsControl>
@@ -160,11 +280,11 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
-                <Expander IsVisible="{Binding HasReasoning}" Header="Reasoning">
+                <Expander IsVisible="{Binding HasReasoning}" Header="Reasoning trace">
                   <ItemsControl ItemsSource="{Binding ReasoningSegments}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>
-                        <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                        <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding}" TextWrapping="Wrap" />
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
@@ -173,8 +293,8 @@
                 <ItemsControl IsVisible="{Binding HasToolSegments}" ItemsSource="{Binding ToolSegments}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                      <Border Padding="8" Background="#1B2533" CornerRadius="6">
-                        <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                      <Border Padding="10" Background="#1E2A38" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="10">
+                        <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding}" TextWrapping="Wrap" />
                       </Border>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
@@ -183,8 +303,8 @@
                 <ItemsControl IsVisible="{Binding HasCompactionMarkers}" ItemsSource="{Binding CompactionSegments}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                      <Border Padding="8" Background="#22262E" CornerRadius="6">
-                        <TextBlock FontStyle="Italic" Text="{Binding}" TextWrapping="Wrap" />
+                      <Border Padding="10" Background="#242A34" BorderBrush="#394353" BorderThickness="1" CornerRadius="10">
+                        <TextBlock FontStyle="Italic" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding}" TextWrapping="Wrap" />
                       </Border>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
@@ -193,10 +313,12 @@
                 <ItemsControl IsVisible="{Binding HasFiles}" ItemsSource="{Binding Files}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                      <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBlock VerticalAlignment="Center" Text="{Binding DisplayName}" />
-                        <Button Click="OnOpenExternalClick" CommandParameter="{Binding}" Content="Open" />
-                      </StackPanel>
+                      <Border Padding="10" Background="#1D2633" BorderBrush="#334256" BorderThickness="1" CornerRadius="10">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                          <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
+                          <Button Grid.Column="1" Classes="ghost" Click="OnOpenExternalClick" CommandParameter="{Binding}" Content="Open" />
+                        </Grid>
+                      </Border>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
@@ -209,88 +331,93 @@
                   </ItemsControl.ItemsPanel>
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                      <Border Margin="0,0,8,8" Padding="6,4" Background="#18202C" CornerRadius="999">
+                      <Border Margin="0,0,8,8" Padding="8,5" Background="#1A222D" BorderBrush="#2B3747" BorderThickness="1" CornerRadius="999">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                          <TextBlock FontSize="12" FontWeight="SemiBold" Text="{Binding Label}" />
-                          <TextBlock FontSize="12" Opacity="0.85" Text="{Binding Value}" />
+                          <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Label}" />
+                          <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Value}" />
                         </StackPanel>
                       </Border>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" IsVisible="{Binding ., Converter={x:Static controls:MessageActionVisibilityConverter.Instance}}" Spacing="8">
-                  <Button Click="OnCopyMessageClick" CommandParameter="{Binding Id}" Content="Copy" IsVisible="{Binding CanCopy}" automation:AutomationProperties.Name="Copy message" />
-                  <Button Click="OnRetryMessageClick" CommandParameter="{Binding Id}" Content="Retry" IsVisible="{Binding CanRetry}" automation:AutomationProperties.Name="Retry message" />
-                  <Button Click="OnOpenExternalClick" CommandParameter="{Binding PrimaryExternalTarget}" Content="Open" IsVisible="{Binding CanOpenExternal}" automation:AutomationProperties.Name="Open message target" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="{Binding Role, Converter={x:Static controls:MessageActionAlignmentConverter.Instance}}" IsVisible="{Binding ., Converter={x:Static controls:MessageActionVisibilityConverter.Instance}}" Spacing="6">
+                  <Button Classes="ghost" Click="OnCopyMessageClick" CommandParameter="{Binding Id}" Content="Copy" IsVisible="{Binding CanCopy}" automation:AutomationProperties.Name="Copy message" />
+                  <Button Classes="ghost" Click="OnRetryMessageClick" CommandParameter="{Binding Id}" Content="Retry" IsVisible="{Binding CanRetry}" automation:AutomationProperties.Name="Retry message" />
+                  <Button Classes="ghost" Click="OnOpenExternalClick" CommandParameter="{Binding PrimaryExternalTarget}" Content="Open" IsVisible="{Binding CanOpenExternal}" automation:AutomationProperties.Name="Open message target" />
                 </StackPanel>
               </StackPanel>
             </Border>
           </DataTemplate>
-      </ListBox.ItemTemplate>
-    </ListBox>
+        </ListBox.ItemTemplate>
+      </ListBox>
 
-    <Border x:Name="ApprovalCard" Grid.Row="3" Padding="10" Background="{DynamicResource OpenCodeControlApprovalBackgroundBrush}" CornerRadius="8" IsVisible="{Binding HasPendingApproval}">
-      <StackPanel Spacing="8">
-        <TextBlock FontWeight="Bold" Text="Approval required" />
-        <TextBlock Text="{Binding PendingApproval.Permission}" TextWrapping="Wrap" />
-        <TextBlock Text="{Binding ApprovalPatternsText}" TextWrapping="Wrap" />
-        <StackPanel Orientation="Horizontal" Spacing="8">
-          <Button x:Name="ApprovalOnceButton" Click="OnApprovalOnceClick" Content="Allow once" automation:AutomationProperties.Name="Allow approval once" />
-          <Button x:Name="ApprovalAlwaysButton" Click="OnApprovalAlwaysClick" Content="Always allow" automation:AutomationProperties.Name="Always allow approval" />
-          <Button x:Name="ApprovalRejectButton" Click="OnApprovalRejectClick" Content="Reject" automation:AutomationProperties.Name="Reject approval" />
-        </StackPanel>
+      <StackPanel Grid.Row="3" Spacing="10">
+        <Border x:Name="ApprovalCard" Padding="14" Background="{DynamicResource OpenCodeControlApprovalBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlApprovalStrokeBrush}" BorderThickness="1" CornerRadius="16" IsVisible="{Binding HasPendingApproval}">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+            <StackPanel Spacing="6">
+              <TextBlock FontSize="14" FontWeight="SemiBold" Text="Approval required" />
+              <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding PendingApproval.Permission}" TextWrapping="Wrap" />
+              <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ApprovalPatternsText}" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button x:Name="ApprovalOnceButton" Click="OnApprovalOnceClick" Content="Allow once" automation:AutomationProperties.Name="Allow approval once" />
+              <Button x:Name="ApprovalAlwaysButton" Classes="primary" Click="OnApprovalAlwaysClick" Content="Always allow" automation:AutomationProperties.Name="Always allow approval" />
+              <Button x:Name="ApprovalRejectButton" Classes="danger" Click="OnApprovalRejectClick" Content="Reject" automation:AutomationProperties.Name="Reject approval" />
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <Border x:Name="QuestionCard" Padding="14" Background="{DynamicResource OpenCodeControlQuestionBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlQuestionStrokeBrush}" BorderThickness="1" CornerRadius="16" IsVisible="{Binding HasPendingQuestion}">
+          <StackPanel DataContext="{Binding PendingQuestion}" Spacing="12">
+            <TextBlock FontSize="14" FontWeight="SemiBold" Text="Input required" />
+            <ItemsControl ItemsSource="{Binding Prompts}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Padding="12" Background="#1A3346" BorderBrush="#2A5878" BorderThickness="1" CornerRadius="12">
+                    <StackPanel Spacing="9">
+                      <TextBlock FontWeight="SemiBold" Text="{Binding Header}" />
+                      <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Question}" TextWrapping="Wrap" />
+                      <ComboBox IsVisible="{Binding IsSingleChoice}" ItemsSource="{Binding Options}" SelectedItem="{Binding SelectedSingleOption}">
+                        <ComboBox.ItemTemplate>
+                          <DataTemplate>
+                            <TextBlock Text="{Binding Label}" />
+                          </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                      </ComboBox>
+                      <ItemsControl IsVisible="{Binding AllowsMultiple}" ItemsSource="{Binding Options}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <CheckBox Content="{Binding Label}" IsChecked="{Binding IsSelected}" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <TextBox IsVisible="{Binding AllowsCustomAnswer}" Text="{Binding CustomAnswer}" PlaceholderText="Custom answer" automation:AutomationProperties.Name="Custom question answer" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+              <Button x:Name="QuestionRejectButton" Classes="ghost" Click="OnQuestionRejectClick" Content="Dismiss" automation:AutomationProperties.Name="Dismiss question" />
+              <Button x:Name="QuestionSubmitButton" Classes="primary" Click="OnQuestionSubmitClick" Content="Submit answers" automation:AutomationProperties.Name="Submit question answers" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <Border x:Name="ErrorCard" Padding="14" Background="{DynamicResource OpenCodeControlErrorBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlErrorStrokeBrush}" BorderThickness="1" CornerRadius="16" IsVisible="{Binding HasError}">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <StackPanel Spacing="4">
+              <TextBlock FontWeight="SemiBold" Text="Something went wrong" />
+              <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ErrorText}" TextWrapping="Wrap" />
+            </StackPanel>
+            <Button Grid.Column="1" Click="OnRetryLastTurnClick" Content="Retry last turn" automation:AutomationProperties.Name="Retry last turn" />
+          </Grid>
+        </Border>
       </StackPanel>
-    </Border>
 
-    <Border x:Name="QuestionCard" Grid.Row="4" Padding="10" Background="{DynamicResource OpenCodeControlQuestionBackgroundBrush}" CornerRadius="8" IsVisible="{Binding HasPendingQuestion}">
-      <StackPanel DataContext="{Binding PendingQuestion}" Spacing="10">
-        <TextBlock FontWeight="Bold" Text="Input required" />
-        <ItemsControl ItemsSource="{Binding Prompts}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate>
-              <Border Padding="8" Background="#183248" CornerRadius="6">
-                <StackPanel Spacing="8">
-                  <TextBlock FontWeight="SemiBold" Text="{Binding Header}" />
-                  <TextBlock Text="{Binding Question}" TextWrapping="Wrap" />
-                  <ComboBox IsVisible="{Binding IsSingleChoice}" ItemsSource="{Binding Options}" SelectedItem="{Binding SelectedSingleOption}">
-                    <ComboBox.ItemTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding Label}" />
-                      </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                  </ComboBox>
-                  <ItemsControl IsVisible="{Binding AllowsMultiple}" ItemsSource="{Binding Options}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate>
-                        <CheckBox Content="{Binding Label}" IsChecked="{Binding IsSelected}" />
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                  <TextBox IsVisible="{Binding AllowsCustomAnswer}" Text="{Binding CustomAnswer}" PlaceholderText="Custom answer" automation:AutomationProperties.Name="Custom question answer" />
-                </StackPanel>
-              </Border>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <StackPanel Orientation="Horizontal" Spacing="8">
-          <Button x:Name="QuestionSubmitButton" Click="OnQuestionSubmitClick" Content="Submit answers" automation:AutomationProperties.Name="Submit question answers" />
-          <Button x:Name="QuestionRejectButton" Click="OnQuestionRejectClick" Content="Dismiss" automation:AutomationProperties.Name="Dismiss question" />
-        </StackPanel>
-      </StackPanel>
-    </Border>
-
-    <Border x:Name="ErrorCard" Grid.Row="5" Padding="10" Background="{DynamicResource OpenCodeControlErrorBackgroundBrush}" CornerRadius="8" IsVisible="{Binding HasError}">
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <TextBlock VerticalAlignment="Center" Text="{Binding ErrorText}" TextWrapping="Wrap" />
-        <Button Click="OnRetryLastTurnClick" Content="Retry last turn" automation:AutomationProperties.Name="Retry last turn" />
-      </StackPanel>
-    </Border>
-
-    <StackPanel Grid.Row="6" Spacing="8">
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-        <StackPanel Spacing="6">
-          <TextBox x:Name="ComposerTextBox" AcceptsReturn="True" MinHeight="64" TextWrapping="Wrap" PlaceholderText="Type a prompt" automation:AutomationProperties.Name="Prompt composer" />
+      <Border Grid.Row="4" Padding="12" Background="{DynamicResource OpenCodeControlComposerBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="22">
+        <StackPanel Spacing="10">
           <ItemsControl x:Name="ComposerAttachmentItems" IsVisible="False" automation:AutomationProperties.Name="Prompt attachments">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
@@ -299,23 +426,44 @@
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Border Margin="0,0,6,6" Padding="8,4" Background="{DynamicResource OpenCodeControlAttachmentBackgroundBrush}" CornerRadius="999">
-                  <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBlock FontWeight="SemiBold" Text="{Binding Kind}" />
-                    <TextBlock Text="{Binding DisplayName}" />
-                    <Button Padding="4,0" Content="Remove" CommandParameter="{Binding}" Click="OnRemoveComposerAttachmentClick" automation:AutomationProperties.Name="Remove prompt attachment" />
+                <Border Margin="0,0,8,0" Padding="10,6" Background="{DynamicResource OpenCodeControlAttachmentBackgroundBrush}" BorderBrush="#3B4A5F" BorderThickness="1" CornerRadius="999">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding Kind}" />
+                    <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
+                    <Button Classes="ghost" Padding="4,0" MinHeight="22" Content="Remove" CommandParameter="{Binding}" Click="OnRemoveComposerAttachmentClick" automation:AutomationProperties.Name="Remove prompt attachment" />
                   </StackPanel>
                 </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+
+          <Border Padding="10" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16">
+            <TextBox x:Name="ComposerTextBox"
+                     AcceptsReturn="True"
+                     MinHeight="76"
+                     MaxHeight="180"
+                     TextWrapping="Wrap"
+                     PlaceholderText="Ask about your code, paste files/images, or attach context"
+                     automation:AutomationProperties.Name="Prompt composer" />
+          </Border>
+
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button x:Name="AttachButton" Classes="ghost" Click="OnAttachClick" Content="Attach" automation:AutomationProperties.Name="Attach prompt file" />
+              <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Enter sends. Shift+Enter or Ctrl+Enter adds a line." />
+            </StackPanel>
+
+            <TextBlock Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Paste images, PDFs, folders, or source files" />
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+              <Button x:Name="CancelButton" Classes="danger" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
+              <Button x:Name="SubmitButton" Classes="primary" Click="OnSubmitClick" Content="Send" automation:AutomationProperties.Name="Submit prompt" />
+            </StackPanel>
+          </Grid>
+
+          <ContentPresenter x:Name="FooterPresenter" />
         </StackPanel>
-        <StackPanel Grid.Column="1" Spacing="8">
-          <Button x:Name="SubmitButton" Click="OnSubmitClick" Content="Submit" automation:AutomationProperties.Name="Submit prompt" />
-          <Button x:Name="CancelButton" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
-        </StackPanel>
-      </Grid>
-      <ContentPresenter x:Name="FooterPresenter" />
-    </StackPanel>
-  </Grid>
+      </Border>
+    </Grid>
+  </Border>
 </UserControl>

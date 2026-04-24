@@ -45,7 +45,12 @@ This note is the shortest durable answer to "what is true right now?"
 - The supported built-in runtime path now starts a pinned upstream-release OpenCode sidecar binary for the current RID, currently `v1.14.22`, prefers app-local packaged assets under `runtimes/<rid>/native` when present, and otherwise installs the matching sidecar into a runtime-owned local cache.
 - The first locked supported RID matrix is now `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, and `osx-arm64`, using the upstream baseline x64 assets where upstream already does the same.
 - `OpenCodeControl` now exists as an embeddable `UserControl` with transcript, composer, status, cancellation, inline approvals, question handling, tool activity, error or retry UI, model picker, variant picker, explicit markdown rendering, reasoning, compaction markers, structured diagnostics, and message actions.
+- `OpenCodeControl` now uses a control-owned release-oriented dark UI instead of the original prototype card layout: layered charcoal surfaces, compact status/model toolbar, chat-aligned transcript bubbles/cards, styled interaction callouts, and a rounded command composer.
+- The control transcript now auto-follows to the newest output only while the operator is already at the bottom; if the operator scrolls upward, new output no longer yanks the view down until they return to the bottom.
+- The top toolbar now includes compact active tool chips for pending/running tools on a dedicated wrapping toolbar line, using short tool/status labels; completed/error tool activity is removed from the toolbar and verbose details remain in transcript/run detail surfaces.
+- Transcript role labels now visually distinguish user and assistant messages with blue user labels and green assistant labels.
 - The composer now supports pasted prompt attachments through lightweight attachment chips: local files and folders use upstream-compatible `file://` prompt parts, clipboard bitmaps use PNG `data:` prompt parts, and normal text paste remains text insertion when no file or bitmap data is present.
+- The composer now also supports explicit file attachment through an `Attach` action and drag/drop file attachments when the host platform exposes those storage items.
 - The composer keyboard contract is now plain Enter to submit, while Shift+Enter and Control+Enter insert a newline instead of submitting.
 - The black-box control path is implemented end to end.
 - Markdown is now an explicit normalized contract concern through `OpenCodeTextFormat`, `OpenCodeSessionCapabilities.SupportsMarkdown`, and the built-in `ShowMarkdown` feature toggle rather than only an implicit renderer choice over plain text.
@@ -79,6 +84,9 @@ This note is the shortest durable answer to "what is true right now?"
 - The focused execution record for the sample default workspace and model selector update lives in `plans/2026-04-23-sample-default-workspace-and-model-selector-plan.md`.
 - The focused execution record for the OpenCode `1.14.22` runtime bump lives in `plans/2026-04-23-opencode-1-14-22-runtime-bump-plan.md`; exact `1.14.22` does not include `gpt-5.5` in the upstream model snapshot or Codex allow-list.
 - The focused execution record for composer attachments and Enter-submit behavior lives in `plans/2026-04-23-composer-attachments-and-enter-submit-plan.md`.
+- The focused execution record for the control release UI refresh lives in `plans/2026-04-23-control-release-ui-refresh-plan.md`.
+- The focused execution record for transcript auto-follow and toolbar cleanup lives in `plans/2026-04-23-transcript-autofollow-and-toolbar-cleanup-plan.md`.
+- The focused execution record for compact active tool chips and role label colors lives in `plans/2026-04-23-compact-active-tool-chips-plan.md`.
 - The broader product roadmap still lives in `plans/2026-04-22-opencode-avalonia-control-first-plan.md`.
 - The completed execution authority for the first five implementation steps lives in `plans/2026-04-22-first-five-implementation-lock-plan.md`.
 - The active remaining-work execution authority now lives in `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md`.

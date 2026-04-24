@@ -64,6 +64,8 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
     public ObservableCollection<OpenCodeToolActivity> ToolActivities { get; } = new();
 
+    public ObservableCollection<OpenCodeToolActivityChipViewItem> ActiveToolActivityChips { get; } = new();
+
     public ObservableCollection<OpenCodeModelProviderViewItem> AvailableModelProviders { get; } = new();
 
     public ObservableCollection<OpenCodeModelOption> AvailableModels { get; } = new();
@@ -238,6 +240,12 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         if (scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
         {
             SyncCollection(ToolActivities, session.ToolActivities);
+            SyncCollection(
+                ActiveToolActivityChips,
+                session.ToolActivities
+                    .Where(static activity => activity.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running)
+                    .Select(OpenCodeToolActivityChipViewItem.Create)
+                    .ToArray());
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
@@ -511,6 +519,16 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 }
 
 internal sealed record OpenCodeModelProviderViewItem(string ProviderId, string DisplayName);
+
+internal sealed record OpenCodeToolActivityChipViewItem(string ToolName, string StatusText)
+{
+    public static OpenCodeToolActivityChipViewItem Create(OpenCodeToolActivity activity)
+    {
+        return new OpenCodeToolActivityChipViewItem(
+            string.IsNullOrWhiteSpace(activity.ToolName) ? "tool" : activity.ToolName,
+            activity.Status == OpenCodeToolStatus.Pending ? "Pending" : "Running");
+    }
+}
 
 internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 {

@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -53,6 +54,10 @@ public sealed class OpenCodeControlTests : IDisposable
             Assert.True(approvalCard!.IsVisible);
             Assert.NotNull(toolItems!.ItemsSource);
             Assert.Single((IEnumerable<object>)toolItems.ItemsSource!);
+            Assert.True(toolItems.IsVisible);
+            var toolChip = ((IEnumerable<object>)toolItems.ItemsSource!).Single();
+            Assert.Equal("bash", ReadProperty<string>(toolChip, "ToolName"));
+            Assert.Equal("Running", ReadProperty<string>(toolChip, "StatusText"));
             Assert.Equal("Waiting for approval", status!.Text);
 
             window.Close();
@@ -466,6 +471,80 @@ public sealed class OpenCodeControlTests : IDisposable
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task CompletedToolActivityDisappearsFromToolbarChips()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
+            Assert.NotNull(toolItems);
+            Assert.Single((IEnumerable<object>)toolItems!.ItemsSource!);
+            Assert.True(toolItems.IsVisible);
+
+            fakeSession.CompleteToolActivities();
+            await Task.Delay(75);
+
+            Assert.Empty((IEnumerable<object>)toolItems.ItemsSource!);
+            Assert.False(toolItems.IsVisible);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ActiveToolActivityChipsRemainVisibleWithModelControls()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRichWithActiveTool();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 540,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
+            Assert.NotNull(toolItems);
+            Assert.True(toolItems!.IsVisible);
+            Assert.Single((IEnumerable<object>)toolItems.ItemsSource!);
+            Assert.True(toolItems.Bounds.Width > 0);
+
+            var origin = toolItems.TranslatePoint(new Point(0, 0), control);
+            Assert.NotNull(origin);
+            Assert.InRange(origin!.Value.X, 0, control.Bounds.Width - 1);
+            Assert.InRange(origin.Value.Y, 0, control.Bounds.Height - 1);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(OpenCodeSessionState.Uninitialized)]
     [InlineData(OpenCodeSessionState.Initializing)]
@@ -631,6 +710,29 @@ public sealed class OpenCodeControlTests : IDisposable
             });
 
             Assert.Equal("draft text", composer!.Text);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerExposesReleaseInputAffordances()
+    {
+        await _session.Dispatch(() =>
+        {
+            var control = new OpenCodeControl();
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var attachButton = control.FindControl<Button>("AttachButton");
+            var submitButton = control.FindControl<Button>("SubmitButton");
+            var attachments = control.FindControl<ItemsControl>("ComposerAttachmentItems");
+
+            Assert.NotNull(composer);
+            Assert.NotNull(attachButton);
+            Assert.NotNull(submitButton);
+            Assert.NotNull(attachments);
+            Assert.Contains("paste files/images", composer!.PlaceholderText, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal("Attach", attachButton!.Content);
+            Assert.Equal("Send", submitButton!.Content);
+            Assert.False(attachments!.IsVisible);
             return true;
         }, CancellationToken.None);
     }
@@ -824,6 +926,50 @@ public sealed class OpenCodeControlTests : IDisposable
             Assert.Contains(collectionActions, action => action == NotifyCollectionChangedAction.Add);
             Assert.DoesNotContain(NotifyCollectionChangedAction.Reset, collectionActions);
             Assert.True(ReadBoolProperty(after[^1], "HasCompactionMarkers"));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptAutoFollowsOnlyWhileUserRemainsAtBottom()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(80);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 480,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(250);
+
+            var transcript = control.FindControl<ListBox>("TranscriptItems");
+            Assert.NotNull(transcript);
+            var scrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+            Assert.NotNull(scrollViewer);
+            Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            fakeSession.AppendAssistantMessage("msg-follow-tail", "new message at bottom");
+            await Task.Delay(200);
+
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to keep following while at bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, 0);
+            await Task.Delay(100);
+            fakeSession.AppendAssistantMessage("msg-no-follow-tail", "new message while reading above");
+            await Task.Delay(200);
+
+            Assert.True(scrollViewer.Offset.Y < Math.Max(1, scrollViewer.Extent.Height - scrollViewer.Viewport.Height - 40));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -1556,6 +1702,19 @@ Console.WriteLine(answer);
             };
         }
 
+        public static FakeSession CreateRichWithActiveTool()
+        {
+            var session = CreateRich();
+            session.State = OpenCodeSessionState.WaitingForTool;
+            session.StatusText = "Running tools";
+            session.CanCancel = true;
+            session.ToolActivities =
+            [
+                new OpenCodeToolActivity("call-1", "bash", OpenCodeToolStatus.Running, "Checking repo", "git status --short", DateTimeOffset.UtcNow),
+            ];
+            return session;
+        }
+
         public static FakeSession CreateWithState(OpenCodeSessionState state, string? statusText = null)
         {
             return new FakeSession
@@ -1828,6 +1987,14 @@ var value = {index};
             RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State);
         }
 
+        public void CompleteToolActivities()
+        {
+            ToolActivities = ToolActivities
+                .Select(activity => activity with { Status = OpenCodeToolStatus.Completed })
+                .ToArray();
+            RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+        }
+
         public void ReplacePendingQuestion(string requestId)
         {
             PendingQuestion = new OpenCodeQuestionRequest(
@@ -2042,6 +2209,12 @@ var value = {index};
         var method = typeof(OpenCodeControl).GetMethod("BindSession", BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
         method!.Invoke(control, new object?[] { session, true });
+    }
+
+    private static bool IsAtScrollBottom(ScrollViewer scrollViewer)
+    {
+        var bottom = Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height);
+        return bottom - scrollViewer.Offset.Y <= 8;
     }
 
     private static KeyEventArgs CreateEnterKeyArgs(KeyModifiers modifiers)
