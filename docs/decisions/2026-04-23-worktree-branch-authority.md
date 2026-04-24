@@ -3,7 +3,7 @@
 Date: 2026-04-23
 
 ## Decision
-Normal write work uses one assigned task worktree per thread, and that thread keeps using the same task worktree until the user asks to merge, end, or explicitly switch.
+Normal write work uses one assigned task worktree per thread, and that thread keeps using the same task worktree until the user asks to merge, end, or explicitly switch. Task worktrees for this repo must be created under `C:\Users\operator\source\repos\worktrees`.
 
 The worktree directory is only the execution sandbox. The task branch commit is the durable authority and the handoff surface.
 
@@ -14,10 +14,13 @@ Task branches stay local by default. Agents must not push task branches to the s
 ## Rationale
 Using one worktree per thread avoids fragmented state, accidental movement into another task's workspace, and confusion over which sandbox owns follow-up changes.
 
+Using one canonical parent directory makes task sandboxes predictable for OpenCode permissions, operator cleanup, and cross-agent wayfinding while keeping the protected root checkout separate.
+
 Treating the branch as the authority keeps durable work in Git instead of leaving it only in a local worktree directory.
 
 ## Rules
 - Do not create a second task worktree in the same thread because scope changes, a follow-up request arrives, or documentation needs updating.
+- Create task worktrees for this repo under `C:\Users\operator\source\repos\worktrees`.
 - Continue all reads, edits, patches, shell commands, tests, docs updates, and commits inside the thread's assigned task worktree.
 - Do not move into the root checkout or another agent's worktree to switch branches, edit, resolve conflicts, merge, commit, or advance the task.
 - Commit completed work to the task branch after validation.

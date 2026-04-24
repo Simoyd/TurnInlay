@@ -13,7 +13,7 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 1. tell the assignee to read `AGENTS.md` first
 2. point the assignee to the current repo authority docs for the owned area
 3. say that the prompt is procedural only and does not replace repo authority
-4. for write work, require a dedicated task worktree from fetched `origin/dev` when the thread does not already have one, and prohibit edits in the protected root checkout, other workspaces, or directly on `main`/`dev`
+4. for write work, require a dedicated task worktree under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev` when the thread does not already have one, and prohibit edits in the protected root checkout, other workspaces, or directly on `main`/`dev`
 5. require the thread to keep using its assigned task worktree until the user asks to merge, end, or explicitly switch
 6. require one owned work unit with a clear boundary
 7. require end-to-end completion inside that boundary, including docs, validation, and a commit to the task branch
@@ -56,7 +56,7 @@ You own <work unit> for this pass.
 
 Before substantive work, read `AGENTS.md` in full and then read the current repo docs, plan file, and code that govern this area. This prompt is procedural only; it does not replace repo authority. Derive the exact implementation, sequencing, and validation details from the referenced files and current repo state.
 
-For write work, use the thread's assigned task worktree. If the thread has no assigned task worktree yet, fetch and create one from `origin/dev`. Do not switch to a new worktree in the same thread unless the user explicitly asks. Do not edit, patch, format, merge, resolve conflicts, commit, switch branches, or check out branches from the protected root checkout or another workspace. Do not edit directly on `main` or `dev`. Treat the worktree as an execution sandbox and the task branch commit as the durable authority.
+For write work, use the thread's assigned task worktree. If the thread has no assigned task worktree yet, fetch and create one under `C:\Users\operator\source\repos\worktrees` from `origin/dev`. Do not switch to a new worktree in the same thread unless the user explicitly asks. Do not edit, patch, format, merge, resolve conflicts, commit, switch branches, or check out branches from the protected root checkout or another workspace. Do not edit directly on `main` or `dev`. Treat the worktree as an execution sandbox and the task branch commit as the durable authority.
 
 Commit completed work to the local task branch by default after validation. Do not push task branches to the server unless the user explicitly asks for that branch push. Do not merge back to remote `dev` unless the user explicitly asks for merge-to-dev.
 

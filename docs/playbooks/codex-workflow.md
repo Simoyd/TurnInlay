@@ -5,6 +5,7 @@ This note captures how Codex should work in this repository now that normal writ
 ## Current Repo Reality
 - the repo has product, sample, docs, and test projects
 - normal write work uses Git worktrees branched from fetched `origin/dev`
+- task worktrees for this repo are created under `C:\Users\operator\source\repos\worktrees`
 - remote `dev` is the integration authority
 - the root checkout is protected, should not be edited during normal task work, and should stay on local `dev`
 - feature and fix edits do not happen directly on `main` or `dev`
@@ -20,7 +21,7 @@ This note captures how Codex should work in this repository now that normal writ
 1. read `AGENTS.md`
 2. read `docs/architecture/current-state.md`
 3. read the area-specific authority docs
-4. enter the thread's assigned task worktree, or fetch and create one from `origin/dev` only if the thread has no assigned task worktree yet
+4. enter the thread's assigned task worktree, or fetch and create one under `C:\Users\operator\source\repos\worktrees` from `origin/dev` only if the thread has no assigned task worktree yet
 5. verify location with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`
 6. create or update a dated plan for nontrivial work
 7. make repo-local changes only inside the task worktree
@@ -51,6 +52,7 @@ Worktrees are required for normal write tasks:
 
 - keep local `dev` checked out only in the protected root workspace during normal operation
 - use remote `dev` as the integration authority
+- create task worktrees for this repo under `C:\Users\operator\source\repos\worktrees`
 - give each task worktree one owned file scope and one end-to-end deliverable
 - do not create a second task worktree in a thread that already has one assigned
 - continue follow-up reads, edits, docs updates, validation, and commits in the thread's assigned task worktree

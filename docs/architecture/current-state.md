@@ -31,7 +31,7 @@ This note is the shortest durable answer to "what is true right now?"
 - `OpenCodeAvalonia.sln` now exists at the repo root.
 - The repo root now includes an MIT `LICENSE`.
 - The repo root now also includes a `NOTICE` file for upstream OpenCode attribution.
-- Remote `dev` (`origin/dev`) is now the integration authority: task worktrees branch from fetched `origin/dev`, task branches are committed locally by default and not pushed by default, authorized merge-to-dev work fast-forward-pushes the finalized task branch to remote `dev`, and the protected root checkout stays on local `dev` and only fast-forwards to `origin/dev` when clean and ancestral.
+- Remote `dev` (`origin/dev`) is now the integration authority: task worktrees branch from fetched `origin/dev` under `C:\Users\operator\source\repos\worktrees`, task branches are committed locally by default and not pushed by default, authorized merge-to-dev work fast-forward-pushes the finalized task branch to remote `dev`, and the protected root checkout stays on local `dev` and only fast-forwards to `origin/dev` when clean and ancestral.
 - `README.md` is now aligned with current implementation truth and positions the project publicly as a control-first ADE framework foundation.
 - `README.md` now also includes a top-level disclaimer clarifying that OpenCodeAvalonia is an independent fork/framework and is not affiliated with or endorsed by the OpenCode team.
 - A six-lane cold-start market/discoverability review was completed to study how an unknowing AI researcher searches this category; the README now incorporates stronger embeddable AI UI, in-app AI integration, developer workflow infrastructure, host-managed policy, and resumable-session language.
