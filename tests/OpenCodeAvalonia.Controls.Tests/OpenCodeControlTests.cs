@@ -1080,6 +1080,50 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    public async Task TranscriptAutoFollowsWhenTailCodeBlockExpandsAfterLayout()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscriptWithMarkdownTail(80);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 520,
+                Height = 520,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(250);
+
+            var transcript = control.FindControl<ListBox>("TranscriptItems");
+            Assert.NotNull(transcript);
+            var scrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+            Assert.NotNull(scrollViewer);
+            Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            var code = string.Join("\n", Enumerable.Range(0, 80).Select(index => $"yolol {index:D2}"));
+            fakeSession.UpdateTailMarkdownText($"""
+Folders in the parent directory
+
+```text
+{code}
+```
+""");
+            await Task.Delay(350);
+
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to follow expanded tail code block. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PendingApprovalDoesNotRouteToHostBridgeByDefault()
     {
         await _session.Dispatch(async () =>
@@ -2000,6 +2044,30 @@ console.log("markdown");
             };
         }
 
+        public static FakeSession CreateLongTranscriptWithMarkdownTail(int count)
+        {
+            var session = CreateLongTranscript(count);
+            var tail = CreateMessage(
+                "msg-markdown-tail",
+                OpenCodeMessageRole.Assistant,
+                "Preparing directory list...",
+                DateTimeOffset.UtcNow,
+                format: OpenCodeTextFormat.Markdown);
+
+            session.Messages = session.Messages
+                .Take(Math.Max(0, count - 1))
+                .Append(tail)
+                .ToArray();
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsMarkdown = true,
+                SupportsDiagnostics = true,
+                SupportsMessageActions = true,
+            };
+
+            return session;
+        }
+
         public static FakeSession CreateMarkdownMessage()
         {
             return new FakeSession
@@ -2239,6 +2307,27 @@ var value = {index};
             var updatedParts = tail.Parts
                 .Where(part => part is not OpenCodeTextMessagePart)
                 .Prepend(new OpenCodeTextMessagePart(text))
+                .ToArray();
+
+            Messages = Messages
+                .Take(Messages.Count - 1)
+                .Append(tail with { Parts = updatedParts })
+                .ToArray();
+
+            RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+        }
+
+        public void UpdateTailMarkdownText(string text)
+        {
+            if (Messages.Count == 0)
+            {
+                return;
+            }
+
+            var tail = Messages[^1];
+            var updatedParts = tail.Parts
+                .Where(part => part is not OpenCodeTextMessagePart)
+                .Prepend(new OpenCodeTextMessagePart(text, OpenCodeTextFormat.Markdown))
                 .ToArray();
 
             Messages = Messages

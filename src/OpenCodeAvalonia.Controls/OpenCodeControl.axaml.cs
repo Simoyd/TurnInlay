@@ -642,14 +642,30 @@ public partial class OpenCodeControl : UserControl
 
     private void OnTranscriptScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
-        if (_suppressTranscriptScrollChanged || sender is not ScrollViewer scrollViewer)
+        if (sender is not ScrollViewer scrollViewer)
         {
+            return;
+        }
+
+        var extentChanged = Math.Abs(e.ExtentDelta.Y) > 0.1 || Math.Abs(e.ViewportDelta.Y) > 0.1;
+        if (_suppressTranscriptScrollChanged)
+        {
+            if (_transcriptAutoFollow && extentChanged)
+            {
+                QueueTranscriptAutoFollow();
+            }
+
             return;
         }
 
         if (Math.Abs(e.OffsetDelta.Y) > 0.1)
         {
             _transcriptAutoFollow = IsTranscriptAtBottom(scrollViewer);
+        }
+
+        if (_transcriptAutoFollow && extentChanged)
+        {
+            QueueTranscriptAutoFollow();
         }
     }
 

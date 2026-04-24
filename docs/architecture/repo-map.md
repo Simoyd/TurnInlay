@@ -84,6 +84,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-23-transcript-autofollow-and-toolbar-cleanup-plan.md` | Transcript bottom-follow and top-toolbar cleanup execution record |
 | `plans/2026-04-23-compact-active-tool-chips-plan.md` | Compact active-only toolbar tool chips and transcript role-label colors execution record |
 | `plans/2026-04-23-collapsible-tool-usage-details-plan.md` | Collapsible transcript tool usage details execution record |
+| `plans/2026-04-24-code-block-bottom-clipping-fix-plan.md` | Transcript code-block bottom clipping fix execution record |
 | `plans/2026-04-24-tool-transcript-rendering-fix-plan.md` | Tool-only transcript display-role and live tool-detail rendering fix execution record |
 | `plans/2026-04-23-composer-controls-and-context-size-plan.md` | Composer-contained selector/action controls and context-size text execution record |
 | `plans/2026-04-23-merge-dev-worktree-cleanup-policy-plan.md` | Merge-to-`origin/dev` root-sync and task-worktree cleanup policy execution record |

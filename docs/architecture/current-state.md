@@ -53,7 +53,7 @@ This note is the shortest durable answer to "what is true right now?"
 - `OpenCodeControl` now uses a control-owned release-oriented dark UI instead of the original prototype card layout: layered charcoal surfaces, compact status/model toolbar, chat-aligned transcript bubbles/cards, styled interaction callouts, and a rounded command composer.
 - Assistant reasoning now renders before assistant output inside transcript bubbles, preserving the visible chronology where thinking precedes the final response.
 - Busy sessions now show a bottom thinking/activity strip directly above the composer with an animated ellipsis while the assistant is starting, running, using tools, or cancelling.
-- The control transcript now auto-follows to the newest output only while the operator is already at the bottom; if the operator scrolls upward, new output no longer yanks the view down until they return to the bottom.
+- The control transcript now auto-follows to the newest output only while the operator is already at the bottom; if the operator scrolls upward, new output no longer yanks the view down until they return to the bottom. Auto-follow also reacts to late transcript extent growth so tail markdown/code-block layouts do not leave their final lines clipped below the viewport.
 - The top toolbar now includes compact active tool chips for pending/running tools on a dedicated wrapping toolbar line, using short tool/status labels; completed/error tool activity is removed from the toolbar and verbose details remain in transcript/run detail surfaces.
 - Transcript tool usage now renders as collapsible tool-detail expanders rather than always-expanded string cards, preserving available tool title, status, call id, input, output, error text, and parsed detail metadata while keeping the toolbar chips compact and active-only.
 - Tool-only upstream assistant messages now present in the transcript with a `Tool` display role and tool styling, while pending/running tool detail expanders open by default so live tool output does not appear to be assistant text replacing itself.
@@ -101,6 +101,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The focused execution record for incremental assistant text streaming lives in `plans/2026-04-23-incremental-assistant-streaming-plan.md`.
 - The focused execution record for collapsible transcript tool usage details lives in `plans/2026-04-23-collapsible-tool-usage-details-plan.md`.
 - The focused execution record for composer-contained selectors/actions and context-size text lives in `plans/2026-04-23-composer-controls-and-context-size-plan.md`.
+- The focused execution record for transcript code-block bottom clipping lives in `plans/2026-04-24-code-block-bottom-clipping-fix-plan.md`.
 - The focused execution record for remote `dev` authority and root fast-forward policy lives in `plans/2026-04-23-remote-dev-and-root-fast-forward-policy-plan.md`.
 - The focused execution record for merge-to-`origin/dev` task-worktree cleanup policy lives in `plans/2026-04-23-merge-dev-worktree-cleanup-policy-plan.md`.
 - The focused execution record for the bare `push it` workflow clarification lives in `plans/2026-04-24-push-it-workflow-clarification-plan.md`.
@@ -199,6 +200,7 @@ The transfer target was repo-operating discipline and documentation structure, n
 - Control behavior tests now also cover collapsible transcript tool-detail expanders backed by structured tool detail view items.
 - Control behavior tests now also cover tool-only assistant messages presenting as `Tool` transcript entries with pending/running details expanded by default.
 - Control behavior tests now also cover composer context-size text formatting from `tokens.total` diagnostics with a selected-model context-window percentage.
+- Control behavior tests now also cover transcript auto-follow after a tail markdown code block expands during layout, preventing bottom code lines from being left below the viewport while the operator is already at the bottom.
 - Focused pre-host hardening tests now cover multi-lane session change flags, runtime command failure recovery, UI-thread-safe prompt events from background callers, reset-cancelled host-bridge awaits, opt-in pending-request routing to `HostBridge`, `AllowUserInput`/state-aligned programmatic submit gating, combined change-set control sync, bridge-present/bridge-absent external-open precedence, and exact `http`/`https` external-open classification
 - Sample-host tests now cover deterministic debug-container composition, configuration mapping, default workspace behavior, and external-open delegation without starting a real runtime.
 
