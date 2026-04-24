@@ -13,9 +13,11 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 1. tell the assignee to read `AGENTS.md` first
 2. point the assignee to the current repo authority docs for the owned area
 3. say that the prompt is procedural only and does not replace repo authority
-4. require one owned work unit with a clear boundary
-5. require end-to-end completion inside that boundary, including docs and validation
-6. require explicit blocker notes if the unit cannot close fully
+4. for write work, require a dedicated task worktree from local `dev` when the thread does not already have one
+5. require the thread to keep using its assigned task worktree until the user asks to merge, end, or explicitly switch
+6. require one owned work unit with a clear boundary
+7. require end-to-end completion inside that boundary, including docs, validation, and a commit to the task branch
+8. require explicit blocker notes if the unit cannot close fully
 
 ## What Every Dispatch Should Avoid
 - Do not paste long implementation checklists when those checklists already exist in a plan.
@@ -23,6 +25,8 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 - Do not create a second source of truth for scope, acceptance criteria, or deferrals inside the prompt.
 - Do not make a prompt so self-contained that the assignee can skip the repo files.
 - Keep prompts short enough that file authority remains the working context.
+- Do not create a second task worktree in the same thread because a follow-up request changed scope or documentation needs updating.
+- Do not leave completed work only in a worktree directory; the branch commit is the durable authority.
 
 ## Model And Reasoning Defaults
 - default sub-agent model: `gpt-5.5`
@@ -37,7 +41,8 @@ If the tool exposes explicit model or reasoning controls, set them deliberately.
 3. execution expectation
 4. boundary or dependency rule
 5. validation expectation
-6. closeout expectation
+6. task-branch commit expectation
+7. closeout expectation
 
 For complex work, the prompt should name the plan file that owns the details and instruct the assignee to execute that plan. The plan, not the prompt, should carry detailed sequencing, findings, decisions, and done-when criteria.
 
@@ -48,7 +53,9 @@ You own <work unit> for this pass.
 
 Before substantive work, read `AGENTS.md` in full and then read the current repo docs, plan file, and code that govern this area. This prompt is procedural only; it does not replace repo authority. Derive the exact implementation, sequencing, and validation details from the referenced files and current repo state.
 
-Work the assigned unit end to end within its owned scope. Inspect the current state, make the necessary repo-local changes, keep docs current in the same turn, and carry the unit through the strongest honest validation you can justify. Do not stop at analysis, scaffolding, TODOs, or partial progress if more real completion is possible inside the scope.
+For write work, use the thread's assigned task worktree. If the thread has no assigned task worktree yet, create one from local `dev`. Do not switch to a new worktree in the same thread unless the user explicitly asks. Treat the worktree as an execution sandbox and the task branch commit as the durable authority.
+
+Work the assigned unit end to end within its owned scope. Inspect the current state, make the necessary repo-local changes, keep docs current in the same turn, carry the unit through the strongest honest validation you can justify, and commit completed work to the task branch. Do not stop at analysis, scaffolding, TODOs, or partial progress if more real completion is possible inside the scope.
 
 If you hit a real blocker or dependency, make it explicit and durable in the repo. Record what is blocked, what was finished, what remains, and the next honest step.
 ```
