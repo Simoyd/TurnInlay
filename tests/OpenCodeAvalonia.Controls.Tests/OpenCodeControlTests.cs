@@ -1066,12 +1066,26 @@ public sealed class OpenCodeControlTests : IDisposable
 
             Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to keep following while at bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
+            fakeSession.UpdateTailText(CreateMultilineText("streamed folder", 80));
+            await Task.Delay(300);
+
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to stay locked to bottom while the tail message grew. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
             scrollViewer.Offset = new Vector(scrollViewer.Offset.X, 0);
             await Task.Delay(100);
             fakeSession.AppendAssistantMessage("msg-no-follow-tail", "new message while reading above");
             await Task.Delay(200);
 
             Assert.True(scrollViewer.Offset.Y < Math.Max(1, scrollViewer.Extent.Height - scrollViewer.Viewport.Height - 40));
+
+            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height));
+            await Task.Delay(150);
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected direct return to the bottom to relock follow mode. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            fakeSession.AppendAssistantMessage("msg-relocked-tail", CreateMultilineText("folder after relock", 60));
+            await Task.Delay(300);
+
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to follow again after the operator returned to the bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -2525,6 +2539,11 @@ var value = {index};
     {
         var bottom = Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height);
         return bottom - scrollViewer.Offset.Y <= 8;
+    }
+
+    private static string CreateMultilineText(string prefix, int count)
+    {
+        return string.Join(Environment.NewLine, Enumerable.Range(0, count).Select(index => $"{prefix} {index}"));
     }
 
     private static KeyEventArgs CreateEnterKeyArgs(KeyModifiers modifiers)
