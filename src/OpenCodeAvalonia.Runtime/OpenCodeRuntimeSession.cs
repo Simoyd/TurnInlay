@@ -929,7 +929,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
             var partIndex = partIds.FindIndex(id => string.Equals(id, partId, StringComparison.Ordinal));
             if (partIndex >= 0)
             {
-                parts[partIndex] = part;
+                parts[partIndex] = MergeLivePartUpdate(parts[partIndex], part);
             }
             else
             {
@@ -1109,6 +1109,23 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
         messages[messageIndex] = message;
         _liveMessages = messages.ToReadOnly();
         _livePartIdsByMessageId[message.Id] = partIds;
+    }
+
+    private static OpenCodeMessagePart MergeLivePartUpdate(OpenCodeMessagePart existing, OpenCodeMessagePart next)
+    {
+        return (existing, next) switch
+        {
+            (OpenCodeTextMessagePart current, OpenCodeTextMessagePart updated)
+                when ShouldPreserveAccumulatedLiveText(current.Text, updated.Text) => updated with { Text = current.Text },
+            (OpenCodeReasoningMessagePart current, OpenCodeReasoningMessagePart updated)
+                when ShouldPreserveAccumulatedLiveText(current.Text, updated.Text) => updated with { Text = current.Text },
+            _ => next,
+        };
+    }
+
+    private static bool ShouldPreserveAccumulatedLiveText(string current, string updated)
+    {
+        return current.Length > 0 && updated.Length < current.Length;
     }
 
     private static IReadOnlyList<OpenCodeMessage> UpsertLiveMessage(IReadOnlyList<OpenCodeMessage> messages, OpenCodeMessage message)

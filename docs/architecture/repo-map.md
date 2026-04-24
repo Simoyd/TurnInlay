@@ -87,6 +87,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-23-collapsible-tool-usage-details-plan.md` | Collapsible transcript tool usage details execution record |
 | `plans/2026-04-24-code-block-bottom-clipping-fix-plan.md` | Transcript code-block bottom clipping fix execution record |
 | `plans/2026-04-24-tool-transcript-rendering-fix-plan.md` | Tool-only transcript display-role and live tool-detail rendering fix execution record |
+| `plans/2026-04-24-streaming-flicker-fix-plan.md` | Streaming assistant text flicker fix execution record |
 | `plans/2026-04-23-composer-controls-and-context-size-plan.md` | Composer-contained selector/action controls and context-size text execution record |
 | `plans/2026-04-23-merge-dev-worktree-cleanup-policy-plan.md` | Merge-to-`origin/dev` root-sync and task-worktree cleanup policy execution record |
 | `plans/2026-04-24-push-it-workflow-clarification-plan.md` | Bare `push it` means merge-to-`origin/dev`, not task-branch push, workflow clarification record |

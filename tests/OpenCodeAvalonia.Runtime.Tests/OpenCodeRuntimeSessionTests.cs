@@ -201,6 +201,92 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var transcriptChangeCount = 0;
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                Interlocked.Increment(ref transcriptChangeCount);
+            }
+        };
+
+        server.PushEvent("message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = "msg_streaming_fragment",
+                sessionID = session.SessionId,
+                role = "assistant",
+                agent = "assistant",
+                time = new
+                {
+                    created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                },
+                providerID = "opencode",
+                modelID = "gpt-5-nano",
+            },
+        });
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part_streaming_fragment_text",
+                sessionID = session.SessionId,
+                messageID = "msg_streaming_fragment",
+                type = "text",
+                text = string.Empty,
+            },
+        });
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg_streaming_fragment",
+            partID = "part_streaming_fragment_text",
+            field = "text",
+            delta = "Hello streaming now",
+        });
+
+        await WaitUntilAsync(
+            () => GetFirstTextPart(session, "msg_streaming_fragment") == "Hello streaming now",
+            TimeSpan.FromSeconds(3));
+
+        var changesBeforeFragmentUpdate = Volatile.Read(ref transcriptChangeCount);
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part_streaming_fragment_text",
+                sessionID = session.SessionId,
+                messageID = "msg_streaming_fragment",
+                type = "text",
+                text = " now",
+            },
+        });
+
+        await WaitUntilAsync(
+            () => Volatile.Read(ref transcriptChangeCount) > changesBeforeFragmentUpdate,
+            TimeSpan.FromSeconds(3));
+        Assert.Equal("Hello streaming now", GetFirstTextPart(session, "msg_streaming_fragment"));
+
+        server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_streaming_fragment", "Hello streaming now!")]);
+        server.PushEvent("session.updated", new
+        {
+            sessionID = session.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => GetFirstTextPart(session, "msg_streaming_fragment") == "Hello streaming now!",
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
     public async Task ToolPartsPreserveInputAndStructuredDetails()
     {
         using var server = new FakeOpenCodeServer();
@@ -1078,6 +1164,16 @@ public sealed class OpenCodeRuntimeSessionTests
         }
 
         Assert.True(predicate(), "Condition was not met before the timeout elapsed.");
+    }
+
+    private static string? GetFirstTextPart(OpenCodeRuntimeSession session, string messageId)
+    {
+        return session.Messages
+            .FirstOrDefault(message => message.Id == messageId)?
+            .Parts
+            .OfType<OpenCodeTextMessagePart>()
+            .FirstOrDefault()?
+            .Text;
     }
 
     private static string CreateTemporaryDirectory()
