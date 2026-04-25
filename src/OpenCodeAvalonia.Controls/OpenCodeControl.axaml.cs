@@ -164,6 +164,7 @@ public partial class OpenCodeControl : UserControl
     private long _transcriptUserScrollGeneration;
     private double _transcriptUserScrollStartOffsetY;
     private double _transcriptUserScrollStartBottomY;
+    private Expander? _pendingTranscriptDetailExpanderInteraction;
     private int _thinkingAnimationFrame;
 
     public OpenCodeControl()
@@ -694,6 +695,42 @@ public partial class OpenCodeControl : UserControl
         }
     }
 
+    private void OnTranscriptDetailExpanderPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Expander expander)
+        {
+            _pendingTranscriptDetailExpanderInteraction = expander;
+        }
+    }
+
+    private void OnTranscriptDetailExpanderKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (sender is Expander expander && e.Key is Key.Enter or Key.Space)
+        {
+            _pendingTranscriptDetailExpanderInteraction = expander;
+        }
+    }
+
+    private void OnTranscriptDetailExpanderExpansionChanged(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Expander expander)
+        {
+            return;
+        }
+
+        var isOperatorInteraction = ReferenceEquals(_pendingTranscriptDetailExpanderInteraction, expander);
+        if (isOperatorInteraction && expander.DataContext is OpenCodeToolDetailViewItem toolDetail)
+        {
+            toolDetail.IsExpanded = expander.IsExpanded;
+        }
+
+        if (isOperatorInteraction)
+        {
+            _pendingTranscriptDetailExpanderInteraction = null;
+            PauseTranscriptAutoFollowForDetailInteraction();
+        }
+    }
+
     private void OnTranscriptScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
         if (sender is not ScrollViewer scrollViewer)
@@ -1162,6 +1199,15 @@ public partial class OpenCodeControl : UserControl
         _transcriptUserScrollStartBottomY = Math.Max(0, _transcriptScrollViewer.Extent.Height - _transcriptScrollViewer.Viewport.Height);
 
         QueueTranscriptUserScrollIdleCheck(_transcriptUserScrollGeneration);
+    }
+
+    private void PauseTranscriptAutoFollowForDetailInteraction()
+    {
+        _transcriptBottomLocked = false;
+        _transcriptUserScrollActive = false;
+        _transcriptUserScrollPending = false;
+        _transcriptUserScrollGeneration++;
+        _transcriptFollowGeneration++;
     }
 
     private bool ApplyTranscriptUserScrollInput(ScrollViewer scrollViewer)

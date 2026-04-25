@@ -134,6 +134,66 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    public async Task ComposerToolbarPlacesAttachLeftAndModelSelectorsBeforeStop()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var attachButton = control.FindControl<Button>("AttachButton");
+            var providerPicker = control.FindControl<ComboBox>("ProviderPicker");
+            var modelPicker = control.FindControl<ComboBox>("ModelPicker");
+            var variantPicker = control.FindControl<ComboBox>("VariantPicker");
+            var cancelButton = control.FindControl<Button>("CancelButton");
+            var submitButton = control.FindControl<Button>("SubmitButton");
+
+            Assert.NotNull(attachButton);
+            Assert.NotNull(providerPicker);
+            Assert.NotNull(modelPicker);
+            Assert.NotNull(variantPicker);
+            Assert.NotNull(cancelButton);
+            Assert.NotNull(submitButton);
+
+            var attachPoint = attachButton!.TranslatePoint(new Point(0, 0), control);
+            var providerPoint = providerPicker!.TranslatePoint(new Point(0, 0), control);
+            var modelPoint = modelPicker!.TranslatePoint(new Point(0, 0), control);
+            var variantPoint = variantPicker!.TranslatePoint(new Point(0, 0), control);
+            var cancelPoint = cancelButton!.TranslatePoint(new Point(0, 0), control);
+            var submitPoint = submitButton!.TranslatePoint(new Point(0, 0), control);
+
+            Assert.NotNull(attachPoint);
+            Assert.NotNull(providerPoint);
+            Assert.NotNull(modelPoint);
+            Assert.NotNull(variantPoint);
+            Assert.NotNull(cancelPoint);
+            Assert.NotNull(submitPoint);
+
+            Assert.True(attachPoint!.Value.X < providerPoint!.Value.X);
+            Assert.True(providerPoint.Value.X < modelPoint!.Value.X);
+            Assert.True(modelPoint.Value.X < variantPoint!.Value.X);
+            Assert.True(variantPoint.Value.X + variantPicker.Bounds.Width <= cancelPoint!.Value.X + 20);
+            Assert.True(cancelPoint.Value.X < submitPoint!.Value.X);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ReasoningTraceRendersBeforeAssistantOutput()
     {
         await _session.Dispatch(async () =>
@@ -1723,6 +1783,61 @@ Folders in the parent directory
     }
 
     [Fact]
+    public async Task ToolDetailExpansionSurvivesTranscriptRefresh()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateToolOnlyTranscript(OpenCodeToolStatus.Completed);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            Assert.NotNull(transcript);
+
+            var toolExpander = window.GetVisualDescendants()
+                .OfType<Expander>()
+                .FirstOrDefault(expander => expander.Header?.ToString()?.Contains("bash", StringComparison.OrdinalIgnoreCase) == true);
+            Assert.NotNull(toolExpander);
+            Assert.False(toolExpander!.IsExpanded);
+
+            toolExpander.IsExpanded = true;
+            await Task.Delay(100);
+
+            var message = Assert.Single((IEnumerable<object>)transcript!.ItemsSource!);
+            var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
+            Assert.True(ReadBoolProperty(toolSegment, "IsExpanded"));
+
+            fakeSession.UpdateToolOnlyOutput("AudioTunePipeline\nBlazorApp1\nOpenCodeAvalonia");
+            await Task.Delay(150);
+
+            message = Assert.Single((IEnumerable<object>)transcript.ItemsSource!);
+            toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
+            Assert.True(ReadBoolProperty(toolSegment, "IsExpanded"));
+
+            toolExpander = window.GetVisualDescendants()
+                .OfType<Expander>()
+                .FirstOrDefault(expander => expander.Header?.ToString()?.Contains("bash", StringComparison.OrdinalIgnoreCase) == true);
+            Assert.NotNull(toolExpander);
+            Assert.True(toolExpander!.IsExpanded);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task FencedCodeBlockCopyCopiesOnlyCodeContent()
     {
         await _session.Dispatch(async () =>
@@ -2530,6 +2645,28 @@ var value = {index};
             Messages = Messages
                 .Take(Messages.Count - 1)
                 .Append(tail with { Parts = updatedParts })
+                .ToArray();
+
+            RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+        }
+
+        public void UpdateToolOnlyOutput(string output)
+        {
+            if (Messages.Count == 0)
+            {
+                return;
+            }
+
+            var message = Messages[^1];
+            var updatedParts = message.Parts
+                .Select(part => part is OpenCodeToolMessagePart tool
+                    ? tool with { Summary = output }
+                    : part)
+                .ToArray();
+
+            Messages = Messages
+                .Take(Messages.Count - 1)
+                .Append(message with { Parts = updatedParts })
                 .ToArray();
 
             RaiseChanged(OpenCodeSessionChangeKind.Transcript);
