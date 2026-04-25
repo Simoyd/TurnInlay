@@ -158,8 +158,10 @@ public partial class OpenCodeControl : UserControl
     private bool _transcriptBottomLocked = true;
     private bool _transcriptProgrammaticScroll;
     private bool _transcriptFollowQueued;
+    private long _transcriptFollowGeneration;
+    private bool _transcriptUserScrollActive;
     private bool _transcriptUserScrollPending;
-    private int _transcriptUserScrollBudget;
+    private long _transcriptUserScrollGeneration;
     private double _transcriptUserScrollStartOffsetY;
     private double _transcriptUserScrollStartBottomY;
     private int _thinkingAnimationFrame;
@@ -190,6 +192,7 @@ public partial class OpenCodeControl : UserControl
         _transcriptItems.AddHandler(PointerWheelChangedEvent, OnTranscriptPointerWheelChanged, RoutingStrategies.Tunnel);
         _transcriptItems.AddHandler(KeyDownEvent, OnTranscriptKeyDown, RoutingStrategies.Tunnel);
         _transcriptItems.AddHandler(PointerPressedEvent, OnTranscriptPointerPressed, RoutingStrategies.Tunnel);
+        _transcriptItems.AddHandler(PointerReleasedEvent, OnTranscriptPointerReleased, RoutingStrategies.Tunnel);
         _thinkingAnimationTimer.Tick += OnThinkingAnimationTick;
         AttachedToVisualTree += OnAttachedToVisualTree;
         DetachedFromVisualTree += OnDetachedFromVisualTree;
@@ -653,7 +656,7 @@ public partial class OpenCodeControl : UserControl
 
     private void OnTranscriptLayoutUpdated(object? sender, EventArgs e)
     {
-        if (_transcriptBottomLocked && !IsTranscriptPinnedToBottom())
+        if (_transcriptBottomLocked && !_transcriptUserScrollActive && !IsTranscriptPinnedToBottom())
         {
             QueueTranscriptAutoFollow();
         }
@@ -683,6 +686,14 @@ public partial class OpenCodeControl : UserControl
         }
     }
 
+    private void OnTranscriptPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_transcriptUserScrollActive)
+        {
+            EndTranscriptUserScrollInput();
+        }
+    }
+
     private void OnTranscriptScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
         if (sender is not ScrollViewer scrollViewer)
@@ -692,7 +703,7 @@ public partial class OpenCodeControl : UserControl
 
         if (_transcriptProgrammaticScroll)
         {
-            if (_transcriptBottomLocked && !IsTranscriptAtBottom(scrollViewer))
+            if (_transcriptBottomLocked && !_transcriptUserScrollActive && !IsTranscriptAtBottom(scrollViewer))
             {
                 QueueTranscriptAutoFollow();
             }
@@ -700,12 +711,12 @@ public partial class OpenCodeControl : UserControl
             return;
         }
 
-        if (_transcriptUserScrollPending && ApplyTranscriptUserScrollInput(scrollViewer))
+        if ((_transcriptUserScrollActive || _transcriptUserScrollPending) && ApplyTranscriptUserScrollInput(scrollViewer))
         {
             return;
         }
 
-        if (_transcriptBottomLocked && !IsTranscriptAtBottom(scrollViewer))
+        if (_transcriptBottomLocked && !_transcriptUserScrollActive && !IsTranscriptAtBottom(scrollViewer))
         {
             QueueTranscriptAutoFollow();
             return;
@@ -1050,7 +1061,7 @@ public partial class OpenCodeControl : UserControl
 
     private void QueueTranscriptAutoFollow()
     {
-        if (!_transcriptBottomLocked)
+        if (!_transcriptBottomLocked || _transcriptUserScrollActive)
         {
             return;
         }
@@ -1061,16 +1072,22 @@ public partial class OpenCodeControl : UserControl
         }
 
         _transcriptFollowQueued = true;
+        var generation = _transcriptFollowGeneration;
         Dispatcher.UIThread.Post(() =>
         {
             _transcriptFollowQueued = false;
+            if (generation != _transcriptFollowGeneration)
+            {
+                return;
+            }
+
             FollowTranscriptToBottomIfNeeded();
         }, DispatcherPriority.Background);
     }
 
     private void FollowTranscriptToBottomIfNeeded()
     {
-        if (!_transcriptBottomLocked)
+        if (!_transcriptBottomLocked || _transcriptUserScrollActive)
         {
             return;
         }
@@ -1078,11 +1095,14 @@ public partial class OpenCodeControl : UserControl
         EnsureTranscriptScrollViewer();
         ScrollTranscriptToBottom();
 
-        if (_transcriptBottomLocked)
+        if (_transcriptBottomLocked && !_transcriptUserScrollActive)
         {
+            var generation = _transcriptFollowGeneration;
             Dispatcher.UIThread.Post(() =>
             {
-                if (!_transcriptBottomLocked)
+                if (!_transcriptBottomLocked
+                    || _transcriptUserScrollActive
+                    || generation != _transcriptFollowGeneration)
                 {
                     return;
                 }
@@ -1106,7 +1126,6 @@ public partial class OpenCodeControl : UserControl
             if (_transcriptScrollViewer is not null && IsTranscriptAtBottom(_transcriptScrollViewer))
             {
                 _transcriptUserScrollPending = false;
-                _transcriptUserScrollBudget = 0;
             }
         }
         finally
@@ -1127,11 +1146,6 @@ public partial class OpenCodeControl : UserControl
         return _transcriptScrollViewer is null || IsTranscriptAtBottom(_transcriptScrollViewer);
     }
 
-    private static double GetTranscriptBottom(ScrollViewer scrollViewer)
-    {
-        return Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height);
-    }
-
     private void BeginTranscriptUserScrollInput()
     {
         EnsureTranscriptScrollViewer();
@@ -1140,68 +1154,91 @@ public partial class OpenCodeControl : UserControl
             return;
         }
 
+        _transcriptUserScrollActive = true;
         _transcriptUserScrollPending = true;
-        _transcriptUserScrollBudget = 6;
+        _transcriptUserScrollGeneration++;
+        _transcriptFollowGeneration++;
         _transcriptUserScrollStartOffsetY = _transcriptScrollViewer.Offset.Y;
-        _transcriptUserScrollStartBottomY = GetTranscriptBottom(_transcriptScrollViewer);
+        _transcriptUserScrollStartBottomY = Math.Max(0, _transcriptScrollViewer.Extent.Height - _transcriptScrollViewer.Viewport.Height);
+
+        QueueTranscriptUserScrollIdleCheck(_transcriptUserScrollGeneration);
     }
 
     private bool ApplyTranscriptUserScrollInput(ScrollViewer scrollViewer)
     {
-        if (!_transcriptUserScrollPending)
+        if (!_transcriptUserScrollActive && !_transcriptUserScrollPending)
         {
             return false;
         }
 
-        if (IsTranscriptAtBottom(scrollViewer))
-        {
-            _transcriptBottomLocked = true;
-            _transcriptUserScrollPending = false;
-            _transcriptUserScrollBudget = 0;
-            return false;
-        }
+        _transcriptUserScrollGeneration++;
 
-        if (HasTranscriptUserReturnedTowardBottom(scrollViewer))
+        if (IsTranscriptAtBottom(scrollViewer)
+            || scrollViewer.Offset.Y >= _transcriptUserScrollStartBottomY - TranscriptBottomTolerance)
         {
             _transcriptBottomLocked = true;
             _transcriptUserScrollPending = false;
-            _transcriptUserScrollBudget = 0;
             QueueTranscriptAutoFollow();
+            QueueTranscriptUserScrollIdleCheck(_transcriptUserScrollGeneration);
             return true;
         }
 
-        if (scrollViewer.Offset.Y < _transcriptUserScrollStartOffsetY - TranscriptBottomTolerance)
-        {
-            _transcriptBottomLocked = false;
-            _transcriptUserScrollPending = false;
-            _transcriptUserScrollBudget = 0;
-            return true;
-        }
-
-        _transcriptUserScrollBudget--;
-        if (_transcriptUserScrollBudget <= 0)
-        {
-            _transcriptUserScrollPending = false;
-        }
-
-        return false;
+        _transcriptBottomLocked = false;
+        _transcriptUserScrollPending = false;
+        QueueTranscriptUserScrollIdleCheck(_transcriptUserScrollGeneration);
+        return true;
     }
 
-    private bool HasTranscriptUserReturnedTowardBottom(ScrollViewer scrollViewer)
+    private void EndTranscriptUserScrollInput()
     {
-        if (scrollViewer.Offset.Y >= _transcriptUserScrollStartBottomY - TranscriptBottomTolerance)
+        if (!_transcriptUserScrollActive && !_transcriptUserScrollPending)
         {
-            return true;
+            return;
         }
 
-        var downwardMovement = scrollViewer.Offset.Y - _transcriptUserScrollStartOffsetY;
-        if (downwardMovement < Math.Max(40, scrollViewer.Viewport.Height * 0.25))
+        var wasPending = _transcriptUserScrollPending;
+        _transcriptUserScrollGeneration++;
+        _transcriptUserScrollActive = false;
+        _transcriptUserScrollPending = false;
+
+        EnsureTranscriptScrollViewer();
+        if (_transcriptScrollViewer is null)
         {
-            return false;
+            return;
         }
 
-        var bottomDistance = GetTranscriptBottom(scrollViewer) - scrollViewer.Offset.Y;
-        return bottomDistance <= Math.Max(400, scrollViewer.Viewport.Height * 12);
+        if (IsTranscriptAtBottom(_transcriptScrollViewer)
+            || _transcriptScrollViewer.Offset.Y >= _transcriptUserScrollStartBottomY - TranscriptBottomTolerance)
+        {
+            _transcriptBottomLocked = true;
+            QueueTranscriptAutoFollow();
+        }
+        else if (wasPending
+            && Math.Abs(_transcriptScrollViewer.Offset.Y - _transcriptUserScrollStartOffsetY) > TranscriptBottomTolerance)
+        {
+            _transcriptBottomLocked = false;
+        }
+        else if (_transcriptBottomLocked)
+        {
+            QueueTranscriptAutoFollow();
+        }
+    }
+
+    private void QueueTranscriptUserScrollIdleCheck(long generation)
+    {
+        _ = EndTranscriptUserScrollInputAfterIdleAsync(generation);
+    }
+
+    private async Task EndTranscriptUserScrollInputAfterIdleAsync(long generation)
+    {
+        await Task.Delay(250).ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (generation == _transcriptUserScrollGeneration && _transcriptUserScrollActive)
+            {
+                EndTranscriptUserScrollInput();
+            }
+        });
     }
 
     private static bool IsTranscriptScrollbarInput(object? source)
