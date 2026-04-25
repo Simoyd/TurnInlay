@@ -2039,6 +2039,57 @@ Folders in the parent directory
     }
 
     [Fact]
+    public async Task ApplyPatchToolDetailsShowDerivedPatchProgress()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateApplyPatchToolTranscript(OpenCodeToolStatus.Running);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+
+            await Task.Delay(75);
+
+            Assert.NotNull(control.DataContext);
+            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
+            Assert.Equal("apply_patch", ReadProperty<string>(toolSegment, "ToolName"));
+            Assert.Equal("Patch - Applying patch - 3 files, +3/-1", ReadProperty<string>(toolSegment, "Header"));
+            Assert.True(ReadBoolProperty(toolSegment, "HasPatchProgress"));
+
+            var patchProgress = ReadProperty<object>(toolSegment, "PatchProgress");
+            Assert.Equal("Applying patch", ReadProperty<string>(patchProgress, "PhaseText"));
+            Assert.Equal("3 files, +3/-1", ReadProperty<string>(patchProgress, "SummaryText"));
+
+            var files = ReadProperty<IEnumerable<object>>(patchProgress, "Files").ToArray();
+            Assert.Collection(
+                files,
+                file =>
+                {
+                    Assert.Equal("Patched", ReadProperty<string>(file, "Action"));
+                    Assert.Equal("src/App.cs", ReadProperty<string>(file, "Path"));
+                    Assert.Equal("+1/-1", ReadProperty<string>(file, "ChangeText"));
+                },
+                file =>
+                {
+                    Assert.Equal("Created", ReadProperty<string>(file, "Action"));
+                    Assert.Equal("docs/new.md", ReadProperty<string>(file, "Path"));
+                    Assert.Equal("+2/-0", ReadProperty<string>(file, "ChangeText"));
+                },
+                file =>
+                {
+                    Assert.Equal("Deleted", ReadProperty<string>(file, "Action"));
+                    Assert.Equal("obsolete.txt", ReadProperty<string>(file, "Path"));
+                    Assert.Equal("+0/-0", ReadProperty<string>(file, "ChangeText"));
+                });
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ToolDetailExpansionSurvivesTranscriptRefresh()
     {
         await _session.Dispatch(async () =>
@@ -2921,6 +2972,54 @@ console.log("markdown");
                 ToolActivities =
                 [
                     new OpenCodeToolActivity("tool-1", "bash", status, "List parent directories", "ls ..", DateTimeOffset.UtcNow),
+                ],
+                Capabilities = new OpenCodeSessionCapabilities(),
+            };
+        }
+
+        public static FakeSession CreateApplyPatchToolTranscript(OpenCodeToolStatus status)
+        {
+            const string patchText = """
+*** Begin Patch
+*** Update File: src/App.cs
+@@
+-old
++new
+*** Add File: docs/new.md
++hello
++world
+*** Delete File: obsolete.txt
+*** End Patch
+""";
+            var input = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string>
+            {
+                ["patchText"] = patchText,
+            });
+
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.WaitingForTool,
+                StatusText = "Running tools",
+                Messages =
+                [
+                    new OpenCodeMessage(
+                        "msg-patch-tool",
+                        OpenCodeMessageRole.Assistant,
+                        DateTimeOffset.UtcNow,
+                        new OpenCodeMessagePart[]
+                        {
+                            new OpenCodeToolMessagePart("tool-patch-1", "apply_patch", status, null, null, null)
+                            {
+                                Input = input,
+                            },
+                        },
+                        new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                        Array.Empty<OpenCodeDiagnosticItem>(),
+                        OpenCodeMessageActionAvailability.None),
+                ],
+                ToolActivities =
+                [
+                    new OpenCodeToolActivity("tool-patch-1", "apply_patch", status, null, null, DateTimeOffset.UtcNow),
                 ],
                 Capabilities = new OpenCodeSessionCapabilities(),
             };

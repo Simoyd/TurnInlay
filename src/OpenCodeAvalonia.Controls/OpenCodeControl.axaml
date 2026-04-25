@@ -300,6 +300,32 @@
                               <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Status" />
                               <TextBlock Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding StatusText}" TextWrapping="Wrap" />
                             </Grid>
+                            <StackPanel IsVisible="{Binding HasPatchProgress}" Spacing="6">
+                              <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="Patch progress" />
+                              <Border Padding="10" Background="#17202A" BorderBrush="#2A3442" BorderThickness="1" CornerRadius="8" DataContext="{Binding PatchProgress}" automation:AutomationProperties.Name="Patch progress details">
+                                <StackPanel Spacing="8">
+                                  <Grid ColumnDefinitions="90,*" ColumnSpacing="10">
+                                    <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Phase" />
+                                    <TextBlock Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding PhaseText}" TextWrapping="Wrap" />
+                                  </Grid>
+                                  <Grid ColumnDefinitions="90,*" ColumnSpacing="10">
+                                    <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Scope" />
+                                    <TextBlock Grid.Column="1" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding SummaryText}" TextWrapping="Wrap" />
+                                  </Grid>
+                                  <ItemsControl IsVisible="{Binding HasFiles}" ItemsSource="{Binding Files}">
+                                    <ItemsControl.ItemTemplate>
+                                      <DataTemplate>
+                                        <Grid Margin="0,0,0,4" ColumnDefinitions="90,*,Auto" ColumnSpacing="10">
+                                          <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Action}" />
+                                          <TextBlock Grid.Column="1" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Path}" TextWrapping="Wrap" />
+                                          <TextBlock Grid.Column="2" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ChangeText}" />
+                                        </Grid>
+                                      </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                  </ItemsControl>
+                                </StackPanel>
+                              </Border>
+                            </StackPanel>
                             <StackPanel IsVisible="{Binding HasInput}" Spacing="4">
                               <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Input" />
                               <Border Padding="10" Background="#17202A" BorderBrush="#2A3442" BorderThickness="1" CornerRadius="8">
