@@ -26,6 +26,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - The upcoming sample/reference implementation is governed by `plans/2026-04-23-reference-integration-slice-design-plan.md`.
 - Normal write work now follows the worktree-first, branch-authority workflow captured below and locked by `docs/decisions/2026-04-23-worktree-branch-authority.md`. Task worktrees for this repo must be created under `C:\Users\operator\source\repos\worktrees`.
 - Remote `dev` is the integration authority. The protected root checkout is expected to stay on local `dev`, task worktrees branch from fetched `origin/dev`, task branches are committed locally by default, task branches are not pushed to the server, and authorized merge-to-dev work closes by updating `origin/dev`, reviewing/root-syncing the clean root checkout when allowed, then removing the completed task worktree. If the user says `push it` with no other context after an agent has committed work on a task branch, treat that as authorization to run the normal merge-to-`origin/dev` procedure, not as permission to push the task branch itself.
+- Requests to update upstream OpenCode are still OpenCodeAvalonia write tasks. They require this repo's assigned task worktree, and any upstream source edit uses the `upstream/opencode` submodule checkout initialized inside that task worktree as the second workspace; the update is not complete until this repo's task branch commits the submodule gitlink plus docs/plan notes. This policy is locked by `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md`.
 - Final responses after branch, worktree, commit, push, merge, or blocked write work must end with one single-sentence state line that tells the user the quality/state and where the work currently lives.
 
 ## Fundamental Guardrails
@@ -81,6 +82,17 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - If currently in the root checkout, stop and move to the assigned task worktree, or create one only if this thread has no assigned task worktree yet.
 - After committing, report the worktree path, branch name, commit hash, verification status, and a short summary.
 - Do not merge into `dev` unless explicitly asked.
+
+### 1A. Upstream OpenCode Update Tasks
+When the user asks to update upstream OpenCode, `upstream/opencode`, the OpenCode fork, or equivalent, treat that request as a normal OpenCodeAvalonia write task plus a coordinated upstream workspace when needed:
+
+- Start from the current thread's assigned OpenCodeAvalonia task worktree, or create one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev` if the thread has none.
+- If upstream inspection or source edits are needed, initialize or update `upstream/opencode` inside that same task worktree. Do not use the protected root checkout's submodule directory or another agent's initialized upstream checkout.
+- If the update only advances `upstream/opencode` to an existing upstream commit or release, commit the changed submodule gitlink plus the rationale and validation notes on this repo's task branch.
+- If the update edits upstream OpenCode source, commit the upstream source change first inside the task worktree's `upstream/opencode` checkout, then commit the parent repo gitlink plus docs/plan updates on this repo's task branch.
+- The parent OpenCodeAvalonia task-branch commit is the required durable handoff. Do not consider the upstream update complete if only the submodule checkout or upstream submodule commit changed.
+- Before merging a parent task branch that references a new upstream submodule commit to `origin/dev`, verify that the upstream commit is reachable from the configured submodule remote. If it is not reachable and pushing that upstream commit has not been explicitly authorized, stop and report the blocker instead of publishing an unfetchable gitlink.
+- Do not push upstream branches, fork branches, or task branches unless the user explicitly authorizes that push or the documented merge-to-`origin/dev` procedure authorizes the parent repo update.
 
 ### 2. Final Response State Line
 - Every final response that reports branch, worktree, commit, push, merge, cleanup, blocked, incomplete, or handoff state must make its very last line a single sentence that states the current quality/state and where the work lives now.

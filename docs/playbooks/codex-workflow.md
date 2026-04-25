@@ -13,6 +13,8 @@ This note captures how Codex should work in this repository now that normal writ
 - completed write work must not be left only in the task worktree
 - task branches are not pushed to the server unless the user explicitly asks to push that specific branch
 - a bare `push it` after the agent has committed work on a task branch means merge that task branch to `origin/dev` through the normal documented procedure, not push the task branch itself
+- upstream OpenCode update requests still start in this repo's task worktree and must end with a parent repo task-branch commit that records the `upstream/opencode` gitlink and docs/plan notes
+- when upstream source edits are needed, the second workspace is the `upstream/opencode` submodule checkout initialized inside the assigned task worktree, not the protected root checkout or another agent's upstream checkout
 - merge-to-dev is the only routine server update, requires explicit user approval, and fast-forward-pushes the finalized task branch to remote `dev` (`origin/dev`)
 - after a successful task merge to remote `dev`, root synchronization means fetching and fast-forwarding clean local `dev` to `origin/dev`
 - after merge-to-`origin/dev` and root sync review, the completed task worktree is removed and stale worktree metadata is pruned
@@ -42,6 +44,17 @@ Always preserve the repo split:
 - dated execution notes under `plans/`
 
 If a change starts to push sample orchestration concerns into the reusable control boundary, stop and correct the split.
+
+## Upstream OpenCode Updates
+Use this workflow when the user asks to update upstream OpenCode, `upstream/opencode`, or the OpenCode fork:
+
+1. stay in this thread's assigned OpenCodeAvalonia task worktree, creating one from fetched `origin/dev` only if the thread has none
+2. initialize or update `upstream/opencode` inside that task worktree when upstream inspection or edits are needed
+3. never use the protected root checkout's submodule directory or another task's upstream checkout for the current task
+4. for pointer-only upstream updates, commit the changed `upstream/opencode` gitlink plus docs/plan notes on this repo's task branch
+5. for upstream source edits, commit the upstream OpenCode change inside the task worktree's submodule checkout first, then commit this repo's gitlink plus docs/plan updates
+6. before merging a parent task branch that points at a new upstream commit to `origin/dev`, verify the upstream commit is reachable from the configured submodule remote or stop for explicit push authorization
+7. do not treat an upstream update as complete until the parent OpenCodeAvalonia task branch has a commit recording the upstream update
 
 ## Subagent Use
 - use subagents only for clean, bounded splits
