@@ -96,6 +96,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - Shell command execution remains runtime-owned and is surfaced as user-executed shell/tool output. The control should not become an embedded terminal emulator or a host-side shell executor.
 - Slash command discovery can include runtime commands, MCP prompts, skills, host commands, and control-local built-ins, but command-file management, MCP/skill/custom-tool configuration, provider auth, and organization policy stay outside the control boundary.
 - Subagent and child-session metadata may be displayed or exposed as host navigation requests, but the control should not own multi-session tabs, child-session routing doctrine, or app-level navigation.
+- The sample host may demonstrate real child-session navigation around the reusable single-session control, but that navigation remains host-owned sample shell behavior and must use explicit control lifecycle boundaries rather than turning the control into a tab or router owner.
 - The control should be able to survive explicit reset, unload, and rebind without host-side surgery.
 
 See `docs/reference/control-contract.md` for the contract direction.

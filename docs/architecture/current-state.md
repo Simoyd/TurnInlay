@@ -69,6 +69,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The composer now keeps approval actions, provider, model, variant, send, and stop controls inside the rounded input surface, with compact context-size text below it derived from the latest token diagnostics and a percentage when selected-model context-window metadata is available. Pending approvals hide normal prompt entry and present allow/reject as the active operator input.
 - The runtime/control contract now has an additive composer power-user seam with implemented UI coverage: normalized agent options, command options, structured prompt parts, file mention search, runtime command execution, and user shell command execution. Composer suggestions for `/`, `@`, and `!` render above the draft text box inside the darker composer input surface. The built-in runtime maps those contracts to upstream `/agent`, `/command`, `/find/file`, `/session/{id}/prompt_async`, `/session/{id}/command`, and `/session/{id}/shell` without exposing raw upstream runtime objects.
 - Build versus plan is now treated as upstream primary-agent selection rather than a separate Avalonia mode; the composer places an agent selector immediately left of provider/model and reserves `@`, `/`, and `!` for subagent/file mentions, slash commands, and one-shot user shell commands respectively.
+- The active power-user control roadmap now lives in `plans/2026-04-25-power-user-control-roadmap-plan.md`. It scopes reusable control plus sample-host proof work, prioritizes composer hardening, keeps host slash commands design-only for the first phase, targets child-session navigation as host-owned requests with real sample-host navigation, and requires a generic upstream seam if compaction recall cannot be implemented through existing OpenCode server APIs.
 - The toolbar title now follows the normalized upstream OpenCode session title by default, including title-agent updates delivered through `session.updated`; hosts can pin the toolbar title with `OpenCodeControl.HeaderTitle`, which is also passed to built-in runtime session creation so upstream title generation does not replace a layout-owned name.
 - The black-box control path is implemented end to end.
 - Markdown is now an explicit normalized contract concern through `OpenCodeTextFormat`, `OpenCodeSessionCapabilities.SupportsMarkdown`, and the built-in `ShowMarkdown` feature toggle rather than only an implicit renderer choice over plain text.
@@ -187,7 +188,7 @@ The transfer target was repo-operating discipline and documentation structure, n
 - Keep product assemblies under `src/` and sample assemblies under `samples/`.
 
 ## Immediate Next Steps
-1. move to layout/Zellij sample evolution or final release-readiness, depending on user priority
+1. execute the power-user control roadmap starting with composer hardening unless the user explicitly reprioritizes
 2. preserve the sample-host approval/question routing story: composer-contained handling is default and host-bridge dialogs are explicit opt-in
 3. keep deferred save/restore UX smoke, sample orchestration extraction, and release packaging work out of the closed Reference Integration Slice unless separately prioritized
 
