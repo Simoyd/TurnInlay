@@ -302,7 +302,7 @@ Done when:
 - The sample locks the intended host-owned navigation pattern without implying that the reusable control owns routing.
 
 ## Work Package 8: Read-Only Runtime Task/Todo Progress
-Status: implementation-ready with upstream route/event evidence.
+Status: implemented locally on branch `ai/parity-task-progress`.
 
 Scope:
 - Add normalized read-only task progress contracts for upstream todo items with stable fields: content, status, and priority.
@@ -326,6 +326,11 @@ Validation:
 
 Done when:
 - Upstream todo progress is visible as read-only control status without inventing local task semantics or a task-management product surface.
+
+Implementation notes:
+- Core now defines `OpenCodeTodoItem`, `OpenCodeTodoStatus`, `OpenCodeTodoPriority`, `SupportsTaskProgress`, `TodoItems`, `ShowTaskProgress`, and optional `IOpenCodeTaskProgressSession`.
+- Runtime loads initial todo state from `GET /session/{sessionID}/todo`, applies `todo.updated` events, preserves raw unknown status/priority text, and disables the capability when the route is unsupported.
+- Control renders compact read-only task chips in the status area only when the capability and feature toggle are enabled; there are no edit, reorder, assign, complete, or prose-scraping paths.
 
 ## Work Package 9: Control-Local `Ctrl+P` Command Palette
 Status: implementation-ready.
@@ -500,7 +505,7 @@ Minimum focused paths by phase:
 | pending | implementation agent | core/runtime/controls/tests | share option state, confirmation, clipboard copy | core/runtime/controls tests | headless clipboard behavior may need adapter/test seam | first share asks, existing share copies, URLs never auto-open |
 | pending | implementation agent | core/controls/sample/tests | richer external-open context | core/control/sample tests | message part id may be unavailable for some surfaces | host callbacks receive source context without raw upstream objects |
 | pending | implementation agent | sample host/tests | sample-host navigation proof | sample-host tests | small internal seam may be needed | host handles navigation around one embedded control with `ExistingSessionId` |
-| pending | implementation agent | core/runtime/controls/tests | read-only task/todo progress from upstream route/event | core/runtime/control tests | none known after upstream route/event evidence | todo progress is visible as read-only status without task editing |
+| done | implementation agent | core/runtime/controls/tests/docs | read-only task/todo progress from upstream route/event | `dotnet test tests\OpenCodeAvalonia.Core.Tests\OpenCodeAvalonia.Core.Tests.csproj`; `dotnet test tests\OpenCodeAvalonia.Runtime.Tests\OpenCodeAvalonia.Runtime.Tests.csproj`; `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj` | none | todo progress is visible as read-only status without task editing |
 | pending | implementation agent | controls/tests | control-local `Ctrl+P` command palette | controls tests | avoid global shell scope | `Ctrl+P` opens a control-scoped palette, including with composer focus |
 | pending | implementation agent | controls/tests | prompt and shell history | controls tests | binary attachment replay intentionally excluded | normal and shell drafts can be recalled/restored safely within one session |
 | pending | implementation agent | controls/tests | decision/approval review surface | controls tests | avoid durable audit semantics | current-session pending/recent interactions are inspectable without policy changes |

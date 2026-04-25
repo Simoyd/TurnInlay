@@ -135,6 +135,100 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    public async Task ControlRendersReadOnlyTaskProgressWhenCapabilityIsEnabled()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.TodoItems =
+            [
+                new OpenCodeTodoItem("Inspect contracts", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)
+                {
+                    RawStatus = "in_progress",
+                    RawPriority = "high",
+                },
+                new OpenCodeTodoItem("Run focused tests", OpenCodeTodoStatus.Completed, OpenCodeTodoPriority.Medium),
+                new OpenCodeTodoItem("Investigate unknown", OpenCodeTodoStatus.Unknown, OpenCodeTodoPriority.Unknown)
+                {
+                    RawStatus = "blocked",
+                    RawPriority = "later",
+                },
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsTaskProgress = true,
+                TodoItems = fakeSession.TodoItems,
+            };
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var panel = control.FindControl<Border>("TaskProgressPanel");
+            Assert.NotNull(panel);
+            Assert.True(panel!.IsVisible);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "Task progress");
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "Inspect contracts");
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "Active");
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "Done");
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "blocked");
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && Equals(button.Content, "Complete"));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ControlHidesTaskProgressWhenUnsupportedOrDisabled()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var unsupported = FakeSession.CreateRich();
+            unsupported.TodoItems = [new OpenCodeTodoItem("Hidden", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.Low)];
+            var unsupportedControl = new OpenCodeControl { Session = unsupported };
+            var disabled = FakeSession.CreateRich();
+            disabled.TodoItems = [new OpenCodeTodoItem("Hidden", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.Low)];
+            disabled.Capabilities = disabled.Capabilities with { SupportsTaskProgress = true, TodoItems = disabled.TodoItems };
+            var disabledControl = new OpenCodeControl
+            {
+                Session = disabled,
+                FeatureToggles = OpenCodeFeatureToggles.Default with { ShowTaskProgress = false },
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = new StackPanel
+                {
+                    Children = { unsupportedControl, disabledControl },
+                },
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            Assert.False(unsupportedControl.FindControl<Border>("TaskProgressPanel")!.IsVisible);
+            Assert.False(disabledControl.FindControl<Border>("TaskProgressPanel")!.IsVisible);
+
+            window.Close();
+            await unsupported.DisposeAsync();
+            await disabled.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ComposerToolbarPlacesAttachLeftAndModelSelectorsBeforeStop()
     {
         await _session.Dispatch(async () =>
@@ -3172,7 +3266,7 @@ Bottom code block
         }, CancellationToken.None);
     }
 
-    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeSessionNavigationSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeSessionNavigationSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession
     {
         private const string MarkdownSample = """
 # Build Plan
@@ -3222,6 +3316,8 @@ console.log("markdown");
         public IReadOnlyList<OpenCodeMessage> Messages { get; set; } = Array.Empty<OpenCodeMessage>();
 
         public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private set; } = Array.Empty<OpenCodeToolActivity>();
+
+        public IReadOnlyList<OpenCodeTodoItem> TodoItems { get; set; } = Array.Empty<OpenCodeTodoItem>();
 
         public OpenCodeApprovalRequest? PendingApproval { get; private set; }
 

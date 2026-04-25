@@ -137,7 +137,7 @@
       <ContentPresenter x:Name="HeaderPresenter" Grid.Row="0" />
 
       <Border Grid.Row="1" Padding="12" Background="{DynamicResource OpenCodeControlPanelBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16">
-        <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
           <Grid>
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
               <Border Width="10" Height="10" Background="{DynamicResource OpenCodeControlAccentBrush}" CornerRadius="999" />
@@ -185,6 +185,38 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+
+          <Border x:Name="TaskProgressPanel"
+                  Grid.Row="3"
+                  Padding="10"
+                  Background="{DynamicResource OpenCodeControlPanelSubtleBrush}"
+                  BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}"
+                  BorderThickness="1"
+                  CornerRadius="12"
+                  IsVisible="{Binding ShowTaskProgress}"
+                  automation:AutomationProperties.Name="Read-only task progress">
+            <StackPanel Spacing="8">
+              <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Task progress" />
+              <ItemsControl ItemsSource="{Binding TodoItems}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel Orientation="Horizontal" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Margin="0,0,8,0" Padding="8,5" Background="#202B39" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="999">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding StatusText}" />
+                        <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding Content}" TextTrimming="CharacterEllipsis" MaxWidth="260" />
+                        <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding PriorityText}" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
         </Grid>
       </Border>
 

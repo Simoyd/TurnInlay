@@ -57,6 +57,8 @@ public sealed record OpenCodeFeatureToggles
 
     public bool ShowRuntimeActions { get; init; } = true;
 
+    public bool ShowTaskProgress { get; init; } = true;
+
     public bool ShowMarkdown { get; init; } = true;
 
     public bool ShowReasoning { get; init; } = true;
@@ -98,7 +100,8 @@ public enum OpenCodeSessionChangeKind
     Error = 64,
     Title = 128,
     Children = 256,
-    All = State | Transcript | Approval | Question | ToolActivity | Capabilities | Error | Title | Children,
+    TaskProgress = 512,
+    All = State | Transcript | Approval | Question | ToolActivity | Capabilities | Error | Title | Children | TaskProgress,
 }
 
 public enum OpenCodeMessageRole
@@ -262,6 +265,31 @@ public sealed record OpenCodeCompactedTranscriptRange(
     bool IsComplete,
     string? Notice = null);
 
+public enum OpenCodeTodoStatus
+{
+    Unknown,
+    Pending,
+    InProgress,
+    Completed,
+    Cancelled,
+    Failed,
+}
+
+public enum OpenCodeTodoPriority
+{
+    Unknown,
+    Low,
+    Medium,
+    High,
+}
+
+public sealed record OpenCodeTodoItem(string Content, OpenCodeTodoStatus Status, OpenCodeTodoPriority Priority)
+{
+    public string? RawStatus { get; init; }
+
+    public string? RawPriority { get; init; }
+}
+
 public enum OpenCodeRuntimeActionKind
 {
     Compact,
@@ -419,6 +447,8 @@ public sealed record OpenCodeSessionCapabilities
 
     public bool SupportsRuntimeActions { get; init; }
 
+    public bool SupportsTaskProgress { get; init; }
+
     public IReadOnlyList<OpenCodeModelOption> AvailableModels { get; init; } = Array.Empty<OpenCodeModelOption>();
 
     public OpenCodeModelSelection? CurrentModel { get; init; }
@@ -436,6 +466,8 @@ public sealed record OpenCodeSessionCapabilities
     public IReadOnlyList<OpenCodeSessionReference> ChildSessions { get; init; } = Array.Empty<OpenCodeSessionReference>();
 
     public IReadOnlyList<OpenCodeRuntimeActionOption> RuntimeActions { get; init; } = Array.Empty<OpenCodeRuntimeActionOption>();
+
+    public IReadOnlyList<OpenCodeTodoItem> TodoItems { get; init; } = Array.Empty<OpenCodeTodoItem>();
 
     public static OpenCodeSessionCapabilities Empty { get; } = new();
 }
@@ -685,6 +717,11 @@ public interface IOpenCodeRuntimeActionSession
     Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(
         OpenCodeRuntimeActionKind action,
         CancellationToken cancellationToken = default);
+}
+
+public interface IOpenCodeTaskProgressSession
+{
+    IReadOnlyList<OpenCodeTodoItem> TodoItems { get; }
 }
 
 public interface IOpenCodeSnapshotSession

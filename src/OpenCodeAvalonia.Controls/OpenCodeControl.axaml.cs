@@ -785,6 +785,7 @@ public partial class OpenCodeControl : UserControl
     {
         EnsureTranscriptScrollViewer();
         QueueTranscriptAutoFollow();
+        Dispatcher.UIThread.Post(() => FollowTranscriptToBottomIfNeeded(), DispatcherPriority.Loaded);
         UpdateThinkingAnimation();
     }
 
@@ -808,6 +809,7 @@ public partial class OpenCodeControl : UserControl
     {
         if (_transcriptBottomLocked && !_transcriptUserScrollActive && !IsTranscriptPinnedToBottom())
         {
+            ScrollTranscriptToBottom();
             QueueTranscriptAutoFollow();
         }
     }
@@ -1073,6 +1075,11 @@ public partial class OpenCodeControl : UserControl
             scope |= OpenCodeControlSyncScope.ToolActivity;
         }
 
+        if (changeKind.HasFlag(OpenCodeSessionChangeKind.TaskProgress))
+        {
+            scope |= OpenCodeControlSyncScope.TaskProgress;
+        }
+
         if (changeKind.HasFlag(OpenCodeSessionChangeKind.Capabilities))
         {
             scope |= OpenCodeControlSyncScope.Capabilities | OpenCodeControlSyncScope.Transcript;
@@ -1299,7 +1306,7 @@ public partial class OpenCodeControl : UserControl
         }, DispatcherPriority.Background);
     }
 
-    private void FollowTranscriptToBottomIfNeeded()
+    private void FollowTranscriptToBottomIfNeeded(int pass = 0)
     {
         if (!_transcriptBottomLocked || _transcriptUserScrollActive)
         {
@@ -1309,7 +1316,7 @@ public partial class OpenCodeControl : UserControl
         EnsureTranscriptScrollViewer();
         ScrollTranscriptToBottom();
 
-        if (_transcriptBottomLocked && !_transcriptUserScrollActive)
+        if (_transcriptBottomLocked && !_transcriptUserScrollActive && pass < 4)
         {
             var generation = _transcriptFollowGeneration;
             Dispatcher.UIThread.Post(() =>
@@ -1322,6 +1329,10 @@ public partial class OpenCodeControl : UserControl
                 }
 
                 ScrollTranscriptToBottom();
+                if (!IsTranscriptPinnedToBottom())
+                {
+                    FollowTranscriptToBottomIfNeeded(pass + 1);
+                }
             }, DispatcherPriority.Background);
         }
     }
@@ -1337,7 +1348,13 @@ public partial class OpenCodeControl : UserControl
                 _transcriptItems.ScrollIntoView(_viewModel.Messages[^1]);
             }
 
-            _transcriptScrollViewer?.ScrollToEnd();
+            if (_transcriptScrollViewer is not null)
+            {
+                _transcriptScrollViewer.ScrollToEnd();
+                var bottomOffset = Math.Max(0, _transcriptScrollViewer.Extent.Height - _transcriptScrollViewer.Viewport.Height);
+                _transcriptScrollViewer.Offset = new Vector(_transcriptScrollViewer.Offset.X, bottomOffset);
+            }
+
             if (_transcriptScrollViewer is not null && IsTranscriptAtBottom(_transcriptScrollViewer))
             {
                 _transcriptUserScrollPending = false;
@@ -1503,7 +1520,7 @@ public partial class OpenCodeControl : UserControl
     private bool IsTranscriptPinnedToBottom()
     {
         EnsureTranscriptScrollViewer();
-        return _transcriptScrollViewer is null || IsTranscriptAtBottom(_transcriptScrollViewer);
+        return _transcriptScrollViewer is not null && IsTranscriptAtBottom(_transcriptScrollViewer);
     }
 
     private void BeginTranscriptUserScrollInput()

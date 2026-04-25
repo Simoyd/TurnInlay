@@ -22,7 +22,8 @@ internal enum OpenCodeControlSyncScope
     Question = 32,
     Capabilities = 64,
     Title = 128,
-    All = State | Error | Transcript | ToolActivity | Approval | Question | Capabilities | Title,
+    TaskProgress = 256,
+    All = State | Error | Transcript | ToolActivity | Approval | Question | Capabilities | Title | TaskProgress,
 }
 
 internal static class OpenCodeControlSubmissionRules
@@ -68,6 +69,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     private bool _showShellCommands;
     private bool _showChildSessions;
     private bool _showRuntimeActions;
+    private bool _showTaskProgress;
     private long? _contextTokenCount;
     private string _contextSizeText = "Context --";
     private bool _showDiagnostics;
@@ -99,6 +101,8 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     public ObservableCollection<OpenCodeSessionReference> ChildSessions { get; } = new();
 
     public ObservableCollection<OpenCodeRuntimeActionOption> RuntimeActions { get; } = new();
+
+    public ObservableCollection<OpenCodeTodoItemViewItem> TodoItems { get; } = new();
 
     public ObservableCollection<string> AvailableVariants { get; } = new();
 
@@ -266,6 +270,12 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         private set => SetField(ref _showRuntimeActions, value);
     }
 
+    public bool ShowTaskProgress
+    {
+        get => _showTaskProgress;
+        private set => SetField(ref _showTaskProgress, value);
+    }
+
     public string ContextSizeText
     {
         get => _contextSizeText;
@@ -372,9 +382,15 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
                     .ToArray());
         }
 
+        if (scope.HasFlag(OpenCodeControlSyncScope.TaskProgress))
+        {
+            SyncTaskProgress(session, toggles);
+        }
+
         if (scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
         {
             SyncCapabilities(session, toggles, diagnosticsEnabled);
+            SyncTaskProgress(session, toggles);
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.State) || scope.HasFlag(OpenCodeControlSyncScope.Transcript))
@@ -756,11 +772,24 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         ShowShellCommands = toggles.ShowShellCommands && session.Capabilities.SupportsShellCommands;
         ShowChildSessions = toggles.ShowChildSessions && session.Capabilities.SupportsChildSessions && ChildSessions.Count > 0;
         ShowRuntimeActions = toggles.ShowRuntimeActions && session.Capabilities.SupportsRuntimeActions && RuntimeActions.Count > 0;
+        ShowTaskProgress = toggles.ShowTaskProgress && session.Capabilities.SupportsTaskProgress && TodoItems.Count > 0;
         ShowDiagnostics = toggles.ShowDiagnostics && diagnosticsEnabled && session.Capabilities.SupportsDiagnostics;
         ShowReasoning = toggles.ShowReasoning && session.Capabilities.SupportsReasoning;
         ShowCompactionMarkers = toggles.ShowCompactionMarkers && session.Capabilities.SupportsCompactionMarkers;
         ShowMessageActions = toggles.ShowMessageActions && session.Capabilities.SupportsMessageActions;
         RefreshContextSizeText();
+    }
+
+    private void SyncTaskProgress(IOpenCodeSession session, OpenCodeFeatureToggles toggles)
+    {
+        var items = session.Capabilities.TodoItems;
+        if (session is IOpenCodeTaskProgressSession taskProgressSession)
+        {
+            items = taskProgressSession.TodoItems;
+        }
+
+        SyncCollection(TodoItems, items.Select(OpenCodeTodoItemViewItem.Create).ToArray());
+        ShowTaskProgress = toggles.ShowTaskProgress && session.Capabilities.SupportsTaskProgress && TodoItems.Count > 0;
     }
 
     private void RefreshContextSizeText()
@@ -999,6 +1028,38 @@ internal sealed record OpenCodeToolActivityChipViewItem(string ToolName, string 
         return new OpenCodeToolActivityChipViewItem(
             string.IsNullOrWhiteSpace(activity.ToolName) ? "tool" : activity.ToolName,
             activity.Status == OpenCodeToolStatus.Pending ? "Pending" : "Running");
+    }
+}
+
+internal sealed record OpenCodeTodoItemViewItem(string Content, string StatusText, string PriorityText)
+{
+    public static OpenCodeTodoItemViewItem Create(OpenCodeTodoItem item)
+    {
+        return new OpenCodeTodoItemViewItem(item.Content, FormatStatus(item), FormatPriority(item));
+    }
+
+    private static string FormatStatus(OpenCodeTodoItem item)
+    {
+        return item.Status switch
+        {
+            OpenCodeTodoStatus.Pending => "Pending",
+            OpenCodeTodoStatus.InProgress => "Active",
+            OpenCodeTodoStatus.Completed => "Done",
+            OpenCodeTodoStatus.Cancelled => "Cancelled",
+            OpenCodeTodoStatus.Failed => "Failed",
+            _ => string.IsNullOrWhiteSpace(item.RawStatus) ? "Unknown" : item.RawStatus.Trim(),
+        };
+    }
+
+    private static string FormatPriority(OpenCodeTodoItem item)
+    {
+        return item.Priority switch
+        {
+            OpenCodeTodoPriority.Low => "Low",
+            OpenCodeTodoPriority.Medium => "Medium",
+            OpenCodeTodoPriority.High => "High",
+            _ => string.IsNullOrWhiteSpace(item.RawPriority) ? "Priority unknown" : item.RawPriority.Trim(),
+        };
     }
 }
 
