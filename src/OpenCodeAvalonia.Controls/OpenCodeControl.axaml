@@ -37,6 +37,18 @@
       <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI, Inter, Arial" />
       <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
     </Style>
+    <Style Selector="TextBlock.markdownText">
+      <Setter Property="LineHeight" Value="22" />
+    </Style>
+    <Style Selector="TextBlock.markdownHeading">
+      <Setter Property="LineHeight" Value="24" />
+    </Style>
+    <Style Selector="TextBlock.codeBlockLabel">
+      <Setter Property="LineHeight" Value="18" />
+    </Style>
+    <Style Selector="TextBlock.codeBlockToken">
+      <Setter Property="LineHeight" Value="20" />
+    </Style>
     <Style Selector="Button">
       <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI, Inter, Arial" />
       <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
@@ -201,18 +213,18 @@
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                       <StackPanel Spacing="8">
-                        <TextBlock IsVisible="{Binding IsParagraph}" FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
-                        <TextBlock IsVisible="{Binding IsHeading}" FontSize="{Binding HeadingFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                        <TextBlock Classes="markdownText" IsVisible="{Binding IsParagraph}" FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                        <TextBlock Classes="markdownHeading" IsVisible="{Binding IsHeading}" FontSize="{Binding HeadingFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                         <Border IsVisible="{Binding IsQuote}" Padding="12,8" Background="#202B38" BorderBrush="#536986" BorderThickness="2,0,0,0" CornerRadius="8">
-                          <TextBlock FontStyle="Italic" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                          <TextBlock Classes="markdownText" FontStyle="Italic" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                         </Border>
-                        <TextBlock IsVisible="{Binding IsListItem}" Margin="8,0,0,0" FontSize="15" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                        <TextBlock Classes="markdownText" IsVisible="{Binding IsListItem}" Margin="8,0,0,0" FontSize="15" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                         <Border IsVisible="{Binding IsHorizontalRule}" Height="1" Background="{DynamicResource OpenCodeControlStrokeBrush}" />
                         <Border IsVisible="{Binding IsCodeBlock}" Background="{DynamicResource OpenCodeControlCodeBackgroundBrush}" BorderBrush="#2A3442" BorderThickness="1" CornerRadius="12" ClipToBounds="True">
                           <StackPanel Spacing="0">
                             <Border Padding="12,9" Background="#17202A" BorderBrush="#2A3442" BorderThickness="0,0,0,1">
                               <DockPanel>
-                                <TextBlock DockPanel.Dock="Left" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding LanguageLabel}" />
+                                <TextBlock Classes="codeBlockLabel" DockPanel.Dock="Left" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding LanguageLabel}" />
                                 <Button Classes="ghost" DockPanel.Dock="Right" Click="OnCopyCodeBlockClick" CommandParameter="{Binding}" Content="Copy code" IsVisible="{Binding CanCopyCode}" automation:AutomationProperties.Name="Copy code block" />
                               </DockPanel>
                             </Border>
@@ -220,7 +232,7 @@
                               <ItemsControl ItemsSource="{Binding CodeLines}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate>
-                                    <ItemsControl ItemsSource="{Binding Tokens}">
+                                    <ItemsControl MinHeight="20" ItemsSource="{Binding Tokens}">
                                       <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
                                           <StackPanel Orientation="Horizontal" Spacing="0" />
@@ -228,7 +240,8 @@
                                       </ItemsControl.ItemsPanel>
                                       <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                          <TextBlock FontFamily="Cascadia Mono,Consolas,monospace"
+                                          <TextBlock Classes="codeBlockToken"
+                                                     FontFamily="Cascadia Mono,Consolas,monospace"
                                                      FontSize="13"
                                                      Foreground="{Binding Kind, Converter={x:Static controls:SyntaxTokenForegroundConverter.Instance}}"
                                                      Text="{Binding Text}" />

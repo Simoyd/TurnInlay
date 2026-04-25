@@ -1750,6 +1750,42 @@ Folders in the parent directory
     }
 
     [Fact]
+    public async Task CodeBlockTextUsesExplicitNonClippingLineMetrics()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var codeTokenTextBlock = window.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .FirstOrDefault(block => block.IsVisible
+                    && block.Classes.Contains("codeBlockToken")
+                    && string.Equals(block.Text, "var", StringComparison.Ordinal));
+
+            Assert.NotNull(codeTokenTextBlock);
+            Assert.Equal(20, codeTokenTextBlock!.LineHeight);
+            Assert.True(codeTokenTextBlock.Bounds.Height >= 19, $"Expected code token text to reserve a non-clipping line box. Bounds={codeTokenTextBlock.Bounds.Height}");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task MarkdownMessageActionsRaiseExternalOpenRequests()
     {
         await _session.Dispatch(async () =>
