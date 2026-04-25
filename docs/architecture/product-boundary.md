@@ -19,6 +19,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - A small early seam set is acceptable when it stays generic and materially improves the supported integration path.
 - Any new hook added near the OpenCode CLI or runtime should be generic enough that a future non-Avalonia UI could reuse it.
 - Future OpenCode CLI/TUI parity slices should start from the upstream server, SDK-shaped route contracts, event stream, command registry, agent registry, and runtime-owned session behavior; upstream app/TUI code is a behavioral reference, not implementation material to port into the Avalonia control.
+- CLI/TUI parity is accepted only when it strengthens the reusable single-session operator surface; OpenCode Desktop/app-shell parity is not a target product for this repo.
 - Before inventing new seams, the implementation path should check whether OpenCode's beta ADE client or a related upstream branch already exposes suitable hooks.
 - The supported boundary should expose small hookup APIs such as methods, callbacks, commands, and event subscriptions rather than opinionated shell infrastructure.
 - The control can be rich and full-featured, but built-in surfaces should be optional and host-overridable instead of becoming shell doctrine.
