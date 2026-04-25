@@ -91,6 +91,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-24-transcript-textblock-clipping-fix-plan.md` | Transcript markdown/code `TextBlock` clipping fix execution record |
 | `plans/2026-04-24-tool-transcript-rendering-fix-plan.md` | Tool-only transcript display-role and live tool-detail rendering fix execution record |
 | `plans/2026-04-24-tool-expander-flicker-fix-plan.md` | Tool detail expander flicker/state persistence fix execution record |
+| `plans/2026-04-24-transcript-expander-scroll-stability-plan.md` | Transcript reasoning/tool detail expander scroll stability execution record |
 | `plans/2026-04-24-streaming-flicker-fix-plan.md` | Streaming assistant text flicker fix execution record |
 | `plans/2026-04-23-composer-controls-and-context-size-plan.md` | Composer-contained selector/action controls and context-size text execution record |
 | `plans/2026-04-24-header-title-sync-plan.md` | Upstream session-title/header synchronization execution record |
