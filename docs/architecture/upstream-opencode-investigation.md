@@ -111,6 +111,34 @@ Implication:
 - transcript virtualization should be owned by the Avalonia control layer
 - do not assume upstream already solved transcript virtualization for this use case
 
+### 7. Upstream power-user composer features are runtime-backed, not TUI-only
+Relevant paths:
+- agent list and built-ins: `upstream/opencode/packages/opencode/src/agent/agent.ts`
+- agent configuration loader: `upstream/opencode/packages/opencode/src/config/agent.ts`
+- command list and custom/MCP/skill command loader: `upstream/opencode/packages/opencode/src/command/index.ts`
+- command configuration loader: `upstream/opencode/packages/opencode/src/config/command.ts`
+- session routes: `upstream/opencode/packages/opencode/src/server/routes/instance/session.ts`
+- instance routes: `upstream/opencode/packages/opencode/src/server/routes/instance/index.ts`
+- file search route: `upstream/opencode/packages/opencode/src/server/routes/instance/file.ts`
+- app prompt input: `upstream/opencode/packages/app/src/components/prompt-input.tsx`
+- app prompt submit: `upstream/opencode/packages/app/src/components/prompt-input/submit.ts`
+- app prompt part builder: `upstream/opencode/packages/app/src/components/prompt-input/build-request-parts.ts`
+- upstream docs: `upstream/opencode/packages/web/src/content/docs/agents.mdx`, `commands.mdx`, `tui.mdx`, `keybinds.mdx`
+
+Concrete evidence:
+- `GET /agent` exposes built-in and configured agents. Built-in primary agents include `build` and `plan`; built-in subagents include `general` and `explore`.
+- Upstream docs now describe build/plan as primary agents; older mode terminology is deprecated in favor of agent configuration.
+- `POST /session/{sessionID}/prompt_async` accepts text, file, agent, and subtask prompt parts, so `@` file references and `@` subagent mentions can be represented as structured prompt data rather than plain text conventions.
+- `GET /command` exposes runtime/custom/MCP/skill commands, and `POST /session/{sessionID}/command` executes command templates with arguments, model/agent overrides, and subtask behavior.
+- `POST /session/{sessionID}/shell` executes a one-shot user shell command in the session workspace and records the result as a `bash` tool part; this is the upstream `!command` path and is not an embedded terminal.
+- `GET /find/file` supports file/folder discovery for future `@` mention autocomplete.
+
+Implication:
+- OpenCodeAvalonia should keep using the upstream server/runtime seam instead of forking the upstream app/TUI shell.
+- The missing product surface is a normalized composer-command seam and Avalonia-native UI over it: primary agent selector, `@` mentions, `/` commands, and `!` shell command submission.
+- Slash command lists should combine runtime commands with future control-local and host-provided commands; upstream `/command` does not represent every app/TUI command palette action.
+- Shell command execution and command template execution remain runtime-owned. The control should surface results and approvals, not become a host-side shell executor or tool-override framework.
+
 ## Branch Findings
 
 ### Relevant branch comparisons

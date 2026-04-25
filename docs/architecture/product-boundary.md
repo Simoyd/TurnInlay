@@ -54,6 +54,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | Transcript presentation state | chooses whether to call/import/export snapshots and where to store them | owns scroll position, viewport anchoring, and tool-detail expansion overrides | may carry optional presentation state in snapshots without mixing it into transcript message parts |
 | Markdown, thinking, and compaction rendering | host may replace | yes by default | provides normalized data and events |
 | Model and variant controls | host may replace | yes when capability exists | provides model and variant data |
+| Agent, command, mention, and shell-command composer affordances | may replace or provide host commands/palette integration | yes when capability exists | provides agent/command/file discovery and executes runtime-owned prompt, command, and shell requests |
 | Transcript virtualization and bounded render caches | no | yes | provides compacted or normalized transcript data |
 | Draft input and focus state | no | yes | no |
 | Runtime startup and asset resolution | may provide overrides only | initiates built-in startup in black-box mode | owns process bootstrap, transport, and interim bundled assets |
@@ -87,10 +88,14 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - The control should expose narrow methods and evented signals so a custom ADE can wire inputs, subscriptions, and external actions around it later.
 - When a host supplies `HostBridge`, that bridge is the handler for approvals, questions, and external opens; public control events remain notifications in that mode. Without `HostBridge`, public events and built-in inline UI remain the host interaction path.
 - The control should support rich secondary capabilities such as model or variant selection, markdown rendering, thinking display, compaction display, and diagnostics when the session exposes them.
+- The control should support OpenCode expert composer affordances when the session exposes them: primary agent selection for build/plan/custom agents, `@` file or subagent mention insertion, `/` command completion/execution, and `!` one-shot user shell command submission. These are part of the reusable single-session operator surface, not a new canonical ADE shell.
 - The first visible control pass should be phased: baseline transcript, composer, status, approval, and tool surfaces first, then thin rich surfaces such as model selection, reasoning, compaction markers, diagnostics, and message actions, then markdown and performance polish.
 - Those built-ins should be disableable, styleable, and replaceable by host-owned UX when needed.
 - The control should use virtualization or other bounded rendering strategies so long transcripts and compacted history remain high performance.
 - The control should request external opens instead of embedding browsers, editors, or general viewers.
+- Shell command execution remains runtime-owned and is surfaced as user-executed shell/tool output. The control should not become an embedded terminal emulator or a host-side shell executor.
+- Slash command discovery can include runtime commands, MCP prompts, skills, host commands, and control-local built-ins, but command-file management, MCP/skill/custom-tool configuration, provider auth, and organization policy stay outside the control boundary.
+- Subagent and child-session metadata may be displayed or exposed as host navigation requests, but the control should not own multi-session tabs, child-session routing doctrine, or app-level navigation.
 - The control should be able to survive explicit reset, unload, and rebind without host-side surgery.
 
 See `docs/reference/control-contract.md` for the contract direction.
@@ -116,6 +121,9 @@ See `docs/reference/control-contract.md` for the contract direction.
 - freezing one company-specific workflow into the public API
 - embedding a code editor, browser, or general file viewer into the supported component
 - exposing every internal OpenCode concept through the first public control surface
+- turning OpenCode power-user composer parity into a full upstream TUI/app shell clone
+- embedding an interactive terminal for `!` shell commands
+- owning command, MCP, skill, custom tool, provider, or share-policy configuration UI
 - exposing raw runtime bundle paths, Bun or Node layout details, or CLI launch assumptions as part of the public control contract
 - forcing a storage model, auth model, or workspace model on host apps
 - coupling the control to one provider, one runtime transport, or one host shell

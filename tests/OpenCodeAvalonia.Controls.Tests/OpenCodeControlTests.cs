@@ -884,6 +884,38 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    public async Task SubmitPromptAsyncWithStructuredPartsUsesStructuredSubmissionSession()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var submission = new OpenCodePromptSubmission(string.Empty, Array.Empty<OpenCodePromptAttachment>())
+            {
+                Parts = new OpenCodePromptPart[]
+                {
+                    new OpenCodePromptTextPart("Use "),
+                    new OpenCodePromptAgentMentionPart("explore", "@explore", 4, 12),
+                },
+            };
+
+            await control.SubmitPromptAsync(submission);
+
+            Assert.Equal(1, fakeSession.SubmitAsyncCallCount);
+            Assert.NotNull(fakeSession.LastPromptSubmission);
+            Assert.Equal(2, fakeSession.LastPromptSubmission!.Parts.Count);
+            Assert.IsType<OpenCodePromptAgentMentionPart>(fakeSession.LastPromptSubmission.Parts[1]);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ComposerEnterSubmitsAndModifiedEnterInsertsNewLine()
     {
         await _session.Dispatch(async () =>
