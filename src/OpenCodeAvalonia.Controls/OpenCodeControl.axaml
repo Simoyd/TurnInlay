@@ -458,43 +458,6 @@
       </ListBox>
 
       <StackPanel Grid.Row="3" Spacing="10">
-        <Border x:Name="QuestionCard" Padding="14" Background="{DynamicResource OpenCodeControlQuestionBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlQuestionStrokeBrush}" BorderThickness="1" CornerRadius="16" IsVisible="{Binding HasPendingQuestion}">
-          <StackPanel DataContext="{Binding PendingQuestion}" Spacing="12">
-            <TextBlock FontSize="14" FontWeight="SemiBold" Text="Input required" />
-            <ItemsControl ItemsSource="{Binding Prompts}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <Border Padding="12" Background="#1A3346" BorderBrush="#2A5878" BorderThickness="1" CornerRadius="12">
-                    <StackPanel Spacing="9">
-                      <TextBlock FontWeight="SemiBold" Text="{Binding Header}" />
-                      <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Question}" TextWrapping="Wrap" />
-                      <ComboBox IsVisible="{Binding IsSingleChoice}" ItemsSource="{Binding Options}" SelectedItem="{Binding SelectedSingleOption}">
-                        <ComboBox.ItemTemplate>
-                          <DataTemplate>
-                            <TextBlock Text="{Binding Label}" />
-                          </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                      </ComboBox>
-                      <ItemsControl IsVisible="{Binding AllowsMultiple}" ItemsSource="{Binding Options}">
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate>
-                            <CheckBox Content="{Binding Label}" IsChecked="{Binding IsSelected}" />
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                      <TextBox IsVisible="{Binding AllowsCustomAnswer}" Text="{Binding CustomAnswer}" PlaceholderText="Custom answer" automation:AutomationProperties.Name="Custom question answer" />
-                    </StackPanel>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-              <Button x:Name="QuestionRejectButton" Classes="ghost" Click="OnQuestionRejectClick" Content="Dismiss" automation:AutomationProperties.Name="Dismiss question" />
-              <Button x:Name="QuestionSubmitButton" Classes="primary" Click="OnQuestionSubmitClick" Content="Submit answers" automation:AutomationProperties.Name="Submit question answers" />
-            </StackPanel>
-          </StackPanel>
-        </Border>
-
         <Border x:Name="ErrorCard" Padding="14" Background="{DynamicResource OpenCodeControlErrorBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlErrorStrokeBrush}" BorderThickness="1" CornerRadius="16" IsVisible="{Binding HasError}">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <StackPanel Spacing="4">
@@ -544,6 +507,43 @@
                 </Grid>
               </Border>
 
+              <Border x:Name="QuestionCard" Grid.Row="0" Padding="12" Background="{DynamicResource OpenCodeControlQuestionBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlQuestionStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingQuestion}" automation:AutomationProperties.Name="Pending question composer input">
+                <StackPanel DataContext="{Binding PendingQuestion}" Spacing="12">
+                  <TextBlock FontSize="14" FontWeight="SemiBold" Text="Input required" />
+                  <ItemsControl ItemsSource="{Binding Prompts}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Padding="12" Background="#1A3346" BorderBrush="#2A5878" BorderThickness="1" CornerRadius="12">
+                          <StackPanel Spacing="9">
+                            <TextBlock FontWeight="SemiBold" Text="{Binding Header}" />
+                            <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Question}" TextWrapping="Wrap" />
+                            <ComboBox IsVisible="{Binding IsSingleChoice}" ItemsSource="{Binding Options}" SelectedItem="{Binding SelectedSingleOption}">
+                              <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                  <TextBlock Text="{Binding Label}" />
+                                </DataTemplate>
+                              </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <ItemsControl IsVisible="{Binding AllowsMultiple}" ItemsSource="{Binding Options}">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                  <CheckBox Content="{Binding Label}" IsChecked="{Binding IsSelected}" />
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBox IsVisible="{Binding AllowsCustomAnswer}" Text="{Binding CustomAnswer}" PlaceholderText="Custom answer" automation:AutomationProperties.Name="Custom question answer" />
+                          </StackPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                    <Button x:Name="QuestionRejectButton" Classes="ghost" Click="OnQuestionRejectClick" Content="Dismiss" automation:AutomationProperties.Name="Dismiss question" />
+                    <Button x:Name="QuestionSubmitButton" Classes="primary" Click="OnQuestionSubmitClick" Content="Submit answers" automation:AutomationProperties.Name="Submit question answers" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
               <Border x:Name="ComposerSuggestionCard"
                       Grid.Row="1"
                       IsVisible="False"
@@ -571,10 +571,29 @@
                 </ItemsControl>
               </Border>
 
+              <Border x:Name="ComposerCommandHintCard"
+                      Grid.Row="1"
+                      IsVisible="False"
+                      Padding="10,8"
+                      Background="#161E2A"
+                      BorderBrush="#2B3A4F"
+                      BorderThickness="1"
+                      CornerRadius="14"
+                      automation:AutomationProperties.Name="Composer command argument hint">
+                <Grid ColumnDefinitions="70,*,Auto" ColumnSpacing="10">
+                  <TextBlock x:Name="ComposerCommandHintShortcut" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" />
+                  <StackPanel Grid.Column="1" Spacing="2">
+                    <TextBlock x:Name="ComposerCommandHintTitle" FontSize="13" FontWeight="SemiBold" />
+                    <TextBlock x:Name="ComposerCommandHintDescription" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <TextBlock x:Name="ComposerCommandHintKind" Grid.Column="2" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" />
+                </Grid>
+              </Border>
+
               <TextBox x:Name="ComposerTextBox"
                        Grid.Row="2"
                        AcceptsReturn="True"
-                       IsVisible="{Binding HasNoPendingApproval}"
+                       IsVisible="{Binding HasNoPendingInteraction}"
                        MinHeight="76"
                        MaxHeight="180"
                        TextWrapping="Wrap"
@@ -582,7 +601,7 @@
                        automation:AutomationProperties.Name="Prompt composer" />
 
               <Grid Grid.Row="3" ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                <Button x:Name="AttachButton" Classes="ghost" Margin="0,0,0,8" Click="OnAttachClick" Content="Attach" automation:AutomationProperties.Name="Attach prompt file" />
+                <Button x:Name="AttachButton" Classes="ghost" Margin="0,0,0,8" Click="OnAttachClick" Content="Attach" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Attach prompt file" />
 
                 <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                   <ComboBox x:Name="AgentPicker"
@@ -632,7 +651,7 @@
                             ItemsSource="{Binding AvailableVariants}"
                              SelectionChanged="OnVariantSelectionChanged" />
                   <Button x:Name="CancelButton" Classes="danger" Margin="0,0,8,8" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
-                  <Button x:Name="SubmitButton" Classes="primary" Margin="0,0,0,8" Click="OnSubmitClick" Content="Send" automation:AutomationProperties.Name="Submit prompt" />
+                  <Button x:Name="SubmitButton" Classes="primary" Margin="0,0,0,8" Click="OnSubmitClick" Content="Send" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Submit prompt" />
                 </WrapPanel>
               </Grid>
             </Grid>

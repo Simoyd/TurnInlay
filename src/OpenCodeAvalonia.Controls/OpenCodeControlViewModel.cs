@@ -156,6 +156,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(HasPendingApproval));
                 OnPropertyChanged(nameof(HasNoPendingApproval));
                 OnPropertyChanged(nameof(ApprovalPatternsText));
+                OnPropertyChanged(nameof(HasNoPendingInteraction));
             }
         }
     }
@@ -176,11 +177,17 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             if (SetField(ref _pendingQuestion, value))
             {
                 OnPropertyChanged(nameof(HasPendingQuestion));
+                OnPropertyChanged(nameof(HasNoPendingQuestion));
+                OnPropertyChanged(nameof(HasNoPendingInteraction));
             }
         }
     }
 
     public bool HasPendingQuestion => PendingQuestion is not null;
+
+    public bool HasNoPendingQuestion => PendingQuestion is null;
+
+    public bool HasNoPendingInteraction => PendingApproval is null && PendingQuestion is null;
 
     public OpenCodeModelProviderViewItem? SelectedModelProvider
     {

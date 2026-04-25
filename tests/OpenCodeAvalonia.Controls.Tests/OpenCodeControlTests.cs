@@ -442,6 +442,311 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    public async Task ComposerFallsBackToPromptForUnknownDisabledOrHiddenSlashAndShellText()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Redo, "Redo") { DisabledReason = "Nothing to redo" }],
+                AvailableCommands =
+                [
+                    new OpenCodeCommandOption("disabled", "Disabled command", OpenCodeCommandSource.RuntimeCommand) { DisabledReason = "Policy" },
+                ],
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            composer!.Text = "/notacommand hello";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+
+            Assert.Equal("/notacommand hello", fakeSession.LastSubmittedText);
+            Assert.Null(fakeSession.LastCommandInvocation);
+
+            composer.Text = "/redo";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+
+            Assert.Equal("/redo", fakeSession.LastSubmittedText);
+            Assert.Null(fakeSession.LastCommandInvocation);
+            Assert.Null(fakeSession.LastRuntimeAction);
+
+            control.FeatureToggles = OpenCodeFeatureToggles.Default with { ShowSlashCommands = false, ShowShellCommands = false };
+            composer.Text = "/disabled still prompt";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+            Assert.Equal("/disabled still prompt", fakeSession.LastSubmittedText);
+
+            composer.Text = "!dotnet test";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+            Assert.Equal("!dotnet test", fakeSession.LastSubmittedText);
+            Assert.Null(fakeSession.LastShellCommandInvocation);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerShowsPassiveCommandHintAndPreservesCommandArguments()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                AvailableCommands =
+                [
+                    new OpenCodeCommandOption("review", "Review changes", OpenCodeCommandSource.RuntimeCommand)
+                    {
+                        Hints = ["$ARGUMENTS"],
+                        RunsAsSubtask = true,
+                    },
+                ],
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var suggestions = control.FindControl<ItemsControl>("ComposerSuggestionItems");
+            var suggestionCard = control.FindControl<Border>("ComposerSuggestionCard");
+            var hintCard = control.FindControl<Border>("ComposerCommandHintCard");
+
+            window.Show();
+            await Task.Delay(75);
+            composer!.Text = "/rev";
+            composer.CaretIndex = composer.Text.Length;
+            await Task.Delay(75);
+
+            var rows = ((IEnumerable<object>)suggestions!.ItemsSource!).ToArray();
+            Assert.Single(rows);
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            Assert.Equal("/review ", composer.Text);
+            Assert.False(suggestionCard!.IsVisible);
+
+            composer.Text = "/review   branch\nwith context";
+            composer.CaretIndex = composer.Text.Length;
+            await Task.Delay(75);
+
+            Assert.True(hintCard!.IsVisible);
+            var tab = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab };
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, tab);
+            Assert.False(tab.Handled);
+
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+
+            Assert.NotNull(fakeSession.LastCommandInvocation);
+            Assert.Equal("review", fakeSession.LastCommandInvocation!.Name);
+            Assert.Equal("  branch\nwith context", fakeSession.LastCommandInvocation.Arguments);
+            Assert.Equal(string.Empty, composer.Text);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerForwardsCommandFilePartsAndKeepsShellAttachmentsUnconsumed()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            window.Show();
+            await Task.Delay(75);
+            AddComposerAttachmentsForTest(control, new[]
+            {
+                new OpenCodePromptAttachment("data:image/png;base64,AA==", "image/png", "clip.png"),
+            });
+
+            const string mentionDraft = "/review @OpenCodeControl branch";
+            composer!.Text = mentionDraft;
+            composer.CaretIndex = "/review @OpenCodeControl".Length;
+            await Task.Delay(200);
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+
+            var commandInvocation = Assert.IsType<OpenCodeCommandInvocation>(fakeSession.LastCommandInvocation);
+            Assert.Contains(commandInvocation.FileParts, part => part.SourcePath == "src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs");
+            Assert.Contains(commandInvocation.FileParts, part => part.Url.StartsWith("data:image/png", StringComparison.Ordinal));
+            Assert.Equal(string.Empty, composer.Text);
+            Assert.False(control.FindControl<ItemsControl>("ComposerAttachmentItems")!.IsVisible);
+
+            AddComposerAttachmentsForTest(control, new[]
+            {
+                new OpenCodePromptAttachment("file:///C:/repo/notes.md", "text/plain", "notes.md"),
+            });
+            composer.Text = "!dotnet test";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+
+            Assert.NotNull(fakeSession.LastShellCommandInvocation);
+            Assert.Equal("dotnet test", fakeSession.LastShellCommandInvocation!.Command);
+            Assert.False(control.FindControl<ItemsControl>("ComposerAttachmentItems")!.IsVisible);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerTransactionsPreserveDraftAndAttachmentsOnFailureAndClearOnSuccess()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Compact, "Compact")],
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var attachmentItems = control.FindControl<ItemsControl>("ComposerAttachmentItems");
+
+            window.Show();
+            await Task.Delay(75);
+
+            fakeSession.SubmitException = new InvalidOperationException("prompt failed");
+            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/a.txt", "text/plain", "a.txt")]);
+            composer!.Text = "prompt draft";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+            Assert.Equal("prompt draft", composer.Text);
+            Assert.True(attachmentItems!.IsVisible);
+
+            fakeSession.SubmitException = null;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+            Assert.Equal(string.Empty, composer.Text);
+            Assert.False(attachmentItems.IsVisible);
+
+            fakeSession.CommandException = new InvalidOperationException("command failed");
+            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/b.txt", "text/plain", "b.txt")]);
+            composer.Text = "/review branch";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+            Assert.Equal("/review branch", composer.Text);
+            Assert.True(attachmentItems.IsVisible);
+
+            fakeSession.CommandException = null;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+            Assert.Equal(string.Empty, composer.Text);
+            Assert.False(attachmentItems.IsVisible);
+
+            fakeSession.ShellException = new InvalidOperationException("shell failed");
+            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/c.txt", "text/plain", "c.txt")]);
+            composer.Text = "!dotnet test";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+            Assert.Equal("!dotnet test", composer.Text);
+            Assert.True(attachmentItems.IsVisible);
+
+            fakeSession.ShellException = null;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+            Assert.Equal(string.Empty, composer.Text);
+            Assert.False(attachmentItems.IsVisible);
+
+            fakeSession.RuntimeActionException = new InvalidOperationException("action failed");
+            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/d.txt", "text/plain", "d.txt")]);
+            composer.Text = "/com";
+            composer.CaretIndex = composer.Text.Length;
+            await Task.Delay(75);
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+            Assert.Equal("/com", composer.Text);
+            Assert.True(attachmentItems.IsVisible);
+
+            fakeSession.RuntimeActionException = null;
+            composer.Text = "/com";
+            composer.CaretIndex = composer.Text.Length;
+            await Task.Delay(75);
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+            Assert.Equal(string.Empty, composer.Text);
+            Assert.False(attachmentItems.IsVisible);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PendingQuestionReplacesComposerInputAndKeepsStopAvailable()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithQuestion("session-question", "question-1");
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var attachButton = control.FindControl<Button>("AttachButton");
+            var submitButton = control.FindControl<Button>("SubmitButton");
+            var stopButton = control.FindControl<Button>("CancelButton");
+            var questionCard = control.FindControl<Border>("QuestionCard");
+            var suggestions = control.FindControl<Border>("ComposerSuggestionCard");
+
+            window.Show();
+            await Task.Delay(75);
+
+            Assert.True(questionCard!.IsVisible);
+            Assert.False(composer!.IsVisible);
+            Assert.False(attachButton!.IsVisible);
+            Assert.False(submitButton!.IsVisible);
+            Assert.True(stopButton!.IsVisible);
+            Assert.True(stopButton.IsEnabled);
+
+            composer.Text = "/review should not submit";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+            Assert.Null(fakeSession.LastCommandInvocation);
+            Assert.Equal(0, fakeSession.SubmitAsyncCallCount);
+            Assert.False(suggestions!.IsVisible);
+
+            var submitQuestion = control.FindControl<Button>("QuestionSubmitButton");
+            InvokeNonPublicHandler(control, "OnQuestionSubmitClick", submitQuestion, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            Assert.NotNull(fakeSession.LastQuestionResponse);
+
+            fakeSession.ReplacePendingQuestion("question-2");
+            await Task.Delay(75);
+            var rejectQuestion = control.FindControl<Button>("QuestionRejectButton");
+            InvokeNonPublicHandler(control, "OnQuestionRejectClick", rejectQuestion, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            Assert.Null(fakeSession.PendingQuestion);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ComposerShowsFileMentionLoadingAndEmptyStates()
     {
         await _session.Dispatch(async () =>
@@ -3237,6 +3542,8 @@ console.log("markdown");
 
         public OpenCodePromptSubmission? LastPromptSubmission { get; private set; }
 
+        public string? LastSubmittedText { get; private set; }
+
         public OpenCodeCommandInvocation? LastCommandInvocation { get; private set; }
 
         public OpenCodeShellCommandInvocation? LastShellCommandInvocation { get; private set; }
@@ -3256,6 +3563,12 @@ console.log("markdown");
         public int DisposeAsyncCallCount { get; private set; }
 
         public Exception? SubmitException { get; set; }
+
+        public Exception? CommandException { get; set; }
+
+        public Exception? ShellException { get; set; }
+
+        public Exception? RuntimeActionException { get; set; }
 
         public Exception? RetryException { get; set; }
 
@@ -3871,6 +4184,7 @@ var value = {index};
                 SessionId = sessionId,
                 State = OpenCodeSessionState.WaitingForApproval,
                 StatusText = "Waiting for input",
+                CanCancel = true,
                 Messages =
                 [
                     new OpenCodeMessage(
@@ -4061,6 +4375,7 @@ var value = {index};
         public Task SubmitAsync(string text, CancellationToken cancellationToken = default)
         {
             SubmitAsyncCallCount++;
+            LastSubmittedText = text;
             return SubmitException is null
                 ? Task.CompletedTask
                 : Task.FromException(SubmitException);
@@ -4070,6 +4385,7 @@ var value = {index};
         {
             SubmitAsyncCallCount++;
             LastPromptSubmission = submission;
+            LastSubmittedText = submission.Text;
             return SubmitException is null
                 ? Task.CompletedTask
                 : Task.FromException(SubmitException);
@@ -4173,13 +4489,17 @@ var value = {index};
         public Task ExecuteCommandAsync(OpenCodeCommandInvocation invocation, CancellationToken cancellationToken = default)
         {
             LastCommandInvocation = invocation;
-            return Task.CompletedTask;
+            return CommandException is null
+                ? Task.CompletedTask
+                : Task.FromException(CommandException);
         }
 
         public Task ExecuteShellCommandAsync(OpenCodeShellCommandInvocation invocation, CancellationToken cancellationToken = default)
         {
             LastShellCommandInvocation = invocation;
-            return Task.CompletedTask;
+            return ShellException is null
+                ? Task.CompletedTask
+                : Task.FromException(ShellException);
         }
 
         public Task<IReadOnlyList<OpenCodeFileMentionOption>> SearchFilesAsync(string query, bool includeDirectories = true, int limit = 50, CancellationToken cancellationToken = default)
@@ -4216,6 +4536,11 @@ var value = {index};
         public Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action, CancellationToken cancellationToken = default)
         {
             LastRuntimeAction = action;
+            if (RuntimeActionException is not null)
+            {
+                return Task.FromException<OpenCodeRuntimeActionResult>(RuntimeActionException);
+            }
+
             var result = new OpenCodeRuntimeActionResult(action, $"{action} completed");
             if (action == OpenCodeRuntimeActionKind.Fork)
             {
@@ -4533,6 +4858,13 @@ var value = {index};
         var method = target.GetType().GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
         method!.Invoke(target, arguments);
+    }
+
+    private static void AddComposerAttachmentsForTest(OpenCodeControl control, IReadOnlyList<OpenCodePromptAttachment> attachments)
+    {
+        var method = typeof(OpenCodeControl).GetMethod("AddComposerAttachments", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        method!.Invoke(control, [attachments]);
     }
 
     private static OpenCodeExternalOpenRequest CreateExternalRequestForTest(string target)
