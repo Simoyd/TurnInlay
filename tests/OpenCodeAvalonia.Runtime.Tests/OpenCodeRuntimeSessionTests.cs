@@ -945,6 +945,67 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeActionOptionsUseVisibleUserMessagesBeforeRevertBoundary()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetRevertMessageId("msg-003");
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-001", "visible"),
+            server.CreateAssistantMessage("msg-002", "answer"),
+            server.CreateUserMessage("msg-003", "reverted"),
+            server.CreateUserMessage("msg-004", "also reverted"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Compact && !action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Undo && !action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Fork && !action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Redo && !action.IsDisabled);
+    }
+
+    [Fact]
+    public async Task RuntimeActionOptionsDisableUserMessageActionsWhenRevertHidesAllUserMessages()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetRevertMessageId("msg-001");
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-001", "reverted"),
+            server.CreateUserMessage("msg-002", "also reverted"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Compact && action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Undo && action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Fork && action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Redo && !action.IsDisabled);
+    }
+
+    [Fact]
+    public async Task RuntimeUndoTargetsLastVisibleUserMessageBeforeRevertBoundary()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetRevertMessageId("msg-005");
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-001", "first"),
+            server.CreateAssistantMessage("msg-002", "answer"),
+            server.CreateUserMessage("msg-003", "last visible"),
+            server.CreateAssistantMessage("msg-004", "answer"),
+            server.CreateUserMessage("msg-005", "reverted"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+
+        await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Undo);
+
+        Assert.Equal($"/session/{session.SessionId}/revert", server.LastRuntimeActionPath);
+        Assert.NotNull(server.LastRuntimeActionBodyJson);
+        using var undo = JsonDocument.Parse(server.LastRuntimeActionBodyJson!);
+        Assert.Equal("msg-003", undo.RootElement.GetProperty("messageID").GetString());
+    }
+
+    [Fact]
     public async Task FailedSubmitSetsErrorAndRefreshesBackToServerState()
     {
         using var server = new FakeOpenCodeServer();
@@ -1622,6 +1683,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private JsonElement _childrenPayload;
         private JsonElement _compactedRangePayload;
         private string _sessionTitle = "New session - 2026-04-24T18:30:00.000Z";
+        private string? _revertMessageId;
         private int _eventConnectionCount;
         private int _createSessionRequestCount;
         private int _permissionReplyCount;
@@ -1960,6 +2022,14 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        public void SetRevertMessageId(string? messageId)
+        {
+            lock (_sync)
+            {
+                _revertMessageId = messageId;
+            }
+        }
+
         public void SetPermissions(string sessionId, IReadOnlyList<object> permissions)
         {
             lock (_sync)
@@ -2099,11 +2169,23 @@ public sealed class OpenCodeRuntimeSessionTests
         {
             lock (_sync)
             {
-                return SerializeToElement(new
+                var writer = new ArrayBufferWriter<byte>();
+                using var jsonWriter = new Utf8JsonWriter(writer);
+                jsonWriter.WriteStartObject();
+                jsonWriter.WriteString("id", SessionId);
+                jsonWriter.WriteString("title", _sessionTitle);
+                if (!string.IsNullOrWhiteSpace(_revertMessageId))
                 {
-                    id = SessionId,
-                    title = _sessionTitle,
-                });
+                    jsonWriter.WritePropertyName("revert");
+                    jsonWriter.WriteStartObject();
+                    jsonWriter.WriteString("messageID", _revertMessageId);
+                    jsonWriter.WriteEndObject();
+                }
+
+                jsonWriter.WriteEndObject();
+                jsonWriter.Flush();
+                using var document = JsonDocument.Parse(writer.WrittenMemory);
+                return document.RootElement.Clone();
             }
         }
 

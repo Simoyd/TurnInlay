@@ -40,6 +40,8 @@ Close the concrete gaps confirmed by the six-unit code review of the recent powe
 
 ### 1. Revert-Aware Runtime Action Gating
 
+Status: completed in `ai/parity-runtime-foundations`.
+
 Scope:
 - Add a runtime helper that returns visible user messages using upstream-compatible `_revertMessageId` filtering.
 - Use that visible set for `/compact`, `/undo`, and `/fork` disabled reasons.
@@ -86,7 +88,7 @@ Validation:
 
 ## Checklist
 
-- [ ] status: pending | owner: implementation agent | file scope: `src/OpenCodeAvalonia.Runtime`, `tests/OpenCodeAvalonia.Runtime.Tests`, docs | deliverable: revert-aware visible-user runtime action gating | verification: runtime tests plus full build/test | blocker: none known | done-when: compact/undo/fork disabled state and undo target match upstream visible-message behavior
+- [x] status: done | owner: Runtime foundations lane | file scope: `src/OpenCodeAvalonia.Runtime`, `tests/OpenCodeAvalonia.Runtime.Tests`, docs | deliverable: revert-aware visible-user runtime action gating | verification: focused runtime tests, full build, and full test passed | blocker: none | done-when: compact/undo/fork disabled state and undo target match upstream visible-message behavior
 - [ ] status: pending | owner: implementation agent | file scope: `src/OpenCodeAvalonia.Controls`, `tests/OpenCodeAvalonia.Controls.Tests`, docs | deliverable: typed `/` and `!` dispatch respects capability/toggle state | verification: controls tests plus full build/test | blocker: none known | done-when: unsupported or disabled prefix text submits as a normal prompt instead of throwing unsupported-command errors
 - [ ] status: pending | owner: implementation agent | file scope: `src/OpenCodeAvalonia.Controls`, `tests/OpenCodeAvalonia.Controls.Tests`, docs | deliverable: selected runtime-action suggestions preserve draft on failure | verification: controls tests plus full build/test | blocker: none known | done-when: selected action success clears draft and selected action failure preserves draft/attachments
 - [ ] status: pending | owner: implementation agent | file scope: `samples/OpenCodeAvalonia.SampleHost`, `tests/OpenCodeAvalonia.SampleHost.Tests`, docs | deliverable: sample-host navigation proof tests | verification: sample-host tests plus full build/test | blocker: testability seam may need a small internal API | done-when: navigation request, existing-session configuration, status, and back-stack behavior are covered without live credentials

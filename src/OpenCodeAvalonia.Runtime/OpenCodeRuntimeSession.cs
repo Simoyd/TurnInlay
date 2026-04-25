@@ -616,7 +616,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             OpenCodeRuntimeActionKind.Compact when model is not null => (HttpMethod.Post, $"/session/{SessionId}/summarize", (object?)new { providerID = model.ProviderId, modelID = model.ModelId }),
             OpenCodeRuntimeActionKind.Compact => throw new InvalidOperationException("A selected model is required to compact the active session."),
-            OpenCodeRuntimeActionKind.Undo => (HttpMethod.Post, $"/session/{SessionId}/revert", (object?)new { messageID = GetLastUserMessageId() }),
+            OpenCodeRuntimeActionKind.Undo => (HttpMethod.Post, $"/session/{SessionId}/revert", (object?)new { messageID = GetLastVisibleUserMessageId() }),
             OpenCodeRuntimeActionKind.Redo => (HttpMethod.Post, $"/session/{SessionId}/unrevert", (object?)new { }),
             OpenCodeRuntimeActionKind.Fork => (HttpMethod.Post, $"/session/{SessionId}/fork", (object?)new { }),
             OpenCodeRuntimeActionKind.Share => (HttpMethod.Post, $"/session/{SessionId}/share", (object?)new { }),
@@ -629,9 +629,9 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         return ParseRuntimeActionResult(action, document.RootElement);
     }
 
-    private string GetLastUserMessageId()
+    private string GetLastVisibleUserMessageId()
     {
-        var message = Messages.LastOrDefault(message => message.Role == OpenCodeMessageRole.User);
+        var message = GetVisibleUserMessages(Messages).LastOrDefault();
         if (message is null)
         {
             throw new InvalidOperationException("There is no user message to undo in the active session.");
@@ -2214,7 +2214,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private IReadOnlyList<OpenCodeRuntimeActionOption> CreateRuntimeActionOptions(IReadOnlyList<OpenCodeMessage> messages)
     {
-        var hasUserMessages = messages.Any(message => message.Role == OpenCodeMessageRole.User);
+        var hasUserMessages = GetVisibleUserMessages(messages).Any();
         var needsUserMessage = hasUserMessages ? null : "A prior user message is required for this session action.";
         var needsRevert = string.IsNullOrWhiteSpace(_revertMessageId) ? "There is no reverted message to restore." : null;
         var needsShare = _shareUri is null ? "The active session is not shared." : null;
@@ -2228,6 +2228,19 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             new(OpenCodeRuntimeActionKind.Share, "Share", RequiresHostPolicy: true),
             new(OpenCodeRuntimeActionKind.Unshare, "Unshare", RequiresHostPolicy: true) { DisabledReason = needsShare },
         };
+    }
+
+    private IReadOnlyList<OpenCodeMessage> GetVisibleUserMessages(IReadOnlyList<OpenCodeMessage> messages)
+    {
+        return messages
+            .Where(message => message.Role == OpenCodeMessageRole.User && IsBeforeRevertBoundary(message.Id))
+            .ToReadOnly();
+    }
+
+    private bool IsBeforeRevertBoundary(string messageId)
+    {
+        return string.IsNullOrWhiteSpace(_revertMessageId)
+            || string.CompareOrdinal(messageId, _revertMessageId) < 0;
     }
 
     private async Task<IReadOnlyList<OpenCodeAgentOption>> LoadAgentsAsync(CancellationToken cancellationToken, bool tolerateFailure)
