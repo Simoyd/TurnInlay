@@ -131,7 +131,7 @@ Execution authority for this work piece now lives in `plans/2026-04-23-explicit-
 Scope:
 - add a thin sample host embed proof that shows `OpenCodeControl` can be embedded honestly
 - add the smallest readable sample orchestration loop
-- keep approvals/questions host-mediated where appropriate
+- keep approvals/questions composer-contained by default, with host-mediated dialogs only through explicit opt-in routing
 - show tool activity visibility without introducing a sample-only host tool override/control seam
 - keep OS-delegated open behavior
 - avoid turning sample code into framework/product authority
@@ -147,6 +147,8 @@ Fresh host-integration readiness review: `plans/2026-04-23-host-integration-read
 Focused execution record for that gate: `plans/2026-04-23-pre-host-integration-hardening-plan.md`.
 
 Reference Integration Slice design: `plans/2026-04-23-reference-integration-slice-design-plan.md`.
+
+Reference Integration Slice closure plan: `plans/2026-04-24-reference-integration-epic-closure-plan.md`.
 
 Closed gate items:
 - blocked-state submit behavior in both UI and method paths
@@ -248,7 +250,7 @@ The next honest step is now `Reference Integration Slice`.
 - [x] status: completed | owner: completed implementation agent | file scope: `src/OpenCodeAvalonia.Controls`, control tests, relevant docs | deliverable: Control Transcript Performance Baseline | verification: `dotnet build OpenCodeAvalonia.sln`; `dotnet test OpenCodeAvalonia.sln --no-build`; long-session streaming, compaction-heavy, edge-triggered pending-event, and virtualization-focused control tests | blocker: none | done-when: transcript updates and rendering are bounded enough for long sessions
 - [x] status: completed | owner: completed implementation agent | file scope: core/control contracts, control runtime rendering, tests/docs | deliverable: Explicit Markdown And Rendering Polish | verification: `dotnet build OpenCodeAvalonia.sln`; `dotnet test OpenCodeAvalonia.sln --no-build`; markdown rendering, toggle fallback, code-block copy/highlighting, diagnostics/message-action, and markdown/render-cache-focused tests | blocker: none | done-when: markdown and render polish are real product features rather than placeholders
 - [x] status: completed | owner: completed implementation agent | file scope: core/runtime/control code, focused tests, docs/plans | deliverable: Pre-Host Integration Hardening | verification: `dotnet build OpenCodeAvalonia.sln`; `dotnet test OpenCodeAvalonia.sln` | blocker: none | done-when: `plans/2026-04-23-pre-host-integration-hardening-plan.md` is completed or blockers are explicit
-- [ ] status: pending | owner: task worktree implementation agent | file scope: `samples/`, sample tests, sample docs | deliverable: Reference Integration Slice | verification: sample host/orchestration smoke tests | blocker: none | done-when: sample/reference code demonstrates the settled product path without becoming product authority
+- [ ] status: pending | owner: task worktree implementation agent | file scope: `samples/OpenCodeAvalonia.SampleHost`, sample tests, sample docs | deliverable: Reference Integration Slice closure pass | verification: sample host route-mapping tests plus `dotnet build OpenCodeAvalonia.sln` and `dotnet test OpenCodeAvalonia.sln` | blocker: none | done-when: sample/reference code demonstrates the settled product path without stale host-bridge/default-routing ambiguity or becoming product authority
 - [ ] status: pending | owner: task worktree implementation agent | file scope: solution-wide docs/tests/validation scripts if needed | deliverable: Final Validation And Release Readiness | verification: full matrix across runtime, control, packaging, and sample lanes | blocker: earlier work pieces must land first | done-when: repo has an honest release/readiness story
 
 ## Done When

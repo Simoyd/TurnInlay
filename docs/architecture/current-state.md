@@ -133,6 +133,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The completed six-lane host-integration readiness review now lives in `plans/2026-04-23-host-integration-readiness-review.md`.
 - The completed pre-host integration hardening execution record now lives in `plans/2026-04-23-pre-host-integration-hardening-plan.md`.
 - The barebones sample-host Reference Integration Slice execution record now lives in `plans/2026-04-23-reference-integration-slice-design-plan.md`.
+- The execution-grade closure plan for the final Reference Integration Slice pass now lives in `plans/2026-04-24-reference-integration-epic-closure-plan.md`.
 - The completed execution record for remaining-work piece 1 now lives in `plans/2026-04-22-contract-and-lifecycle-hardening-lock-plan.md`.
 - The completed execution record for remaining-work piece 2 now lives in `plans/2026-04-22-runtime-streaming-correctness-lock-plan.md`.
 - The completed execution record for remaining-work piece 3 now lives in `plans/2026-04-22-stable-resume-snapshot-and-persistence-lock-plan.md`.
@@ -184,9 +185,9 @@ The transfer target was repo-operating discipline and documentation structure, n
 - Keep product assemblies under `src/` and sample assemblies under `samples/`.
 
 ## Immediate Next Steps
-1. manually smoke `samples/OpenCodeAvalonia.SampleHost` against a real workspace/provider setup
-2. record any control issues found by the debug-container sample and keep fixes in product code when they belong to the reusable control/runtime
-3. close with the full release-readiness validation matrix
+1. close the Reference Integration Slice through `plans/2026-04-24-reference-integration-epic-closure-plan.md`
+2. correct the sample-host approval/question routing story so composer-contained handling is default and host-bridge dialogs are explicit opt-in
+3. then move to layout/Zellij sample evolution or final release-readiness, depending on user priority
 
 ## Explicit Deferred Items
 - secured-remote `ServerEndpoint` auth/header hardening remains deferred unless that remote-connect scenario is promoted into the supported near-term path
@@ -194,6 +195,7 @@ The transfer target was repo-operating discipline and documentation structure, n
 - the advanced host-provided `Session` path remains a preview/deferred escape hatch and is not part of the currently hardened supported lane
 - host tool override/control mediation remains deferred; built-in OpenCode tool execution stays in the supported v1 black-box path
 - broader host-facing autosave-discovery convenience APIs remain deferred; the current supported behavior is runtime-owned autosave discovery/restore from `StorageRoot`
+- deeper interactive save/restore UX smoke remains deferred until the later layout/Zellij sample evolution pass; current runtime-owned persistence remains covered by automated runtime tests and the sample only maps opt-in autosave configuration
 - release posture work remains deferred until after host integration, including CI, package metadata, `dotnet pack`, native sidecar bundling rules, sidecar integrity verification, cross-platform CI execution, and the full release-regression matrix
 
 ## Validation State

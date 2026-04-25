@@ -104,7 +104,7 @@ The host (you) still owns shell composition, workflow doctrine, identity, approv
 
 The `samples/` path is intended as a small starter path, not as the public product contract.
 
-The first landed sample is `samples/OpenCodeAvalonia.SampleHost`, a deliberately plain debug container that embeds one `OpenCodeControl`, starts the black-box runtime path from a host-provided workspace, logs control events, and routes approvals, questions, and external opens through a sample `HostBridge`.
+The first landed sample is `samples/OpenCodeAvalonia.SampleHost`, a deliberately plain debug container that embeds one `OpenCodeControl`, starts the black-box runtime path from a host-provided workspace, logs control events, and delegates external opens through a sample `HostBridge`; approvals/questions remain composer-contained by default unless the host explicitly opts into bridge routing.
 
 Sample orchestration is intentionally deferred in this first pass so sample glue does not become a second architecture authority.
 
