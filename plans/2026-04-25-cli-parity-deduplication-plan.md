@@ -109,7 +109,7 @@ These are the seam candidates that could dramatically reduce duplication while s
 ## Work Packages
 
 ### Work Package 1: Make Parity Intake Mandatory
-Status: planning complete; next implementation should update the relevant active parity plan before code.
+Status: completed in the implementation pass.
 
 Scope:
 - Add a short parity-intake section to every new plan that claims OpenCode CLI/TUI parity.
@@ -120,7 +120,7 @@ Done when:
 - Future parity work cannot start from a porting mindset without a visible stop condition.
 
 ### Work Package 2: Audit Existing Composer Duplication
-Status: recommended next code-review/research slice.
+Status: completed in the implementation pass.
 
 Scope:
 - Compare current .NET prompt part creation and composer parsing against upstream `build-request-parts.ts` at the pinned sidecar commit.
@@ -131,7 +131,7 @@ Done when:
 - The repo knows exactly which composer semantics are duplicated locally and which are merely UI presentation.
 
 ### Work Package 3: Command Resolution Seam Proposal
-Status: candidate upstream seam.
+Status: completed as a generic seam proposal; no upstream source edit was required.
 
 Scope:
 - Inspect upstream command execution internals for template resolution, placeholder handling, subtask behavior, model/agent override behavior, and command source metadata.
@@ -142,7 +142,7 @@ Done when:
 - Rich command UI can preview and validate commands without reimplementing upstream command execution semantics.
 
 ### Work Package 4: Lazy New-Session Lifecycle Parity
-Status: recommended next implementation slice before deeper event/snapshot seam work.
+Status: completed in the implementation pass.
 
 Scope:
 - Split built-in startup for new conversations into runtime/control initialization and active upstream session creation.
@@ -157,7 +157,7 @@ Done when:
 - New-session startup can reach a runtime-ready/no-session state, first submit lazily creates and binds the upstream session, attach/resume remains eager, and session-only actions cannot appear merely because the control was initialized.
 
 ### Work Package 5: Event And Snapshot Lifecycle Reduction
-Status: candidate upstream seam.
+Status: completed as an evaluation/proposal; local route/event fallback remains until upstream exposes a generic seam.
 
 Scope:
 - Evaluate current runtime startup/resume reconciliation code against upstream event and route capabilities.
@@ -168,7 +168,7 @@ Done when:
 - Single-session controls can initialize/reconnect with less custom ordering logic and fewer race-prone refresh paths.
 
 ### Work Package 6: Tool Display Metadata
-Status: candidate after transcript MVP/stability work.
+Status: completed as an inventory/proposal; generic upstream display descriptors remain a future seam candidate.
 
 Scope:
 - Inventory any current local tool-specific display formatting.
@@ -179,7 +179,7 @@ Done when:
 - New upstream tools can appear with reasonable display text without Avalonia updates for each tool.
 
 ### Work Package 7: Keep Sample Host Non-Authoritative
-Status: ongoing governance.
+Status: completed for this pass and remains ongoing governance.
 
 Scope:
 - Reject reusable runtime, command, or policy logic in `samples/`.
@@ -188,6 +188,43 @@ Scope:
 
 Done when:
 - Sample-host parity proof points remain teaching material, not hidden product architecture.
+
+## Implementation Closure Notes
+
+### Parity intake governance
+- `AGENTS.md` now makes the parity-intake gate mandatory for any future OpenCode CLI/TUI parity plan before implementation.
+- The gate points future work back to this plan's route-first questions instead of letting a dispatch prompt or ad hoc checklist become a second source of truth.
+
+### Composer duplication audit
+- Current `.NET` prompt-part creation is limited to serializing normalized `OpenCodePromptTextPart`, `OpenCodePromptFilePart`, and `OpenCodePromptAgentMentionPart` into upstream-compatible `text`, `file`, and `agent` prompt parts.
+- Intentional Avalonia-owned UI state includes draft text, chip presentation, selected suggestion state, paste/picker/drag attachment capture, and non-blocking file-search suggestion state.
+- Temporary duplicated upstream-owned semantics are file mention token splitting, basic file URL construction, attachment/file source metadata shaping, and agent mention source ranges. The richer upstream `build-request-parts.ts` behavior for context/comment notes, file selections, optimistic parts, and exact encoding remains a candidate for a future generic compose seam such as `POST /compose/parts` or a server/SDK helper.
+- No upstream app/TUI/Solid/React prompt-input code was ported into product code.
+
+### Command resolution proposal
+- The current implementation intentionally does not duplicate upstream command template expansion, placeholder binding, MCP prompt rendering, skill loading, subtask execution, or model/agent override resolution.
+- A future generic endpoint or SDK helper should accept command identity, raw arguments, session/workspace context, selected model/agent/variant, and current prompt/file parts, then return resolved request metadata, disabled/validation state, and preview text without executing.
+- Until that seam exists, rich command preview should remain limited to upstream `/command` metadata and selected command execution through `/session/{id}/command`.
+
+### Lazy lifecycle implementation
+- New built-in conversations now initialize to runtime-ready/no-session by default; `OpenCodeRuntimeConfiguration.CreateSessionOnStart` is the explicit eager-session opt-in.
+- First prompt submission, runtime slash command execution, or one-shot shell command execution creates the upstream session on demand, then dispatches through the existing upstream route-backed path.
+- `ExistingSessionId`, autosave restore, and explicit eager startup remain active-session paths.
+- Session-only built-ins are scoped to active sessions, and compact/undo/fork plus redo/unshare carry disabled reasons when upstream message/revert/share prerequisites are missing.
+
+### Event and snapshot seam evaluation
+- Current runtime startup/reconnect still uses global `/event` plus client-side `sessionID` filtering and `RefreshAllAsync` reconciliation over session info, messages, status, permissions, and questions.
+- A future upstream `GET /session/{id}/snapshot?messagesLimit=N` would reduce client-side route ordering, refresh races, autosave/import setup, and reconnect duplication, but was not required for the lazy lifecycle slice.
+- A future filtered event route such as `/event?sessionID=...&types=...` would reduce duplicate per-client filtering while preserving the existing global event stream as fallback.
+
+### Tool display metadata inventory
+- Current runtime parsing primarily consumes upstream tool part fields: `state.title`, `state.output`, `state.error`, metadata/time/details, and input/argument shapes.
+- The main local tool-specific display logic is the derived `apply_patch` progress summary in the control. It remains visibility-only and should be replaced by generic upstream tool display descriptors if upstream exposes them.
+- No host tool override/control mediation or sample-owned tool policy was added.
+
+### Sample-host boundary check
+- The sample host still delegates runtime/session behavior to the control/runtime APIs and owns only debug-container wiring, external-open delegation, opt-in pending-request host dialogs, and host-owned existing-session navigation.
+- Sample Start wording now says runtime/control initialization rather than blank session creation, preserving the sample as teaching glue instead of reusable lifecycle authority.
 
 ## Blockers And Stop Conditions
 - Stop if a feature requires porting upstream `packages/app`, TUI, or desktop shell command code into `src/`.
@@ -214,6 +251,14 @@ Future implementation validation:
 - Negative tests proving `!` does not create terminal UI and child/fork actions raise host navigation requests rather than switching sessions internally.
 - Sample-host tests proving delegation instead of duplicated shell/runtime behavior.
 
+Implementation validation completed in this pass:
+- `dotnet test tests\OpenCodeAvalonia.Runtime.Tests\OpenCodeAvalonia.Runtime.Tests.csproj` passed: Runtime `44`.
+- `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj` passed: Controls `85`.
+- `dotnet test tests\OpenCodeAvalonia.SampleHost.Tests\OpenCodeAvalonia.SampleHost.Tests.csproj` initially collided with the parallel controls test build on generated `obj` output, then passed standalone: SampleHost `6`.
+- `dotnet test tests\OpenCodeAvalonia.Core.Tests\OpenCodeAvalonia.Core.Tests.csproj` passed: Core `7`.
+- `dotnet build OpenCodeAvalonia.sln` passed with `0` warnings and `0` errors.
+- `dotnet test OpenCodeAvalonia.sln` passed: Core `7`, Runtime `44`, Controls `85`, SampleHost `6`.
+
 ## Checklist
 - [x] status: completed | owner: coordinating agent | file scope: repo docs/source/upstream inspection | deliverable: create isolated task worktree and initialize upstream submodule for local inspection | verification: worktree on `ai/cli-parity-dedup-plan`; upstream submodule checked out at pinned commit | blocker: none | done-when: research is isolated from protected root checkout
 - [x] status: completed | owner: subagent 1 | file scope: docs/source/upstream source | deliverable: CLI feature inventory and current coverage comparison | verification: read-only report returned | blocker: none | done-when: existing upstream features and duplication risks are enumerated
@@ -221,3 +266,5 @@ Future implementation validation:
 - [x] status: completed | owner: subagent 3 | file scope: docs/plans/contracts | deliverable: product-boundary parity governance review | verification: read-only report returned | blocker: none | done-when: ownership rules, validation, and red flags are captured
 - [x] status: completed | owner: coordinating agent | file scope: `plans`, `docs/architecture` | deliverable: durable CLI parity deduplication plan and docs alignment | verification: docs review | blocker: none | done-when: future parity work has a structured anti-duplication gate
 - [x] status: completed | owner: coordinating agent | file scope: `plans` | deliverable: add explicit lazy new-session lifecycle parity work package | verification: plan review | blocker: none | done-when: future lifecycle parity work targets the upstream pre-session/first-submit model instead of blank-session UI suppression
+- [x] status: completed | owner: implementation agent | file scope: `AGENTS.md`, `plans`, `docs/architecture`, `docs/reference` | deliverable: execute parity-intake governance, composer duplication audit, command-resolution proposal, event/snapshot proposal, tool display inventory, and sample-boundary closure | verification: source/upstream inspection plus docs review | blocker: no upstream source edit required | done-when: all non-code work packages have durable closure notes rather than chat-only findings
+- [x] status: completed | owner: implementation agent | file scope: `src/OpenCodeAvalonia.Core`, `src/OpenCodeAvalonia.Runtime`, `src/OpenCodeAvalonia.Controls`, `samples/OpenCodeAvalonia.SampleHost`, tests | deliverable: lazy new-session lifecycle parity with explicit eager-session opt-in and active-session-gated runtime actions | verification: focused runtime/control/sample tests | blocker: none | done-when: new conversation startup has no active session id, first prompt/command/shell lazily creates one, and sample wording matches runtime/control initialization

@@ -166,10 +166,15 @@ Concrete evidence:
 - Most OpenCodeAvalonia power-user parity is already backed by upstream runtime routes: agents, commands, prompt parts, file search, shell commands, child sessions, fork/share/revert/summarize actions, provider/model data, permissions, questions, and message/tool events.
 - The most likely remaining duplication pressure is in composer draft-to-prompt-part construction, command resolution/preview, event reconnect filtering, coherent startup snapshots, and friendly tool display descriptors.
 - The upstream CLI/TUI/app surfaces include useful behavior but are shell/UI-coupled. They should not be ported directly into `OpenCodeAvalonia.Controls`.
+- The runtime adapter now matches upstream first-submit lifecycle more closely for new conversations: startup can stop at runtime-ready/no-session, then first prompt, runtime slash command, or one-shot shell command creates the upstream session and dispatches through `/session/{id}/prompt_async`, `/command`, or `/shell` routes.
+- Current composer prompt-part duplication is narrow and temporary: OpenCodeAvalonia serializes normalized text/file/agent prompt parts to upstream-compatible payloads, while richer upstream app semantics such as comment context, file selection query construction, optimistic parts, and full draft-to-parts resolution remain candidates for a future generic compose seam rather than code to port.
+- Current command preview duplication is intentionally avoided: OpenCodeAvalonia lists upstream command metadata and executes selected runtime commands through `/session/{id}/command`, but does not clone upstream template expansion, placeholder resolution, MCP prompt rendering, skill loading, or subtask execution semantics.
+- Current tool display logic primarily consumes upstream tool part `state.title`, `output`, `error`, `metadata`, and input fields. The only notable local tool-specific presentation is derived `apply_patch` progress, which remains a temporary visibility helper until upstream exposes generic tool display descriptors.
 
 Implication:
 - Future parity slices should include a parity-intake gate that names the upstream source of truth, the normalized OpenCodeAvalonia contract, the capability/feature toggle, the app/TUI code that must not be copied, and the tests that prove delegation rather than duplication.
 - If a behavior only exists in upstream UI code and materially reduces duplication, prefer a small generic route or SDK seam such as composer draft-to-parts, command resolution preview, session-scoped filtered events, session control snapshots, tool display descriptors, or archived compaction range retrieval.
+- Lazy session startup reduces the need for a pre-session readiness upstream seam in the near term, but a runtime-scope capability snapshot would still reduce client-side capability bootstrapping order if upstream adds one later.
 
 ## Branch Findings
 

@@ -62,7 +62,7 @@ public partial class MainWindow : Window
         _backButton.IsEnabled = false;
 
         WireControlEvents();
-        AppendDebugEntry("sample host initialized; no runtime session started yet");
+        AppendDebugEntry("sample host initialized; no runtime started yet");
     }
 
     public OpenCodeControl ControlSurface { get; }
@@ -169,16 +169,16 @@ public partial class MainWindow : Window
         SetConfigurationEnabled(false);
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
-        SetSampleStatus("Starting built-in runtime path...");
-        AppendDebugEntry($"starting control for workspace '{ControlSurface.RuntimeConfiguration?.WorkspacePath}' with model '{ControlSurface.RuntimeConfiguration?.PreferredModel}'");
+        SetSampleStatus("Initializing built-in runtime path...");
+        AppendDebugEntry($"initializing control for workspace '{ControlSurface.RuntimeConfiguration?.WorkspacePath}' with model '{ControlSurface.RuntimeConfiguration?.PreferredModel}'");
 
         try
         {
             await ControlSurface.StartAsync();
             _activeSessionId = ControlSurface.ActiveSessionId;
             UpdateNavigationStatus();
-            SetSampleStatus("Control started. Use the embedded composer for prompt/cancel smoke tests.");
-            AppendDebugEntry("control start completed");
+            SetSampleStatus("Control initialized. The first prompt, slash command, or shell command creates the OpenCode session.");
+            AppendDebugEntry(_activeSessionId is null ? "control runtime initialization completed without an active session" : $"control start attached active session: {_activeSessionId}");
             _resetButton.IsEnabled = true;
         }
         catch (Exception ex)
@@ -236,10 +236,15 @@ public partial class MainWindow : Window
     {
         ControlSurface.SessionStateChanged += (_, args) =>
         {
+            RefreshActiveSessionIdFromControl();
             SetSampleStatus($"Control state: {args.State} - {args.StatusText}");
             AppendDebugEntry($"state: {args.State} - {args.StatusText}");
         };
-        ControlSurface.PromptSubmitted += (_, text) => AppendDebugEntry($"prompt submitted: {TrimForLog(text)}");
+        ControlSurface.PromptSubmitted += (_, text) =>
+        {
+            RefreshActiveSessionIdFromControl();
+            AppendDebugEntry($"prompt submitted: {TrimForLog(text)}");
+        };
         ControlSurface.CancelRequested += (_, _) => AppendDebugEntry("cancel requested");
         ControlSurface.ErrorRaised += (_, args) =>
         {
@@ -318,9 +323,22 @@ public partial class MainWindow : Window
     private void UpdateNavigationStatus()
     {
         _navigationStatusText.Text = string.IsNullOrWhiteSpace(_activeSessionId)
-            ? "Host-owned navigation: root session"
+            ? "Host-owned navigation: runtime ready; no active session yet"
             : $"Host-owned navigation: active {_activeSessionId}, back stack {_navigationBackStack.Count}";
         _backButton.IsEnabled = _activeSessionId is not null && _navigationBackStack.Count > 0;
+    }
+
+    private void RefreshActiveSessionIdFromControl()
+    {
+        var activeSessionId = ControlSurface.ActiveSessionId;
+        if (string.IsNullOrWhiteSpace(activeSessionId) || string.Equals(_activeSessionId, activeSessionId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _activeSessionId = activeSessionId;
+        UpdateNavigationStatus();
+        AppendDebugEntry($"active session created: {activeSessionId}");
     }
 
     private void SetSampleStatus(string message)

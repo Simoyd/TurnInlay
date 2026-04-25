@@ -90,6 +90,64 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task NewConversationStartupInitializesRuntimeWithoutCreatingBlankSession()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+
+        Assert.Equal(string.Empty, session.SessionId);
+        Assert.Equal(0, server.CreateSessionRequestCount);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        Assert.Equal("Runtime ready", session.StatusText);
+        Assert.True(session.Capabilities.SupportsAgentSelection);
+        Assert.True(session.Capabilities.SupportsSlashCommands);
+        Assert.True(session.Capabilities.SupportsShellCommands);
+        Assert.False(session.Capabilities.SupportsRuntimeActions);
+        Assert.Empty(session.Capabilities.RuntimeActions);
+    }
+
+    [Fact]
+    public async Task FirstPromptCreatesSessionAndUsesPromptAsyncRoute()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+
+        await session.SubmitAsync("hello from lazy session");
+
+        Assert.Equal(server.SessionId, session.SessionId);
+        Assert.Equal(1, server.CreateSessionRequestCount);
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        Assert.Equal("hello from lazy session", prompt.RootElement.GetProperty("parts")[0].GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task RuntimeCommandAndShellCreateSessionOnDemand()
+    {
+        using (var commandServer = new FakeOpenCodeServer())
+        {
+            await using var commandSession = await commandServer.CreateSessionAsync(createSessionOnStart: false);
+
+            await ((IOpenCodeCommandSession)commandSession).ExecuteCommandAsync(new OpenCodeCommandInvocation("review", "branch"));
+
+            Assert.Equal(commandServer.SessionId, commandSession.SessionId);
+            Assert.Equal(1, commandServer.CreateSessionRequestCount);
+            Assert.NotNull(commandServer.LastCommandBodyJson);
+        }
+
+        using (var shellServer = new FakeOpenCodeServer())
+        {
+            await using var shellSession = await shellServer.CreateSessionAsync(createSessionOnStart: false);
+
+            await ((IOpenCodeShellCommandSession)shellSession).ExecuteShellCommandAsync(new OpenCodeShellCommandInvocation("dotnet test"));
+
+            Assert.Equal(shellServer.SessionId, shellSession.SessionId);
+            Assert.Equal(1, shellServer.CreateSessionRequestCount);
+            Assert.NotNull(shellServer.LastShellBodyJson);
+        }
+    }
+
+    [Fact]
     public async Task AssistantTextWithoutExplicitFormatDefaultsToMarkdown()
     {
         using var server = new FakeOpenCodeServer();
@@ -864,6 +922,29 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeActionOptionsGateActionsThatNeedPriorUserMessages()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Compact && action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Undo && action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Fork && action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Redo && action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Unshare && action.IsDisabled);
+
+        server.SetMessages(session.SessionId, [server.CreateUserMessage("msg-user", "please help")]);
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => session.Capabilities.RuntimeActions.Any(action => action.Kind == OpenCodeRuntimeActionKind.Compact && !action.IsDisabled),
+            TimeSpan.FromSeconds(3));
+
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Undo && !action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Fork && !action.IsDisabled);
+    }
+
+    [Fact]
     public async Task FailedSubmitSetsErrorAndRefreshesBackToServerState()
     {
         using var server = new FakeOpenCodeServer();
@@ -1610,7 +1691,8 @@ public sealed class OpenCodeRuntimeSessionTests
             string? storageRoot = null,
             OpenCodePersistenceOptions? persistenceOptions = null,
             string? sessionTitle = null,
-            string? existingSessionId = null)
+            string? existingSessionId = null,
+            bool createSessionOnStart = true)
         {
             var client = new HttpClient(_handler)
             {
@@ -1622,9 +1704,14 @@ public sealed class OpenCodeRuntimeSessionTests
                 WorkspacePath = workspacePath ?? Path.GetTempPath(),
                 SessionTitle = sessionTitle,
                 ExistingSessionId = existingSessionId,
+                CreateSessionOnStart = createSessionOnStart,
             }, client, storageRoot, persistenceOptions);
             await session.InitializeAsync();
-            await WaitForEventConnectionsAsync(1, TimeSpan.FromSeconds(3));
+            if (!string.IsNullOrWhiteSpace(session.SessionId))
+            {
+                await WaitForEventConnectionsAsync(1, TimeSpan.FromSeconds(3));
+            }
+
             return session;
         }
 
