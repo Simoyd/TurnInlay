@@ -134,6 +134,66 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    public async Task ComposerToolbarPlacesAttachLeftAndModelSelectorsBeforeStop()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var attachButton = control.FindControl<Button>("AttachButton");
+            var providerPicker = control.FindControl<ComboBox>("ProviderPicker");
+            var modelPicker = control.FindControl<ComboBox>("ModelPicker");
+            var variantPicker = control.FindControl<ComboBox>("VariantPicker");
+            var cancelButton = control.FindControl<Button>("CancelButton");
+            var submitButton = control.FindControl<Button>("SubmitButton");
+
+            Assert.NotNull(attachButton);
+            Assert.NotNull(providerPicker);
+            Assert.NotNull(modelPicker);
+            Assert.NotNull(variantPicker);
+            Assert.NotNull(cancelButton);
+            Assert.NotNull(submitButton);
+
+            var attachPoint = attachButton!.TranslatePoint(new Point(0, 0), control);
+            var providerPoint = providerPicker!.TranslatePoint(new Point(0, 0), control);
+            var modelPoint = modelPicker!.TranslatePoint(new Point(0, 0), control);
+            var variantPoint = variantPicker!.TranslatePoint(new Point(0, 0), control);
+            var cancelPoint = cancelButton!.TranslatePoint(new Point(0, 0), control);
+            var submitPoint = submitButton!.TranslatePoint(new Point(0, 0), control);
+
+            Assert.NotNull(attachPoint);
+            Assert.NotNull(providerPoint);
+            Assert.NotNull(modelPoint);
+            Assert.NotNull(variantPoint);
+            Assert.NotNull(cancelPoint);
+            Assert.NotNull(submitPoint);
+
+            Assert.True(attachPoint!.Value.X < providerPoint!.Value.X);
+            Assert.True(providerPoint.Value.X < modelPoint!.Value.X);
+            Assert.True(modelPoint.Value.X < variantPoint!.Value.X);
+            Assert.True(variantPoint.Value.X + variantPicker.Bounds.Width <= cancelPoint!.Value.X + 20);
+            Assert.True(cancelPoint.Value.X < submitPoint!.Value.X);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ToolbarTitleFollowsSessionTitleUpdates()
     {
         await _session.Dispatch(async () =>
@@ -1154,7 +1214,7 @@ public sealed class OpenCodeControlTests : IDisposable
 
             InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
             scrollViewer.Offset = new Vector(scrollViewer.Offset.X, Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height));
-            await Task.Delay(150);
+            await Task.Delay(450);
             Assert.True(IsAtScrollBottom(scrollViewer), $"Expected direct return to the bottom to relock follow mode. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
             fakeSession.AppendAssistantMessage("msg-relocked-tail", CreateMultilineText("folder after relock", 60));
@@ -1294,6 +1354,62 @@ Folders in the parent directory
             await Task.Delay(450);
 
             Assert.True(IsAtScrollBottom(scrollViewer), $"Expected bottom follow to remain locked after non-user drift. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptUserScrollNearBottomDoesNotSnapBackUntilActualBottom()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(120);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 620,
+                Height = 500,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(250);
+
+            var transcript = control.FindControl<ListBox>("TranscriptItems");
+            Assert.NotNull(transcript);
+            var scrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+            Assert.NotNull(scrollViewer);
+            Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
+            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, 0);
+            await Task.Delay(150);
+
+            var nearBottom = Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height - 200);
+            Assert.True(nearBottom > 0, "The long transcript should have enough scrollable height for a near-bottom position.");
+
+            InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
+            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, nearBottom);
+            await Task.Delay(300);
+
+            Assert.False(IsAtScrollBottom(scrollViewer), $"Expected near-bottom user scrolling to remain operator-controlled instead of snapping to bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            fakeSession.AppendAssistantMessage("msg-near-bottom-no-follow", CreateMultilineText("tail while near bottom", 40));
+            await Task.Delay(300);
+
+            Assert.False(IsAtScrollBottom(scrollViewer), $"Expected new output not to relock until the operator reaches the actual bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
+            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height));
+            await Task.Delay(450);
+
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected exact bottom return to relock follow mode. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -1728,6 +1844,61 @@ Folders in the parent directory
             Assert.True(ReadBoolProperty(toolSegment, "IsExpandedByDefault"));
 
             var toolExpander = window.GetVisualDescendants()
+                .OfType<Expander>()
+                .FirstOrDefault(expander => expander.Header?.ToString()?.Contains("bash", StringComparison.OrdinalIgnoreCase) == true);
+            Assert.NotNull(toolExpander);
+            Assert.True(toolExpander!.IsExpanded);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ToolDetailExpansionSurvivesTranscriptRefresh()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateToolOnlyTranscript(OpenCodeToolStatus.Completed);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            Assert.NotNull(transcript);
+
+            var toolExpander = window.GetVisualDescendants()
+                .OfType<Expander>()
+                .FirstOrDefault(expander => expander.Header?.ToString()?.Contains("bash", StringComparison.OrdinalIgnoreCase) == true);
+            Assert.NotNull(toolExpander);
+            Assert.False(toolExpander!.IsExpanded);
+
+            toolExpander.IsExpanded = true;
+            await Task.Delay(100);
+
+            var message = Assert.Single((IEnumerable<object>)transcript!.ItemsSource!);
+            var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
+            Assert.True(ReadBoolProperty(toolSegment, "IsExpanded"));
+
+            fakeSession.UpdateToolOnlyOutput("AudioTunePipeline\nBlazorApp1\nOpenCodeAvalonia");
+            await Task.Delay(150);
+
+            message = Assert.Single((IEnumerable<object>)transcript.ItemsSource!);
+            toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
+            Assert.True(ReadBoolProperty(toolSegment, "IsExpanded"));
+
+            toolExpander = window.GetVisualDescendants()
                 .OfType<Expander>()
                 .FirstOrDefault(expander => expander.Header?.ToString()?.Contains("bash", StringComparison.OrdinalIgnoreCase) == true);
             Assert.NotNull(toolExpander);
@@ -2555,6 +2726,28 @@ var value = {index};
             Messages = Messages
                 .Take(Messages.Count - 1)
                 .Append(tail with { Parts = updatedParts })
+                .ToArray();
+
+            RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+        }
+
+        public void UpdateToolOnlyOutput(string output)
+        {
+            if (Messages.Count == 0)
+            {
+                return;
+            }
+
+            var message = Messages[^1];
+            var updatedParts = message.Parts
+                .Select(part => part is OpenCodeToolMessagePart tool
+                    ? tool with { Summary = output }
+                    : part)
+                .ToArray();
+
+            Messages = Messages
+                .Take(Messages.Count - 1)
+                .Append(message with { Parts = updatedParts })
                 .ToArray();
 
             RaiseChanged(OpenCodeSessionChangeKind.Transcript);

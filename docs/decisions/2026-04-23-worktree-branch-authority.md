@@ -17,6 +17,8 @@ When the user says `merge to dev` or says `push it` with no other context after 
 
 Worktree cleanup is only automatic for an authorized merge back to remote `origin/dev`, including the implied `origin/dev` target when the user says `dev`. For any other handoff or merge target, agents must not clean up the task worktree unless the user explicitly confirms cleanup, and must explicitly state that the task worktree has not been cleaned up.
 
+Upstream OpenCode update requests do not create a second OpenCodeAvalonia task worktree. They use the assigned parent task worktree plus, when upstream inspection or edits are needed, the `upstream/opencode` submodule checkout initialized inside that same task worktree. The required durable handoff remains a commit on this repo's task branch that records the submodule gitlink and docs/plan notes; see `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md`.
+
 After any final response that reports branch, worktree, commit, push, merge, cleanup, blocked, incomplete, or handoff state, the very last line must be one single sentence that says the current quality/state and where the work lives now. Detailed status may appear earlier, but the last line must be enough for a client that only shows the last few lines.
 
 ## Rationale
@@ -31,6 +33,7 @@ Treating the branch as the authority keeps durable work in Git instead of leavin
 - Create task worktrees for this repo under `C:\Users\operator\source\repos\worktrees`.
 - Do not share, borrow, or reuse another thread's task worktree for write work.
 - Do not create a new independent workspace inside an existing thread; separate workspace ownership requires a separate user-created context with its own worktree.
+- Do not treat an initialized `upstream/opencode` submodule checkout inside the assigned task worktree as a second OpenCodeAvalonia task worktree; it is the upstream workspace for that same coordinated task.
 - Continue all reads, edits, patches, shell commands, tests, docs updates, and commits inside the thread's assigned task worktree.
 - Do not move into the root checkout or another agent's worktree to switch branches, edit, resolve conflicts, merge, commit, or advance the task.
 - Commit completed work to the task branch after validation.

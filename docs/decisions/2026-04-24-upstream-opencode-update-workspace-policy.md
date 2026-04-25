@@ -1,0 +1,34 @@
+# Upstream OpenCode Update Workspace Policy
+
+Date: 2026-04-24
+
+## Decision
+Requests to update upstream OpenCode are still OpenCodeAvalonia write tasks. They must start in this repo's assigned exclusive task worktree and must end with a commit on this repo's task branch that records the upstream update through the `upstream/opencode` gitlink plus any required docs or plan notes.
+
+Because `upstream/opencode` is a submodule, an upstream source edit uses two workspaces in one coordinated task:
+
+- the OpenCodeAvalonia task worktree, which owns repo docs, plans, integration code, and the final handoff commit
+- the `upstream/opencode` checkout initialized inside that same task worktree, which owns upstream OpenCode source edits and upstream OpenCode commits
+
+Agents must not use the protected root checkout's `upstream/opencode` directory, another task's initialized submodule checkout, or any other upstream workspace to make or commit upstream changes for the current task.
+
+If the upstream update only advances the submodule pointer to an existing upstream commit or release, no upstream source commit is needed, but the pointer advance still must be committed in this repo's task branch with the rationale and validation notes.
+
+If the upstream update edits OpenCode source, the upstream submodule commit must be made first inside the task worktree's `upstream/opencode` checkout. The parent OpenCodeAvalonia task-branch commit must then record the new gitlink and document the upstream commit hash, branch/base, reason for the change, and validation performed.
+
+An upstream update is not complete if only the upstream checkout changed, only the upstream submodule commit exists, or only chat records the decision. The parent repo commit is the required durable handoff.
+
+## Rationale
+OpenCodeAvalonia is the product and planning authority for this fork. Even when the changed source lives under upstream OpenCode, this repo must retain the durable record that explains why the fork moved, which upstream commit is expected, and how the change was validated against the control-first product boundary.
+
+Using the submodule checkout inside the assigned task worktree gives the upstream source a real Git workspace without reusing the protected root checkout or another agent's workspace. Committing the parent gitlink keeps future agents, merges, and release work from depending on untracked local state.
+
+## Rules
+- Treat `update upstream OpenCode`, `update upstream/opencode`, and equivalent requests as normal write tasks in the current thread's OpenCodeAvalonia task worktree.
+- Initialize or update `upstream/opencode` only inside the assigned task worktree when upstream inspection or edits are needed.
+- Do not edit, branch, merge, resolve, or commit upstream changes from the protected root checkout's submodule or another agent's upstream checkout.
+- For an upstream pointer-only update, commit the changed `upstream/opencode` gitlink in this repo's task branch with a plan/docs note explaining the target commit or release.
+- For an upstream source edit, commit the upstream OpenCode change inside the task worktree's submodule checkout first, then commit the parent repo gitlink plus docs/plan updates on this repo's task branch.
+- Record the upstream commit hash and the parent repo commit hash in the final response for any completed upstream update.
+- Before merging a parent task branch that points at a new upstream submodule commit to `origin/dev`, verify that the submodule commit is reachable from the configured upstream submodule remote. If it is not reachable and pushing the upstream commit has not been explicitly authorized, stop and report the blocker instead of pushing a parent gitlink that others cannot fetch.
+- Do not push an upstream branch, fork branch, or parent task branch unless the user's instruction authorizes that specific push or the documented merge-to-`origin/dev` flow authorizes the parent repo update.
