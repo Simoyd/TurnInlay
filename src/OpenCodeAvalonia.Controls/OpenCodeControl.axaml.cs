@@ -170,7 +170,6 @@ public partial class OpenCodeControl : UserControl
     private bool _transcriptUserScrollPending;
     private long _transcriptUserScrollGeneration;
     private double _transcriptUserScrollStartOffsetY;
-    private double _transcriptUserScrollStartBottomY;
     private TranscriptViewportAnchor? _transcriptViewportAnchor;
     private bool _transcriptAnchorRestoreQueued;
     private long _transcriptAnchorGeneration;
@@ -689,24 +688,20 @@ public partial class OpenCodeControl : UserControl
 
     private void OnTranscriptMessagesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        QueueTranscriptAutoFollow();
+        if (_transcriptBottomLocked)
+        {
+            QueueTranscriptAutoFollow();
+            return;
+        }
+
+        QueueTranscriptAnchorRestore();
     }
 
     private void OnTranscriptLayoutUpdated(object? sender, EventArgs e)
     {
-        if (_pendingTranscriptDetailAnchor is { } anchor)
-        {
-            RestoreTranscriptDetailAnchor(anchor);
-            return;
-        }
-
         if (_transcriptBottomLocked && !_transcriptUserScrollActive && !IsTranscriptPinnedToBottom())
         {
             QueueTranscriptAutoFollow();
-        }
-        else if (!_transcriptBottomLocked && !_transcriptUserScrollActive)
-        {
-            QueueTranscriptAnchorRestore();
         }
     }
 
@@ -823,10 +818,6 @@ public partial class OpenCodeControl : UserControl
             return;
         }
 
-        if (!_transcriptBottomLocked && !_transcriptUserScrollActive)
-        {
-            CaptureTranscriptViewportAnchor(scrollViewer);
-        }
     }
 
     private void FlushQueuedSyncFromSession()
@@ -1283,15 +1274,27 @@ public partial class OpenCodeControl : UserControl
 
         _transcriptAnchorRestoreQueued = true;
         var generation = ++_transcriptAnchorGeneration;
+        QueueTranscriptAnchorRestore(generation, 0);
+    }
+
+    private void QueueTranscriptAnchorRestore(long generation, int pass)
+    {
         Dispatcher.UIThread.Post(() =>
         {
-            _transcriptAnchorRestoreQueued = false;
             if (generation != _transcriptAnchorGeneration)
             {
+                _transcriptAnchorRestoreQueued = false;
                 return;
             }
 
             RestoreTranscriptViewportAnchorIfNeeded();
+            if (pass < 2 && !_transcriptBottomLocked && !_transcriptUserScrollActive)
+            {
+                QueueTranscriptAnchorRestore(generation, pass + 1);
+                return;
+            }
+
+            _transcriptAnchorRestoreQueued = false;
         }, DispatcherPriority.Background);
     }
 
@@ -1337,12 +1340,13 @@ public partial class OpenCodeControl : UserControl
 
     private TranscriptViewportAnchor? FindFirstVisibleTranscriptAnchor(ScrollViewer scrollViewer)
     {
+        var middleY = Math.Max(0, scrollViewer.Viewport.Height / 2);
         return _transcriptItems
             .GetVisualDescendants()
             .OfType<ListBoxItem>()
-            .Select(item => CreateTranscriptAnchor(scrollViewer, item))
+            .Select(item => CreateTranscriptAnchor(scrollViewer, item, visibleOnly: true))
             .Where(anchor => anchor is not null)
-            .OrderBy(anchor => Math.Abs(Math.Min(0, anchor!.Value.Y)))
+            .OrderBy(anchor => Math.Abs(anchor!.Value.Y - middleY))
             .ThenBy(anchor => anchor!.Value.Y)
             .FirstOrDefault();
     }
@@ -1352,11 +1356,11 @@ public partial class OpenCodeControl : UserControl
         return _transcriptItems
             .GetVisualDescendants()
             .OfType<ListBoxItem>()
-            .Select(item => CreateTranscriptAnchor(scrollViewer, item))
+            .Select(item => CreateTranscriptAnchor(scrollViewer, item, visibleOnly: false))
             .FirstOrDefault(anchor => anchor is not null && string.Equals(anchor.Value.MessageId, messageId, StringComparison.Ordinal));
     }
 
-    private static TranscriptViewportAnchor? CreateTranscriptAnchor(ScrollViewer scrollViewer, ListBoxItem item)
+    private static TranscriptViewportAnchor? CreateTranscriptAnchor(ScrollViewer scrollViewer, ListBoxItem item, bool visibleOnly)
     {
         if (item.DataContext is not OpenCodeMessageViewItem message)
         {
@@ -1370,7 +1374,7 @@ public partial class OpenCodeControl : UserControl
         }
 
         var y = point.Value.Y;
-        if (y + item.Bounds.Height < 0 || y > scrollViewer.Viewport.Height)
+        if (visibleOnly && (y + item.Bounds.Height < 0 || y > scrollViewer.Viewport.Height))
         {
             return null;
         }
@@ -1403,7 +1407,6 @@ public partial class OpenCodeControl : UserControl
         _transcriptUserScrollGeneration++;
         _transcriptFollowGeneration++;
         _transcriptUserScrollStartOffsetY = _transcriptScrollViewer.Offset.Y;
-        _transcriptUserScrollStartBottomY = Math.Max(0, _transcriptScrollViewer.Extent.Height - _transcriptScrollViewer.Viewport.Height);
 
         QueueTranscriptUserScrollIdleCheck(_transcriptUserScrollGeneration);
     }
@@ -1538,8 +1541,7 @@ public partial class OpenCodeControl : UserControl
 
         _transcriptUserScrollGeneration++;
 
-        if (IsTranscriptAtBottom(scrollViewer)
-            || scrollViewer.Offset.Y >= _transcriptUserScrollStartBottomY - TranscriptBottomTolerance)
+        if (IsTranscriptAtBottom(scrollViewer))
         {
             _transcriptBottomLocked = true;
             _transcriptViewportAnchor = null;
@@ -1574,8 +1576,7 @@ public partial class OpenCodeControl : UserControl
             return;
         }
 
-        if (IsTranscriptAtBottom(_transcriptScrollViewer)
-            || _transcriptScrollViewer.Offset.Y >= _transcriptUserScrollStartBottomY - TranscriptBottomTolerance)
+        if (IsTranscriptAtBottom(_transcriptScrollViewer))
         {
             _transcriptBottomLocked = true;
             _transcriptViewportAnchor = null;
@@ -1589,6 +1590,11 @@ public partial class OpenCodeControl : UserControl
         else if (_transcriptBottomLocked)
         {
             QueueTranscriptAutoFollow();
+        }
+
+        if (!_transcriptBottomLocked)
+        {
+            CaptureTranscriptViewportAnchor(_transcriptScrollViewer);
         }
     }
 

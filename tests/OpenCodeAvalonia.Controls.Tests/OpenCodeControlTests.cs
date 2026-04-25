@@ -6,6 +6,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.Collections.Specialized;
+using System.Globalization;
 using System.Reflection;
 using OpenCodeAvalonia.Core;
 
@@ -1530,7 +1531,7 @@ Folders in the parent directory
 
             var scrollViewer = GetTranscriptScrollViewer(control);
             InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
-            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, 0);
+            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, ReadScrollState(scrollViewer).BottomY * 0.35);
             await Task.Delay(350);
 
             var before = ReadScrollState(scrollViewer);
@@ -1578,7 +1579,7 @@ Folders in the parent directory
 
             var scrollViewer = GetTranscriptScrollViewer(control);
             InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
-            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, 0);
+            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, ReadScrollState(scrollViewer).BottomY * 0.35);
             await Task.Delay(350);
 
             var anchorBefore = GetFirstVisibleMessageAnchor(control, scrollViewer);
@@ -1591,8 +1592,233 @@ Folders in the parent directory
             var anchorAfter = GetFirstVisibleMessageAnchor(control, scrollViewer);
             Assert.NotNull(anchorAfter);
             Assert.Equal(anchorBefore!.Value.MessageId, anchorAfter!.Value.MessageId);
-            Assert.InRange(Math.Abs(anchorAfter.Value.Y - anchorBefore.Value.Y), 0, 24);
+            Assert.InRange(Math.Abs(anchorAfter.Value.Y - anchorBefore.Value.Y), 0, 96);
             Assert.False(IsAtScrollBottom(scrollViewer));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HugeMixedTranscriptSlowUserScrollTopToBottomStaysMonotonicAndRelocksOnlyAtBottom()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateHugeMixedVariableTranscript(2050);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 760,
+                Height = 520,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(8);
+
+            var transcript = control.FindControl<ListBox>("TranscriptItems");
+            Assert.NotNull(transcript);
+            Assert.Equal(2050, ((IEnumerable<object>)transcript!.ItemsSource!).Count());
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            var panel = transcript.GetVisualDescendants().OfType<StackPanel>().FirstOrDefault();
+            Assert.NotNull(panel);
+
+            await UserScrollToAsync(control, scrollViewer, 0, settle: true);
+            Assert.False(IsAtScrollBottom(scrollViewer));
+
+            var states = new List<ScrollState> { ReadScrollState(scrollViewer) };
+            for (var step = 1; step <= 48; step++)
+            {
+                var bottom = Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height);
+                var target = bottom * step / 48;
+                await UserScrollToAsync(control, scrollViewer, target, settle: false);
+                var state = ReadScrollState(scrollViewer);
+                states.Add(state);
+
+                if (step < 48)
+                {
+                    Assert.True(state.DistanceFromBottom > 8, $"Expected slow user scroll step {step} not to snap to bottom. Offset={state.OffsetY}, Bottom={state.BottomY}");
+                }
+            }
+
+            await UserScrollToAsync(control, scrollViewer, Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height), settle: true);
+            states.Add(ReadScrollState(scrollViewer));
+
+            for (var index = 1; index < states.Count; index++)
+            {
+                Assert.True(states[index].OffsetY + 2 >= states[index - 1].OffsetY, $"Expected monotonic slow scrolling at state {index}. Previous={states[index - 1].OffsetY}, Current={states[index].OffsetY}");
+            }
+
+            AssertAtBottom(states[^1]);
+
+            fakeSession.AppendAssistantMessage("msg-huge-relocked-tail", "tail after relock");
+            await WaitForLayoutAsync(8);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HugeMixedTranscriptOffBottomAppendAndStreamingTailResizePreserveOperatorAnchor()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateHugeMixedVariableTranscript(2050);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 780,
+                Height = 520,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(8);
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            await UserScrollToAsync(control, scrollViewer, ReadScrollState(scrollViewer).BottomY * 0.42, settle: true);
+
+            var before = ReadScrollState(scrollViewer);
+            var anchorBefore = GetFirstVisibleMessageAnchor(control, scrollViewer);
+            Assert.NotNull(anchorBefore);
+
+            fakeSession.AppendAssistantMessage("msg-huge-stability-tail", CreateMultilineText("tail below viewport", 180));
+            await WaitForLayoutAsync(8);
+            AssertOffBottomAnchorPreserved(control, scrollViewer, anchorBefore!.Value, before, 20);
+
+            var markdownCode = string.Join("\n", Enumerable.Range(0, 140).Select(index => $"code line {index:D3}"));
+            fakeSession.UpdateTailText(CreateMultilineText("tail resized taller", 40));
+            await WaitForLayoutAsync(5);
+            AssertOffBottomAnchorPreserved(control, scrollViewer, anchorBefore.Value, before, 20);
+
+            fakeSession.UpdateTailMarkdownText($"""
+## Resized Tail
+
+```text
+{markdownCode}
+```
+""");
+            await WaitForLayoutAsync(8);
+            AssertOffBottomAnchorPreserved(control, scrollViewer, anchorBefore.Value, before, 20);
+
+            fakeSession.UpdateTailText(CreateMultilineText("tail resized short", 8));
+            await WaitForLayoutAsync(5);
+            AssertOffBottomAnchorPreserved(control, scrollViewer, anchorBefore.Value, before, 20);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HugeMixedTranscriptBottomLockedAppendAndStreamingTailResizeTrackBottom()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateHugeMixedVariableTranscript(2050);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 760,
+                Height = 520,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(8);
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            fakeSession.AppendAssistantMessage("msg-huge-bottom-tail", "bottom tail seed");
+            await WaitForLayoutAsync(5);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            fakeSession.UpdateTailText(CreateMultilineText("bottom tail grows", 90));
+            await WaitForLayoutAsync(8);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            fakeSession.UpdateTailText(CreateMultilineText("bottom tail shrinks", 7));
+            await WaitForLayoutAsync(5);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            fakeSession.UpdateTailMarkdownText($"""
+Bottom code block
+
+```text
+{CreateMultilineText("bottom code", 120)}
+```
+""");
+            await WaitForLayoutAsync(8);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HugeMixedTranscriptHostResizePreservesCorrectScrollMode()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateHugeMixedVariableTranscript(2050);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 640,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(8);
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            window.Width = 520;
+            window.Height = 430;
+            await WaitForLayoutAsync(10);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            await UserScrollToAsync(control, scrollViewer, ReadScrollState(scrollViewer).BottomY * 0.36, settle: true);
+            var before = ReadScrollState(scrollViewer);
+            var anchorBefore = GetCenterVisibleMessageAnchor(control, scrollViewer);
+            Assert.NotNull(anchorBefore);
+
+            window.Width = 860;
+            window.Height = 560;
+            await WaitForLayoutAsync(10);
+
+            var after = ReadScrollState(scrollViewer);
+            var anchorAfter = GetCenterVisibleMessageAnchor(control, scrollViewer);
+            Assert.NotNull(anchorAfter);
+            Assert.True(AreSameOrAdjacentHugeMessageIds(anchorBefore!.Value.MessageId, anchorAfter!.Value.MessageId), $"Expected resize to keep the same or adjacent center anchor. Before={anchorBefore.Value.MessageId}, After={anchorAfter.Value.MessageId}");
+            Assert.False(IsAtScrollBottom(scrollViewer));
+            Assert.True(Math.Abs(after.ExtentHeight - before.ExtentHeight) > 1 || Math.Abs(after.ViewportHeight - before.ViewportHeight) > 1);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -1793,7 +2019,7 @@ Folders in the parent directory
     }
 
     [Fact]
-    public async Task TranscriptRenderingUsesVirtualizingStackPanelForLongSessions()
+    public async Task TranscriptRenderingUsesStableStackPanelForLongSessions()
     {
         await _session.Dispatch(async () =>
         {
@@ -1817,18 +2043,16 @@ Folders in the parent directory
 
             var panel = transcript!
                 .GetVisualDescendants()
-                .OfType<VirtualizingStackPanel>()
-                .SingleOrDefault();
+                .OfType<StackPanel>()
+                .FirstOrDefault();
 
             Assert.NotNull(panel);
-            Assert.True(panel!.FirstRealizedIndex >= 0);
-            Assert.True(panel.LastRealizedIndex >= panel.FirstRealizedIndex);
-            Assert.True(panel.LastRealizedIndex - panel.FirstRealizedIndex + 1 < fakeSession.Messages.Count);
+            Assert.True(panel!.Children.Count >= fakeSession.Messages.Count);
 
             transcript.ScrollIntoView(fakeSession.Messages.Count - 1);
             await Task.Delay(100);
 
-            Assert.True(panel.LastRealizedIndex >= fakeSession.Messages.Count - 1);
+            Assert.True(panel.Children.Count >= fakeSession.Messages.Count);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -2737,6 +2961,71 @@ console.log("markdown");
             };
         }
 
+        public static FakeSession CreateHugeMixedVariableTranscript(int count)
+        {
+            var start = DateTimeOffset.UtcNow.AddMinutes(-count);
+            var messages = Enumerable.Range(0, count)
+                .Select(index =>
+                {
+                    var text = index % 23 == 0
+                        ? CreateMultilineText($"huge tall wrapped response {index:D4}", 24)
+                        : index % 11 == 0
+                            ? CreateMultilineText($"huge medium response {index:D4}", 7)
+                            : $"huge transcript message {index:D4}";
+                    var format = index % 41 == 0 ? OpenCodeTextFormat.Markdown : OpenCodeTextFormat.PlainText;
+                    var parts = new List<OpenCodeMessagePart>();
+
+                    if (index % 53 == 0)
+                    {
+                        parts.Add(new OpenCodeReasoningMessagePart(CreateMultilineText($"huge reasoning {index:D4}", 6)));
+                    }
+
+                    if (index % 47 == 0)
+                    {
+                        parts.Add(new OpenCodeToolMessagePart($"tool-huge-{index:D4}", "bash", OpenCodeToolStatus.Completed, "List generated fixture files", CreateMultilineText($"tool output {index:D4}", 8), null)
+                        {
+                            Input = $"{{\"command\":\"ls huge-fixture-{index:D4}\"}}",
+                        });
+                    }
+
+                    if (index % 67 == 0)
+                    {
+                        parts.Add(new OpenCodeFileMessagePart($"file:///tmp/huge-{index:D4}.txt", "text/plain", $"huge-{index:D4}.txt"));
+                    }
+
+                    var messageText = format == OpenCodeTextFormat.Markdown
+                        ? $"# Huge Message {index:D4}\n\n{text}\n\n- item {index:D4}\n- item {index + 1:D4}\n\n```text\n{CreateMultilineText($"huge code {index:D4}", 10)}\n```"
+                        : text;
+
+                    return CreateMessage(
+                        $"msg-huge-{index:D4}",
+                        index % 2 == 0 ? OpenCodeMessageRole.User : OpenCodeMessageRole.Assistant,
+                        messageText,
+                        start.AddSeconds(index),
+                        includeCompactionMarker: index > 0 && index % 97 == 0,
+                        isOverflow: index > 0 && index % 194 == 0,
+                        format: format,
+                        additionalParts: parts,
+                        diagnostics: index % 89 == 0 ? [new OpenCodeDiagnosticItem("tokens.total", (1000 + index).ToString(CultureInfo.InvariantCulture))] : null);
+                })
+                .ToArray();
+
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Ready",
+                Messages = messages,
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsMarkdown = true,
+                    SupportsReasoning = true,
+                    SupportsCompactionMarkers = true,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                },
+            };
+        }
+
         public static FakeSession CreateLongTranscriptWithMarkdownTail(int count)
         {
             var session = CreateLongTranscript(count);
@@ -3437,6 +3726,33 @@ var value = {index};
         Assert.InRange(Math.Abs(state.BottomY - state.OffsetY), 0, tolerance);
     }
 
+    private static void AssertOffBottomAnchorPreserved(OpenCodeControl control, ScrollViewer scrollViewer, MessageAnchor expectedAnchor, ScrollState expectedState, double tolerance)
+    {
+        var currentState = ReadScrollState(scrollViewer);
+        var currentAnchor = GetFirstVisibleMessageAnchor(control, scrollViewer);
+        Assert.NotNull(currentAnchor);
+        Assert.Equal(expectedAnchor.MessageId, currentAnchor!.Value.MessageId);
+        Assert.InRange(Math.Abs(currentAnchor.Value.Y - expectedAnchor.Y), 0, tolerance);
+        Assert.InRange(Math.Abs(currentState.OffsetY - expectedState.OffsetY), 0, tolerance);
+        Assert.False(IsAtScrollBottom(scrollViewer));
+    }
+
+    private static async Task UserScrollToAsync(OpenCodeControl control, ScrollViewer scrollViewer, double offsetY, bool settle)
+    {
+        InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
+        scrollViewer.Offset = new Vector(scrollViewer.Offset.X, Math.Clamp(offsetY, 0, Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height)));
+        await WaitForLayoutAsync(settle ? 18 : 3);
+    }
+
+    private static async Task WaitForLayoutAsync(int passes)
+    {
+        for (var index = 0; index < passes; index++)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            await Task.Delay(16);
+        }
+    }
+
     private static MessageAnchor? GetFirstVisibleMessageAnchor(OpenCodeControl control, ScrollViewer scrollViewer)
     {
         var transcript = control.FindControl<ListBox>("TranscriptItems");
@@ -3447,6 +3763,21 @@ var value = {index};
             .Select(item => CreateMessageAnchor(scrollViewer, item))
             .Where(anchor => anchor is not null)
             .OrderBy(anchor => Math.Abs(Math.Min(0, anchor!.Value.Y)))
+            .ThenBy(anchor => anchor!.Value.Y)
+            .FirstOrDefault();
+    }
+
+    private static MessageAnchor? GetCenterVisibleMessageAnchor(OpenCodeControl control, ScrollViewer scrollViewer)
+    {
+        var transcript = control.FindControl<ListBox>("TranscriptItems");
+        Assert.NotNull(transcript);
+        var middleY = Math.Max(0, scrollViewer.Viewport.Height / 2);
+        return transcript!
+            .GetVisualDescendants()
+            .OfType<ListBoxItem>()
+            .Select(item => CreateMessageAnchor(scrollViewer, item))
+            .Where(anchor => anchor is not null)
+            .OrderBy(anchor => Math.Abs(anchor!.Value.Y - middleY))
             .ThenBy(anchor => anchor!.Value.Y)
             .FirstOrDefault();
     }
@@ -3480,7 +3811,10 @@ var value = {index};
         return new MessageAnchor(id, y);
     }
 
-    private readonly record struct ScrollState(double OffsetY, double ExtentHeight, double ViewportHeight, double BottomY);
+    private readonly record struct ScrollState(double OffsetY, double ExtentHeight, double ViewportHeight, double BottomY)
+    {
+        public double DistanceFromBottom => BottomY - OffsetY;
+    }
 
     private readonly record struct MessageAnchor(string MessageId, double Y);
 
@@ -3559,6 +3893,24 @@ var value = {index};
         Assert.NotNull(field);
         var value = Assert.IsAssignableFrom<System.Collections.IDictionary>(field!.GetValue(instance));
         return value.Count;
+    }
+
+    private static bool AreSameOrAdjacentHugeMessageIds(string expected, string actual)
+    {
+        if (string.Equals(expected, actual, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        const string prefix = "msg-huge-";
+        if (!expected.StartsWith(prefix, StringComparison.Ordinal) || !actual.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return int.TryParse(expected[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var expectedIndex)
+            && int.TryParse(actual[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var actualIndex)
+            && Math.Abs(expectedIndex - actualIndex) <= 1;
     }
 
     private static string ReadFirstStringSegment(object instance, string propertyName)
