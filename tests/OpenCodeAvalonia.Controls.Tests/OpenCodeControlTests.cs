@@ -1515,7 +1515,7 @@ Folders in the parent directory
             };
 
             window.Show();
-            await Task.Delay(300);
+            await WaitForLayoutAsync(8);
 
             var scrollViewer = GetTranscriptScrollViewer(control);
             AssertAtBottom(ReadScrollState(scrollViewer));
