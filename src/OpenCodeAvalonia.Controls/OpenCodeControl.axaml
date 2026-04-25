@@ -402,6 +402,14 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
+                <Border x:Name="InlineThinkingIndicatorCard" Padding="10,8" Background="#182130" BorderBrush="#32445C" BorderThickness="1" CornerRadius="14" IsVisible="{Binding ShowInlineThinkingIndicator}" automation:AutomationProperties.Name="Inline thinking indicator">
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Border Width="8" Height="8" Background="{DynamicResource OpenCodeControlAccentStrongBrush}" CornerRadius="999" />
+                    <TextBlock x:Name="InlineThinkingIndicatorTextBlock" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding InlineThinkingIndicatorText}" />
+                    <TextBlock x:Name="InlineThinkingIndicatorDotsBlock" Width="24" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding InlineThinkingIndicatorDots}" />
+                  </StackPanel>
+                </Border>
+
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="{Binding Role, Converter={x:Static controls:MessageActionAlignmentConverter.Instance}}" IsVisible="{Binding ., Converter={x:Static controls:MessageActionVisibilityConverter.Instance}}" Spacing="6">
                   <Button Classes="ghost" Click="OnCopyMessageClick" CommandParameter="{Binding Id}" Content="Copy" IsVisible="{Binding CanCopy}" automation:AutomationProperties.Name="Copy message" />
                   <Button Classes="ghost" Click="OnRetryMessageClick" CommandParameter="{Binding Id}" Content="Retry" IsVisible="{Binding CanRetry}" automation:AutomationProperties.Name="Retry message" />
@@ -459,17 +467,6 @@
             </StackPanel>
             <Button Grid.Column="1" Click="OnRetryLastTurnClick" Content="Retry last turn" automation:AutomationProperties.Name="Retry last turn" />
           </Grid>
-        </Border>
-
-        <Border x:Name="ThinkingIndicatorCard" Padding="12,10" Background="#182130" BorderBrush="#32445C" BorderThickness="1" CornerRadius="16" IsVisible="{Binding IsThinking}" automation:AutomationProperties.Name="Thinking indicator">
-          <DockPanel>
-            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-              <Border Width="8" Height="8" Background="{DynamicResource OpenCodeControlAccentStrongBrush}" CornerRadius="999" />
-              <TextBlock x:Name="ThinkingIndicatorTextBlock" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding ThinkingIndicatorText}" />
-              <TextBlock x:Name="ThinkingIndicatorDotsBlock" Width="24" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding ThinkingIndicatorDots}" />
-            </StackPanel>
-            <TextBlock HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Assistant is still working" />
-          </DockPanel>
         </Border>
       </StackPanel>
 
