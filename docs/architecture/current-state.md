@@ -76,6 +76,7 @@ This note is the shortest durable answer to "what is true right now?"
 - Host-provided slash commands remain design-only. The current public contract reserves source separation, collision behavior, payload shape, disabled/policy metadata, and future transcript/status result handling without shipping a host command executor API.
 - A three-lane CLI parity and duplication review is now captured in `plans/2026-04-25-cli-parity-deduplication-plan.md`; the durable conclusion is that OpenCodeAvalonia should keep using OpenCode server/SDK-shaped seams as the source of truth, treat upstream CLI/TUI/app code as semantic reference rather than code to port, and require a parity-intake gate before future CLI-parity slices.
 - A six-track CLI UI parity nuance review is now captured in `plans/2026-04-25-cli-ui-parity-nuance-review-plan.md`; the durable conclusion is that the next CLI-parity backlog should prioritize lazy new-session lifecycle, session-action disabled metadata, command attachment forwarding, draft/error recovery, question composer precedence, and upstream-generic seams for prompt-part composition, command preview, filtered events/snapshots, tool display descriptors, and compacted range retrieval.
+- The residual simple/medium CLI UI parity implementation plan now lives in `plans/2026-04-25-cli-ui-residual-parity-implementation-plan.md`; it intentionally excludes the already-landed lazy lifecycle work and scopes only slash fallback/command hints, command attachment forwarding, question composer replacement, draft preservation, upstream-style share confirm/copy, and sample-host navigation proof tests.
 - The sample host now demonstrates real host-owned child-session navigation by resetting the single embedded `OpenCodeControl` and restarting it against an existing session id; this remains sample/debug-container behavior and does not add control-owned tabs or shell routing doctrine.
 - The toolbar title now follows the normalized upstream OpenCode session title by default, including title-agent updates delivered through `session.updated`; hosts can pin the toolbar title with `OpenCodeControl.HeaderTitle`, which is also passed to built-in runtime session creation so upstream title generation does not replace a layout-owned name.
 - The black-box control path is implemented end to end.
@@ -195,8 +196,8 @@ The transfer target was repo-operating discipline and documentation structure, n
 - Keep product assemblies under `src/` and sample assemblies under `samples/`.
 
 ## Immediate Next Steps
-1. if CLI/TUI parity is prioritized next, promote lazy new-session lifecycle into a locked implementation plan before adding more composer or action affordances
-2. keep future parity slices behind the parity-intake gate and route-first/source-of-truth checks, especially for session-action gating, command semantics, share policy, undo/redo state, and prompt-part construction
+1. if the residual simple/medium CLI UI parity slice is prioritized next, execute `plans/2026-04-25-cli-ui-residual-parity-implementation-plan.md` without reopening lazy lifecycle or upstream-seam work
+2. keep future parity slices behind the parity-intake gate and route-first/source-of-truth checks, especially for command semantics, share policy, undo/redo state, and prompt-part construction
 3. preserve the sample-host approval/question routing story: composer-contained handling is default and host-bridge dialogs are explicit opt-in
 4. keep deferred save/restore UX smoke, sample orchestration extraction, and release packaging work out of the closed Reference Integration Slice unless separately prioritized
 

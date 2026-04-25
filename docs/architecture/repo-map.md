@@ -99,6 +99,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-24-power-user-composer-ui-plan.md` | Power-user composer UI implementation record for agent selection, `/` commands, `@` mentions, and `!` shell commands |
 | `plans/2026-04-25-power-user-control-roadmap-plan.md` | Active roadmap for the next power-user control plus sample-host proof work after composer parity landed |
 | `plans/2026-04-25-cli-ui-parity-nuance-review-plan.md` | Durable six-track review of CLI/TUI UI and use-case parity nuances for the reusable control/sample host, including next candidate parity backlog |
+| `plans/2026-04-25-cli-ui-residual-parity-implementation-plan.md` | Implementation-ready plan for residual simple/medium CLI UI parity work not already owned by lazy lifecycle or upstream-seam plans |
 | `plans/2026-04-25-inline-run-indicator-plan.md` | Inline assistant/tool run indicator placement execution record |
 | `plans/2026-04-23-merge-dev-worktree-cleanup-policy-plan.md` | Merge-to-`origin/dev` root-sync and task-worktree cleanup policy execution record |
 | `plans/2026-04-24-push-it-workflow-clarification-plan.md` | Bare `push it` means merge-to-`origin/dev`, not task-branch push, workflow clarification record |
