@@ -371,6 +371,18 @@
                                 </DataTemplate>
                               </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                            <ItemsControl IsVisible="{Binding HasExternalTargets}" ItemsSource="{Binding ExternalTargets}">
+                              <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                  <WrapPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                              </ItemsControl.ItemsPanel>
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                  <Button Classes="ghost" Margin="0,0,8,0" Click="OnOpenExternalClick" CommandParameter="{Binding}" Content="{Binding DisplayName}" automation:AutomationProperties.Name="Open tool detail target" />
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                           </StackPanel>
                         </Border>
                       </Expander>
@@ -542,6 +554,30 @@
                     <Button x:Name="ApprovalRejectButton" Classes="danger" Click="OnApprovalRejectClick" Content="Reject" automation:AutomationProperties.Name="Reject approval" />
                   </WrapPanel>
                 </Grid>
+              </Border>
+
+              <Border x:Name="ShareConfirmationCard" Grid.Row="1" Padding="12" Background="#172A3A" BorderBrush="#2C5877" BorderThickness="1" CornerRadius="14" IsVisible="{Binding ShowShareConfirmation}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+                  <StackPanel Spacing="5">
+                    <TextBlock FontSize="14" FontWeight="SemiBold" Text="Publish share link?" />
+                    <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="This asks the OpenCode runtime to publish the current session and then copies the returned link. The control will not open the link." TextWrapping="Wrap" />
+                  </StackPanel>
+                  <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Classes="ghost" Margin="0,0,8,0" Click="OnShareCancelClick" Content="Cancel" IsVisible="{Binding ShowShareConfirmation}" automation:AutomationProperties.Name="Cancel share" />
+                    <Button Classes="primary" Click="OnShareConfirmClick" Content="Publish and copy" IsVisible="{Binding ShowShareConfirmation}" automation:AutomationProperties.Name="Confirm share" />
+                  </WrapPanel>
+                </Grid>
+              </Border>
+
+              <Border x:Name="ShareNoticeCard" Grid.Row="1" Padding="12" Background="#182130" BorderBrush="#314156" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasShareNotice}">
+                <StackPanel Spacing="8">
+                  <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="Share" />
+                  <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ShareNoticeText}" TextWrapping="Wrap" />
+                  <Grid IsVisible="{Binding HasShareNoticeUrl}" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding ShareNoticeUrl}" TextWrapping="Wrap" automation:AutomationProperties.Name="Share URL" />
+                    <Button Grid.Column="1" Classes="ghost" Click="OnCopyShareUrlClick" Content="Copy share" IsVisible="{Binding HasShareNoticeUrl}" automation:AutomationProperties.Name="Copy share URL" />
+                  </Grid>
+                </StackPanel>
               </Border>
 
               <Border x:Name="ComposerSuggestionCard"

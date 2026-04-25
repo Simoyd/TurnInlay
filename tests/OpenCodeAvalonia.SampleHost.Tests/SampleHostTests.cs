@@ -118,12 +118,54 @@ public sealed class SampleHostTests : IDisposable
                 opened = request;
                 return Task.CompletedTask;
             });
-        var externalRequest = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.Url, "https://example.test", "Example");
+        var externalRequest = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.Url, "https://example.test", "Example")
+        {
+            SourceSurface = "MarkdownLink",
+            MessageId = "msg-1",
+        };
 
         await bridge.OpenExternalAsync(externalRequest);
 
         Assert.Equal(externalRequest, opened);
         Assert.Contains(log, entry => entry.Contains("bridge external open", StringComparison.Ordinal));
+        Assert.Contains(log, entry => entry.Contains("source=MarkdownLink", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task HostOwnedNavigationUsesExistingSessionResetRestartAndSingleControl()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var storage = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new NavigationTestWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false));
+            window.Show();
+            await Task.Delay(50);
+            SetNonPublicField(window, "_activeSessionId", "ses-parent");
+            InvokeSessionNavigationRequested(
+                window.ControlSurface,
+                new OpenCodeSessionNavigationRequest(
+                    new OpenCodeSessionReference("ses-child", "ses-parent", "Child", null, null, null, null, null),
+                    OpenCodeSessionNavigationDirection.Specific,
+                    "test"));
+
+            await WaitUntilAsync(() => window.StartNavigationCount == 1, TimeSpan.FromSeconds(2));
+
+            Assert.Equal(1, window.ResetNavigationCount);
+            Assert.Equal("ses-child", window.ControlSurface.RuntimeConfiguration?.ExistingSessionId);
+            Assert.Single(window.GetVisualDescendants().OfType<OpenCodeControl>());
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("navigation requested: Specific ses-child", StringComparison.Ordinal));
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("opened existing session: ses-child", StringComparison.Ordinal));
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.Text?.Contains("back stack 1", StringComparison.Ordinal) == true);
+
+            var backButton = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => Equals(button.Content, "Back"));
+            Assert.NotNull(backButton);
+            Assert.True(backButton!.IsEnabled);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
     }
 
     [Fact]
@@ -175,5 +217,61 @@ public sealed class SampleHostTests : IDisposable
                 Directory.Delete(Path, recursive: true);
             }
         }
+    }
+
+    private sealed class NavigationTestWindow : MainWindow
+    {
+        public NavigationTestWindow(SampleHostSettings settings)
+            : base(settings)
+        {
+        }
+
+        public int ResetNavigationCount { get; private set; }
+
+        public int StartNavigationCount { get; private set; }
+
+        protected override Task ResetControlForNavigationAsync()
+        {
+            ResetNavigationCount++;
+            return Task.CompletedTask;
+        }
+
+        protected override Task StartControlForNavigationAsync()
+        {
+            StartNavigationCount++;
+            return Task.CompletedTask;
+        }
+    }
+
+    private static void InvokeSessionNavigationRequested(OpenCodeControl control, OpenCodeSessionNavigationRequest request)
+    {
+        var field = typeof(OpenCodeControl).GetField("SessionNavigationRequested", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        var handler = Assert.IsAssignableFrom<EventHandler<OpenCodeControl.OpenCodeSessionNavigationRequestedEventArgs>>(field!.GetValue(control));
+        handler.Invoke(control, new OpenCodeControl.OpenCodeSessionNavigationRequestedEventArgs(request));
+    }
+
+    private static void SetNonPublicField(object instance, string fieldName, object? value)
+    {
+        var field = instance.GetType().BaseType?.GetField(fieldName, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                    ?? instance.GetType().GetField(fieldName, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        field!.SetValue(instance, value);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)
+    {
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            if (predicate())
+            {
+                return;
+            }
+
+            await Task.Delay(25);
+        }
+
+        Assert.True(predicate(), "Timed out waiting for condition.");
     }
 }

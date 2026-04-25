@@ -85,6 +85,16 @@ public sealed class OpenCodeContractsTests
         var action = new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Share, "Share", RequiresHostPolicy: true)
         {
             DisabledReason = "Host policy has not allowed sharing.",
+            ShareUri = new Uri("https://share.example/ses-child"),
+        };
+        var externalOpen = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.Url, "https://example.test", "Example")
+        {
+            SessionId = "ses-parent",
+            MessageId = "msg-1",
+            MessagePartId = "part-1",
+            ToolCallId = "call-1",
+            SourceSurface = "MarkdownLink",
+            DisplayContext = "Example docs",
         };
 
         Assert.Equal("ses-child", request.Target.SessionId);
@@ -92,6 +102,10 @@ public sealed class OpenCodeContractsTests
         Assert.Equal("tail-1", marker.TailStartMessageId);
         Assert.True(action.RequiresHostPolicy);
         Assert.True(action.IsDisabled);
+        Assert.Equal("https://share.example/ses-child", action.ShareUri!.ToString());
+        Assert.Equal("MarkdownLink", externalOpen.SourceSurface);
+        Assert.Equal("msg-1", externalOpen.MessageId);
+        Assert.Equal("call-1", externalOpen.ToolCallId);
     }
 
     [Fact]

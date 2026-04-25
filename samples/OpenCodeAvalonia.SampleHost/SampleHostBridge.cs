@@ -45,7 +45,7 @@ public sealed class SampleHostBridge : IOpenCodeHostBridge
     public async Task OpenExternalAsync(OpenCodeExternalOpenRequest request, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        _log($"bridge external open: {request.Kind} {request.Target}");
+        _log($"bridge external open: {request.Kind} {request.Target}{FormatContext(request)}");
 
         if (_openExternalAsync is not null)
         {
@@ -58,6 +58,22 @@ public sealed class SampleHostBridge : IOpenCodeHostBridge
             FileName = request.Target,
             UseShellExecute = true,
         });
+    }
+
+    private static string FormatContext(OpenCodeExternalOpenRequest request)
+    {
+        var parts = new[]
+            {
+                string.IsNullOrWhiteSpace(request.SourceSurface) ? null : $"source={request.SourceSurface}",
+                string.IsNullOrWhiteSpace(request.SessionId) ? null : $"session={request.SessionId}",
+                string.IsNullOrWhiteSpace(request.MessageId) ? null : $"message={request.MessageId}",
+                string.IsNullOrWhiteSpace(request.ToolCallId) ? null : $"tool={request.ToolCallId}",
+                string.IsNullOrWhiteSpace(request.DisplayContext) ? null : $"context={request.DisplayContext}",
+            }
+            .Where(part => part is not null)
+            .ToArray();
+
+        return parts.Length == 0 ? string.Empty : $" ({string.Join(", ", parts)})";
     }
 
     private static Task<T> InvokeOnUiThreadAsync<T>(Func<Task<T>> action)

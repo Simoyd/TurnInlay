@@ -77,6 +77,9 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     private bool _isThinking;
     private string _thinkingIndicatorText = "Thinking";
     private string _thinkingIndicatorDots = ".";
+    private bool _showShareConfirmation;
+    private string? _shareNoticeText;
+    private string? _shareNoticeUrl;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -127,6 +130,59 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     }
 
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorText);
+
+    public bool ShowShareConfirmation
+    {
+        get => _showShareConfirmation;
+        private set => SetField(ref _showShareConfirmation, value);
+    }
+
+    public string? ShareNoticeText
+    {
+        get => _shareNoticeText;
+        private set
+        {
+            if (SetField(ref _shareNoticeText, value))
+            {
+                OnPropertyChanged(nameof(HasShareNotice));
+            }
+        }
+    }
+
+    public string? ShareNoticeUrl
+    {
+        get => _shareNoticeUrl;
+        private set
+        {
+            if (SetField(ref _shareNoticeUrl, value))
+            {
+                OnPropertyChanged(nameof(HasShareNoticeUrl));
+            }
+        }
+    }
+
+    public bool HasShareNotice => !string.IsNullOrWhiteSpace(ShareNoticeText);
+
+    public bool HasShareNoticeUrl => !string.IsNullOrWhiteSpace(ShareNoticeUrl);
+
+    public void ShowShareConfirmationPrompt()
+    {
+        ShowShareConfirmation = true;
+        ShareNoticeText = null;
+        ShareNoticeUrl = null;
+    }
+
+    public void HideShareConfirmationPrompt()
+    {
+        ShowShareConfirmation = false;
+    }
+
+    public void SetShareNotice(string message, Uri? shareUri = null)
+    {
+        ShareNoticeText = message;
+        ShareNoticeUrl = shareUri?.ToString();
+        ShowShareConfirmation = false;
+    }
 
     public bool CanCancel
     {
@@ -1211,7 +1267,15 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     }
 }
 
-internal sealed record OpenCodeExternalTargetViewItem(string MessageId, string Target, string DisplayName, OpenCodeExternalOpenKind Kind);
+internal sealed record OpenCodeExternalTargetViewItem(
+    string MessageId,
+    string Target,
+    string DisplayName,
+    OpenCodeExternalOpenKind Kind,
+    string SourceSurface,
+    string? DisplayContext = null,
+    string? ToolCallId = null,
+    string? MessagePartId = null);
 
 internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
 {
@@ -1230,6 +1294,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
         string? errorText,
         OpenCodePatchProgressViewItem? patchProgress,
         IReadOnlyList<OpenCodeDiagnosticViewItem> details,
+        IReadOnlyList<OpenCodeExternalTargetViewItem> externalTargets,
         bool isExpandedByDefault)
     {
         ExpansionKey = expansionKey;
@@ -1243,6 +1308,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
         ErrorText = errorText;
         PatchProgress = patchProgress;
         Details = details;
+        ExternalTargets = externalTargets;
         IsExpandedByDefault = isExpandedByDefault;
         _isExpanded = isExpandedByDefault;
     }
@@ -1270,6 +1336,8 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
     public OpenCodePatchProgressViewItem? PatchProgress { get; }
 
     public IReadOnlyList<OpenCodeDiagnosticViewItem> Details { get; }
+
+    public IReadOnlyList<OpenCodeExternalTargetViewItem> ExternalTargets { get; }
 
     public bool IsExpandedByDefault { get; }
 
@@ -1300,6 +1368,8 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
 
     public bool HasDetails => Details.Count > 0;
 
+    public bool HasExternalTargets => ExternalTargets.Count > 0;
+
     public static OpenCodeToolDetailViewItem Create(OpenCodeToolMessagePart part, string messageId, int toolPartOrdinal)
     {
         var toolName = string.IsNullOrWhiteSpace(part.ToolName) ? "tool" : part.ToolName;
@@ -1321,7 +1391,64 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
             part.ErrorText,
             patchProgress,
             part.Details.Select(detail => OpenCodeDiagnosticViewItem.Create(new OpenCodeDiagnosticItem(detail.Key, detail.Value))).ToArray(),
+            CreateToolExternalTargets(part, messageId),
             part.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running);
+    }
+
+    private static IReadOnlyList<OpenCodeExternalTargetViewItem> CreateToolExternalTargets(OpenCodeToolMessagePart part, string messageId)
+    {
+        return part.Details
+            .Select(detail => TryCreateToolExternalTarget(part, messageId, detail.Key, detail.Value))
+            .Where(target => target is not null)
+            .Select(target => target!)
+            .DistinctBy(target => (target.Kind, target.Target, target.DisplayName), EqualityComparer<(OpenCodeExternalOpenKind, string, string)>.Default)
+            .ToArray();
+    }
+
+    private static OpenCodeExternalTargetViewItem? TryCreateToolExternalTarget(OpenCodeToolMessagePart part, string messageId, string key, string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var trimmed = value.Trim();
+        var kind = InferOpenKind(trimmed);
+        if (kind != OpenCodeExternalOpenKind.Url && !LooksLikeFileTarget(key, trimmed))
+        {
+            return null;
+        }
+
+        return new OpenCodeExternalTargetViewItem(
+            messageId,
+            trimmed,
+            string.IsNullOrWhiteSpace(key) ? trimmed : key,
+            kind,
+            "ToolDetail",
+            string.IsNullOrWhiteSpace(part.Title) ? part.ToolName : part.Title,
+            part.CallId);
+    }
+
+    private static bool LooksLikeFileTarget(string key, string value)
+    {
+        if (Uri.TryCreate(value, UriKind.Absolute, out var uri))
+        {
+            return string.Equals(uri.Scheme, Uri.UriSchemeFile, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return key.Contains("file", StringComparison.OrdinalIgnoreCase)
+               || key.Contains("path", StringComparison.OrdinalIgnoreCase)
+               || value.Contains('/')
+               || value.Contains('\\');
+    }
+
+    private static OpenCodeExternalOpenKind InferOpenKind(string target)
+    {
+        return Uri.TryCreate(target, UriKind.Absolute, out var uri)
+               && (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                   || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            ? OpenCodeExternalOpenKind.Url
+            : OpenCodeExternalOpenKind.File;
     }
 
     private static string CreateExpansionKey(OpenCodeToolMessagePart part, string messageId, int toolPartOrdinal, string toolName)
@@ -1837,7 +1964,7 @@ internal sealed record OpenCodeExternalTargetSpec(string DisplayName, string Tar
 {
     public OpenCodeExternalTargetViewItem Bind(string messageId)
     {
-        return new OpenCodeExternalTargetViewItem(messageId, Target, DisplayName, Kind);
+        return new OpenCodeExternalTargetViewItem(messageId, Target, DisplayName, Kind, "MarkdownLink", DisplayName);
     }
 }
 
@@ -1966,7 +2093,9 @@ internal sealed class OpenCodeMessageRenderState
                 message.Id,
                 part.Target,
                 string.IsNullOrWhiteSpace(part.FileName) ? part.Target : part.FileName,
-                OpenCodeExternalOpenKind.File))
+                OpenCodeExternalOpenKind.File,
+                "FilePart",
+                string.IsNullOrWhiteSpace(part.FileName) ? part.Target : part.FileName))
             .ToArray();
 
         var diagnosticItems = options.ShowDiagnostics

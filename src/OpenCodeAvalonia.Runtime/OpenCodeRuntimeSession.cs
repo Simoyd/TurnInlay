@@ -611,6 +611,11 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         ThrowIfDisposed();
         EnsureActiveSession();
 
+        if (action == OpenCodeRuntimeActionKind.Share && _shareUri is not null)
+        {
+            return new OpenCodeRuntimeActionResult(action, "Share URL already exists.") { ShareUri = _shareUri };
+        }
+
         var model = GetRuntimeActionModel();
         var request = action switch
         {
@@ -2225,8 +2230,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             new(OpenCodeRuntimeActionKind.Undo, "Undo") { DisabledReason = needsUserMessage },
             new(OpenCodeRuntimeActionKind.Redo, "Redo") { DisabledReason = needsRevert },
             new(OpenCodeRuntimeActionKind.Fork, "Fork") { DisabledReason = needsUserMessage },
-            new(OpenCodeRuntimeActionKind.Share, "Share", RequiresHostPolicy: true),
-            new(OpenCodeRuntimeActionKind.Unshare, "Unshare", RequiresHostPolicy: true) { DisabledReason = needsShare },
+            new(OpenCodeRuntimeActionKind.Share, "Share", RequiresHostPolicy: true) { ShareUri = _shareUri },
+            new(OpenCodeRuntimeActionKind.Unshare, "Unshare", RequiresHostPolicy: true) { DisabledReason = needsShare, ShareUri = _shareUri },
         };
     }
 

@@ -80,8 +80,9 @@ Current event behavior notes:
 - Child sessions are surfaced as `OpenCodeSessionReference` values and `SessionNavigationRequested` events. Host apps own actual routing; the reusable control remains one active session per instance.
 - Compaction recall is read-only transcript inspection. A control affordance appears on compaction markers only when `SupportsCompactionRecall` is true and the active session implements `IOpenCodeCompactionRecallSession`.
 - Runtime-backed actions are optional and capability-gated through `OpenCodeRuntimeActionOption`. `Share` and `Unshare` are policy-sensitive and should be displayed as runtime/host-policy actions rather than silent control-owned shell behavior. The built-in control UX exposes available runtime-backed session actions as slash-first control built-ins (`/compact`, `/summarize`, `/undo`, `/redo`, `/fork`, `/share`, and `/unshare`) while still executing them through `IOpenCodeRuntimeActionSession` instead of upstream `/command`.
+- `OpenCodeRuntimeActionOption.ShareUri` carries current share state when the runtime knows the active session is already shared. Built-in `/share` asks for confirmation before first publish in the current control instance, copies the returned or existing URL to the clipboard, shows the URL for manual copy if clipboard access fails, and never auto-opens the URL.
 - Built-in async UI interaction paths now route submit, keyboard-submit, retry, copy, open, model, and variant failures through `ErrorRaised` instead of surfacing as unhandled UI-thread exceptions.
-- External-open URL classification treats only exact `http` and `https` schemes as URLs; other absolute schemes are surfaced as file/external targets for host policy.
+- External-open URL classification treats only exact `http` and `https` schemes as URLs; other absolute schemes are surfaced as file/external targets for host policy. `OpenCodeExternalOpenRequest` also carries optional flat context fields (`SessionId`, `MessageId`, `MessagePartId`, `ToolCallId`, `SourceSurface`, and `DisplayContext`) so hosts can route, log, or audit opens without receiving raw runtime objects or embedding viewers.
 
 Current first-wave runtime and session contract shape:
 - `IOpenCodeSession` now includes `SubmitAsync`, `CancelAsync`, `RetryLastTurnAsync`, `SetModelAsync`, `SetVariantAsync`, `RespondToApprovalAsync`, `RespondToQuestionAsync`, and `RejectQuestionAsync`
@@ -126,13 +127,13 @@ Current implemented rich built-ins:
 - tool-only upstream assistant messages are presented with a `Tool` display role and tool styling, and pending/running tool detail expanders open by default so live tool output remains visibly separate from assistant text
 - compaction markers
 - structured diagnostics chips
-- copy, retry, code-block copy, and open-external message actions
+- copy, retry, code-block copy, and open-external message actions with contextual source metadata for markdown links, file parts, message-level open targets, and tool-detail targets when available
 - file or URL external open requests
 - pasted, picked, or drag/dropped file/folder prompt attachments plus clipboard-bitmap prompt attachments with lightweight composer chips
 - first sample-host readiness hooks: automation names on composer, submit/cancel, approval/question actions, model/variant selectors, and major transcript actions, plus resource-key brushes for the main status/transcript/tool/approval/question/error surfaces
 - composer-contained approvals: pending approval requests replace normal prompt entry with allow-once, always-allow, and reject actions inside the composer/input surface so approval is the active operator input rather than a separate modal or warning band
 
-Near-term planned power-user control additions are now tracked in `plans/2026-04-25-power-user-control-roadmap-plan.md`. They are not implemented contract promises yet, but the intended shape is command palette, OpenCode CLI-aligned prompt history, compact/undo/redo/fork actions through runtime-owned capabilities, subagent or child-session navigation requests, a decision/approval editor affordance near `Attach`, read-only todo/task display, and richer external-open context metadata.
+Near-term planned power-user control additions are now tracked in `plans/2026-04-25-power-user-control-roadmap-plan.md` and the unified parity completion plan. Richer external-open context metadata is now implemented; the remaining intended shape includes command palette, OpenCode CLI-aligned prompt history, a decision/approval review affordance near `Attach`, read-only todo/task display, and deterministic work-span transcript collapse.
 
 ## Current Transcript Rendering Rules
 - Transcript items are reused by stable message id instead of clearing and rebuilding the full transcript collection on normal session refreshes.

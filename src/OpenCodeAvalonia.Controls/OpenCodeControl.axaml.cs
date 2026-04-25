@@ -188,6 +188,13 @@ public partial class OpenCodeControl : UserControl
     private long _fileMentionSearchGeneration;
     private CancellationTokenSource? _fileMentionSearchCts;
     private int _selectedComposerSuggestionIndex = -1;
+    private bool _shareConsentAccepted;
+    private Func<string, CancellationToken, Task>? _clipboardTextSetterOverride;
+
+    private void SetClipboardTextSetterForTesting(Func<string, CancellationToken, Task>? setter)
+    {
+        _clipboardTextSetterOverride = setter;
+    }
 
     private static readonly RuntimeActionCommandDescriptor[] RuntimeActionCommandDescriptors =
     [
@@ -613,13 +620,64 @@ public partial class OpenCodeControl : UserControl
             throw new NotSupportedException("The active session does not support runtime-backed actions.");
         }
 
+        if (action == OpenCodeRuntimeActionKind.Share)
+        {
+            var shareOption = FindRuntimeActionOption(OpenCodeRuntimeActionKind.Share);
+            if (shareOption?.ShareUri is not null)
+            {
+                await CopyShareUriAsync(shareOption.ShareUri, "Existing share URL copied to the clipboard.", cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            if (!_shareConsentAccepted)
+            {
+                await Dispatcher.UIThread.InvokeAsync(_viewModel.ShowShareConfirmationPrompt);
+                return;
+            }
+        }
+
         var result = await actionSession.ExecuteRuntimeActionAsync(action, cancellationToken).ConfigureAwait(false);
+        if (action == OpenCodeRuntimeActionKind.Share && result.ShareUri is not null)
+        {
+            await CopyShareUriAsync(result.ShareUri, "Share URL copied to the clipboard.", cancellationToken).ConfigureAwait(false);
+        }
+
         if (result.SessionReference is not null)
         {
             await RaiseOnUiThreadAsync(
                 SessionNavigationRequested,
                 new OpenCodeSessionNavigationRequestedEventArgs(new OpenCodeSessionNavigationRequest(result.SessionReference, OpenCodeSessionNavigationDirection.Specific, action.ToString()))).ConfigureAwait(false);
         }
+    }
+
+    private async Task CopyShareUriAsync(Uri shareUri, string successMessage, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await CopyTextToClipboardAsync(shareUri.ToString(), cancellationToken).ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(() => _viewModel.SetShareNotice(successMessage, shareUri));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => _viewModel.SetShareNotice($"Share URL is ready, but clipboard copy failed. You can copy it manually. ({ex.Message})", shareUri));
+        }
+    }
+
+    private async Task CopyTextToClipboardAsync(string text, CancellationToken cancellationToken)
+    {
+        if (_clipboardTextSetterOverride is not null)
+        {
+            await _clipboardTextSetterOverride(text, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is null)
+        {
+            throw new InvalidOperationException("Clipboard is not available.");
+        }
+
+        await clipboard.SetTextAsync(text).ConfigureAwait(false);
     }
 
     public string? ActiveSessionId => string.IsNullOrWhiteSpace(_activeSession?.SessionId) ? null : _activeSession.SessionId;
@@ -696,6 +754,7 @@ public partial class OpenCodeControl : UserControl
         ResetPublishedEventState();
         ResetHandledPendingRequestState();
         ClearQueuedSync();
+        _shareConsentAccepted = false;
 
         if (session is not null)
         {
@@ -722,6 +781,7 @@ public partial class OpenCodeControl : UserControl
         ResetPublishedEventState();
         ResetHandledPendingRequestState();
         ClearQueuedSync();
+        _shareConsentAccepted = false;
 
         if (_session is not null)
         {
@@ -785,6 +845,13 @@ public partial class OpenCodeControl : UserControl
     {
         EnsureTranscriptScrollViewer();
         QueueTranscriptAutoFollow();
+        DispatcherTimer.RunOnce(() =>
+        {
+            if (_transcriptBottomLocked && !_transcriptUserScrollActive)
+            {
+                ScrollTranscriptToBottom();
+            }
+        }, TimeSpan.FromMilliseconds(100), DispatcherPriority.Background);
         UpdateThinkingAnimation();
     }
 
@@ -808,7 +875,7 @@ public partial class OpenCodeControl : UserControl
     {
         if (_transcriptBottomLocked && !_transcriptUserScrollActive && !IsTranscriptPinnedToBottom())
         {
-            QueueTranscriptAutoFollow();
+            ScrollTranscriptToBottom();
         }
     }
 
@@ -1312,22 +1379,32 @@ public partial class OpenCodeControl : UserControl
         if (_transcriptBottomLocked && !_transcriptUserScrollActive)
         {
             var generation = _transcriptFollowGeneration;
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (!_transcriptBottomLocked
-                    || _transcriptUserScrollActive
-                    || generation != _transcriptFollowGeneration)
-                {
-                    return;
-                }
-
-                ScrollTranscriptToBottom();
-            }, DispatcherPriority.Background);
+            QueueTranscriptFollowCorrection(generation, 3);
         }
+    }
+
+    private void QueueTranscriptFollowCorrection(long generation, int remainingPasses)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_transcriptBottomLocked
+                || _transcriptUserScrollActive
+                || generation != _transcriptFollowGeneration)
+            {
+                return;
+            }
+
+            ScrollTranscriptToBottom();
+            if (remainingPasses > 1 && !IsTranscriptPinnedToBottom())
+            {
+                QueueTranscriptFollowCorrection(generation, remainingPasses - 1);
+            }
+        }, DispatcherPriority.Background);
     }
 
     private void ScrollTranscriptToBottom()
     {
+        EnsureTranscriptScrollViewer();
         _transcriptProgrammaticScroll = true;
         try
         {
@@ -1338,6 +1415,11 @@ public partial class OpenCodeControl : UserControl
             }
 
             _transcriptScrollViewer?.ScrollToEnd();
+            if (_transcriptScrollViewer is not null)
+            {
+                var bottom = Math.Max(0, _transcriptScrollViewer.Extent.Height - _transcriptScrollViewer.Viewport.Height);
+                _transcriptScrollViewer.Offset = _transcriptScrollViewer.Offset.WithY(bottom);
+            }
             if (_transcriptScrollViewer is not null && IsTranscriptAtBottom(_transcriptScrollViewer))
             {
                 _transcriptUserScrollPending = false;
@@ -1503,7 +1585,9 @@ public partial class OpenCodeControl : UserControl
     private bool IsTranscriptPinnedToBottom()
     {
         EnsureTranscriptScrollViewer();
-        return _transcriptScrollViewer is null || IsTranscriptAtBottom(_transcriptScrollViewer);
+        return _transcriptScrollViewer is null
+            ? _viewModel.Messages.Count == 0
+            : IsTranscriptAtBottom(_transcriptScrollViewer);
     }
 
     private void BeginTranscriptUserScrollInput()
@@ -2077,6 +2161,11 @@ public partial class OpenCodeControl : UserControl
                 await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(messageId, "open-external")).ConfigureAwait(false);
             }
 
+            if (string.IsNullOrWhiteSpace(request.SessionId) && !string.IsNullOrWhiteSpace(_activeSession?.SessionId))
+            {
+                request = request with { SessionId = _activeSession.SessionId };
+            }
+
             var hostBridge = HostBridge;
             await RaiseOnUiThreadAsync(ExternalOpenRequested, new OpenCodeExternalOpenRequestedEventArgs(request, hostBridge is not null)).ConfigureAwait(false);
             if (hostBridge is not null)
@@ -2123,6 +2212,30 @@ public partial class OpenCodeControl : UserControl
         }
 
         RunUiAction(() => ExecuteRuntimeActionAsync(action));
+    }
+
+    private void OnShareConfirmClick(object? sender, RoutedEventArgs e)
+    {
+        _shareConsentAccepted = true;
+        _viewModel.HideShareConfirmationPrompt();
+        RunUiAction(() => ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Share));
+    }
+
+    private void OnShareCancelClick(object? sender, RoutedEventArgs e)
+    {
+        _viewModel.HideShareConfirmationPrompt();
+        _viewModel.SetShareNotice("Share was cancelled before publishing.");
+    }
+
+    private void OnCopyShareUrlClick(object? sender, RoutedEventArgs e)
+    {
+        var rawUrl = _viewModel.ShareNoticeUrl;
+        if (string.IsNullOrWhiteSpace(rawUrl) || !Uri.TryCreate(rawUrl, UriKind.Absolute, out var shareUri))
+        {
+            return;
+        }
+
+        RunUiAction(() => CopyShareUriAsync(shareUri, "Share URL copied to the clipboard.", CancellationToken.None));
     }
 
     private void OnProviderSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -2951,7 +3064,14 @@ public partial class OpenCodeControl : UserControl
         switch (parameter)
         {
             case OpenCodeExternalTargetViewItem target:
-                request = new OpenCodeExternalOpenRequest(target.Kind, target.Target, target.DisplayName);
+                request = new OpenCodeExternalOpenRequest(target.Kind, target.Target, target.DisplayName)
+                {
+                    MessageId = target.MessageId,
+                    MessagePartId = target.MessagePartId,
+                    ToolCallId = target.ToolCallId,
+                    SourceSurface = target.SourceSurface,
+                    DisplayContext = target.DisplayContext,
+                };
                 messageId = target.MessageId;
                 return true;
             case string rawTarget when !string.IsNullOrWhiteSpace(rawTarget):
@@ -2960,7 +3080,11 @@ public partial class OpenCodeControl : UserControl
                         ? OpenCodeExternalOpenKind.Url
                         : OpenCodeExternalOpenKind.File,
                     rawTarget,
-                    rawTarget);
+                    rawTarget)
+                {
+                    SourceSurface = "RawTarget",
+                    DisplayContext = rawTarget,
+                };
                 messageId = null;
                 return true;
             default:
