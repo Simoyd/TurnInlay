@@ -9,6 +9,8 @@ public sealed record OpenCodeRuntimeConfiguration
 
     public string? ExistingSessionId { get; init; }
 
+    public bool CreateSessionOnStart { get; init; }
+
     public string? SessionTitle { get; init; }
 
     public Uri? ServerEndpoint { get; init; }

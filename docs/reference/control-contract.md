@@ -15,7 +15,7 @@ If upstream OpenCode code needs new integration seams, those seams should live a
 The first-five implementation lock pass is now landed.
 
 Current public control inputs on `OpenCodeControl`:
-- `RuntimeConfiguration` with `WorkspacePath` required and optional `ExistingSessionId`, `SessionTitle`, `ServerEndpoint`, `Hostname`, `Port`, `PureMode`, `PreferredAgent`, and `PreferredModel`
+- `RuntimeConfiguration` with `WorkspacePath` required and optional `ExistingSessionId`, `CreateSessionOnStart`, `SessionTitle`, `ServerEndpoint`, `Hostname`, `Port`, `PureMode`, `PreferredAgent`, and `PreferredModel`
 - `StorageRoot` for the built-in runtime-owned persistence root when the host wants product-owned snapshot files inside an approved location
 - `PersistenceOptions` for host-owned enablement, autosave, and retention settings on the built-in path
 - `Session` for the retained advanced escape hatch, still public but explicitly preview/deferred and mutually exclusive with built-in startup in one active instance
@@ -103,6 +103,7 @@ Current first-wave runtime and session contract shape:
 - Hosts can set a startup model from outside the control by assigning `OpenCodeControl.RuntimeConfiguration.PreferredModel` before `StartAsync(...)`; the sample host now demonstrates this by defaulting its built-in startup path to `openai/gpt-5.5 (low)`.
 - Hosts can set a startup session title from outside the control by assigning `OpenCodeControl.RuntimeConfiguration.SessionTitle` before `StartAsync(...)`, or can set `OpenCodeControl.HeaderTitle` when the toolbar title is layout-owned and should remain pinned even if upstream later generates a session title.
 - Hosts can reopen an existing session in the built-in runtime path by setting `OpenCodeControl.RuntimeConfiguration.ExistingSessionId` before `StartAsync(...)`; replacing the active session still requires `ResetAsync()` first.
+- New built-in conversations default to lazy upstream session creation. `StartAsync(...)` initializes the runtime/control and exposes runtime-scope provider/model/agent/command/file-search capabilities with `ActiveSessionId == null`; the first prompt, runtime slash command, or `!` shell command creates the upstream session and immediately dispatches through the same route-backed path. Hosts that explicitly require the old eager blank-session behavior can set `OpenCodeRuntimeConfiguration.CreateSessionOnStart = true`.
 - `IOpenCodeHostBridge` currently covers approval requests, question requests, and external-open requests only; there is still no normalized host tool-request/decision seam in v1
 - Host-provided slash commands are not public execution APIs in this phase. Future host command discovery/execution should remain source-separated from runtime, MCP, skill, and control built-ins; raw `/name` submit remains runtime-owned until an explicit host executor contract is added.
 - `IOpenCodeSnapshotSession` now exports and imports a versioned runtime-owned stable-resume envelope on the built-in runtime path
@@ -157,6 +158,9 @@ Current implemented rich built-ins:
 ## Current Lifecycle Rules
 - `ResetAsync()` is the explicit lifecycle boundary for an active control instance.
 - `StartAsync(...)` is valid only when `Session` is null and no active session is currently bound.
+- For new built-in conversations, `StartAsync(...)` initializes the OpenCode runtime without creating a blank upstream session unless `ExistingSessionId`, `CreateSessionOnStart`, or autosave restore requires an active session.
+- `ActiveSessionId` remains `null` during the runtime-ready/no-session state and becomes non-null after the runtime creates or attaches an upstream session.
+- Pre-session capabilities are limited to runtime-scope data such as providers/models, agents, slash command metadata, shell-command support, and file search. Session-only runtime actions, child-session navigation, compaction recall, approvals/questions, and snapshots require an active session.
 - concurrent `StartAsync(...)` calls are serialized, and a started control-owned session is disposed if lifecycle changes prevent binding it to the control.
 - Any active session replacement or mode switch requires `ResetAsync()` first or a fresh control instance.
 - `ResetAsync()` detaches control subscriptions, clears control-owned UI state, clears the public `Session` binding, and returns the control to the empty/uninitialized state.
@@ -240,6 +244,7 @@ The sections below remain useful as forward contract direction, but the snapshot
 
 ## Planned Control Inputs
 - `RuntimeConfiguration` or equivalent startup settings for the built-in OpenCode-backed path, with `workspace path` as the primary required input and additional runtime options as optional overrides
+- an optional eager-session flag for hosts that need a blank upstream session before first operator input, while the default new-conversation path stays runtime-ready/no-session until first submit
 - an optional fixed session title for the built-in OpenCode-backed path when the host wants to prevent upstream title generation from renaming a layout-owned session
 - `StorageRoot` or equivalent storage-policy input for snapshot or cache-backed restore when the built-in path manages persisted session state
 - `PersistenceOptions` or equivalent host-owned enablement, autosave, and retention settings for the built-in path

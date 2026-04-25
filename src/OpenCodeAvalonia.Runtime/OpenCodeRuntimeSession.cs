@@ -39,6 +39,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly string? _storageRoot;
     private readonly OpenCodePersistenceOptions _persistenceOptions;
     private readonly CancellationTokenSource _disposeCts = new();
+    private readonly SemaphoreSlim _sessionLifecycleLock = new(1, 1);
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private readonly object _pollingSync = new();
     private readonly object _refreshSync = new();
@@ -65,6 +66,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private OpenCodeQuestionRequest? _restoredPendingQuestion;
     private OpenCodeSessionSnapshot? _lastRecoverableSnapshot;
     private string? _lastAutosaveFingerprint;
+    private Uri? _shareUri;
+    private string? _revertMessageId;
     private int _pendingStreamingDeltaCharacters;
     private DateTimeOffset _lastStreamingDeltaNotificationUtc = DateTimeOffset.MinValue;
 
@@ -170,14 +173,30 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             Capabilities = await LoadCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
             NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
 
-            var sessionInfo = string.IsNullOrWhiteSpace(_configuration.ExistingSessionId)
-                ? await CreateSessionAsync(cancellationToken).ConfigureAwait(false)
-                : await AttachSessionAsync(_configuration.ExistingSessionId!, cancellationToken).ConfigureAwait(false);
-            SessionId = sessionInfo.Id;
-            UpdateTitle(sessionInfo.Title);
+            if (!string.IsNullOrWhiteSpace(_configuration.ExistingSessionId))
+            {
+                var sessionInfo = await AttachSessionAsync(_configuration.ExistingSessionId!, cancellationToken).ConfigureAwait(false);
+                ApplySessionInfo(sessionInfo);
+                StartEventLoopIfNeeded();
+                await RestoreLatestAutosaveIfAvailableAsync(cancellationToken).ConfigureAwait(false);
+                await RefreshAllAsync(OpenCodeSessionChangeKind.Transcript, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            if (_configuration.CreateSessionOnStart)
+            {
+                await EnsureActiveSessionAsync(cancellationToken).ConfigureAwait(false);
+                await RestoreLatestAutosaveIfAvailableAsync(cancellationToken).ConfigureAwait(false);
+                await RefreshAllAsync(OpenCodeSessionChangeKind.Transcript, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
             await RestoreLatestAutosaveIfAvailableAsync(cancellationToken).ConfigureAwait(false);
-            _eventLoopTask = Task.Run(() => RunEventLoopAsync(_disposeCts.Token), _disposeCts.Token);
-            await RefreshAllAsync(OpenCodeSessionChangeKind.Transcript, cancellationToken).ConfigureAwait(false);
+            if (!HasActiveSession)
+            {
+                SetState(OpenCodeSessionState.Ready, "Runtime ready");
+                NotifyChanged(OpenCodeSessionChangeKind.State);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -206,7 +225,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             throw new ArgumentException("Prompt text or at least one attachment is required.", nameof(submission));
         }
 
-        EnsureInitialized();
+        await EnsureActiveSessionAsync(cancellationToken).ConfigureAwait(false);
         SetState(OpenCodeSessionState.Running, "Submitting prompt...");
 
         var model = submission.Model ?? _preferredModel ?? Capabilities.CurrentModel;
@@ -363,7 +382,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     public async Task CancelAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        EnsureInitialized();
+        EnsureActiveSession();
 
         SetState(OpenCodeSessionState.Cancelling, "Cancelling...");
         try
@@ -421,7 +440,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     public async Task<IReadOnlyList<OpenCodeAgentOption>> ListAgentsAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        EnsureInitialized();
+        EnsureRuntimeInitialized();
 
         var agents = await LoadAgentsAsync(cancellationToken, tolerateFailure: false).ConfigureAwait(false);
         Capabilities = Capabilities with
@@ -452,7 +471,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     public async Task<IReadOnlyList<OpenCodeCommandOption>> ListCommandsAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        EnsureInitialized();
+        EnsureRuntimeInitialized();
 
         var commands = await LoadCommandsAsync(cancellationToken, tolerateFailure: false).ConfigureAwait(false);
         Capabilities = Capabilities with
@@ -468,7 +487,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(invocation);
-        EnsureInitialized();
+        await EnsureActiveSessionAsync(cancellationToken).ConfigureAwait(false);
 
         if (string.IsNullOrWhiteSpace(invocation.Name))
         {
@@ -512,7 +531,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(invocation);
-        EnsureInitialized();
+        await EnsureActiveSessionAsync(cancellationToken).ConfigureAwait(false);
 
         if (string.IsNullOrWhiteSpace(invocation.Command))
         {
@@ -547,7 +566,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        EnsureInitialized();
+        EnsureRuntimeInitialized();
 
         var safeLimit = Math.Clamp(limit, 1, 200);
         var path = $"/find/file?query={Uri.EscapeDataString(query ?? string.Empty)}&dirs={includeDirectories.ToString().ToLowerInvariant()}&limit={safeLimit.ToString(CultureInfo.InvariantCulture)}";
@@ -558,7 +577,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     public async Task<IReadOnlyList<OpenCodeSessionReference>> ListChildSessionsAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        EnsureInitialized();
+        EnsureActiveSession();
 
         using var document = await SendAndReadDocumentAsync(HttpMethod.Get, $"/session/{SessionId}/children", null, cancellationToken).ConfigureAwait(false);
         var children = ParseSessionReferences(document.RootElement, SessionId, null, null).ToReadOnly();
@@ -574,7 +593,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     public async Task<OpenCodeCompactedTranscriptRange> RecallCompactedRangeAsync(OpenCodeCompactionRangeReference reference, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        EnsureInitialized();
+        EnsureActiveSession();
         ArgumentNullException.ThrowIfNull(reference);
 
         var query = $"marker={Uri.EscapeDataString(reference.MarkerId)}";
@@ -590,7 +609,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     public async Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        EnsureInitialized();
+        EnsureActiveSession();
 
         var model = GetRuntimeActionModel();
         var request = action switch
@@ -647,7 +666,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     public Task<OpenCodeSessionSnapshot> ExportSnapshotAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        EnsureInitialized();
+        EnsureActiveSession();
         cancellationToken.ThrowIfCancellationRequested();
 
         if (TryBuildStableSnapshotForCurrentState(State, out var snapshot))
@@ -676,7 +695,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         ArgumentNullException.ThrowIfNull(snapshot);
 
         ThrowIfDisposed();
-        EnsureInitialized();
+        await EnsureActiveSessionAsync(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
         if (snapshot.SchemaVersion != OpenCodeSessionSnapshot.CurrentSchemaVersion)
@@ -727,7 +746,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     public async Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        EnsureInitialized();
+        EnsureActiveSession();
 
         if (_restoredPendingApproval is not null
             && string.Equals(_restoredPendingApproval.RequestId, decision.RequestId, StringComparison.Ordinal))
@@ -776,7 +795,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     public async Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        EnsureInitialized();
+        EnsureActiveSession();
 
         if (_restoredPendingQuestion is not null
             && string.Equals(_restoredPendingQuestion.RequestId, response.RequestId, StringComparison.Ordinal))
@@ -821,7 +840,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     public async Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        EnsureInitialized();
+        EnsureActiveSession();
 
         if (_restoredPendingQuestion is not null
             && string.Equals(_restoredPendingQuestion.RequestId, requestId, StringComparison.Ordinal))
@@ -893,6 +912,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             await _serverProcess.DisposeAsync().ConfigureAwait(false);
         }
 
+        _sessionLifecycleLock.Dispose();
         _refreshLock.Dispose();
         _disposeCts.Dispose();
         SetState(OpenCodeSessionState.Disposed, "Disposed");
@@ -913,6 +933,65 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         using var response = await _httpClient!.GetAsync("/global/health", cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
+    }
+
+    private bool HasActiveSession => !string.IsNullOrWhiteSpace(SessionId);
+
+    private async Task EnsureActiveSessionAsync(CancellationToken cancellationToken)
+    {
+        EnsureRuntimeInitialized();
+        if (HasActiveSession)
+        {
+            return;
+        }
+
+        await _sessionLifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (HasActiveSession)
+            {
+                return;
+            }
+
+            SetState(OpenCodeSessionState.Initializing, "Creating OpenCode session...");
+            NotifyChanged(OpenCodeSessionChangeKind.State);
+            var sessionInfo = await CreateSessionAsync(cancellationToken).ConfigureAwait(false);
+            ApplySessionInfo(sessionInfo);
+            Capabilities = ApplySessionScopedCapabilities(Capabilities);
+            StartEventLoopIfNeeded();
+            SetState(OpenCodeSessionState.Ready, "Ready");
+            NotifyChanged(OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Capabilities | OpenCodeSessionChangeKind.Title);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LastError = ex.Message;
+            SetState(OpenCodeSessionState.Faulted, ex.Message);
+            NotifyChanged(OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State);
+            throw;
+        }
+        finally
+        {
+            _sessionLifecycleLock.Release();
+        }
+    }
+
+    private void StartEventLoopIfNeeded()
+    {
+        if (_disposed || !HasActiveSession || _eventLoopTask is { IsCompleted: false })
+        {
+            return;
+        }
+
+        _eventLoopTask = Task.Run(() => RunEventLoopAsync(_disposeCts.Token), _disposeCts.Token);
+    }
+
+    private void ApplySessionInfo(UpstreamSessionInfo sessionInfo)
+    {
+        SessionId = sessionInfo.Id;
+        _shareUri = sessionInfo.ShareUri;
+        _revertMessageId = sessionInfo.RevertMessageId;
+        UpdateTitle(sessionInfo.Title);
+        Capabilities = ApplySessionScopedCapabilities(Capabilities);
     }
 
     private async Task<UpstreamSessionInfo> CreateSessionAsync(CancellationToken cancellationToken)
@@ -941,9 +1020,23 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static UpstreamSessionInfo ParseSessionInfo(JsonElement info)
     {
+        Uri? shareUri = null;
+        if (info.TryGetProperty("share", out var share)
+            && share.ValueKind == JsonValueKind.Object
+            && Uri.TryCreate(GetOptionalString(share, "url"), UriKind.Absolute, out var parsedShareUri))
+        {
+            shareUri = parsedShareUri;
+        }
+
+        var revertMessageId = info.TryGetProperty("revert", out var revert) && revert.ValueKind == JsonValueKind.Object
+            ? GetOptionalString(revert, "messageID") ?? GetOptionalString(revert, "messageId")
+            : null;
+
         return new UpstreamSessionInfo(
             GetOptionalString(info, "id") ?? throw new InvalidOperationException("OpenCode did not return a session id."),
-            NormalizeUpstreamSessionTitle(GetOptionalString(info, "title")));
+            NormalizeUpstreamSessionTitle(GetOptionalString(info, "title")),
+            shareUri,
+            revertMessageId);
     }
 
     private bool TryApplySessionInfoFromProperties(JsonElement properties)
@@ -953,7 +1046,11 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             return false;
         }
 
-        return UpdateTitle(NormalizeUpstreamSessionTitle(GetOptionalString(info, "title")));
+        var parsed = ParseSessionInfo(info);
+        _shareUri = parsed.ShareUri;
+        _revertMessageId = parsed.RevertMessageId;
+        Capabilities = ApplySessionScopedCapabilities(Capabilities);
+        return UpdateTitle(parsed.Title);
     }
 
     private bool UpdateTitle(string? title)
@@ -1079,7 +1176,11 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
         if (type == "server.connected")
         {
-            QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Title);
+            if (HasActiveSession)
+            {
+                QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Title);
+            }
+
             return;
         }
 
@@ -1175,7 +1276,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private bool IsCurrentSessionEvent(JsonElement properties)
     {
-        return properties.TryGetProperty("sessionID", out var sessionIdProperty)
+        return HasActiveSession
+               && properties.TryGetProperty("sessionID", out var sessionIdProperty)
                && sessionIdProperty.ValueKind == JsonValueKind.String
                && string.Equals(sessionIdProperty.GetString(), SessionId, StringComparison.Ordinal);
     }
@@ -1689,7 +1791,10 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
                 | OpenCodeSessionChangeKind.State
                 | OpenCodeSessionChangeKind.ToolActivity
                 | OpenCodeSessionChangeKind.Capabilities;
-            if (UpdateTitle(sessionInfoTask.Result.Title))
+            var sessionInfo = sessionInfoTask.Result;
+            _shareUri = sessionInfo.ShareUri;
+            _revertMessageId = sessionInfo.RevertMessageId;
+            if (UpdateTitle(sessionInfo.Title))
             {
                 changedKind |= OpenCodeSessionChangeKind.Title;
             }
@@ -2055,7 +2160,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
                 string.Equals(option.ProviderId, current.ProviderId, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(option.ModelId, current.ModelId, StringComparison.OrdinalIgnoreCase));
 
-        return new OpenCodeSessionCapabilities
+        var loadedCapabilities = new OpenCodeSessionCapabilities
         {
             SupportsModelSelection = models.Count > 0,
             SupportsVariantSelection = selected?.Variants.Count > 0,
@@ -2070,8 +2175,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsFileMentions = true,
             SupportsSlashCommands = commands.Count > 0,
             SupportsShellCommands = true,
-            SupportsChildSessions = true,
-            SupportsRuntimeActions = true,
+            SupportsChildSessions = HasActiveSession,
+            SupportsRuntimeActions = HasActiveSession,
             AvailableModels = new ReadOnlyCollection<OpenCodeModelOption>(models),
             CurrentModel = selected is null ? null : new OpenCodeModelSelection(selected.ProviderId, selected.ModelId, _preferredVariant),
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
@@ -2079,20 +2184,49 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             AvailableAgents = new ReadOnlyCollection<OpenCodeAgentOption>(agents.ToList()),
             CurrentAgent = ResolveCurrentAgent(agents),
             AvailableCommands = new ReadOnlyCollection<OpenCodeCommandOption>(commands.ToList()),
-            RuntimeActions = CreateRuntimeActionOptions(),
+            RuntimeActions = HasActiveSession ? CreateRuntimeActionOptions(Messages) : Array.Empty<OpenCodeRuntimeActionOption>(),
+        };
+
+        return ApplySessionScopedCapabilities(loadedCapabilities);
+    }
+
+    private OpenCodeSessionCapabilities ApplySessionScopedCapabilities(OpenCodeSessionCapabilities capabilities)
+    {
+        if (!HasActiveSession)
+        {
+            return capabilities with
+            {
+                SupportsChildSessions = false,
+                ChildSessions = Array.Empty<OpenCodeSessionReference>(),
+                SupportsCompactionRecall = false,
+                SupportsRuntimeActions = false,
+                RuntimeActions = Array.Empty<OpenCodeRuntimeActionOption>(),
+            };
+        }
+
+        return capabilities with
+        {
+            SupportsChildSessions = true,
+            SupportsRuntimeActions = true,
+            RuntimeActions = CreateRuntimeActionOptions(Messages),
         };
     }
 
-    private static IReadOnlyList<OpenCodeRuntimeActionOption> CreateRuntimeActionOptions()
+    private IReadOnlyList<OpenCodeRuntimeActionOption> CreateRuntimeActionOptions(IReadOnlyList<OpenCodeMessage> messages)
     {
+        var hasUserMessages = messages.Any(message => message.Role == OpenCodeMessageRole.User);
+        var needsUserMessage = hasUserMessages ? null : "A prior user message is required for this session action.";
+        var needsRevert = string.IsNullOrWhiteSpace(_revertMessageId) ? "There is no reverted message to restore." : null;
+        var needsShare = _shareUri is null ? "The active session is not shared." : null;
+
         return new OpenCodeRuntimeActionOption[]
         {
-            new(OpenCodeRuntimeActionKind.Compact, "Compact"),
-            new(OpenCodeRuntimeActionKind.Undo, "Undo"),
-            new(OpenCodeRuntimeActionKind.Redo, "Redo"),
-            new(OpenCodeRuntimeActionKind.Fork, "Fork"),
+            new(OpenCodeRuntimeActionKind.Compact, "Compact") { DisabledReason = needsUserMessage },
+            new(OpenCodeRuntimeActionKind.Undo, "Undo") { DisabledReason = needsUserMessage },
+            new(OpenCodeRuntimeActionKind.Redo, "Redo") { DisabledReason = needsRevert },
+            new(OpenCodeRuntimeActionKind.Fork, "Fork") { DisabledReason = needsUserMessage },
             new(OpenCodeRuntimeActionKind.Share, "Share", RequiresHostPolicy: true),
-            new(OpenCodeRuntimeActionKind.Unshare, "Unshare", RequiresHostPolicy: true),
+            new(OpenCodeRuntimeActionKind.Unshare, "Unshare", RequiresHostPolicy: true) { DisabledReason = needsShare },
         };
     }
 
@@ -2545,14 +2679,18 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsMarkdown = messages.Any(message => message.HasMarkdownContent) || Capabilities.SupportsMarkdown,
             SupportsReasoning = messages.Any(message => message.HasReasoning) || Capabilities.AvailableModels.Any(option => option.SupportsReasoning),
             SupportsCompactionMarkers = messages.Any(message => message.HasCompactionMarker) || Capabilities.SupportsCompactionMarkers,
-            SupportsChildSessions = messages.Any(message => message.Parts.OfType<OpenCodeChildSessionMessagePart>().Any()) || Capabilities.SupportsChildSessions,
-            ChildSessions = MergeChildSessionReferences(Capabilities.ChildSessions, ExtractChildSessionReferences(messages)),
+            SupportsChildSessions = HasActiveSession && (messages.Any(message => message.Parts.OfType<OpenCodeChildSessionMessagePart>().Any()) || Capabilities.SupportsChildSessions),
+            ChildSessions = HasActiveSession ? MergeChildSessionReferences(Capabilities.ChildSessions, ExtractChildSessionReferences(messages)) : Array.Empty<OpenCodeSessionReference>(),
             CurrentModel = model,
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
             CurrentVariant = _preferredVariant,
             CurrentAgent = ResolveCurrentAgent(Capabilities.AvailableAgents),
             SupportsVariantSelection = selected?.Variants.Count > 0,
+            SupportsRuntimeActions = HasActiveSession,
+            RuntimeActions = HasActiveSession ? CreateRuntimeActionOptions(messages) : Array.Empty<OpenCodeRuntimeActionOption>(),
         };
+
+        Capabilities = ApplySessionScopedCapabilities(Capabilities);
     }
 
     private void RebuildCombinedState()
@@ -3502,9 +3640,23 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void EnsureInitialized()
     {
-        if (string.IsNullOrWhiteSpace(SessionId) || _httpClient is null)
+        EnsureActiveSession();
+    }
+
+    private void EnsureRuntimeInitialized()
+    {
+        if (_httpClient is null)
         {
-            throw new InvalidOperationException("The session has not been initialized.");
+            throw new InvalidOperationException("The OpenCode runtime has not been initialized.");
+        }
+    }
+
+    private void EnsureActiveSession()
+    {
+        EnsureRuntimeInitialized();
+        if (!HasActiveSession)
+        {
+            throw new InvalidOperationException("No active OpenCode session has been created yet.");
         }
     }
 
@@ -3519,7 +3671,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private sealed record ParsedMessage(OpenCodeMessage Message, IReadOnlyList<string> PartIds);
 
-    private sealed record UpstreamSessionInfo(string Id, string? Title);
+    private sealed record UpstreamSessionInfo(string Id, string? Title, Uri? ShareUri, string? RevertMessageId);
 
     private readonly record struct UpstreamSessionStatus(string Type, int? RetryAttempt = null, string? RetryMessage = null);
 }

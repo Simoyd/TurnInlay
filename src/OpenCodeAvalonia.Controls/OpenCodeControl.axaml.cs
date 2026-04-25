@@ -622,7 +622,7 @@ public partial class OpenCodeControl : UserControl
         }
     }
 
-    public string? ActiveSessionId => _activeSession?.SessionId;
+    public string? ActiveSessionId => string.IsNullOrWhiteSpace(_activeSession?.SessionId) ? null : _activeSession.SessionId;
 
     public async Task<OpenCodeCompactedTranscriptRange> RecallCompactedRangeAsync(OpenCodeCompactionRangeReference reference, CancellationToken cancellationToken = default)
     {

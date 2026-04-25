@@ -852,6 +852,25 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    public async Task ActiveSessionIdIsNullForRuntimeReadySessionWithoutUpstreamSession()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+
+            Assert.Null(control.ActiveSessionId);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ReplacingPreviewSessionRequiresResetAsync()
     {
         await _session.Dispatch(async () =>
@@ -3377,6 +3396,30 @@ console.log("markdown");
                 ],
             };
             return session;
+        }
+
+        public static FakeSession CreateRuntimeReadyNoActiveSession()
+        {
+            return new FakeSession
+            {
+                SessionId = string.Empty,
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Runtime ready",
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsAgentSelection = true,
+                    SupportsSlashCommands = true,
+                    SupportsShellCommands = true,
+                    AvailableAgents =
+                    [
+                        new OpenCodeAgentOption("build", "Build and modify code", OpenCodeAgentMode.Primary, true, false),
+                    ],
+                    AvailableCommands =
+                    [
+                        new OpenCodeCommandOption("review", "Review the current changes", OpenCodeCommandSource.RuntimeCommand),
+                    ],
+                },
+            };
         }
 
         public static FakeSession CreateWithState(OpenCodeSessionState state, string? statusText = null)

@@ -45,8 +45,9 @@ public sealed class OpenCodeRuntimeSmokeTests
                 : resolvedSidecar.ExecutablePath;
             session.Changed += (_, _) => Interlocked.Increment(ref changeCount);
 
-            Assert.False(string.IsNullOrWhiteSpace(session.SessionId));
+            Assert.True(string.IsNullOrWhiteSpace(session.SessionId));
             Assert.Equal(OpenCodeSessionState.Ready, session.State);
+            Assert.Equal("Runtime ready", session.StatusText);
             Assert.Equal(currentAsset.RuntimeIdentifier, resolvedSidecar.Asset.RuntimeIdentifier);
             Assert.StartsWith(expectedCacheRoot, actualExecutablePath);
             Assert.False(
@@ -56,6 +57,8 @@ public sealed class OpenCodeRuntimeSmokeTests
             Assert.True(File.Exists(resolvedSidecar.ExecutablePath));
 
             await session.SubmitAsync("Reply with exactly READY.");
+
+            Assert.False(string.IsNullOrWhiteSpace(session.SessionId));
 
             await WaitUntilAsync(
                 () => session.State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool or OpenCodeSessionState.WaitingForApproval,

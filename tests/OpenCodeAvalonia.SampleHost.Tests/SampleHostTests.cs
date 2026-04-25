@@ -54,6 +54,7 @@ public sealed class SampleHostTests : IDisposable
             Assert.NotNull(window.ControlSurface.RuntimeConfiguration);
             Assert.Equal(Path.GetFullPath(workspace.Path), window.ControlSurface.RuntimeConfiguration!.WorkspacePath);
             Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), window.ControlSurface.RuntimeConfiguration.PreferredModel);
+            Assert.False(window.ControlSurface.RuntimeConfiguration.CreateSessionOnStart);
             Assert.Null(window.ControlSurface.StorageRoot);
             Assert.False(window.ControlSurface.PersistenceOptions.Enabled);
             Assert.False(window.ControlSurface.PersistenceOptions.AutosaveEnabled);
