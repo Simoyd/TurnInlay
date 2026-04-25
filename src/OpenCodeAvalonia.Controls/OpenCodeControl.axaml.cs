@@ -131,9 +131,13 @@ public partial class OpenCodeControl : UserControl
     private readonly ComboBox _variantPicker;
     private readonly ObservableCollection<ComposerAttachmentViewItem> _composerAttachments = new();
     private readonly ObservableCollection<ComposerSuggestionViewItem> _composerSuggestions = new();
+    private readonly ObservableCollection<CommandPaletteItemViewItem> _commandPaletteItems = new();
     private readonly Dictionary<string, OpenCodeFileMentionOption> _selectedFileMentions = new(StringComparer.OrdinalIgnoreCase);
     private readonly Border _composerSuggestionCard;
     private readonly ItemsControl _composerSuggestionItems;
+    private readonly Border _commandPaletteCard;
+    private readonly ItemsControl _commandPaletteItemsControl;
+    private readonly List<PromptHistoryEntry> _promptHistory = new();
     private OpenCodeRuntimeConfiguration? _runtimeConfiguration;
     private IOpenCodeSession? _session;
     private IOpenCodeSession? _activeSession;
@@ -188,6 +192,9 @@ public partial class OpenCodeControl : UserControl
     private long _fileMentionSearchGeneration;
     private CancellationTokenSource? _fileMentionSearchCts;
     private int _selectedComposerSuggestionIndex = -1;
+    private int? _promptHistoryIndex;
+    private string? _promptHistoryDraft;
+    private bool _isApplyingPromptHistory;
 
     private static readonly RuntimeActionCommandDescriptor[] RuntimeActionCommandDescriptors =
     [
@@ -216,9 +223,13 @@ public partial class OpenCodeControl : UserControl
         _variantPicker = this.FindControl<ComboBox>("VariantPicker") ?? throw new InvalidOperationException("VariantPicker was not found.");
         _composerSuggestionCard = this.FindControl<Border>("ComposerSuggestionCard") ?? throw new InvalidOperationException("ComposerSuggestionCard was not found.");
         _composerSuggestionItems = this.FindControl<ItemsControl>("ComposerSuggestionItems") ?? throw new InvalidOperationException("ComposerSuggestionItems was not found.");
+        _commandPaletteCard = this.FindControl<Border>("CommandPaletteCard") ?? throw new InvalidOperationException("CommandPaletteCard was not found.");
+        _commandPaletteItemsControl = this.FindControl<ItemsControl>("CommandPaletteItems") ?? throw new InvalidOperationException("CommandPaletteItems was not found.");
         DataContext = _viewModel;
         _composerAttachmentItems.ItemsSource = _composerAttachments;
         _composerSuggestionItems.ItemsSource = _composerSuggestions;
+        _commandPaletteItemsControl.ItemsSource = _commandPaletteItems;
+        AddHandler(KeyDownEvent, OnControlKeyDown, RoutingStrategies.Tunnel);
         _composerTextBox.PropertyChanged += OnComposerTextBoxPropertyChanged;
         _composerTextBox.AddHandler(KeyDownEvent, OnComposerKeyDown, RoutingStrategies.Tunnel);
         _composerTextBox.AddHandler(TextBox.PastingFromClipboardEvent, OnComposerPastingFromClipboard, RoutingStrategies.Bubble);
@@ -735,8 +746,11 @@ public partial class OpenCodeControl : UserControl
         _composerTextBox.Text = string.Empty;
         ClearComposerAttachments();
         ClearComposerSuggestions();
+        CloseCommandPalette();
+        ClearPromptHistory();
         _selectedFileMentions.Clear();
         _transcriptBottomLocked = true;
+        _viewModel.ClearDecisionReviewRecords();
         _viewModel.ImportTranscriptPresentationState(null);
         _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, FeatureToggles, DiagnosticsEnabled, AllowUserInput, HeaderTitle);
         ApplyPropertyState();
@@ -784,8 +798,23 @@ public partial class OpenCodeControl : UserControl
     private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
         EnsureTranscriptScrollViewer();
+        _transcriptFollowQueued = false;
         QueueTranscriptAutoFollow();
+        _ = QueueDelayedInitialTranscriptFollowAsync();
         UpdateThinkingAnimation();
+    }
+
+    private async Task QueueDelayedInitialTranscriptFollowAsync()
+    {
+        await Task.Delay(75).ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (_transcriptBottomLocked && !_transcriptUserScrollActive)
+            {
+                _transcriptFollowQueued = false;
+                QueueTranscriptAutoFollow();
+            }
+        });
     }
 
     private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
@@ -806,9 +835,10 @@ public partial class OpenCodeControl : UserControl
 
     private void OnTranscriptLayoutUpdated(object? sender, EventArgs e)
     {
+        EnsureTranscriptScrollViewer();
         if (_transcriptBottomLocked && !_transcriptUserScrollActive && !IsTranscriptPinnedToBottom())
         {
-            QueueTranscriptAutoFollow();
+            ScrollTranscriptToBottom();
         }
     }
 
@@ -1153,6 +1183,7 @@ public partial class OpenCodeControl : UserControl
                 && string.Equals(originatingSession.PendingApproval?.RequestId, request.RequestId, StringComparison.Ordinal))
             {
                 await originatingSession.RespondToApprovalAsync(decision, cancellationToken).ConfigureAwait(false);
+                await Dispatcher.UIThread.InvokeAsync(() => _viewModel.AddDecisionReviewRecord(OpenCodeDecisionReviewItem.ForApprovalResult(request.RequestId, decision.Reply, request.Permission)));
             }
         }
         catch (OperationCanceledException) when (invocation.Value.CancellationToken.IsCancellationRequested)
@@ -1181,6 +1212,7 @@ public partial class OpenCodeControl : UserControl
                 && string.Equals(originatingSession.PendingQuestion?.RequestId, request.RequestId, StringComparison.Ordinal))
             {
                 await originatingSession.RespondToQuestionAsync(response, cancellationToken).ConfigureAwait(false);
+                await Dispatcher.UIThread.InvokeAsync(() => _viewModel.AddDecisionReviewRecord(OpenCodeDecisionReviewItem.ForQuestionResult(request.RequestId, "Host bridge answered", dismissed: false)));
             }
         }
         catch (OperationCanceledException) when (invocation.Value.CancellationToken.IsCancellationRequested)
@@ -1503,7 +1535,7 @@ public partial class OpenCodeControl : UserControl
     private bool IsTranscriptPinnedToBottom()
     {
         EnsureTranscriptScrollViewer();
-        return _transcriptScrollViewer is null || IsTranscriptAtBottom(_transcriptScrollViewer);
+        return _transcriptScrollViewer is not null && IsTranscriptAtBottom(_transcriptScrollViewer);
     }
 
     private void BeginTranscriptUserScrollInput()
@@ -1776,6 +1808,10 @@ public partial class OpenCodeControl : UserControl
 
         UpdateThinkingAnimation();
         RefreshComposerSuggestions();
+        if (_commandPaletteCard.IsVisible)
+        {
+            RefreshCommandPaletteItems();
+        }
     }
 
     private void UpdateThinkingAnimation()
@@ -1835,12 +1871,19 @@ public partial class OpenCodeControl : UserControl
             .Select(item => item.Attachment)
             .ToArray();
 
+        var historyEntry = CreatePromptHistoryEntry(text, attachments);
         await SubmitComposerInputAsync(text, attachments).ConfigureAwait(false);
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            if (historyEntry is not null)
+            {
+                AddPromptHistoryEntry(historyEntry.Value);
+            }
+
             _composerTextBox.Text = string.Empty;
             ClearComposerAttachments();
             ClearComposerSuggestions();
+            ResetPromptHistoryNavigation();
         });
     }
 
@@ -1962,6 +2005,7 @@ public partial class OpenCodeControl : UserControl
             }
 
             await _activeSession.RespondToApprovalAsync(new OpenCodeApprovalDecision(request.RequestId, reply)).ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(() => _viewModel.AddDecisionReviewRecord(OpenCodeDecisionReviewItem.ForApprovalResult(request.RequestId, reply, request.Permission)));
         }
         catch (Exception ex)
         {
@@ -1981,6 +2025,7 @@ public partial class OpenCodeControl : UserControl
             }
 
             await _activeSession!.RespondToQuestionAsync(response).ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(() => _viewModel.AddDecisionReviewRecord(OpenCodeDecisionReviewItem.ForQuestionResult(response.RequestId, "Submitted answers", dismissed: false)));
         }
         catch (Exception ex)
         {
@@ -2000,6 +2045,7 @@ public partial class OpenCodeControl : UserControl
             }
 
             await _activeSession.RejectQuestionAsync(request.RequestId).ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(() => _viewModel.AddDecisionReviewRecord(OpenCodeDecisionReviewItem.ForQuestionResult(request.RequestId, "Question dismissed", dismissed: true)));
         }
         catch (Exception ex)
         {
@@ -2196,8 +2242,98 @@ public partial class OpenCodeControl : UserControl
         RunUiAction(() => SetVariantAsync(_variantPicker.SelectedItem as string));
     }
 
+    private void OnControlKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.P && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            e.Handled = true;
+            OpenCommandPalette();
+            return;
+        }
+
+        if (_commandPaletteCard.IsVisible && e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CloseCommandPalette();
+        }
+    }
+
+    private void OnCommandPaletteClick(object? sender, RoutedEventArgs e)
+    {
+        OpenCommandPalette();
+    }
+
+    private void OnCloseCommandPaletteClick(object? sender, RoutedEventArgs e)
+    {
+        CloseCommandPalette();
+    }
+
+    private void OpenCommandPalette()
+    {
+        RefreshCommandPaletteItems();
+        _commandPaletteCard.IsVisible = true;
+    }
+
+    private void CloseCommandPalette()
+    {
+        _commandPaletteCard.IsVisible = false;
+        _commandPaletteItems.Clear();
+    }
+
+    private void RefreshCommandPaletteItems()
+    {
+        _commandPaletteItems.Clear();
+        _commandPaletteItems.Add(CommandPaletteItemViewItem.ForControlAction(CommandPaletteActionKind.FocusComposer, "Focus composer", "Move keyboard focus to the prompt composer.", "Ctrl+P"));
+        _commandPaletteItems.Add(CommandPaletteItemViewItem.ForControlAction(CommandPaletteActionKind.Cancel, "Stop current run", _viewModel.CanCancel ? "Cancel the active runtime operation." : "No cancellable run is active.", "Control", _viewModel.CanCancel));
+        _commandPaletteItems.Add(CommandPaletteItemViewItem.ForControlAction(CommandPaletteActionKind.Retry, "Retry last turn", _activeSession is null ? "No active session is bound." : "Retry the previous user turn.", "Control", _activeSession is not null));
+
+        if (_viewModel.ShowRuntimeActions)
+        {
+            foreach (var descriptor in RuntimeActionCommandDescriptors)
+            {
+                var option = FindRuntimeActionOption(descriptor.Kind);
+                if (option is null)
+                {
+                    continue;
+                }
+
+                _commandPaletteItems.Add(CommandPaletteItemViewItem.ForRuntimeAction(descriptor, option));
+            }
+        }
+    }
+
+    private void OnCommandPaletteItemClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { CommandParameter: CommandPaletteItemViewItem item } || !item.IsEnabled)
+        {
+            return;
+        }
+
+        CloseCommandPalette();
+        switch (item.ActionKind)
+        {
+            case CommandPaletteActionKind.FocusComposer:
+                FocusComposer();
+                break;
+            case CommandPaletteActionKind.Cancel:
+                RunUiAction(() => CancelCurrentRunAsync());
+                break;
+            case CommandPaletteActionKind.Retry:
+                RunUiAction(() => RetryLastTurnAsync());
+                break;
+            case CommandPaletteActionKind.RuntimeAction when item.RuntimeAction is { } action:
+                RunUiAction(() => ExecuteRuntimeActionAsync(action));
+                break;
+        }
+    }
+
     private void OnComposerKeyDown(object? sender, KeyEventArgs e)
     {
+        if (_composerSuggestions.Count == 0 && TryNavigatePromptHistory(e))
+        {
+            return;
+        }
+
         if (_composerSuggestions.Count > 0 && (e.Key == Key.Escape || (e.Key == Key.G && e.KeyModifiers.HasFlag(KeyModifiers.Control))))
         {
             e.Handled = true;
@@ -2259,10 +2395,140 @@ public partial class OpenCodeControl : UserControl
         RunUiAction(SubmitComposerDraftAsync);
     }
 
+    private bool TryNavigatePromptHistory(KeyEventArgs e)
+    {
+        if (_promptHistory.Count == 0 || e.KeyModifiers != KeyModifiers.None)
+        {
+            return false;
+        }
+
+        if (e.Key == Key.Up && IsComposerCaretAtStartBoundary())
+        {
+            e.Handled = true;
+            MovePromptHistory(-1);
+            return true;
+        }
+
+        if (e.Key == Key.Down && IsComposerCaretAtEndBoundary())
+        {
+            e.Handled = true;
+            MovePromptHistory(1);
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool IsComposerCaretAtStartBoundary()
+    {
+        var text = _composerTextBox.Text ?? string.Empty;
+        var caret = Math.Clamp(_composerTextBox.CaretIndex, 0, text.Length);
+        return caret == 0 || !text[..caret].Contains('\n', StringComparison.Ordinal);
+    }
+
+    private bool IsComposerCaretAtEndBoundary()
+    {
+        var text = _composerTextBox.Text ?? string.Empty;
+        var caret = Math.Clamp(_composerTextBox.CaretIndex, 0, text.Length);
+        return caret == text.Length || !text[caret..].Contains('\n', StringComparison.Ordinal);
+    }
+
+    private void MovePromptHistory(int direction)
+    {
+        if (_promptHistoryIndex is null)
+        {
+            _promptHistoryDraft = _composerTextBox.Text ?? string.Empty;
+            _promptHistoryIndex = direction < 0 ? _promptHistory.Count - 1 : 0;
+        }
+        else
+        {
+            _promptHistoryIndex += direction;
+        }
+
+        if (_promptHistoryIndex < 0 || _promptHistoryIndex >= _promptHistory.Count)
+        {
+            _promptHistoryIndex = null;
+            SetComposerTextFromHistory(_promptHistoryDraft ?? string.Empty);
+            _promptHistoryDraft = null;
+            return;
+        }
+
+        var entry = _promptHistory[_promptHistoryIndex.Value];
+        SetComposerTextFromHistory(entry.Text);
+    }
+
+    private void SetComposerTextFromHistory(string text)
+    {
+        _isApplyingPromptHistory = true;
+        try
+        {
+            _composerTextBox.Text = text;
+            _composerTextBox.CaretIndex = text.Length;
+            _composerTextBox.SelectionStart = _composerTextBox.CaretIndex;
+            _composerTextBox.SelectionEnd = _composerTextBox.CaretIndex;
+            ClearComposerSuggestions();
+        }
+        finally
+        {
+            _isApplyingPromptHistory = false;
+        }
+    }
+
+    private PromptHistoryEntry? CreatePromptHistoryEntry(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)
+    {
+        if (TryParseShellCommandInput(text, out var shellCommand))
+        {
+            return new PromptHistoryEntry($"!{shellCommand}");
+        }
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        if (attachments.Any(attachment => attachment.Url.StartsWith("data:", StringComparison.OrdinalIgnoreCase)))
+        {
+            return new PromptHistoryEntry(text);
+        }
+
+        return new PromptHistoryEntry(text);
+    }
+
+    private void AddPromptHistoryEntry(PromptHistoryEntry entry)
+    {
+        if (_promptHistory.Count > 0 && string.Equals(_promptHistory[^1].Text, entry.Text, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _promptHistory.Add(entry);
+        while (_promptHistory.Count > 50)
+        {
+            _promptHistory.RemoveAt(0);
+        }
+    }
+
+    private void ResetPromptHistoryNavigation()
+    {
+        _promptHistoryIndex = null;
+        _promptHistoryDraft = null;
+    }
+
+    private void ClearPromptHistory()
+    {
+        _promptHistory.Clear();
+        ResetPromptHistoryNavigation();
+    }
+
     private void OnComposerTextBoxPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property == TextBox.TextProperty || e.Property == TextBox.CaretIndexProperty)
         {
+            if (_isApplyingPromptHistory)
+            {
+                return;
+            }
+
             RefreshComposerSuggestions();
         }
     }
@@ -2270,6 +2536,12 @@ public partial class OpenCodeControl : UserControl
     private void RefreshComposerSuggestions()
     {
         if (!AllowUserInput || _viewModel.HasPendingApproval)
+        {
+            ClearComposerSuggestions();
+            return;
+        }
+
+        if (_promptHistoryIndex is not null)
         {
             ClearComposerSuggestions();
             return;
@@ -2985,6 +3257,73 @@ public partial class OpenCodeControl : UserControl
         ShellMode,
         Status,
     }
+
+    private enum CommandPaletteActionKind
+    {
+        FocusComposer,
+        Cancel,
+        Retry,
+        RuntimeAction,
+    }
+
+    private sealed class CommandPaletteItemViewItem
+    {
+        private CommandPaletteItemViewItem(
+            CommandPaletteActionKind actionKind,
+            string title,
+            string description,
+            string kindText,
+            string shortcut,
+            bool isEnabled,
+            OpenCodeRuntimeActionKind? runtimeAction = null)
+        {
+            ActionKind = actionKind;
+            Title = title;
+            Description = description;
+            KindText = kindText;
+            Shortcut = shortcut;
+            IsEnabled = isEnabled;
+            RuntimeAction = runtimeAction;
+        }
+
+        public CommandPaletteActionKind ActionKind { get; }
+
+        public string Title { get; }
+
+        public string Description { get; }
+
+        public string KindText { get; }
+
+        public string Shortcut { get; }
+
+        public bool IsEnabled { get; }
+
+        public OpenCodeRuntimeActionKind? RuntimeAction { get; }
+
+        public string AutomationName => IsEnabled ? $"Command palette item {Title}" : $"Disabled command palette item {Title}";
+
+        public static CommandPaletteItemViewItem ForControlAction(CommandPaletteActionKind actionKind, string title, string description, string shortcut, bool isEnabled = true)
+        {
+            return new CommandPaletteItemViewItem(actionKind, title, description, "Control", shortcut, isEnabled);
+        }
+
+        public static CommandPaletteItemViewItem ForRuntimeAction(RuntimeActionCommandDescriptor descriptor, OpenCodeRuntimeActionOption option)
+        {
+            var description = option.IsDisabled
+                ? option.DisabledReason ?? "This runtime action is disabled for the active session."
+                : string.IsNullOrWhiteSpace(option.Description) ? descriptor.Description : option.Description;
+            return new CommandPaletteItemViewItem(
+                CommandPaletteActionKind.RuntimeAction,
+                descriptor.Title,
+                description,
+                "RuntimeAction",
+                $"/{descriptor.Name}",
+                !option.IsDisabled,
+                descriptor.Kind);
+        }
+    }
+
+    private readonly record struct PromptHistoryEntry(string Text);
 
     private sealed record RuntimeActionCommandDescriptor(
         OpenCodeRuntimeActionKind Kind,

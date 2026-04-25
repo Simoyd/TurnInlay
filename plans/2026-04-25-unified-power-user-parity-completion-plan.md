@@ -328,7 +328,7 @@ Done when:
 - Upstream todo progress is visible as read-only control status without inventing local task semantics or a task-management product surface.
 
 ## Work Package 9: Control-Local `Ctrl+P` Command Palette
-Status: implementation-ready.
+Status: implemented in `ai/parity-control-power-surfaces`.
 
 Scope:
 - Add a control-local command palette model for one active `OpenCodeControl` instance.
@@ -354,7 +354,7 @@ Done when:
 - `Ctrl+P` gives power users a control-scoped command palette without expanding the product boundary into a shell command manager.
 
 ## Work Package 10: Prompt And Shell History
-Status: implementation-ready with upstream behavior evidence.
+Status: implemented in `ai/parity-control-power-surfaces`.
 
 Scope:
 - Add a control-owned, session-local, non-persisted history buffer for submitted normal prompt drafts and shell-mode drafts.
@@ -376,7 +376,7 @@ Done when:
 - Operators can recall prompt and shell drafts predictably without persisted storage or unsafe attachment replay.
 
 ## Work Package 11: Decision And Approval Review Surface
-Status: implementation-ready after question composer replacement.
+Status: implemented in `ai/parity-control-power-surfaces`.
 
 Scope:
 - Add a compact composer-adjacent review affordance for pending and recent approval/question interactions in the current active control/session.
@@ -501,9 +501,9 @@ Minimum focused paths by phase:
 | pending | implementation agent | core/controls/sample/tests | richer external-open context | core/control/sample tests | message part id may be unavailable for some surfaces | host callbacks receive source context without raw upstream objects |
 | pending | implementation agent | sample host/tests | sample-host navigation proof | sample-host tests | small internal seam may be needed | host handles navigation around one embedded control with `ExistingSessionId` |
 | pending | implementation agent | core/runtime/controls/tests | read-only task/todo progress from upstream route/event | core/runtime/control tests | none known after upstream route/event evidence | todo progress is visible as read-only status without task editing |
-| pending | implementation agent | controls/tests | control-local `Ctrl+P` command palette | controls tests | avoid global shell scope | `Ctrl+P` opens a control-scoped palette, including with composer focus |
-| pending | implementation agent | controls/tests | prompt and shell history | controls tests | binary attachment replay intentionally excluded | normal and shell drafts can be recalled/restored safely within one session |
-| pending | implementation agent | controls/tests | decision/approval review surface | controls tests | avoid durable audit semantics | current-session pending/recent interactions are inspectable without policy changes |
+| done | `ai/parity-control-power-surfaces` | controls/tests/docs | control-local `Ctrl+P` command palette | `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj` passed | none | `Ctrl+P` and the accessible fallback open a control-scoped palette, including with composer focus |
+| done | `ai/parity-control-power-surfaces` | controls/tests/docs | prompt and shell history | `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj` passed | binary attachment replay intentionally excluded | normal and shell drafts can be recalled/restored safely within one session |
+| done | `ai/parity-control-power-surfaces` | controls/tests/docs | decision/approval review surface | `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj` passed | none | current-session pending/recent interactions are inspectable without policy changes |
 | pending | design + implementation agent | core/runtime/controls/tests | message group rails plus deterministic runtime-backed work-span collapse | core/runtime/control scroll/grouping tests plus full validation | deterministic boundary contract must prove no final-output guessing | transcript shows ordered child blocks and collapses only complete runtime-backed work spans |
 | pending | implementation agent | docs | docs updates for landed contracts/behavior | docs review | none known | current-state/control-contract/product-boundary/repo-map/upstream notes match implementation truth |
 | pending | implementation agent | solution | full validation | `dotnet build`; `dotnet test` | none known | all implementation passes end-to-end validation |
