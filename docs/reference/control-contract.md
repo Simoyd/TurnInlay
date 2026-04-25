@@ -120,6 +120,8 @@ Current implemented rich built-ins:
 - first sample-host readiness hooks: automation names on composer, submit/cancel, approval/question actions, model/variant selectors, and major transcript actions, plus resource-key brushes for the main status/transcript/tool/approval/question/error surfaces
 - composer-contained approvals: pending approval requests replace normal prompt entry with allow-once, always-allow, and reject actions inside the composer/input surface so approval is the active operator input rather than a separate modal or warning band
 
+Near-term planned power-user control additions are now tracked in `plans/2026-04-25-power-user-control-roadmap-plan.md`. They are not implemented contract promises yet, but the intended shape is command palette, OpenCode CLI-aligned prompt history, compact/undo/redo/fork actions through runtime-owned capabilities, subagent or child-session navigation requests, a decision/approval editor affordance near `Attach`, read-only todo/task display, and richer external-open context metadata.
+
 ## Current Transcript Rendering Rules
 - Transcript items are reused by stable message id instead of clearing and rebuilding the full transcript collection on normal session refreshes.
 - Flags-based `OpenCodeSessionChangeKind` values now drive selective control/view-model sync so transcript, state, approval/question, tool-activity, and capability lanes do not all rebuild together by default while still allowing coalesced multi-lane notifications.

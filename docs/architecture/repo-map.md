@@ -44,6 +44,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | --- | --- |
 | `docs/architecture/current-state.md` | Live repo truth and immediate next steps |
 | `docs/architecture/cold-start-discovery-feature-considerations.md` | Future-looking feature considerations surfaced by cold-start market/discoverability research |
+| `docs/architecture/power-user-control-feature-ideas.md` | Future-looking power-user control feature ideas outside the active roadmap |
 | `docs/architecture/adapter-strategy-decision-surface.md` | Decision breakdown for the first OpenCode-backed session adapter |
 | `docs/architecture/adapter-strategy-log.md` | Running log of user answers and resulting adapter decisions |
 | `docs/architecture/product-boundary.md` | Product-vs-sample boundary |
@@ -97,6 +98,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-23-composer-controls-and-context-size-plan.md` | Composer-contained selector/action controls and context-size text execution record |
 | `plans/2026-04-24-header-title-sync-plan.md` | Upstream session-title/header synchronization execution record |
 | `plans/2026-04-24-power-user-composer-ui-plan.md` | Power-user composer UI implementation record for agent selection, `/` commands, `@` mentions, and `!` shell commands |
+| `plans/2026-04-25-power-user-control-roadmap-plan.md` | Active next-wave power-user control roadmap for command palette, prompt history, session power actions, subagent navigation, decision/approval editor, todos, and external-open context |
 | `plans/2026-04-23-merge-dev-worktree-cleanup-policy-plan.md` | Merge-to-`origin/dev` root-sync and task-worktree cleanup policy execution record |
 | `plans/2026-04-24-push-it-workflow-clarification-plan.md` | Bare `push it` means merge-to-`origin/dev`, not task-branch push, workflow clarification record |
 | `plans/2026-04-24-upstream-opencode-update-workspace-policy-plan.md` | Upstream OpenCode update workspace and parent-commit policy execution record |
