@@ -35,9 +35,19 @@ public sealed record OpenCodePersistenceOptions
 
 public sealed record OpenCodeFeatureToggles
 {
+    public bool ShowAgentPicker { get; init; } = true;
+
     public bool ShowModelPicker { get; init; } = true;
 
     public bool ShowVariantPicker { get; init; } = true;
+
+    public bool ShowSlashCommands { get; init; } = true;
+
+    public bool ShowAgentMentions { get; init; } = true;
+
+    public bool ShowFileMentions { get; init; } = true;
+
+    public bool ShowShellCommands { get; init; } = true;
 
     public bool ShowMarkdown { get; init; } = true;
 

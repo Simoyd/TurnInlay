@@ -28,7 +28,7 @@ Current public control inputs on `OpenCodeControl`:
 - `HeaderContent`
 - `FooterContent`
 - `DiagnosticsEnabled`
-- `FeatureToggles` for built-in model picker, variant picker, markdown, reasoning, compaction markers, diagnostics, and message-action visibility
+- `FeatureToggles` for built-in agent picker, model picker, variant picker, slash commands, agent mentions, file mentions, shell commands, markdown, reasoning, compaction markers, diagnostics, and message-action visibility
 
 Current public control methods:
 - `StartAsync(...)`
@@ -41,6 +41,9 @@ Current public control methods:
 - `CancelCurrentRunAsync()`
 - `RetryLastTurnAsync()`
 - `FocusComposer()`
+- `SetAgentAsync(string agentName)` when the active session supports primary agent selection
+- `ExecuteCommandAsync(OpenCodeCommandInvocation invocation)` when the active session supports runtime slash commands
+- `ExecuteShellCommandAsync(OpenCodeShellCommandInvocation invocation)` when the active session supports one-shot shell commands
 - `SetModelAsync(OpenCodeModelSelection selection)`
 - `SetVariantAsync(string? variant)`
 - `ExportSessionSnapshotAsync()` when the active session supports snapshots
@@ -68,6 +71,8 @@ Current event behavior notes:
 - The built-in composer submits on plain Enter. Shift+Enter and Control+Enter insert a newline instead of submitting.
 - Pasting local files or folders into the built-in composer adds attachment chips backed by upstream-compatible `file://` prompt parts. Pasting a clipboard bitmap adds a PNG `data:` attachment. Plain text paste remains text insertion when no file or bitmap data is present.
 - The built-in composer also exposes an `Attach` action for file picker selection and accepts drag/drop file attachments when Avalonia exposes file storage items for the platform.
+- The built-in composer exposes power-user affordances when the active session advertises support: a primary agent selector immediately left of provider/model, `/` command suggestions and execution through `IOpenCodeCommandSession`, `@` mention insertion for mentionable agents and file/folder search results, and `!` one-shot shell submission through `IOpenCodeShellCommandSession`.
+- The `!` composer path is explicitly one-shot runtime-owned shell execution; the control does not become an embedded terminal emulator.
 - Built-in async UI interaction paths now route submit, keyboard-submit, retry, copy, open, model, and variant failures through `ErrorRaised` instead of surfacing as unhandled UI-thread exceptions.
 - External-open URL classification treats only exact `http` and `https` schemes as URLs; other absolute schemes are surfaced as file/external targets for host policy.
 
@@ -98,7 +103,7 @@ Current implemented rich built-ins:
 - compact active-only tool activity chips in the toolbar
 - composer-contained connected provider picker plus provider-filtered model picker
 - composer-contained variant picker
-- normalized runtime preparation for a future composer-contained primary agent picker (`build`, `plan`, and custom primary agents), plus `@`, `/`, and `!` composer affordances for file/subagent mentions, slash commands, and user-executed one-shot shell commands
+- composer-contained primary agent picker (`build`, `plan`, and custom primary agents), plus `@`, `/`, and `!` composer affordances for file/subagent mentions, slash commands, and user-executed one-shot shell commands
 - composer-contained approval actions, send and stop actions, plus compact context-size text below the input surface, derived from the latest `tokens.total` diagnostic and shown with a percentage when selected-model context-window metadata exists
 - explicit markdown-formatted text rendering with safe text fallback for raw/unsupported HTML-like content
 - fenced code-block copy and lightweight syntax highlighting

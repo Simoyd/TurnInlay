@@ -41,9 +41,6 @@ Prepare the runtime and public control contract for OpenCode expert composer par
 - `dotnet test OpenCodeAvalonia.sln` passed: Core `5`, Runtime `37`, Controls `66`, SampleHost `5`.
 
 ## Follow-Up UI Work
-- Add a composer-contained agent selector left of provider/model.
-- Add `/` command completion and a focused command palette over runtime, control, and host commands.
-- Add `@` completion for files/folders and non-primary agents.
-- Add `!` shell mode with explicit user-executed shell labeling and host policy affordances.
-- Add compact, undo/redo, fork, share/unshare actions only behind runtime capabilities and host policy.
-- Expose child-session references as host navigation requests, not control-owned tabs.
+- Landed in `plans/2026-04-24-power-user-composer-ui-plan.md`: composer-contained agent selector left of provider/model, focused `/` command completion/execution, `@` completion for files/folders and non-primary agents, and `!` one-shot shell mode with explicit runtime-owned shell labeling.
+- Still deferred: compact, undo/redo, fork, share/unshare actions only behind runtime capabilities and host policy.
+- Still deferred: expose child-session references as host navigation requests, not control-owned tabs.

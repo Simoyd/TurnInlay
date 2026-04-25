@@ -57,9 +57,15 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     private IReadOnlyList<OpenCodeModelOption> _allAvailableModels = Array.Empty<OpenCodeModelOption>();
     private OpenCodeModelProviderViewItem? _selectedModelProvider;
     private OpenCodeModelOption? _selectedModel;
+    private OpenCodeAgentOption? _selectedAgent;
     private string? _selectedVariant;
+    private bool _showAgentPicker;
     private bool _showModelPicker;
     private bool _showVariantPicker;
+    private bool _showSlashCommands;
+    private bool _showAgentMentions;
+    private bool _showFileMentions;
+    private bool _showShellCommands;
     private long? _contextTokenCount;
     private string _contextSizeText = "Context --";
     private bool _showDiagnostics;
@@ -81,6 +87,12 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     public ObservableCollection<OpenCodeModelProviderViewItem> AvailableModelProviders { get; } = new();
 
     public ObservableCollection<OpenCodeModelOption> AvailableModels { get; } = new();
+
+    public ObservableCollection<OpenCodeAgentOption> AvailablePrimaryAgents { get; } = new();
+
+    public ObservableCollection<OpenCodeAgentOption> MentionableAgents { get; } = new();
+
+    public ObservableCollection<OpenCodeCommandOption> AvailableCommands { get; } = new();
 
     public ObservableCollection<string> AvailableVariants { get; } = new();
 
@@ -182,10 +194,22 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         }
     }
 
+    public OpenCodeAgentOption? SelectedAgent
+    {
+        get => _selectedAgent;
+        set => SetField(ref _selectedAgent, value);
+    }
+
     public string? SelectedVariant
     {
         get => _selectedVariant;
         set => SetField(ref _selectedVariant, value);
+    }
+
+    public bool ShowAgentPicker
+    {
+        get => _showAgentPicker;
+        private set => SetField(ref _showAgentPicker, value);
     }
 
     public bool ShowModelPicker
@@ -198,6 +222,30 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     {
         get => _showVariantPicker;
         private set => SetField(ref _showVariantPicker, value);
+    }
+
+    public bool ShowSlashCommands
+    {
+        get => _showSlashCommands;
+        private set => SetField(ref _showSlashCommands, value);
+    }
+
+    public bool ShowAgentMentions
+    {
+        get => _showAgentMentions;
+        private set => SetField(ref _showAgentMentions, value);
+    }
+
+    public bool ShowFileMentions
+    {
+        get => _showFileMentions;
+        private set => SetField(ref _showFileMentions, value);
+    }
+
+    public bool ShowShellCommands
+    {
+        get => _showShellCommands;
+        private set => SetField(ref _showShellCommands, value);
     }
 
     public string ContextSizeText
@@ -584,8 +632,30 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
         SyncCollection(AvailableVariants, session.Capabilities.AvailableVariants);
         SelectedVariant = session.Capabilities.CurrentVariant;
+        var primaryAgents = session.Capabilities.AvailableAgents
+            .Where(agent => agent.IsPrimarySelectable)
+            .OrderBy(agent => agent.Name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var mentionableAgents = session.Capabilities.AvailableAgents
+            .Where(agent => agent.IsMentionable)
+            .OrderBy(agent => agent.Name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var commands = session.Capabilities.AvailableCommands
+            .OrderBy(command => command.Name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        SyncCollection(AvailablePrimaryAgents, primaryAgents);
+        SyncCollection(MentionableAgents, mentionableAgents);
+        SyncCollection(AvailableCommands, commands);
+        SelectedAgent = string.IsNullOrWhiteSpace(session.Capabilities.CurrentAgent)
+            ? AvailablePrimaryAgents.FirstOrDefault()
+            : AvailablePrimaryAgents.FirstOrDefault(agent => string.Equals(agent.Name, session.Capabilities.CurrentAgent, StringComparison.OrdinalIgnoreCase));
+        ShowAgentPicker = toggles.ShowAgentPicker && session.Capabilities.SupportsAgentSelection && AvailablePrimaryAgents.Count > 0;
         ShowModelPicker = toggles.ShowModelPicker && session.Capabilities.SupportsModelSelection;
         ShowVariantPicker = toggles.ShowVariantPicker && session.Capabilities.SupportsVariantSelection;
+        ShowSlashCommands = toggles.ShowSlashCommands && session.Capabilities.SupportsSlashCommands;
+        ShowAgentMentions = toggles.ShowAgentMentions && session.Capabilities.SupportsAgentMentions;
+        ShowFileMentions = toggles.ShowFileMentions && session.Capabilities.SupportsFileMentions;
+        ShowShellCommands = toggles.ShowShellCommands && session.Capabilities.SupportsShellCommands;
         ShowDiagnostics = toggles.ShowDiagnostics && diagnosticsEnabled && session.Capabilities.SupportsDiagnostics;
         ShowReasoning = toggles.ShowReasoning && session.Capabilities.SupportsReasoning;
         ShowCompactionMarkers = toggles.ShowCompactionMarkers && session.Capabilities.SupportsCompactionMarkers;

@@ -195,6 +195,149 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    public async Task ComposerShowsAgentSelectorBeforeProviderPicker()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var agentPicker = control.FindControl<ComboBox>("AgentPicker");
+            var providerPicker = control.FindControl<ComboBox>("ProviderPicker");
+
+            Assert.NotNull(agentPicker);
+            Assert.NotNull(providerPicker);
+            Assert.True(agentPicker!.IsVisible);
+            Assert.True(providerPicker!.IsVisible);
+            Assert.Equal(2, ((IEnumerable<object>)agentPicker.ItemsSource!).Count());
+            Assert.Equal("build", Assert.IsType<OpenCodeAgentOption>(agentPicker.SelectedItem).Name);
+
+            var planAgent = ((IEnumerable<object>)agentPicker.ItemsSource!)
+                .Cast<OpenCodeAgentOption>()
+                .Single(agent => agent.Name == "plan");
+            agentPicker.SelectedItem = planAgent;
+            await Task.Delay(100);
+
+            Assert.Equal("plan", fakeSession.LastSelectedAgent);
+            var agentPoint = agentPicker.TranslatePoint(new Point(0, 0), control);
+            var providerPoint = providerPicker.TranslatePoint(new Point(0, 0), control);
+            Assert.NotNull(agentPoint);
+            Assert.NotNull(providerPoint);
+            Assert.True(agentPoint!.Value.X < providerPoint!.Value.X);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerExecutesSlashAndShellCommandsThroughRuntimeSeams()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(composer);
+
+            composer!.Text = "/review branch";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+
+            Assert.NotNull(fakeSession.LastCommandInvocation);
+            Assert.Equal("review", fakeSession.LastCommandInvocation!.Name);
+            Assert.Equal("branch", fakeSession.LastCommandInvocation.Arguments);
+            Assert.Equal(string.Empty, composer.Text);
+
+            composer.Text = "!dotnet test";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+
+            Assert.NotNull(fakeSession.LastShellCommandInvocation);
+            Assert.Equal("dotnet test", fakeSession.LastShellCommandInvocation!.Command);
+            Assert.Equal(string.Empty, composer.Text);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerBuildsStructuredPromptPartsForAgentAndFileMentions()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(composer);
+
+            window.Show();
+            await Task.Delay(75);
+
+            composer!.Text = "@OpenCodeControl";
+            composer.CaretIndex = composer.Text.Length;
+            await Task.Delay(200);
+
+            var suggestions = control.FindControl<ItemsControl>("ComposerSuggestionItems");
+            Assert.NotNull(suggestions);
+            Assert.NotNull(suggestions!.ItemsSource);
+            Assert.NotEmpty((IEnumerable<object>)suggestions.ItemsSource!);
+
+            var tab = new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.Tab,
+                KeyModifiers = KeyModifiers.None,
+            };
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, tab);
+            Assert.True(tab.Handled);
+            Assert.StartsWith("@src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs", composer.Text, StringComparison.Ordinal);
+
+            composer.Text = $"Ask @explore to inspect {composer.Text}";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+
+            Assert.NotNull(fakeSession.LastPromptSubmission);
+            Assert.Contains(fakeSession.LastPromptSubmission!.Parts, part => part is OpenCodePromptAgentMentionPart agent && agent.AgentName == "explore");
+            Assert.Contains(fakeSession.LastPromptSubmission.Parts, part => part is OpenCodePromptFilePart file && file.SourcePath == "src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ToolbarTitleFollowsSessionTitleUpdates()
     {
         await _session.Dispatch(async () =>
@@ -2763,7 +2906,7 @@ Bottom code block
         }, CancellationToken.None);
     }
 
-    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeSnapshotSession
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession
     {
         private const string MarkdownSample = """
 # Build Plan
@@ -2827,6 +2970,12 @@ console.log("markdown");
         public OpenCodeQuestionResponse? LastQuestionResponse { get; private set; }
 
         public OpenCodePromptSubmission? LastPromptSubmission { get; private set; }
+
+        public OpenCodeCommandInvocation? LastCommandInvocation { get; private set; }
+
+        public OpenCodeShellCommandInvocation? LastShellCommandInvocation { get; private set; }
+
+        public string? LastSelectedAgent { get; private set; }
 
         public int SubmitAsyncCallCount { get; private set; }
 
@@ -2948,6 +3097,32 @@ console.log("markdown");
             [
                 new OpenCodeToolActivity("call-1", "bash", OpenCodeToolStatus.Running, "Checking repo", "git status --short", DateTimeOffset.UtcNow),
             ];
+            return session;
+        }
+
+        public static FakeSession CreatePowerUser()
+        {
+            var session = CreateRich();
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsAgentSelection = true,
+                SupportsAgentMentions = true,
+                SupportsFileMentions = true,
+                SupportsSlashCommands = true,
+                SupportsShellCommands = true,
+                AvailableAgents =
+                [
+                    new OpenCodeAgentOption("build", "Build and modify code", OpenCodeAgentMode.Primary, true, false),
+                    new OpenCodeAgentOption("plan", "Plan implementation work", OpenCodeAgentMode.Primary, true, false),
+                    new OpenCodeAgentOption("explore", "Inspect code without edits", OpenCodeAgentMode.Subagent, true, false),
+                ],
+                CurrentAgent = "build",
+                AvailableCommands =
+                [
+                    new OpenCodeCommandOption("review", "Review the current changes", OpenCodeCommandSource.RuntimeCommand),
+                    new OpenCodeCommandOption("test", "Run test guidance", OpenCodeCommandSource.RuntimeCommand),
+                ],
+            };
             return session;
         }
 
@@ -3679,6 +3854,52 @@ var value = {index};
             Capabilities = Capabilities with { CurrentVariant = variant };
             RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
             return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<OpenCodeAgentOption>> ListAgentsAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(Capabilities.AvailableAgents);
+        }
+
+        public Task SetAgentAsync(string agentName, CancellationToken cancellationToken = default)
+        {
+            LastSelectedAgent = agentName;
+            Capabilities = Capabilities with { CurrentAgent = agentName };
+            RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<OpenCodeCommandOption>> ListCommandsAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(Capabilities.AvailableCommands);
+        }
+
+        public Task ExecuteCommandAsync(OpenCodeCommandInvocation invocation, CancellationToken cancellationToken = default)
+        {
+            LastCommandInvocation = invocation;
+            return Task.CompletedTask;
+        }
+
+        public Task ExecuteShellCommandAsync(OpenCodeShellCommandInvocation invocation, CancellationToken cancellationToken = default)
+        {
+            LastShellCommandInvocation = invocation;
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<OpenCodeFileMentionOption>> SearchFilesAsync(string query, bool includeDirectories = true, int limit = 50, CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<OpenCodeFileMentionOption> files =
+            [
+                new OpenCodeFileMentionOption("src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs", "src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs", false),
+                new OpenCodeFileMentionOption("docs/architecture", "docs/architecture", true),
+            ];
+
+            return Task.FromResult<IReadOnlyList<OpenCodeFileMentionOption>>(files
+                .Where(file => string.IsNullOrWhiteSpace(query)
+                               || file.Display.Contains(query, StringComparison.OrdinalIgnoreCase)
+                               || file.Path.Contains(query, StringComparison.OrdinalIgnoreCase))
+                .Take(limit)
+                .ToArray());
         }
 
         public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)

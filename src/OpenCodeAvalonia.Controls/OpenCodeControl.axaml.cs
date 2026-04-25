@@ -125,10 +125,15 @@ public partial class OpenCodeControl : UserControl
     private readonly Button _attachButton;
     private readonly Button _cancelButton;
     private readonly Button _submitButton;
+    private readonly ComboBox _agentPicker;
     private readonly ComboBox _providerPicker;
     private readonly ComboBox _modelPicker;
     private readonly ComboBox _variantPicker;
     private readonly ObservableCollection<ComposerAttachmentViewItem> _composerAttachments = new();
+    private readonly ObservableCollection<ComposerSuggestionViewItem> _composerSuggestions = new();
+    private readonly Dictionary<string, OpenCodeFileMentionOption> _selectedFileMentions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Border _composerSuggestionCard;
+    private readonly ItemsControl _composerSuggestionItems;
     private OpenCodeRuntimeConfiguration? _runtimeConfiguration;
     private IOpenCodeSession? _session;
     private IOpenCodeSession? _activeSession;
@@ -180,6 +185,8 @@ public partial class OpenCodeControl : UserControl
     private double _pendingTranscriptDetailOffsetY;
     private long _transcriptDetailAnchorGeneration;
     private int _thinkingAnimationFrame;
+    private long _fileMentionSearchGeneration;
+    private CancellationTokenSource? _fileMentionSearchCts;
 
     public OpenCodeControl()
     {
@@ -192,11 +199,16 @@ public partial class OpenCodeControl : UserControl
         _attachButton = this.FindControl<Button>("AttachButton") ?? throw new InvalidOperationException("AttachButton was not found.");
         _cancelButton = this.FindControl<Button>("CancelButton") ?? throw new InvalidOperationException("CancelButton was not found.");
         _submitButton = this.FindControl<Button>("SubmitButton") ?? throw new InvalidOperationException("SubmitButton was not found.");
+        _agentPicker = this.FindControl<ComboBox>("AgentPicker") ?? throw new InvalidOperationException("AgentPicker was not found.");
         _providerPicker = this.FindControl<ComboBox>("ProviderPicker") ?? throw new InvalidOperationException("ProviderPicker was not found.");
         _modelPicker = this.FindControl<ComboBox>("ModelPicker") ?? throw new InvalidOperationException("ModelPicker was not found.");
         _variantPicker = this.FindControl<ComboBox>("VariantPicker") ?? throw new InvalidOperationException("VariantPicker was not found.");
+        _composerSuggestionCard = this.FindControl<Border>("ComposerSuggestionCard") ?? throw new InvalidOperationException("ComposerSuggestionCard was not found.");
+        _composerSuggestionItems = this.FindControl<ItemsControl>("ComposerSuggestionItems") ?? throw new InvalidOperationException("ComposerSuggestionItems was not found.");
         DataContext = _viewModel;
         _composerAttachmentItems.ItemsSource = _composerAttachments;
+        _composerSuggestionItems.ItemsSource = _composerSuggestions;
+        _composerTextBox.PropertyChanged += OnComposerTextBoxPropertyChanged;
         _composerTextBox.AddHandler(KeyDownEvent, OnComposerKeyDown, RoutingStrategies.Tunnel);
         _composerTextBox.AddHandler(TextBox.PastingFromClipboardEvent, OnComposerPastingFromClipboard, RoutingStrategies.Bubble);
         DragDrop.SetAllowDrop(_composerTextBox, true);
@@ -545,6 +557,41 @@ public partial class OpenCodeControl : UserControl
         await _activeSession!.SetVariantAsync(variant, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task SetAgentAsync(string agentName, CancellationToken cancellationToken = default)
+    {
+        EnsureSession();
+        if (_activeSession is not IOpenCodeAgentSession agentSession)
+        {
+            throw new NotSupportedException("The active session does not support agent selection.");
+        }
+
+        await agentSession.SetAgentAsync(agentName, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task ExecuteCommandAsync(OpenCodeCommandInvocation invocation, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(invocation);
+        EnsureSession();
+        if (_activeSession is not IOpenCodeCommandSession commandSession)
+        {
+            throw new NotSupportedException("The active session does not support slash commands.");
+        }
+
+        await commandSession.ExecuteCommandAsync(invocation, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task ExecuteShellCommandAsync(OpenCodeShellCommandInvocation invocation, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(invocation);
+        EnsureSession();
+        if (_activeSession is not IOpenCodeShellCommandSession shellSession)
+        {
+            throw new NotSupportedException("The active session does not support shell commands.");
+        }
+
+        await shellSession.ExecuteShellCommandAsync(invocation, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<OpenCodeSessionSnapshot> ExportSessionSnapshotAsync(CancellationToken cancellationToken = default)
     {
         EnsureSession();
@@ -641,6 +688,8 @@ public partial class OpenCodeControl : UserControl
 
         _composerTextBox.Text = string.Empty;
         ClearComposerAttachments();
+        ClearComposerSuggestions();
+        _selectedFileMentions.Clear();
         _transcriptBottomLocked = true;
         _viewModel.ImportTranscriptPresentationState(null);
         _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, FeatureToggles, DiagnosticsEnabled, AllowUserInput, HeaderTitle);
@@ -1658,11 +1707,13 @@ public partial class OpenCodeControl : UserControl
         _headerPresenter.Content = HeaderContent;
         _footerPresenter.Content = FooterContent;
         _attachButton.IsEnabled = AllowUserInput;
+        _agentPicker.IsEnabled = AllowUserInput;
         _cancelButton.IsEnabled = _viewModel.CanCancel;
         _submitButton.IsEnabled = _viewModel.CanSubmit;
         _suppressSelectionEvents = true;
         try
         {
+            _agentPicker.SelectedItem = _viewModel.SelectedAgent;
             _providerPicker.SelectedItem = _viewModel.SelectedModelProvider;
             _modelPicker.SelectedItem = _viewModel.SelectedModel;
             _variantPicker.SelectedItem = _viewModel.SelectedVariant;
@@ -1673,6 +1724,7 @@ public partial class OpenCodeControl : UserControl
         }
 
         UpdateThinkingAnimation();
+        RefreshComposerSuggestions();
     }
 
     private void UpdateThinkingAnimation()
@@ -1732,12 +1784,50 @@ public partial class OpenCodeControl : UserControl
             .Select(item => item.Attachment)
             .ToArray();
 
-        await SubmitPromptAsync(text, attachments).ConfigureAwait(false);
+        await SubmitComposerInputAsync(text, attachments).ConfigureAwait(false);
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             _composerTextBox.Text = string.Empty;
             ClearComposerAttachments();
+            ClearComposerSuggestions();
         });
+    }
+
+    private async Task SubmitComposerInputAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)
+    {
+        if (TryParseSlashCommandInput(text, out var commandName, out var commandArguments))
+        {
+            var fileParts = BuildComposerMentionParts(text).OfType<OpenCodePromptFilePart>().ToArray();
+            await ExecuteCommandAsync(new OpenCodeCommandInvocation(commandName, commandArguments)
+            {
+                FileParts = fileParts,
+            }).ConfigureAwait(false);
+            return;
+        }
+
+        if (TryParseShellCommandInput(text, out var shellCommand))
+        {
+            await ExecuteShellCommandAsync(new OpenCodeShellCommandInvocation(shellCommand)).ConfigureAwait(false);
+            return;
+        }
+
+        var mentionParts = BuildComposerMentionParts(text);
+        if (mentionParts.Count == 0)
+        {
+            await SubmitPromptAsync(text, attachments).ConfigureAwait(false);
+            return;
+        }
+
+        var parts = new List<OpenCodePromptPart>(mentionParts);
+        foreach (var attachment in attachments)
+        {
+            parts.Add(new OpenCodePromptFilePart(attachment.Url, attachment.MimeType, attachment.FileName));
+        }
+
+        await SubmitPromptAsync(new OpenCodePromptSubmission(text, Array.Empty<OpenCodePromptAttachment>())
+        {
+            Parts = parts,
+        }).ConfigureAwait(false);
     }
 
     private async Task AttachFilesAsync()
@@ -1977,6 +2067,21 @@ public partial class OpenCodeControl : UserControl
         RunUiAction(() => SetModelAsync(new OpenCodeModelSelection(selectedModel.ProviderId, selectedModel.ModelId)));
     }
 
+    private void OnAgentSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSelectionEvents)
+        {
+            return;
+        }
+
+        if (_agentPicker.SelectedItem is not OpenCodeAgentOption selected)
+        {
+            return;
+        }
+
+        RunUiAction(() => SetAgentAsync(selected.Name));
+    }
+
     private void OnModelSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_suppressSelectionEvents)
@@ -2004,6 +2109,20 @@ public partial class OpenCodeControl : UserControl
 
     private void OnComposerKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && _composerSuggestions.Count > 0)
+        {
+            e.Handled = true;
+            ClearComposerSuggestions();
+            return;
+        }
+
+        if (e.Key == Key.Tab && _composerSuggestions.Count > 0)
+        {
+            e.Handled = true;
+            ApplyComposerSuggestion(_composerSuggestions[0]);
+            return;
+        }
+
         if (e.Key != Key.Enter)
         {
             return;
@@ -2018,6 +2137,364 @@ public partial class OpenCodeControl : UserControl
         }
 
         RunUiAction(SubmitComposerDraftAsync);
+    }
+
+    private void OnComposerTextBoxPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == TextBox.TextProperty || e.Property == TextBox.CaretIndexProperty)
+        {
+            RefreshComposerSuggestions();
+        }
+    }
+
+    private void RefreshComposerSuggestions()
+    {
+        if (!AllowUserInput || _viewModel.HasPendingApproval)
+        {
+            ClearComposerSuggestions();
+            return;
+        }
+
+        var text = _composerTextBox.Text ?? string.Empty;
+        if (TryGetCurrentComposerToken(text, _composerTextBox.CaretIndex, out var token, out var tokenStart, out var tokenEnd))
+        {
+            if (tokenStart == 0 && token.StartsWith("/", StringComparison.Ordinal) && _viewModel.ShowSlashCommands)
+            {
+                var query = token[1..];
+                SyncComposerSuggestions(_viewModel.AvailableCommands
+                    .Where(command => MatchesComposerQuery(command.Name, query) || MatchesComposerQuery(command.Description, query))
+                    .Take(8)
+                    .Select(command => ComposerSuggestionViewItem.ForCommand(command, tokenStart, tokenEnd))
+                    .ToArray());
+                return;
+            }
+
+            if (token.StartsWith("@", StringComparison.Ordinal) && (_viewModel.ShowAgentMentions || _viewModel.ShowFileMentions))
+            {
+                var query = token.TrimStart('@').TrimStart('"');
+                var agentSuggestions = _viewModel.ShowAgentMentions
+                    ? _viewModel.MentionableAgents
+                        .Where(agent => MatchesComposerQuery(agent.Name, query) || MatchesComposerQuery(agent.Description, query))
+                        .Take(6)
+                        .Select(agent => ComposerSuggestionViewItem.ForAgentMention(agent, tokenStart, tokenEnd))
+                        .ToArray()
+                    : Array.Empty<ComposerSuggestionViewItem>();
+
+                SyncComposerSuggestions(agentSuggestions);
+                StartFileMentionSearch(query, tokenStart, tokenEnd);
+                return;
+            }
+        }
+
+        if (text.TrimStart().StartsWith("!", StringComparison.Ordinal) && _viewModel.ShowShellCommands)
+        {
+            SyncComposerSuggestions([ComposerSuggestionViewItem.ForShellMode()]);
+            return;
+        }
+
+        ClearComposerSuggestions();
+    }
+
+    private void StartFileMentionSearch(string query, int tokenStart, int tokenEnd)
+    {
+        _fileMentionSearchCts?.Cancel();
+        if (!_viewModel.ShowFileMentions || _activeSession is not IOpenCodeFileMentionSession fileMentionSession)
+        {
+            return;
+        }
+
+        var generation = ++_fileMentionSearchGeneration;
+        var cts = new CancellationTokenSource();
+        _fileMentionSearchCts = cts;
+        _ = SearchFileMentionsAsync(fileMentionSession, query, tokenStart, tokenEnd, generation, cts.Token);
+    }
+
+    private async Task SearchFileMentionsAsync(
+        IOpenCodeFileMentionSession fileMentionSession,
+        string query,
+        int tokenStart,
+        int tokenEnd,
+        long generation,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var files = await fileMentionSession.SearchFilesAsync(query, includeDirectories: true, limit: 8, cancellationToken).ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (generation != _fileMentionSearchGeneration || cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                var text = _composerTextBox.Text ?? string.Empty;
+                if (!TryGetCurrentComposerToken(text, _composerTextBox.CaretIndex, out var currentToken, out var currentStart, out var currentEnd)
+                    || currentStart != tokenStart
+                    || currentEnd != tokenEnd
+                    || !currentToken.StartsWith("@", StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                var existing = _composerSuggestions
+                    .Where(suggestion => suggestion.Kind != ComposerSuggestionKind.FileMention)
+                    .ToArray();
+                var fileSuggestions = files
+                    .Select(file => ComposerSuggestionViewItem.ForFileMention(file, tokenStart, tokenEnd))
+                    .ToArray();
+                SyncComposerSuggestions(existing.Concat(fileSuggestions).Take(12).ToArray());
+            });
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            RaiseError(ex);
+        }
+    }
+
+    private static bool MatchesComposerQuery(string? value, string query)
+    {
+        return string.IsNullOrWhiteSpace(query)
+            || (!string.IsNullOrWhiteSpace(value) && value.Contains(query, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void SyncComposerSuggestions(IReadOnlyList<ComposerSuggestionViewItem> suggestions)
+    {
+        _composerSuggestions.Clear();
+        foreach (var suggestion in suggestions)
+        {
+            _composerSuggestions.Add(suggestion);
+        }
+
+        SyncComposerSuggestionVisibility();
+    }
+
+    private void ClearComposerSuggestions()
+    {
+        _fileMentionSearchCts?.Cancel();
+        _composerSuggestions.Clear();
+        SyncComposerSuggestionVisibility();
+    }
+
+    private void SyncComposerSuggestionVisibility()
+    {
+        _composerSuggestionCard.IsVisible = _composerSuggestions.Count > 0;
+    }
+
+    private void OnComposerSuggestionClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { CommandParameter: ComposerSuggestionViewItem suggestion })
+        {
+            ApplyComposerSuggestion(suggestion);
+        }
+    }
+
+    private void ApplyComposerSuggestion(ComposerSuggestionViewItem suggestion)
+    {
+        if (suggestion.Kind == ComposerSuggestionKind.ShellMode)
+        {
+            _composerTextBox.Focus();
+            return;
+        }
+
+        var current = _composerTextBox.Text ?? string.Empty;
+        var start = Math.Clamp(suggestion.TokenStart, 0, current.Length);
+        var end = Math.Clamp(suggestion.TokenEnd, start, current.Length);
+        var next = current.Remove(start, end - start).Insert(start, suggestion.ReplacementText);
+        var nextCaret = start + suggestion.ReplacementText.Length;
+        _composerTextBox.Text = next;
+        _composerTextBox.CaretIndex = nextCaret;
+        _composerTextBox.SelectionStart = nextCaret;
+        _composerTextBox.SelectionEnd = nextCaret;
+
+        if (suggestion.FileMention is not null)
+        {
+            _selectedFileMentions[suggestion.MentionValue] = suggestion.FileMention;
+            _selectedFileMentions[suggestion.SourceText] = suggestion.FileMention;
+        }
+
+        ClearComposerSuggestions();
+        _composerTextBox.Focus();
+    }
+
+    private static bool TryGetCurrentComposerToken(string text, int caretIndex, out string token, out int tokenStart, out int tokenEnd)
+    {
+        var caret = Math.Clamp(caretIndex, 0, text.Length);
+        tokenStart = caret;
+        while (tokenStart > 0 && !char.IsWhiteSpace(text[tokenStart - 1]))
+        {
+            tokenStart--;
+        }
+
+        tokenEnd = caret;
+        while (tokenEnd < text.Length && !char.IsWhiteSpace(text[tokenEnd]))
+        {
+            tokenEnd++;
+        }
+
+        if (tokenStart == tokenEnd)
+        {
+            token = string.Empty;
+            return false;
+        }
+
+        token = text[tokenStart..tokenEnd];
+        return true;
+    }
+
+    private IReadOnlyList<OpenCodePromptPart> BuildComposerMentionParts(string text)
+    {
+        var parts = new List<OpenCodePromptPart>();
+        var textStart = 0;
+        var index = 0;
+        while (index < text.Length)
+        {
+            if (text[index] != '@' || !TryReadMentionToken(text, index, out var sourceText, out var value, out var end))
+            {
+                index++;
+                continue;
+            }
+
+            var mentionPart = CreateMentionPart(sourceText, value, index, end);
+            if (mentionPart is null)
+            {
+                index = end;
+                continue;
+            }
+
+            if (index > textStart)
+            {
+                parts.Add(new OpenCodePromptTextPart(text[textStart..index]));
+            }
+
+            parts.Add(mentionPart);
+            index = end;
+            textStart = end;
+        }
+
+        if (parts.Count == 0)
+        {
+            return Array.Empty<OpenCodePromptPart>();
+        }
+
+        if (textStart < text.Length)
+        {
+            parts.Add(new OpenCodePromptTextPart(text[textStart..]));
+        }
+
+        return parts;
+    }
+
+    private OpenCodePromptPart? CreateMentionPart(string sourceText, string value, int start, int end)
+    {
+        var agent = _viewModel.MentionableAgents.FirstOrDefault(item => string.Equals(item.Name, value, StringComparison.OrdinalIgnoreCase));
+        if (agent is not null)
+        {
+            return new OpenCodePromptAgentMentionPart(agent.Name, sourceText, start, end);
+        }
+
+        if (_selectedFileMentions.TryGetValue(value, out var fileMention)
+            || _selectedFileMentions.TryGetValue(sourceText, out fileMention))
+        {
+            return CreateFilePromptPart(fileMention, sourceText);
+        }
+
+        return null;
+    }
+
+    private static bool TryReadMentionToken(string text, int start, out string sourceText, out string value, out int end)
+    {
+        if (start + 1 >= text.Length)
+        {
+            sourceText = string.Empty;
+            value = string.Empty;
+            end = start + 1;
+            return false;
+        }
+
+        if (text[start + 1] == '"')
+        {
+            var close = text.IndexOf('"', start + 2);
+            if (close < 0)
+            {
+                sourceText = string.Empty;
+                value = string.Empty;
+                end = text.Length;
+                return false;
+            }
+
+            end = close + 1;
+            sourceText = text[start..end];
+            value = text[(start + 2)..close];
+            return !string.IsNullOrWhiteSpace(value);
+        }
+
+        end = start + 1;
+        while (end < text.Length && !char.IsWhiteSpace(text[end]))
+        {
+            end++;
+        }
+
+        sourceText = text[start..end];
+        value = text[(start + 1)..end];
+        return !string.IsNullOrWhiteSpace(value);
+    }
+
+    private static OpenCodePromptFilePart CreateFilePromptPart(OpenCodeFileMentionOption fileMention, string sourceText)
+    {
+        var fileName = Path.GetFileName(fileMention.Path);
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            fileName = fileMention.Display;
+        }
+
+        return new OpenCodePromptFilePart(CreateFileMentionUrl(fileMention.Path), fileMention.IsDirectory ? "application/x-directory" : GuessMimeType(fileName), fileName)
+        {
+            SourceText = sourceText,
+            SourcePath = fileMention.Path,
+        };
+    }
+
+    private static string CreateFileMentionUrl(string path)
+    {
+        if (Uri.TryCreate(path, UriKind.Absolute, out var absolute) && !string.IsNullOrWhiteSpace(absolute.Scheme))
+        {
+            return absolute.AbsoluteUri;
+        }
+
+        return $"file:///{path.Replace('\\', '/').TrimStart('/')}";
+    }
+
+    private static bool TryParseSlashCommandInput(string text, out string commandName, out string arguments)
+    {
+        var trimmed = text.TrimStart();
+        if (!trimmed.StartsWith("/", StringComparison.Ordinal) || trimmed.Length == 1)
+        {
+            commandName = string.Empty;
+            arguments = string.Empty;
+            return false;
+        }
+
+        var body = trimmed[1..].TrimStart();
+        var separator = body.IndexOfAny([' ', '\t', '\r', '\n']);
+        commandName = separator < 0 ? body : body[..separator];
+        arguments = separator < 0 ? string.Empty : body[(separator + 1)..].Trim();
+        return !string.IsNullOrWhiteSpace(commandName);
+    }
+
+    private static bool TryParseShellCommandInput(string text, out string command)
+    {
+        var trimmed = text.TrimStart();
+        if (!trimmed.StartsWith("!", StringComparison.Ordinal) || trimmed.Length == 1)
+        {
+            command = string.Empty;
+            return false;
+        }
+
+        command = trimmed[1..].Trim();
+        return !string.IsNullOrWhiteSpace(command);
     }
 
     private void OnComposerPastingFromClipboard(object? sender, RoutedEventArgs e)
@@ -2257,6 +2734,132 @@ public partial class OpenCodeControl : UserControl
     {
         return string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
                || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private enum ComposerSuggestionKind
+    {
+        Command,
+        AgentMention,
+        FileMention,
+        ShellMode,
+    }
+
+    private sealed class ComposerSuggestionViewItem
+    {
+        private ComposerSuggestionViewItem(
+            ComposerSuggestionKind kind,
+            string shortcut,
+            string title,
+            string description,
+            string kindText,
+            string replacementText,
+            string sourceText,
+            string mentionValue,
+            int tokenStart,
+            int tokenEnd,
+            OpenCodeFileMentionOption? fileMention = null)
+        {
+            Kind = kind;
+            Shortcut = shortcut;
+            Title = title;
+            Description = description;
+            KindText = kindText;
+            ReplacementText = replacementText;
+            SourceText = sourceText;
+            MentionValue = mentionValue;
+            TokenStart = tokenStart;
+            TokenEnd = tokenEnd;
+            FileMention = fileMention;
+        }
+
+        public ComposerSuggestionKind Kind { get; }
+
+        public string Shortcut { get; }
+
+        public string Title { get; }
+
+        public string Description { get; }
+
+        public string KindText { get; }
+
+        public string ReplacementText { get; }
+
+        public string SourceText { get; }
+
+        public string MentionValue { get; }
+
+        public int TokenStart { get; }
+
+        public int TokenEnd { get; }
+
+        public OpenCodeFileMentionOption? FileMention { get; }
+
+        public static ComposerSuggestionViewItem ForCommand(OpenCodeCommandOption command, int tokenStart, int tokenEnd)
+        {
+            var replacement = $"/{command.Name} ";
+            return new ComposerSuggestionViewItem(
+                ComposerSuggestionKind.Command,
+                $"/{command.Name}",
+                command.Name,
+                string.IsNullOrWhiteSpace(command.Description) ? "Run slash command" : command.Description,
+                command.Source.ToString(),
+                replacement,
+                replacement.TrimEnd(),
+                command.Name,
+                tokenStart,
+                tokenEnd);
+        }
+
+        public static ComposerSuggestionViewItem ForAgentMention(OpenCodeAgentOption agent, int tokenStart, int tokenEnd)
+        {
+            var replacement = $"@{agent.Name} ";
+            return new ComposerSuggestionViewItem(
+                ComposerSuggestionKind.AgentMention,
+                $"@{agent.Name}",
+                agent.Name,
+                string.IsNullOrWhiteSpace(agent.Description) ? "Mention subagent" : agent.Description,
+                "Agent",
+                replacement,
+                replacement.TrimEnd(),
+                agent.Name,
+                tokenStart,
+                tokenEnd);
+        }
+
+        public static ComposerSuggestionViewItem ForFileMention(OpenCodeFileMentionOption file, int tokenStart, int tokenEnd)
+        {
+            var mentionValue = string.IsNullOrWhiteSpace(file.Display) ? file.Path : file.Display;
+            var sourceText = mentionValue.Any(char.IsWhiteSpace)
+                ? $"@\"{mentionValue}\""
+                : $"@{mentionValue}";
+            return new ComposerSuggestionViewItem(
+                ComposerSuggestionKind.FileMention,
+                "@file",
+                mentionValue,
+                file.Path,
+                file.IsDirectory ? "Folder" : "File",
+                $"{sourceText} ",
+                sourceText,
+                mentionValue,
+                tokenStart,
+                tokenEnd,
+                file);
+        }
+
+        public static ComposerSuggestionViewItem ForShellMode()
+        {
+            return new ComposerSuggestionViewItem(
+                ComposerSuggestionKind.ShellMode,
+                "!",
+                "One-shot shell command",
+                "Enter sends the command to the runtime shell seam; this is not an embedded terminal.",
+                "Shell",
+                string.Empty,
+                string.Empty,
+                string.Empty,
+                0,
+                0);
+        }
     }
 
     private sealed class ComposerAttachmentViewItem

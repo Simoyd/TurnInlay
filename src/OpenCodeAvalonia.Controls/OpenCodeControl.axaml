@@ -495,7 +495,7 @@
           </ItemsControl>
 
           <Border Padding="10" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16">
-            <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="10">
+            <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="10">
               <Border x:Name="ApprovalCard" Padding="12" Background="#19202A" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingApproval}">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
                   <StackPanel Spacing="5">
@@ -521,10 +521,50 @@
                        PlaceholderText="Ask about your code, paste files/images, or attach context"
                        automation:AutomationProperties.Name="Prompt composer" />
 
-              <Grid Grid.Row="2" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+              <Border x:Name="ComposerSuggestionCard"
+                      Grid.Row="2"
+                      IsVisible="False"
+                      Padding="8"
+                      Background="#182130"
+                      BorderBrush="#314156"
+                      BorderThickness="1"
+                      CornerRadius="14"
+                      automation:AutomationProperties.Name="Composer command suggestions">
+                <ItemsControl x:Name="ComposerSuggestionItems">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Button Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,8" CommandParameter="{Binding}" Click="OnComposerSuggestionClick" automation:AutomationProperties.Name="Apply composer suggestion">
+                        <Grid ColumnDefinitions="70,*,Auto" ColumnSpacing="10">
+                          <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding Shortcut}" />
+                          <StackPanel Grid.Column="1" Spacing="2">
+                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Description}" TextTrimming="CharacterEllipsis" />
+                          </StackPanel>
+                          <TextBlock Grid.Column="2" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding KindText}" />
+                        </Grid>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Border>
+
+              <Grid Grid.Row="3" ColumnDefinitions="Auto,*" ColumnSpacing="10">
                 <Button x:Name="AttachButton" Classes="ghost" Margin="0,0,0,8" Click="OnAttachClick" Content="Attach" automation:AutomationProperties.Name="Attach prompt file" />
 
                 <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                  <ComboBox x:Name="AgentPicker"
+                            Margin="0,0,8,8"
+                            automation:AutomationProperties.Name="Agent selector"
+                            Width="130"
+                            IsVisible="{Binding ShowAgentPicker}"
+                            ItemsSource="{Binding AvailablePrimaryAgents}"
+                            SelectionChanged="OnAgentSelectionChanged">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate>
+                        <TextBlock Text="{Binding Name}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
                   <ComboBox x:Name="ProviderPicker"
                             Margin="0,0,8,8"
                             automation:AutomationProperties.Name="Provider selector"
@@ -566,7 +606,7 @@
           </Border>
 
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-            <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Enter sends. Shift+Enter or Ctrl+Enter adds a line." />
+            <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Enter sends. Shift+Enter/Ctrl+Enter adds a line. Use / commands, @ mentions, and ! shell." />
             <TextBlock x:Name="ContextSizeTextBlock" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ContextSizeText}" automation:AutomationProperties.Name="Context size" />
           </Grid>
 
