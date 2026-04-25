@@ -50,7 +50,7 @@ This plan must not reclassify already-landed work as pending. Runtime-backed com
 - The command palette should be parity-oriented but control-scoped: it should invoke control-local actions and normalized runtime-backed actions without becoming a global ADE shell palette.
 - Compaction recall caused confusion because CLI-style behavior generally keeps pre-compaction transcript visible. The primary UX should not be "fetch old compacted content" when the content is already in the transcript.
 - The desired compaction-related UX is work-span collapse: the user sees their prompt, a compact one-line "work was done" section for intermediate activity, and the final answer/output.
-- If compaction happens between the prompt and final answer, it splits the intermediate work into multiple collapsed spans. Expanding the post-compaction span should show the compaction output/summary first, followed by the work that happened after that compaction boundary.
+- If compaction happens between the prompt and final answer, it splits the intermediate work into multiple collapsed spans and also leaves a visible non-collapsed `Compacted` separator row between those spans. The default visible shape becomes prompt, `Working`, `Compacted`, `Working`, final output. Expanding the second `Working` span should show the compaction output/summary first, followed by the work that happened after that compaction boundary.
 - Existing-session attach should be explained as opening a known/live upstream session id. Its main current use is host-owned child/subagent/fork navigation around one embedded control, with secondary use cases for host session history and live reconnect when the background runtime survives a host UI crash.
 
 ## Boundary Guardrails
@@ -88,7 +88,8 @@ Scope:
 - Add a transcript presentation model that collapses intermediate assistant/tool/reasoning activity between a user prompt and the final assistant answer/output into one-line expandable work spans.
 - The default visible transcript shape for a completed turn should be: user prompt, one collapsed "work was done" row for intermediate activity, and final assistant output.
 - If one or more compaction markers occur between the prompt and final output, split the hidden intermediate activity into multiple work spans at those compaction boundaries.
-- When expanding a post-compaction work span, show the compaction output/summary as the first expanded item, followed by the work that happened after that compaction boundary.
+- Render a visible non-collapsed `Compacted` separator row at each compaction boundary between collapsed `Working` rows, so the default shape can be prompt, `Working`, `Compacted`, `Working`, final output.
+- When expanding a post-compaction `Working` span, show the compaction output/summary as the first expanded item, followed by the work that happened after that compaction boundary.
 - Keep the content in the transcript; this is presentation collapse/expand over visible normalized messages, not compaction recall or archived-range retrieval.
 - Preserve active approvals/questions and other required operator inputs outside collapsed spans while they need action.
 - Keep final assistant output visible by default and avoid hiding the answer inside a collapsed work span.
@@ -96,7 +97,7 @@ Scope:
 
 Validation:
 - Controls tests for prompt, collapsed work span, final output ordering on a completed turn.
-- Controls tests for compaction splitting work into multiple spans and showing the compaction summary first when the later span is expanded.
+- Controls tests for compaction splitting work into multiple spans, rendering a visible `Compacted` separator outside the collapsed spans, and showing the compaction summary first when the later span is expanded.
 - Controls tests that active approval/question UI remains visible and actionable instead of hidden inside a collapsed span.
 - Scroll/follow tests proving collapsed and expanded spans preserve bottom-follow and off-bottom reading stability.
 
@@ -212,3 +213,4 @@ dotnet test OpenCodeAvalonia.sln
 - `dotnet build OpenCodeAvalonia.sln` passed with `0` warnings and `0` errors.
 - `dotnet test OpenCodeAvalonia.sln` passed: Core `7`, Runtime `44`, Controls `85`, SampleHost `6`.
 - Follow-up discussion addendum locked in `Ctrl+P` as desired command-palette parity, clarified compaction recall as secondary to work-span collapse, captured existing-session attach use cases, and added prompt-to-output work-span collapse as a selected follow-up package.
+- Compaction separator addendum clarified that compaction should appear as its own visible `Compacted` line outside collapsed `Working` spans, with the post-compaction span expansion starting with the compaction output/summary.
