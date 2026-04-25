@@ -171,6 +171,9 @@ public partial class OpenCodeControl : UserControl
     private long _transcriptUserScrollGeneration;
     private double _transcriptUserScrollStartOffsetY;
     private double _transcriptUserScrollStartBottomY;
+    private TranscriptViewportAnchor? _transcriptViewportAnchor;
+    private bool _transcriptAnchorRestoreQueued;
+    private long _transcriptAnchorGeneration;
     private Expander? _pendingTranscriptDetailExpanderInteraction;
     private Control? _pendingTranscriptDetailAnchor;
     private bool _hasPendingTranscriptDetailAnchorPoint;
@@ -202,6 +205,7 @@ public partial class OpenCodeControl : UserControl
         _composerTextBox.AddHandler(DragDrop.DropEvent, OnComposerDrop, RoutingStrategies.Bubble);
         _viewModel.Messages.CollectionChanged += OnTranscriptMessagesChanged;
         _transcriptItems.LayoutUpdated += OnTranscriptLayoutUpdated;
+        _transcriptItems.SizeChanged += OnTranscriptSizeChanged;
         _transcriptItems.AddHandler(PointerWheelChangedEvent, OnTranscriptPointerWheelChanged, RoutingStrategies.Tunnel);
         _transcriptItems.AddHandler(KeyDownEvent, OnTranscriptKeyDown, RoutingStrategies.Tunnel);
         _transcriptItems.AddHandler(PointerPressedEvent, OnTranscriptPointerPressed, RoutingStrategies.Tunnel);
@@ -550,7 +554,9 @@ public partial class OpenCodeControl : UserControl
             throw new NotSupportedException("The active session does not support snapshot export.");
         }
 
-        return await snapshotSession.ExportSnapshotAsync(cancellationToken).ConfigureAwait(false);
+        var snapshot = await snapshotSession.ExportSnapshotAsync(cancellationToken).ConfigureAwait(false);
+        var presentationState = await Dispatcher.UIThread.InvokeAsync(_viewModel.ExportTranscriptPresentationState);
+        return snapshot with { TranscriptPresentationState = presentationState };
     }
 
     public async Task ImportSessionSnapshotAsync(OpenCodeSessionSnapshot snapshot, CancellationToken cancellationToken = default)
@@ -561,6 +567,7 @@ public partial class OpenCodeControl : UserControl
             throw new NotSupportedException("The active session does not support snapshot import.");
         }
 
+        await Dispatcher.UIThread.InvokeAsync(() => _viewModel.ImportTranscriptPresentationState(snapshot.TranscriptPresentationState));
         await snapshotSession.ImportSnapshotAsync(snapshot, cancellationToken).ConfigureAwait(false);
     }
 
@@ -636,6 +643,7 @@ public partial class OpenCodeControl : UserControl
         _composerTextBox.Text = string.Empty;
         ClearComposerAttachments();
         _transcriptBottomLocked = true;
+        _viewModel.ImportTranscriptPresentationState(null);
         _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, FeatureToggles, DiagnosticsEnabled, AllowUserInput, HeaderTitle);
         ApplyPropertyState();
 
@@ -698,10 +706,31 @@ public partial class OpenCodeControl : UserControl
 
     private void OnTranscriptLayoutUpdated(object? sender, EventArgs e)
     {
+        if (_pendingTranscriptDetailAnchor is { } anchor)
+        {
+            RestoreTranscriptDetailAnchor(anchor);
+            return;
+        }
+
         if (_transcriptBottomLocked && !_transcriptUserScrollActive && !IsTranscriptPinnedToBottom())
         {
             QueueTranscriptAutoFollow();
         }
+        else if (!_transcriptBottomLocked && !_transcriptUserScrollActive)
+        {
+            QueueTranscriptAnchorRestore();
+        }
+    }
+
+    private void OnTranscriptSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (_transcriptBottomLocked)
+        {
+            QueueTranscriptAutoFollow();
+            return;
+        }
+
+        QueueTranscriptAnchorRestore();
     }
 
     private void OnTranscriptPointerWheelChanged(object? sender, PointerWheelEventArgs e)
@@ -762,7 +791,7 @@ public partial class OpenCodeControl : UserControl
         var isOperatorInteraction = ReferenceEquals(_pendingTranscriptDetailExpanderInteraction, expander);
         if (isOperatorInteraction && expander.DataContext is OpenCodeToolDetailViewItem toolDetail)
         {
-            toolDetail.IsExpanded = expander.IsExpanded;
+            _viewModel.SetToolDetailExpansion(toolDetail, expander.IsExpanded);
         }
 
         if (isOperatorInteraction)
@@ -804,6 +833,11 @@ public partial class OpenCodeControl : UserControl
         {
             QueueTranscriptAutoFollow();
             return;
+        }
+
+        if (!_transcriptBottomLocked && !_transcriptUserScrollActive)
+        {
+            CaptureTranscriptViewportAnchor(scrollViewer);
         }
     }
 
@@ -1206,6 +1240,7 @@ public partial class OpenCodeControl : UserControl
         _transcriptProgrammaticScroll = true;
         try
         {
+            _transcriptViewportAnchor = null;
             if (_viewModel.Messages.Count > 0)
             {
                 _transcriptItems.ScrollIntoView(_viewModel.Messages[^1]);
@@ -1221,6 +1256,138 @@ public partial class OpenCodeControl : UserControl
         {
             _transcriptProgrammaticScroll = false;
         }
+    }
+
+    private void CaptureTranscriptViewportAnchor()
+    {
+        EnsureTranscriptScrollViewer();
+        if (_transcriptScrollViewer is not null)
+        {
+            CaptureTranscriptViewportAnchor(_transcriptScrollViewer);
+        }
+    }
+
+    private void CaptureTranscriptViewportAnchor(ScrollViewer scrollViewer)
+    {
+        var anchor = FindFirstVisibleTranscriptAnchor(scrollViewer);
+        if (anchor is not null)
+        {
+            _transcriptViewportAnchor = anchor;
+        }
+    }
+
+    private void QueueTranscriptAnchorRestore()
+    {
+        if (_transcriptBottomLocked || _transcriptUserScrollActive)
+        {
+            return;
+        }
+
+        if (_transcriptViewportAnchor is null)
+        {
+            CaptureTranscriptViewportAnchor();
+        }
+
+        if (_transcriptViewportAnchor is null || _transcriptAnchorRestoreQueued)
+        {
+            return;
+        }
+
+        _transcriptAnchorRestoreQueued = true;
+        var generation = ++_transcriptAnchorGeneration;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _transcriptAnchorRestoreQueued = false;
+            if (generation != _transcriptAnchorGeneration)
+            {
+                return;
+            }
+
+            RestoreTranscriptViewportAnchorIfNeeded();
+        }, DispatcherPriority.Background);
+    }
+
+    private void RestoreTranscriptViewportAnchorIfNeeded()
+    {
+        if (_transcriptBottomLocked || _transcriptUserScrollActive || _transcriptViewportAnchor is null)
+        {
+            return;
+        }
+
+        EnsureTranscriptScrollViewer();
+        var scrollViewer = _transcriptScrollViewer;
+        if (scrollViewer is null)
+        {
+            return;
+        }
+
+        var anchor = _transcriptViewportAnchor.Value;
+        var current = FindTranscriptAnchor(scrollViewer, anchor.MessageId);
+        if (current is null)
+        {
+            return;
+        }
+
+        var deltaY = current.Value.Y - anchor.Y;
+        if (Math.Abs(deltaY) > 0.5)
+        {
+            var bottom = Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height);
+            var offsetY = Math.Clamp(scrollViewer.Offset.Y + deltaY, 0, bottom);
+            _transcriptProgrammaticScroll = true;
+            try
+            {
+                scrollViewer.Offset = new Vector(scrollViewer.Offset.X, offsetY);
+            }
+            finally
+            {
+                _transcriptProgrammaticScroll = false;
+            }
+        }
+
+        CaptureTranscriptViewportAnchor(scrollViewer);
+    }
+
+    private TranscriptViewportAnchor? FindFirstVisibleTranscriptAnchor(ScrollViewer scrollViewer)
+    {
+        return _transcriptItems
+            .GetVisualDescendants()
+            .OfType<ListBoxItem>()
+            .Select(item => CreateTranscriptAnchor(scrollViewer, item))
+            .Where(anchor => anchor is not null)
+            .OrderBy(anchor => Math.Abs(Math.Min(0, anchor!.Value.Y)))
+            .ThenBy(anchor => anchor!.Value.Y)
+            .FirstOrDefault();
+    }
+
+    private TranscriptViewportAnchor? FindTranscriptAnchor(ScrollViewer scrollViewer, string messageId)
+    {
+        return _transcriptItems
+            .GetVisualDescendants()
+            .OfType<ListBoxItem>()
+            .Select(item => CreateTranscriptAnchor(scrollViewer, item))
+            .FirstOrDefault(anchor => anchor is not null && string.Equals(anchor.Value.MessageId, messageId, StringComparison.Ordinal));
+    }
+
+    private static TranscriptViewportAnchor? CreateTranscriptAnchor(ScrollViewer scrollViewer, ListBoxItem item)
+    {
+        if (item.DataContext is not OpenCodeMessageViewItem message)
+        {
+            return null;
+        }
+
+        var point = item.TranslatePoint(new Point(0, 0), scrollViewer);
+        if (point is null)
+        {
+            return null;
+        }
+
+        var y = point.Value.Y;
+        if (y + item.Bounds.Height < 0 || y > scrollViewer.Viewport.Height)
+        {
+            return null;
+        }
+
+        return new TranscriptViewportAnchor(message.Id, y);
     }
 
     private static bool IsTranscriptAtBottom(ScrollViewer scrollViewer)
@@ -1255,6 +1422,7 @@ public partial class OpenCodeControl : UserControl
 
     private void PauseTranscriptAutoFollowForDetailInteraction()
     {
+        CaptureTranscriptViewportAnchor();
         _transcriptBottomLocked = false;
         _transcriptUserScrollActive = false;
         _transcriptUserScrollPending = false;
@@ -1386,6 +1554,7 @@ public partial class OpenCodeControl : UserControl
             || scrollViewer.Offset.Y >= _transcriptUserScrollStartBottomY - TranscriptBottomTolerance)
         {
             _transcriptBottomLocked = true;
+            _transcriptViewportAnchor = null;
             _transcriptUserScrollPending = false;
             QueueTranscriptAutoFollow();
             QueueTranscriptUserScrollIdleCheck(_transcriptUserScrollGeneration);
@@ -1394,6 +1563,7 @@ public partial class OpenCodeControl : UserControl
 
         _transcriptBottomLocked = false;
         _transcriptUserScrollPending = false;
+        CaptureTranscriptViewportAnchor(scrollViewer);
         QueueTranscriptUserScrollIdleCheck(_transcriptUserScrollGeneration);
         return true;
     }
@@ -1420,6 +1590,7 @@ public partial class OpenCodeControl : UserControl
             || _transcriptScrollViewer.Offset.Y >= _transcriptUserScrollStartBottomY - TranscriptBottomTolerance)
         {
             _transcriptBottomLocked = true;
+            _transcriptViewportAnchor = null;
             QueueTranscriptAutoFollow();
         }
         else if (wasPending
@@ -2196,6 +2367,8 @@ public partial class OpenCodeControl : UserControl
         public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 #pragma warning restore CS0067
+
+    private readonly record struct TranscriptViewportAnchor(string MessageId, double Y);
 }
 
 public sealed class MessageActionVisibilityConverter : Avalonia.Data.Converters.IValueConverter

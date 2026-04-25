@@ -51,6 +51,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | Session identity | yes | no | can consume host-provided identity |
 | Persistence policy | chooses enablement, storage root, autosave timing, and retention policy | may expose convenience import or export hooks and restore methods | owns versioned stable-resume envelope/schema, autosave files, checkpoint-ref handling, and restore mechanics inside host-approved storage roots |
 | Transcript rendering | no | yes | provides normalized data |
+| Transcript presentation state | chooses whether to call/import/export snapshots and where to store them | owns scroll position, viewport anchoring, and tool-detail expansion overrides | may carry optional presentation state in snapshots without mixing it into transcript message parts |
 | Markdown, thinking, and compaction rendering | host may replace | yes by default | provides normalized data and events |
 | Model and variant controls | host may replace | yes when capability exists | provides model and variant data |
 | Agent, command, mention, and shell-command composer affordances | may replace or provide host commands/palette integration | yes when capability exists | provides agent/command/file discovery and executes runtime-owned prompt, command, and shell requests |
@@ -77,6 +78,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - Control-owned sessions should be disposed only through explicit reset/replacement ownership rules, not merely because the control detaches from the visual tree.
 - The control may expose session snapshot import or export hooks as convenience over runtime-owned stable-resume semantics.
 - The host should still choose enablement, storage root, autosave timing, and retention policy, while product code owns the stable-resume envelope/schema, autosave file layout, and restore mechanics.
+- Control-owned transcript presentation state, such as tool-detail expansion overrides, may be exported as optional snapshot metadata. It must stay separate from normalized transcript messages and must not imply host-side tool control.
 - Autosave remains opt-in even when a storage root exists.
 - Offline restore should target a stable resume point rather than promising exact continuation of arbitrary in-flight runtime internals in the first pass.
 - The built-in runtime path restores into a fresh runtime-owned session boundary and carries forward normalized transcript/operator state, not raw upstream in-flight execution internals.

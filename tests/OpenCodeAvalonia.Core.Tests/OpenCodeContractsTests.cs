@@ -129,6 +129,14 @@ public sealed class OpenCodeContractsTests
                 new("notice", "restored"),
             });
 
+        snapshot = snapshot with
+        {
+            TranscriptPresentationState = new OpenCodeTranscriptPresentationState(
+            [
+                new OpenCodeTranscriptDetailExpansionState("v1:tool|message:msg-1|call:tool-1", true, DateTimeOffset.UtcNow),
+            ]),
+        };
+
         var json = JsonSerializer.Serialize(snapshot);
         var restored = JsonSerializer.Deserialize<OpenCodeSessionSnapshot>(json);
 
@@ -152,5 +160,45 @@ public sealed class OpenCodeContractsTests
             });
         Assert.Single(restored.CheckpointReferences);
         Assert.Single(restored.RestoreNotices);
+        Assert.NotNull(restored.TranscriptPresentationState);
+        var detailState = Assert.Single(restored.TranscriptPresentationState!.DetailExpansionStates);
+        Assert.Equal("v1:tool|message:msg-1|call:tool-1", detailState.DetailKey);
+        Assert.True(detailState.IsExpanded);
+    }
+
+    [Fact]
+    public void SessionSnapshotWithoutPresentationStateDefaultsToNull()
+    {
+        var json = """
+        {
+          "schemaVersion": 1,
+          "sessionId": "ses-legacy",
+          "capturedAtUtc": "2026-04-24T00:00:00Z",
+          "workspacePath": "C:/repo",
+          "capturedState": "Ready",
+          "restoredState": "Ready",
+          "statusText": "Ready",
+          "lastError": null,
+          "messages": [],
+          "toolActivities": [],
+          "capabilities": {},
+          "preferredModel": null,
+          "preferredVariant": null,
+          "preferredAgent": null,
+          "pendingApproval": null,
+          "pendingQuestion": null,
+          "checkpointReferences": [],
+          "restoreNotices": [],
+          "title": null
+        }
+        """;
+
+        var restored = JsonSerializer.Deserialize<OpenCodeSessionSnapshot>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+        });
+
+        Assert.NotNull(restored);
+        Assert.Null(restored!.TranscriptPresentationState);
     }
 }
