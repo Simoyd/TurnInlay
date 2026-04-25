@@ -69,6 +69,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The control transcript surface now uses true virtualization through a virtualized `ListBox`/`VirtualizingStackPanel` path instead of a fully realized scroll-wrapped `ItemsControl`.
 - The control now keeps bounded per-message transcript render caches plus bounded markdown parse/render caches so repeated tail updates do not rebuild older rich render state unnecessarily.
 - Markdown rendering now stays text-adjacent and safe: markdown-formatted text is rendered into structured headings, paragraph, quote/list, horizontal-rule, and code blocks; fenced code blocks support copy plus syntax highlighting; raw HTML-like content remains text rather than live rendered content. Inline emphasis/code/strike markers are simplified to text for now rather than rendered as styled spans.
+- Markdown transcript text and fenced code-block token text now use explicit line metrics to avoid Avalonia text under-measurement and vertical clipping in the reusable control.
 - Host-facing approval/question event churn is now edge-triggered by pending request identity instead of re-raising on every refresh of the same pending request.
 - Contract/lifecycle hardening for work piece 1 is now landed: `OpenCodeControl` exposes `ResetAsync()`, active-session replacement now requires explicit reset, control-owned sessions are disposed only through explicit ownership rules, and stale approval/question host-bridge completions are session-bound.
 - The advanced host-provided session path remains present through `Session`, but is now explicitly contained as a preview/deferred path rather than silently replaceable.
@@ -103,6 +104,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The focused execution record for robust transcript bottom-lock behavior lives in `plans/2026-04-24-transcript-bottom-lock-plan.md`.
 - The focused execution record for composer-contained selectors/actions and context-size text lives in `plans/2026-04-23-composer-controls-and-context-size-plan.md`.
 - The focused execution record for transcript code-block bottom clipping lives in `plans/2026-04-24-code-block-bottom-clipping-fix-plan.md`.
+- The focused execution record for transcript markdown/code `TextBlock` clipping lives in `plans/2026-04-24-transcript-textblock-clipping-fix-plan.md`.
 - The focused execution record for remote `dev` authority and root fast-forward policy lives in `plans/2026-04-23-remote-dev-and-root-fast-forward-policy-plan.md`.
 - The focused execution record for merge-to-`origin/dev` task-worktree cleanup policy lives in `plans/2026-04-23-merge-dev-worktree-cleanup-policy-plan.md`.
 - The focused execution record for the bare `push it` workflow clarification lives in `plans/2026-04-24-push-it-workflow-clarification-plan.md`.
@@ -204,6 +206,7 @@ The transfer target was repo-operating discipline and documentation structure, n
 - Control behavior tests now also cover tool-only assistant messages presenting as `Tool` transcript entries with pending/running details expanded by default.
 - Control behavior tests now also cover composer context-size text formatting from `tokens.total` diagnostics with a selected-model context-window percentage.
 - Control behavior tests now also cover transcript auto-follow after a tail markdown code block expands during layout, preventing bottom code lines from being left below the viewport while the operator is already at the bottom.
+- Control behavior tests now also cover explicit non-clipping line metrics on rendered fenced code-block token text.
 - Focused runtime tests now also cover shorter live text part updates not replacing accumulated assistant streaming text with fragments, while still allowing final endpoint reconciliation.
 - Focused runtime tests now also cover stale full-refresh snapshots not replacing longer accumulated live SSE assistant text during active streaming, while still allowing equal-or-longer endpoint reconciliation.
 - Focused pre-host hardening tests now cover multi-lane session change flags, runtime command failure recovery, UI-thread-safe prompt events from background callers, reset-cancelled host-bridge awaits, opt-in pending-request routing to `HostBridge`, `AllowUserInput`/state-aligned programmatic submit gating, combined change-set control sync, bridge-present/bridge-absent external-open precedence, and exact `http`/`https` external-open classification

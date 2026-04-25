@@ -108,6 +108,7 @@ Current implemented rich built-ins:
 - Flags-based `OpenCodeSessionChangeKind` values now drive selective control/view-model sync so transcript, state, approval/question, tool-activity, and capability lanes do not all rebuild together by default while still allowing coalesced multi-lane notifications.
 - The transcript surface now uses a virtualized `ListBox`/`VirtualizingStackPanel` path with bounded per-message render caches plus bounded markdown parse/render caches for long-session scaling.
 - When `SupportsMarkdown` and the `ShowMarkdown` toggle are both enabled, markdown-formatted text is rendered as structured headings, paragraphs, quote/list markers, horizontal rules, fenced code blocks, and external-open affordances rather than as a separate browser/document surface.
+- Markdown transcript text and fenced code-block token text use explicit line metrics so Avalonia font fallback does not under-measure and vertically clip rendered text.
 - When markdown is disabled or unavailable, the same message parts fall back to raw text rendering without changing the normalized transcript model.
 - Raw HTML and unsupported HTML-like content remain text/safe-rendered; they do not become live embedded UI or browser content.
 - The current renderer is intentionally block-oriented: inline emphasis, inline code, and strike markers are simplified into text rather than styled spans, and full CommonMark features such as tables, nested lists, task lists, and raw HTML rendering are out of scope.
