@@ -15,7 +15,7 @@ If upstream OpenCode code needs new integration seams, those seams should live a
 The first-five implementation lock pass is now landed.
 
 Current public control inputs on `OpenCodeControl`:
-- `RuntimeConfiguration` with `WorkspacePath` required and optional `ServerEndpoint`, `Hostname`, `Port`, `PureMode`, `PreferredAgent`, and `PreferredModel`
+- `RuntimeConfiguration` with `WorkspacePath` required and optional `SessionTitle`, `ServerEndpoint`, `Hostname`, `Port`, `PureMode`, `PreferredAgent`, and `PreferredModel`
 - `StorageRoot` for the built-in runtime-owned persistence root when the host wants product-owned snapshot files inside an approved location
 - `PersistenceOptions` for host-owned enablement, autosave, and retention settings on the built-in path
 - `Session` for the retained advanced escape hatch, still public but explicitly preview/deferred and mutually exclusive with built-in startup in one active instance
@@ -24,6 +24,7 @@ Current public control inputs on `OpenCodeControl`:
 - `AllowUserInput`
 - `PlaceholderText`
 - `CompactMode`
+- `HeaderTitle`, an optional fixed toolbar title; when set, it overrides session-provided/generated title display and is passed to the built-in runtime session creation path so upstream OpenCode's title agent does not replace it
 - `HeaderContent`
 - `FooterContent`
 - `DiagnosticsEnabled`
@@ -55,6 +56,7 @@ Current public control events:
 
 Current event behavior notes:
 - `OpenCodeSessionChangeKind` is now a `[Flags]` change set. A single `OpenCodeSessionChangedEventArgs.Kind` value may report multiple changed lanes such as `Transcript | Approval | State`, and consumers should use flag checks rather than assuming exactly one lane.
+- `OpenCodeSessionChangeKind.Title` reports session title updates separately from status changes; the built-in control uses it to refresh the toolbar title without treating title changes as transcript rebuilds.
 - Public `OpenCodeControl` events are raised on `Dispatcher.UIThread`, so Avalonia host subscribers can update UI directly from those callbacks.
 - `ApprovalRequested` is edge-triggered for both pending approvals and pending questions; refreshes of the same pending request id do not re-raise the event.
 - When `HostBridge` is set, it remains the handler for external opens. Approval and question routing to `HostBridge` is opt-in through `RoutePendingRequestsToHostBridge`; otherwise public events plus built-in inline UI remain the host interaction path. Event args expose `HandledByHostBridge` where relevant.
@@ -71,6 +73,7 @@ Current first-wave runtime and session contract shape:
 - `IOpenCodeSession` now includes `SubmitAsync`, `CancelAsync`, `RetryLastTurnAsync`, `SetModelAsync`, `SetVariantAsync`, `RespondToApprovalAsync`, `RespondToQuestionAsync`, and `RejectQuestionAsync`
 - `IOpenCodePromptSubmissionSession` is an optional extension for sessions that support structured prompt submissions with text plus `OpenCodePromptAttachment` file/image parts; `OpenCodeRuntimeSession` implements it for the built-in path.
 - `IOpenCodeSession` exposes normalized `Messages`, `ToolActivities`, `PendingApproval`, `PendingQuestion`, `Capabilities`, `State`, `StatusText`, and `LastError`
+- `IOpenCodeSession.Title` exposes the normalized upstream session title. The built-in runtime normalizes upstream default timestamp titles such as `New session - <timestamp>` to `New session`, updates it from `session.updated` events and refresh reconciliation, and preserves it in stable snapshots when available.
 - runtime command failures on submit, cancel, approval response, question response, and question rejection set `LastError`, notify the `Error` lane, force a refresh, and remain `Faulted` only if that refresh cannot recover server state
 - text-bearing message parts now carry explicit `OpenCodeTextFormat` metadata so markdown remains a structured text concern at the normalized contract boundary
 - tool message parts preserve optional input and detail metadata when the upstream payload exposes those fields, so transcript tool usage can show more than the final summary/output string without exposing a host tool-control seam
@@ -79,12 +82,14 @@ Current first-wave runtime and session contract shape:
 - `OpenCodeModelOption.ContextWindowTokens` carries optional selected-model context-window metadata when the runtime can parse it from provider model data; the control uses it only to calculate a context-size percentage when token diagnostics are also available.
 - when no preferred model is supplied, the built-in runtime uses the upstream `/provider.default` model for the first connected provider that exposes one, then falls back to the first connected model.
 - Hosts can set a startup model from outside the control by assigning `OpenCodeControl.RuntimeConfiguration.PreferredModel` before `StartAsync(...)`; the sample host now demonstrates this by defaulting its built-in startup path to `openai/gpt-5.5 (low)`.
+- Hosts can set a startup session title from outside the control by assigning `OpenCodeControl.RuntimeConfiguration.SessionTitle` before `StartAsync(...)`, or can set `OpenCodeControl.HeaderTitle` when the toolbar title is layout-owned and should remain pinned even if upstream later generates a session title.
 - `IOpenCodeHostBridge` currently covers approval requests, question requests, and external-open requests only; there is still no normalized host tool-request/decision seam in v1
 - `IOpenCodeSnapshotSession` now exports and imports a versioned runtime-owned stable-resume envelope on the built-in runtime path
 - The built-in runtime startup path now defaults to a supported packaged sidecar flow owned by `OpenCodeAvalonia.Runtime`, currently pinned to upstream OpenCode `v1.14.24`; the repo-local `upstream/opencode` plus Bun lane is retained as a dev-only opt-in fallback and is not the normal host path
 
 Current implemented rich built-ins:
 - release-oriented dark-mode visual system owned by the reusable control, including layered charcoal surfaces, chat-aligned transcript presentation, compact toolbar/status treatment, styled callout cards, blue user role labels, green assistant role labels, and a rounded command composer
+- toolbar title display that follows upstream-generated session titles by default while respecting fixed host `HeaderTitle` overrides
 - compact active-only tool activity chips in the toolbar
 - composer-contained connected provider picker plus provider-filtered model picker
 - composer-contained variant picker
@@ -137,6 +142,7 @@ Current implemented rich built-ins:
 
 ## Current Stable Resume Rules
 - The built-in black-box path now accepts `StorageRoot` and `PersistenceOptions`, but autosave remains opt-in even when a storage root exists.
+- Stable snapshots preserve the normalized session title when available so restored sessions can keep the same toolbar identity.
 - When persistence is enabled and a compatible autosave exists under `StorageRoot`, built-in startup now restores that latest autosave automatically into a fresh runtime-owned session boundary.
 - `OpenCodeSessionSnapshot` is now a versioned stable-resume envelope with captured state, restored state, transcript/messages, tool activity, model/variant/agent metadata, pending interaction payloads when safely representable, checkpoint references, and restore notices.
 - Snapshot semantics remain runtime-owned. `OpenCodeControl.ExportSessionSnapshotAsync()` and `ImportSessionSnapshotAsync(...)` are convenience passthroughs only.
@@ -198,6 +204,7 @@ The sections below remain useful as forward contract direction, but the snapshot
 
 ## Planned Control Inputs
 - `RuntimeConfiguration` or equivalent startup settings for the built-in OpenCode-backed path, with `workspace path` as the primary required input and additional runtime options as optional overrides
+- an optional fixed session title for the built-in OpenCode-backed path when the host wants to prevent upstream title generation from renaming a layout-owned session
 - `StorageRoot` or equivalent storage-policy input for snapshot or cache-backed restore when the built-in path manages persisted session state
 - `PersistenceOptions` or equivalent host-owned enablement, autosave, and retention settings for the built-in path
 - `Session`: optional advanced host-provided session adapter for one conversation for the retained preview/deferred power-user escape hatch and mutually exclusive with built-in startup
@@ -206,6 +213,7 @@ The sections below remain useful as forward contract direction, but the snapshot
 - `AllowUserInput`: enables or disables prompt entry
 - `PlaceholderText`: prompt placeholder text
 - `CompactMode`: denser layout for smaller host surfaces
+- `HeaderTitle`: optional fixed toolbar title override
 - `HeaderContent`: optional host-supplied content above the transcript
 - `FooterContent`: optional host-supplied content below the composer
 - `DiagnosticsEnabled`: shows or hides diagnostics affordances

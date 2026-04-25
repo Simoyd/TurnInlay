@@ -91,6 +91,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-24-tool-transcript-rendering-fix-plan.md` | Tool-only transcript display-role and live tool-detail rendering fix execution record |
 | `plans/2026-04-24-streaming-flicker-fix-plan.md` | Streaming assistant text flicker fix execution record |
 | `plans/2026-04-23-composer-controls-and-context-size-plan.md` | Composer-contained selector/action controls and context-size text execution record |
+| `plans/2026-04-24-header-title-sync-plan.md` | Upstream session-title/header synchronization execution record |
 | `plans/2026-04-23-merge-dev-worktree-cleanup-policy-plan.md` | Merge-to-`origin/dev` root-sync and task-worktree cleanup policy execution record |
 | `plans/2026-04-24-push-it-workflow-clarification-plan.md` | Bare `push it` means merge-to-`origin/dev`, not task-branch push, workflow clarification record |
 | `plans/2026-04-22-remaining-work-replan.md` | Superseded checkpoint plan that carried the repo through work pieces 1-3 |

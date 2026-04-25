@@ -141,7 +141,7 @@
           <Grid>
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
               <Border Width="10" Height="10" Background="{DynamicResource OpenCodeControlAccentBrush}" CornerRadius="999" />
-              <TextBlock FontSize="15" FontWeight="SemiBold" Text="OpenCode" />
+              <TextBlock x:Name="HeaderTitleTextBlock" FontSize="15" FontWeight="SemiBold" Text="{Binding TitleText}" />
               <Border Padding="10,5" Background="{DynamicResource OpenCodeControlPanelSubtleBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="999">
                 <TextBlock x:Name="StatusTextBlock" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding StatusText}" />
               </Border>

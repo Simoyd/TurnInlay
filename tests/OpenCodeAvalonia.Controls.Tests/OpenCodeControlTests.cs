@@ -134,6 +134,79 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    public async Task ToolbarTitleFollowsSessionTitleUpdates()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, statusText: "Ready");
+            fakeSession.UpdateTitle("Inspect Repository Setup");
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(50);
+
+            var title = control.FindControl<TextBlock>("HeaderTitleTextBlock");
+            Assert.NotNull(title);
+            Assert.Equal("Inspect Repository Setup", title!.Text);
+
+            fakeSession.UpdateTitle("Generated Build Fix Title");
+            await Task.Delay(50);
+
+            Assert.Equal("Generated Build Fix Title", title.Text);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HeaderTitleOverridePinsToolbarTitle()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, statusText: "Ready");
+            fakeSession.UpdateTitle("Generated Session Title");
+            var control = new OpenCodeControl
+            {
+                HeaderTitle = "Pinned Host Title",
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(50);
+
+            var title = control.FindControl<TextBlock>("HeaderTitleTextBlock");
+            Assert.NotNull(title);
+            Assert.Equal("Pinned Host Title", title!.Text);
+
+            fakeSession.UpdateTitle("Another Generated Title");
+            await Task.Delay(50);
+
+            Assert.Equal("Pinned Host Title", title.Text);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ReasoningTraceRendersBeforeAssistantOutput()
     {
         await _session.Dispatch(async () =>
@@ -1997,6 +2070,8 @@ console.log("markdown");
 
         public string SessionId { get; private set; } = "ses-test";
 
+        public string? Title { get; private set; }
+
         public OpenCodeSessionState State { get; private set; } = OpenCodeSessionState.Ready;
 
         public string StatusText { get; private set; } = "Ready";
@@ -2456,6 +2531,12 @@ var value = {index};
                 .ToArray();
 
             RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+        }
+
+        public void UpdateTitle(string? title)
+        {
+            Title = title;
+            RaiseChanged(OpenCodeSessionChangeKind.Title);
         }
 
         public void UpdateTailMarkdownText(string text)

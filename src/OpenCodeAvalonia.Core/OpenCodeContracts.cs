@@ -7,6 +7,8 @@ public sealed record OpenCodeRuntimeConfiguration
 {
     public required string WorkspacePath { get; init; }
 
+    public string? SessionTitle { get; init; }
+
     public Uri? ServerEndpoint { get; init; }
 
     public string Hostname { get; init; } = "127.0.0.1";
@@ -74,7 +76,8 @@ public enum OpenCodeSessionChangeKind
     ToolActivity = 16,
     Capabilities = 32,
     Error = 64,
-    All = State | Transcript | Approval | Question | ToolActivity | Capabilities | Error,
+    Title = 128,
+    All = State | Transcript | Approval | Question | ToolActivity | Capabilities | Error | Title,
 }
 
 public enum OpenCodeMessageRole
@@ -227,7 +230,8 @@ public sealed record OpenCodeSessionSnapshot(
     OpenCodeApprovalRequest? PendingApproval,
     OpenCodeQuestionRequest? PendingQuestion,
     IReadOnlyList<OpenCodeSnapshotCheckpointReference> CheckpointReferences,
-    IReadOnlyList<OpenCodeSnapshotNotice> RestoreNotices)
+    IReadOnlyList<OpenCodeSnapshotNotice> RestoreNotices,
+    string? Title = null)
 {
     public const int CurrentSchemaVersion = 1;
 }
@@ -353,6 +357,8 @@ public interface IOpenCodeHostBridge
 public interface IOpenCodeSession : IAsyncDisposable
 {
     string SessionId { get; }
+
+    string? Title { get; }
 
     OpenCodeSessionState State { get; }
 

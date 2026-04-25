@@ -18,7 +18,8 @@ internal enum OpenCodeControlSyncScope
     Approval = 16,
     Question = 32,
     Capabilities = 64,
-    All = State | Error | Transcript | ToolActivity | Approval | Question | Capabilities,
+    Title = 128,
+    All = State | Error | Transcript | ToolActivity | Approval | Question | Capabilities | Title,
 }
 
 internal static class OpenCodeControlSubmissionRules
@@ -33,6 +34,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 {
     private const int MaxMessageRenderCacheEntries = 256;
     private const int MaxMarkdownRenderCacheEntries = 128;
+    private const string DefaultTitleText = "OpenCode";
     private readonly Dictionary<string, OpenCodeMessageViewItem> _messagesById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OpenCodeMessageRenderCacheEntry> _messageRenderCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LinkedListNode<string>> _messageRenderCacheNodes = new(StringComparer.Ordinal);
@@ -40,6 +42,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     private readonly Dictionary<string, OpenCodeMarkdownParseResult> _markdownRenderCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LinkedListNode<string>> _markdownRenderCacheNodes = new(StringComparer.Ordinal);
     private readonly LinkedList<string> _markdownRenderCacheLru = new();
+    private string _titleText = DefaultTitleText;
     private string _statusText = "Not started";
     private string? _errorText;
     private bool _canCancel;
@@ -76,6 +79,12 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     public ObservableCollection<OpenCodeModelOption> AvailableModels { get; } = new();
 
     public ObservableCollection<string> AvailableVariants { get; } = new();
+
+    public string TitleText
+    {
+        get => _titleText;
+        private set => SetField(ref _titleText, value);
+    }
 
     public string StatusText
     {
@@ -240,7 +249,8 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         OpenCodeControlSyncScope scope,
         OpenCodeFeatureToggles toggles,
         bool diagnosticsEnabled,
-        bool allowUserInput)
+        bool allowUserInput,
+        string? fixedHeaderTitle)
     {
         if (scope == OpenCodeControlSyncScope.None)
         {
@@ -254,6 +264,11 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             CanSubmit = allowUserInput && OpenCodeControlSubmissionRules.CanSubmitPrompt(session.State);
             State = session.State;
             SyncThinkingIndicator(session.State, session.StatusText);
+        }
+
+        if (scope.HasFlag(OpenCodeControlSyncScope.Title))
+        {
+            TitleText = ResolveTitleText(session.Title, fixedHeaderTitle);
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Error))
@@ -291,6 +306,16 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             SyncCapabilities(session, toggles, diagnosticsEnabled);
         }
+    }
+
+    private static string ResolveTitleText(string? sessionTitle, string? fixedHeaderTitle)
+    {
+        if (!string.IsNullOrWhiteSpace(fixedHeaderTitle))
+        {
+            return fixedHeaderTitle.Trim();
+        }
+
+        return string.IsNullOrWhiteSpace(sessionTitle) ? DefaultTitleText : sessionTitle.Trim();
     }
 
     public OpenCodeMessageViewItem? GetMessage(string? messageId)

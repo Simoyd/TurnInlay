@@ -53,6 +53,43 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeSessionNormalizesAndUpdatesSessionTitle()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetSessionTitle("New session - 2026-04-24T18:30:00.000Z");
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.Equal("New session", session.Title);
+
+        server.SetSessionTitle("Investigate Header Sync");
+        server.PushEvent("session.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = session.SessionId,
+                title = "Investigate Header Sync",
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.Title == "Investigate Header Sync",
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task RuntimeSessionPassesConfiguredTitleToUpstreamCreate()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(sessionTitle: "Pinned Host Title");
+
+        Assert.Equal("Pinned Host Title", session.Title);
+        Assert.NotNull(server.LastCreateSessionBodyJson);
+        using var body = JsonDocument.Parse(server.LastCreateSessionBodyJson!);
+        Assert.Equal("Pinned Host Title", body.RootElement.GetProperty("title").GetString());
+    }
+
+    [Fact]
     public async Task AssistantTextWithoutExplicitFormatDefaultsToMarkdown()
     {
         using var server = new FakeOpenCodeServer();
@@ -1312,6 +1349,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private readonly List<SseStream> _eventStreams = [];
         private readonly FakeOpenCodeHttpHandler _handler;
         private JsonElement _providerPayload;
+        private string _sessionTitle = "New session - 2026-04-24T18:30:00.000Z";
         private int _eventConnectionCount;
         private int _permissionReplyCount;
         private int _questionReplyCount;
@@ -1336,6 +1374,8 @@ public sealed class OpenCodeRuntimeSessionTests
 
         public string? LastPromptBodyJson { get; private set; }
 
+        public string? LastCreateSessionBodyJson { get; private set; }
+
         public string? LastPermissionReplyBodyJson { get; private set; }
 
         public void FailNextPrompt()
@@ -1351,7 +1391,8 @@ public sealed class OpenCodeRuntimeSessionTests
         public async Task<OpenCodeRuntimeSession> CreateSessionAsync(
             string? workspacePath = null,
             string? storageRoot = null,
-            OpenCodePersistenceOptions? persistenceOptions = null)
+            OpenCodePersistenceOptions? persistenceOptions = null,
+            string? sessionTitle = null)
         {
             var client = new HttpClient(_handler)
             {
@@ -1361,6 +1402,7 @@ public sealed class OpenCodeRuntimeSessionTests
             var session = new OpenCodeRuntimeSession(new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = workspacePath ?? Path.GetTempPath(),
+                SessionTitle = sessionTitle,
             }, client, storageRoot, persistenceOptions);
             await session.InitializeAsync();
             await WaitForEventConnectionsAsync(1, TimeSpan.FromSeconds(3));
@@ -1604,6 +1646,14 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        public void SetSessionTitle(string title)
+        {
+            lock (_sync)
+            {
+                _sessionTitle = title;
+            }
+        }
+
         public void SetPermissions(string sessionId, IReadOnlyList<object> permissions)
         {
             lock (_sync)
@@ -1707,6 +1757,18 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        private JsonElement GetSessionInfo()
+        {
+            lock (_sync)
+            {
+                return SerializeToElement(new
+                {
+                    id = SessionId,
+                    title = _sessionTitle,
+                });
+            }
+        }
+
         private JsonElement GetPermissions(string sessionId)
         {
             lock (_sync)
@@ -1745,7 +1807,22 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Post && path == "/session")
             {
-                return JsonResponse(new { id = SessionId });
+                LastCreateSessionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                if (!string.IsNullOrWhiteSpace(LastCreateSessionBodyJson))
+                {
+                    using var createBody = JsonDocument.Parse(LastCreateSessionBodyJson);
+                    if (createBody.RootElement.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String)
+                    {
+                        SetSessionTitle(title.GetString() ?? string.Empty);
+                    }
+                }
+
+                return JsonResponse(GetSessionInfo());
+            }
+
+            if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}")
+            {
+                return JsonResponse(GetSessionInfo());
             }
 
             if (request.Method == HttpMethod.Get && path == "/event")

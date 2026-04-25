@@ -4,12 +4,16 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Runtime;
 
 public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeSnapshotSession
 {
+    private static readonly Regex DefaultSessionTitlePattern = new(
+        "^(New session|Child session) - \\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly TimeSpan EventReconnectDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan PollDelay = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan RefreshDebounceDelay = TimeSpan.FromMilliseconds(75);
@@ -97,6 +101,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
 
     public string SessionId { get; private set; } = string.Empty;
 
+    public string? Title { get; private set; }
+
     public OpenCodeSessionState State { get; private set; } = OpenCodeSessionState.Uninitialized;
 
     public string StatusText { get; private set; }
@@ -155,7 +161,9 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
             Capabilities = await LoadCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
             NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
 
-            SessionId = await CreateSessionAsync(cancellationToken).ConfigureAwait(false);
+            var sessionInfo = await CreateSessionAsync(cancellationToken).ConfigureAwait(false);
+            SessionId = sessionInfo.Id;
+            UpdateTitle(sessionInfo.Title);
             await RestoreLatestAutosaveIfAvailableAsync(cancellationToken).ConfigureAwait(false);
             _eventLoopTask = Task.Run(() => RunEventLoopAsync(_disposeCts.Token), _disposeCts.Token);
             await RefreshAllAsync(OpenCodeSessionChangeKind.Transcript, cancellationToken).ConfigureAwait(false);
@@ -362,6 +370,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
         _preferredModel = snapshot.PreferredModel;
         _preferredVariant = snapshot.PreferredVariant ?? snapshot.PreferredModel?.Variant;
         _preferredAgent = snapshot.PreferredAgent;
+        UpdateTitle(snapshot.Title);
         LastError = snapshot.LastError;
 
         if (HasSnapshotCapabilities(snapshot.Capabilities))
@@ -380,7 +389,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
                 | OpenCodeSessionChangeKind.Question
                 | OpenCodeSessionChangeKind.State
                 | OpenCodeSessionChangeKind.ToolActivity
-                | OpenCodeSessionChangeKind.Capabilities);
+                | OpenCodeSessionChangeKind.Capabilities
+                | OpenCodeSessionChangeKind.Title);
     }
 
     public async Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
@@ -574,11 +584,63 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
         response.EnsureSuccessStatusCode();
     }
 
-    private async Task<string> CreateSessionAsync(CancellationToken cancellationToken)
+    private async Task<UpstreamSessionInfo> CreateSessionAsync(CancellationToken cancellationToken)
     {
-        using var document = await SendAndReadDocumentAsync(HttpMethod.Post, "/session", new { }, cancellationToken).ConfigureAwait(false);
-        return document.RootElement.GetProperty("id").GetString()
-            ?? throw new InvalidOperationException("OpenCode did not return a session id.");
+        var title = string.IsNullOrWhiteSpace(_configuration.SessionTitle) ? null : _configuration.SessionTitle.Trim();
+        object body = title is null ? new { } : new { title };
+        using var document = await SendAndReadDocumentAsync(
+            HttpMethod.Post,
+            "/session",
+            body,
+            cancellationToken).ConfigureAwait(false);
+        return ParseSessionInfo(document.RootElement);
+    }
+
+    private async Task<UpstreamSessionInfo> LoadSessionInfoAsync(CancellationToken cancellationToken)
+    {
+        using var document = await SendAndReadDocumentAsync(HttpMethod.Get, $"/session/{SessionId}", null, cancellationToken).ConfigureAwait(false);
+        return ParseSessionInfo(document.RootElement);
+    }
+
+    private static UpstreamSessionInfo ParseSessionInfo(JsonElement info)
+    {
+        return new UpstreamSessionInfo(
+            GetOptionalString(info, "id") ?? throw new InvalidOperationException("OpenCode did not return a session id."),
+            NormalizeUpstreamSessionTitle(GetOptionalString(info, "title")));
+    }
+
+    private bool TryApplySessionInfoFromProperties(JsonElement properties)
+    {
+        if (!properties.TryGetProperty("info", out var info) || info.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        return UpdateTitle(NormalizeUpstreamSessionTitle(GetOptionalString(info, "title")));
+    }
+
+    private bool UpdateTitle(string? title)
+    {
+        title = string.IsNullOrWhiteSpace(title) ? null : title.Trim();
+        if (string.Equals(Title, title, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        Title = title;
+        return true;
+    }
+
+    private static string? NormalizeUpstreamSessionTitle(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return null;
+        }
+
+        var trimmed = title.Trim();
+        var match = DefaultSessionTitlePattern.Match(trimmed);
+        return match.Success ? match.Groups[1].Value : trimmed;
     }
 
     private async Task RunEventLoopAsync(CancellationToken cancellationToken)
@@ -680,7 +742,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
 
         if (type == "server.connected")
         {
-            QueueRefresh(OpenCodeSessionChangeKind.Transcript);
+            QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Title);
             return;
         }
 
@@ -754,8 +816,15 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
                 }
 
                 return;
-            case "session.created":
             case "session.updated":
+                if (TryApplySessionInfoFromProperties(properties))
+                {
+                    NotifyChanged(OpenCodeSessionChangeKind.Title);
+                }
+
+                QueueRefresh(OpenCodeSessionChangeKind.Transcript);
+                return;
+            case "session.created":
             case "session.deleted":
             case "session.diff":
             case "session.compacted":
@@ -1271,12 +1340,22 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
         try
         {
             EnsureInitialized();
+            var sessionInfoTask = LoadSessionInfoAsync(cancellationToken);
             var messagesTask = LoadMessagesAsync(cancellationToken);
             var statusTask = LoadSessionStatusAsync(cancellationToken);
             var approvalTask = LoadPendingApprovalAsync(cancellationToken);
             var questionTask = LoadPendingQuestionAsync(cancellationToken);
 
-            await Task.WhenAll(messagesTask, statusTask, approvalTask, questionTask).ConfigureAwait(false);
+            await Task.WhenAll(sessionInfoTask, messagesTask, statusTask, approvalTask, questionTask).ConfigureAwait(false);
+
+            var changedKind = kind
+                | OpenCodeSessionChangeKind.State
+                | OpenCodeSessionChangeKind.ToolActivity
+                | OpenCodeSessionChangeKind.Capabilities;
+            if (UpdateTitle(sessionInfoTask.Result.Title))
+            {
+                changedKind |= OpenCodeSessionChangeKind.Title;
+            }
 
             var messageSnapshot = MergeRefreshedSnapshotWithLiveState(messagesTask.Result);
             _liveMessages = messageSnapshot.Messages;
@@ -1288,7 +1367,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
             UpdateCapabilitiesFromMessages(Messages);
             await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
 
-            NotifyChanged(kind | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities);
+            NotifyChanged(changedKind);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1999,7 +2078,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
             pendingApproval,
             pendingQuestion,
             BuildCheckpointReferences(Messages),
-            restoreNotices);
+            restoreNotices,
+            Title);
     }
 
     private static bool IsApprovalRestorable(OpenCodeApprovalRequest request)
@@ -2708,6 +2788,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
         Dictionary<string, List<string>> PartIdsByMessageId);
 
     private sealed record ParsedMessage(OpenCodeMessage Message, IReadOnlyList<string> PartIds);
+
+    private sealed record UpstreamSessionInfo(string Id, string? Title);
 
     private readonly record struct UpstreamSessionStatus(string Type, int? RetryAttempt = null, string? RetryMessage = null);
 }

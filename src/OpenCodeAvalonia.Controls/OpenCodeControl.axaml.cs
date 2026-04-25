@@ -83,6 +83,12 @@ public partial class OpenCodeControl : UserControl
             control => control.CompactMode,
             (control, value) => control.CompactMode = value);
 
+    public static readonly DirectProperty<OpenCodeControl, string?> HeaderTitleProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, string?>(
+            nameof(HeaderTitle),
+            control => control.HeaderTitle,
+            (control, value) => control.HeaderTitle = value);
+
     public static readonly DirectProperty<OpenCodeControl, object?> HeaderContentProperty =
         AvaloniaProperty.RegisterDirect<OpenCodeControl, object?>(
             nameof(HeaderContent),
@@ -133,6 +139,7 @@ public partial class OpenCodeControl : UserControl
     private bool _allowUserInput = true;
     private string? _placeholderText = "Ask about your code, paste files/images, or attach context";
     private bool _compactMode;
+    private string? _headerTitle;
     private object? _headerContent;
     private object? _footerContent;
     private bool _diagnosticsEnabled = true;
@@ -294,6 +301,16 @@ public partial class OpenCodeControl : UserControl
         set => SetAndRaise(CompactModeProperty, ref _compactMode, value);
     }
 
+    public string? HeaderTitle
+    {
+        get => _headerTitle;
+        set
+        {
+            SetAndRaise(HeaderTitleProperty, ref _headerTitle, value);
+            QueueSyncFromSession(OpenCodeControlSyncScope.Title);
+        }
+    }
+
     public object? HeaderContent
     {
         get => _headerContent;
@@ -357,7 +374,7 @@ public partial class OpenCodeControl : UserControl
                     throw new InvalidOperationException("ResetAsync() is required before starting a new built-in session.");
                 }
 
-                configuration = RuntimeConfiguration ?? throw new InvalidOperationException("RuntimeConfiguration is required for the built-in startup path.");
+                configuration = WithHeaderTitleOverride(RuntimeConfiguration ?? throw new InvalidOperationException("RuntimeConfiguration is required for the built-in startup path."));
                 storageRoot = StorageRoot;
                 persistenceOptions = PersistenceOptions;
                 lifecycleVersion = Interlocked.Read(ref _lifecycleVersion);
@@ -410,6 +427,13 @@ public partial class OpenCodeControl : UserControl
         {
             await previous.Session.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    private OpenCodeRuntimeConfiguration WithHeaderTitleOverride(OpenCodeRuntimeConfiguration configuration)
+    {
+        return string.IsNullOrWhiteSpace(HeaderTitle)
+            ? configuration
+            : configuration with { SessionTitle = HeaderTitle.Trim() };
     }
 
     public Task SubmitPromptAsync(string text, CancellationToken cancellationToken = default)
@@ -591,7 +615,7 @@ public partial class OpenCodeControl : UserControl
         _composerTextBox.Text = string.Empty;
         ClearComposerAttachments();
         _transcriptBottomLocked = true;
-        _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, FeatureToggles, DiagnosticsEnabled, AllowUserInput);
+        _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, FeatureToggles, DiagnosticsEnabled, AllowUserInput, HeaderTitle);
         ApplyPropertyState();
 
         return (previous, previousOwnsSession);
@@ -737,12 +761,12 @@ public partial class OpenCodeControl : UserControl
         var activeSession = _activeSession;
         if (activeSession is null)
         {
-            _viewModel.SyncFromSession(EmptySessionInstance, scope, FeatureToggles, DiagnosticsEnabled, AllowUserInput);
+            _viewModel.SyncFromSession(EmptySessionInstance, scope, FeatureToggles, DiagnosticsEnabled, AllowUserInput, HeaderTitle);
             ApplyPropertyState();
             return;
         }
 
-        _viewModel.SyncFromSession(activeSession, scope, FeatureToggles, DiagnosticsEnabled, AllowUserInput);
+        _viewModel.SyncFromSession(activeSession, scope, FeatureToggles, DiagnosticsEnabled, AllowUserInput, HeaderTitle);
         ApplyPropertyState();
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript))
@@ -866,6 +890,11 @@ public partial class OpenCodeControl : UserControl
         if (changeKind.HasFlag(OpenCodeSessionChangeKind.Error))
         {
             scope |= OpenCodeControlSyncScope.Error | OpenCodeControlSyncScope.State;
+        }
+
+        if (changeKind.HasFlag(OpenCodeSessionChangeKind.Title))
+        {
+            scope |= OpenCodeControlSyncScope.Title;
         }
 
         return scope == OpenCodeControlSyncScope.None ? OpenCodeControlSyncScope.All : scope;
@@ -1926,6 +1955,7 @@ public partial class OpenCodeControl : UserControl
     private sealed class EmptySession : IOpenCodeSession
     {
         public string SessionId => string.Empty;
+        public string? Title => null;
         public OpenCodeSessionState State => OpenCodeSessionState.Uninitialized;
         public string StatusText => "Not started";
         public bool IsBusy => false;

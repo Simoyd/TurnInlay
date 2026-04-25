@@ -62,6 +62,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The composer now also supports explicit file attachment through an `Attach` action and drag/drop file attachments when the host platform exposes those storage items.
 - The composer keyboard contract is now plain Enter to submit, while Shift+Enter and Control+Enter insert a newline instead of submitting.
 - The composer now keeps approval actions, provider, model, variant, send, and stop controls inside the rounded input surface, with compact context-size text below it derived from the latest token diagnostics and a percentage when selected-model context-window metadata is available. Pending approvals hide normal prompt entry and present allow/reject as the active operator input.
+- The toolbar title now follows the normalized upstream OpenCode session title by default, including title-agent updates delivered through `session.updated`; hosts can pin the toolbar title with `OpenCodeControl.HeaderTitle`, which is also passed to built-in runtime session creation so upstream title generation does not replace a layout-owned name.
 - The black-box control path is implemented end to end.
 - Markdown is now an explicit normalized contract concern through `OpenCodeTextFormat`, `OpenCodeSessionCapabilities.SupportsMarkdown`, and the built-in `ShowMarkdown` feature toggle rather than only an implicit renderer choice over plain text.
 - The built-in OpenCode runtime adapter now defaults upstream assistant `text` parts to Markdown when upstream omits explicit format metadata, because current OpenCode assistant responses are Markdown-shaped plain text; user/system text remains plain unless explicitly tagged Markdown.
@@ -103,6 +104,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The focused execution record for collapsible transcript tool usage details lives in `plans/2026-04-23-collapsible-tool-usage-details-plan.md`.
 - The focused execution record for robust transcript bottom-lock behavior lives in `plans/2026-04-24-transcript-bottom-lock-plan.md`.
 - The focused execution record for composer-contained selectors/actions and context-size text lives in `plans/2026-04-23-composer-controls-and-context-size-plan.md`.
+- The focused execution record for upstream session-title/header synchronization lives in `plans/2026-04-24-header-title-sync-plan.md`.
 - The focused execution record for transcript code-block bottom clipping lives in `plans/2026-04-24-code-block-bottom-clipping-fix-plan.md`.
 - The focused execution record for transcript markdown/code `TextBlock` clipping lives in `plans/2026-04-24-transcript-textblock-clipping-fix-plan.md`.
 - The focused execution record for remote `dev` authority and root fast-forward policy lives in `plans/2026-04-23-remote-dev-and-root-fast-forward-policy-plan.md`.
