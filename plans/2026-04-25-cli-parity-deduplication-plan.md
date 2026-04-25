@@ -14,6 +14,7 @@ The main answer is clear: OpenCodeAvalonia should ride on OpenCode's server, SDK
 - `plans/2026-04-24-composer-runtime-command-seam-plan.md`
 - `plans/2026-04-25-power-user-control-roadmap-plan.md`
 - `plans/2026-04-25-slash-runtime-action-parity-plan.md`
+- Lazy new-session lifecycle parity review against upstream app/TUI first-submit behavior
 - Current `OpenCodeAvalonia.Core` and `OpenCodeAvalonia.Runtime` source
 - Local upstream submodule at `upstream/opencode`, initialized at pinned commit `eb7555d3c62a3b3cb61fc87bc124ee7309e9aaab`
 - Three read-only subagent research tracks:
@@ -32,6 +33,7 @@ The main answer is clear: OpenCodeAvalonia should ride on OpenCode's server, SDK
 - Child sessions, fork/share/unshare/revert/unrevert/summarize-style actions already have normalized runtime-action contracts over upstream route families.
 - Compaction recall is intentionally capability-gated behind a generic route-shaped seam instead of faking archived ranges from visible transcript state.
 - Host slash commands remain design-only; host tool override/control mediation remains deferred.
+- Current built-in `StartAsync()` eagerly creates a blank upstream session for new conversations, which diverges from upstream app/TUI behavior where the UI/runtime can be ready before a session exists and first submit creates the session. This is a parity gap, not just a display issue.
 
 ## Deep-Dive Findings
 
@@ -39,7 +41,7 @@ The main answer is clear: OpenCodeAvalonia should ride on OpenCode's server, SDK
 
 | Feature area | Upstream source of truth | OpenCodeAvalonia stance |
 | --- | --- | --- |
-| Session lifecycle | server routes and SSE events | consume through `OpenCodeRuntimeSession`; do not clone CLI state machines |
+| Session lifecycle | server routes, SSE events, and upstream app/TUI first-submit behavior | consume through `OpenCodeRuntimeSession`; split runtime-ready/no-session from active-session-created for new conversations instead of cloning CLI state machines |
 | Prompt submission | `/session/{id}/prompt_async` | map normalized prompt parts directly to upstream-compatible payloads |
 | Slash commands | `/command` plus `/session/{id}/command` | runtime commands execute through the runtime adapter only |
 | Custom/MCP/skill commands | upstream command registry | display source-qualified runtime command metadata; do not implement a separate registry |
@@ -62,6 +64,7 @@ The main answer is clear: OpenCodeAvalonia should ride on OpenCode's server, SDK
 - Recreating session tabs, routers, or multi-session shell behavior inside the reusable control.
 - Faking compaction recall, undo/redo cursor behavior, or child-session state from incomplete transcript data.
 - Treating the sample host as the place to implement reusable command, runtime, or tool policy logic.
+- Papering over eager blank-session creation with custom enablement rules for `/share`, `/fork`, `/compact`, `/undo`, `/redo`, or `/unshare` instead of aligning the lifecycle with upstream's pre-session and active-session states.
 
 ## Reuse Rules
 1. Start every parity slice by identifying the upstream runtime route, event, SDK type, or config loader that owns the behavior.
@@ -80,9 +83,10 @@ Every future CLI/TUI parity slice must answer these questions before implementat
 3. Which upstream route, event, SDK type, config loader, or command registry is the source of truth?
 4. Which normalized OpenCodeAvalonia contract carries the behavior?
 5. Which capability and feature toggle gates the UI?
-6. What app/TUI code must not be copied?
-7. If upstream has no route-shaped seam, is a minimal generic upstream seam justified?
-8. Which tests prove the implementation delegates rather than duplicates?
+6. Does the behavior require an active upstream session, or should it be available in the pre-session runtime-ready state?
+7. What app/TUI code must not be copied?
+8. If upstream has no route-shaped seam, is a minimal generic upstream seam justified?
+9. Which tests prove the implementation delegates rather than duplicates?
 
 Implementation should stop if the answer is effectively "copy the upstream TUI/app implementation and port it."
 
@@ -96,10 +100,11 @@ These are the seam candidates that could dramatically reduce duplication while s
 | 2 | Command resolution preview | Avoids cloning command template, placeholder, subtask, agent/model override, and validation semantics | `POST /command/{name}/resolve` with args/session/model/agent/input parts and resolved request metadata |
 | 3 | Session-scoped filtered events | Avoids per-client filtering/race handling over global `/event` streams | `/event?sessionID=...&types=...` preserving unfiltered behavior by default |
 | 4 | Session control snapshot | Avoids startup/resume ordering duplication across session/messages/status/permissions/questions/capabilities | `GET /session/{id}/snapshot?messagesLimit=N` with coherent control-facing state |
-| 5 | Tool display descriptors | Avoids hardcoding friendly display text for every built-in/future tool | standard display fields on tool parts or `GET /tool/display` metadata |
-| 6 | Compacted range retrieval | Avoids fake recall from visible transcript state | read-only archived range route, aligned with current route-shaped `compacted_range` contract |
-| 7 | Permission/question policy declaration | Avoids cloning CLI run-mode assumptions for embedded hosts | small runtime capability/policy declaration that says the host will mediate requests |
-| 8 | Model variant metadata contract | Avoids re-deriving UI-ready variant/default semantics from provider data | provider/model route fields or a dedicated neutral capability shape |
+| 5 | Pre-session runtime readiness | Avoids manufacturing blank sessions only to discover provider/model/agent/command/file-search readiness | runtime-scoped capability snapshot or clearly reusable initialization route that does not require a session id |
+| 6 | Tool display descriptors | Avoids hardcoding friendly display text for every built-in/future tool | standard display fields on tool parts or `GET /tool/display` metadata |
+| 7 | Compacted range retrieval | Avoids fake recall from visible transcript state | read-only archived range route, aligned with current route-shaped `compacted_range` contract |
+| 8 | Permission/question policy declaration | Avoids cloning CLI run-mode assumptions for embedded hosts | small runtime capability/policy declaration that says the host will mediate requests |
+| 9 | Model variant metadata contract | Avoids re-deriving UI-ready variant/default semantics from provider data | provider/model route fields or a dedicated neutral capability shape |
 
 ## Work Packages
 
@@ -136,7 +141,22 @@ Scope:
 Done when:
 - Rich command UI can preview and validate commands without reimplementing upstream command execution semantics.
 
-### Work Package 4: Event And Snapshot Lifecycle Reduction
+### Work Package 4: Lazy New-Session Lifecycle Parity
+Status: recommended next implementation slice before deeper event/snapshot seam work.
+
+Scope:
+- Split built-in startup for new conversations into runtime/control initialization and active upstream session creation.
+- Preserve eager binding for `ExistingSessionId` attach/resume and any future explicit host request for eager session creation.
+- Keep `ActiveSessionId` null for a new conversation until first prompt, one-shot shell command, or runtime slash command that creates or requires a session has created the upstream session.
+- On first submit, create the upstream session through the runtime adapter and immediately dispatch the prompt, command, or shell request through the existing upstream route-backed path.
+- Hide or disable session-only control built-ins such as `/share`, `/unshare`, `/compact`, `/undo`, `/redo`, and `/fork` while no active session exists; add message-count gates where upstream behavior requires prior user messages.
+- Update sample host wording so `Start` means runtime/control initialization, not blank session creation.
+- Keep pre-session capabilities limited to runtime-scope data such as providers, models, agents, command metadata, and file search; do not invent fake session state.
+
+Done when:
+- New-session startup can reach a runtime-ready/no-session state, first submit lazily creates and binds the upstream session, attach/resume remains eager, and session-only actions cannot appear merely because the control was initialized.
+
+### Work Package 5: Event And Snapshot Lifecycle Reduction
 Status: candidate upstream seam.
 
 Scope:
@@ -147,7 +167,7 @@ Scope:
 Done when:
 - Single-session controls can initialize/reconnect with less custom ordering logic and fewer race-prone refresh paths.
 
-### Work Package 5: Tool Display Metadata
+### Work Package 6: Tool Display Metadata
 Status: candidate after transcript MVP/stability work.
 
 Scope:
@@ -158,7 +178,7 @@ Scope:
 Done when:
 - New upstream tools can appear with reasonable display text without Avalonia updates for each tool.
 
-### Work Package 6: Keep Sample Host Non-Authoritative
+### Work Package 7: Keep Sample Host Non-Authoritative
 Status: ongoing governance.
 
 Scope:
@@ -175,6 +195,7 @@ Done when:
 - Stop if host commands become a public executor without a separate decision record and tests proving source-separated dispatch.
 - Stop if host tool override/control mediation appears through sample code or slash-command work.
 - Stop if compaction recall or undo/redo parity would fake runtime truth from incomplete transcript state.
+- Stop if lazy new-session parity is implemented by creating hidden blank sessions at startup and only suppressing UI, because that preserves the lifecycle mismatch and keeps `/share`-style corner cases alive.
 - Stop if an upstream change would be Avalonia-specific or require broad upstream refactors instead of a small generic route/SDK seam.
 
 ## Validation Expectations
@@ -188,6 +209,7 @@ Future implementation validation:
 - Core contract tests for new normalized models, command-source metadata, capability flags, disabled/policy metadata, and serialization.
 - Runtime tests proving exact route/payload mapping and unsupported-capability fallback.
 - Runtime tests proving command, shell, and control built-in dispatch paths stay separate.
+- Runtime/control tests proving new-session startup has no active session id, first submit creates and binds a session, attach/resume remains eager, and session-only actions are unavailable before session creation.
 - Control tests for capability-gated visibility, feature-toggle hiding, command collisions, selected-suggestion execution, and contextual key handling.
 - Negative tests proving `!` does not create terminal UI and child/fork actions raise host navigation requests rather than switching sessions internally.
 - Sample-host tests proving delegation instead of duplicated shell/runtime behavior.
@@ -198,3 +220,4 @@ Future implementation validation:
 - [x] status: completed | owner: subagent 2 | file scope: upstream source | deliverable: reusable seam and minimal upstream-change strategy | verification: read-only report returned | blocker: none | done-when: seam roadmap ranks duplication-reduction opportunities
 - [x] status: completed | owner: subagent 3 | file scope: docs/plans/contracts | deliverable: product-boundary parity governance review | verification: read-only report returned | blocker: none | done-when: ownership rules, validation, and red flags are captured
 - [x] status: completed | owner: coordinating agent | file scope: `plans`, `docs/architecture` | deliverable: durable CLI parity deduplication plan and docs alignment | verification: docs review | blocker: none | done-when: future parity work has a structured anti-duplication gate
+- [x] status: completed | owner: coordinating agent | file scope: `plans` | deliverable: add explicit lazy new-session lifecycle parity work package | verification: plan review | blocker: none | done-when: future lifecycle parity work targets the upstream pre-session/first-submit model instead of blank-session UI suppression
