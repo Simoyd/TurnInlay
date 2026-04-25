@@ -308,9 +308,18 @@ public sealed class OpenCodeControlTests : IDisposable
             await Task.Delay(200);
 
             var suggestions = control.FindControl<ItemsControl>("ComposerSuggestionItems");
+            var suggestionCard = control.FindControl<Border>("ComposerSuggestionCard");
             Assert.NotNull(suggestions);
+            Assert.NotNull(suggestionCard);
             Assert.NotNull(suggestions!.ItemsSource);
             Assert.NotEmpty((IEnumerable<object>)suggestions.ItemsSource!);
+            Assert.True(suggestionCard!.IsVisible);
+
+            var suggestionPoint = suggestionCard.TranslatePoint(new Point(0, 0), control);
+            var composerPoint = composer.TranslatePoint(new Point(0, 0), control);
+            Assert.NotNull(suggestionPoint);
+            Assert.NotNull(composerPoint);
+            Assert.True(suggestionPoint!.Value.Y < composerPoint!.Value.Y);
 
             var tab = new KeyEventArgs
             {

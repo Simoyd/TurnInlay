@@ -511,18 +511,8 @@
                 </Grid>
               </Border>
 
-              <TextBox x:Name="ComposerTextBox"
-                       Grid.Row="1"
-                       AcceptsReturn="True"
-                       IsVisible="{Binding HasNoPendingApproval}"
-                       MinHeight="76"
-                       MaxHeight="180"
-                       TextWrapping="Wrap"
-                       PlaceholderText="Ask about your code, paste files/images, or attach context"
-                       automation:AutomationProperties.Name="Prompt composer" />
-
               <Border x:Name="ComposerSuggestionCard"
-                      Grid.Row="2"
+                      Grid.Row="1"
                       IsVisible="False"
                       Padding="8"
                       Background="#182130"
@@ -547,6 +537,16 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
               </Border>
+
+              <TextBox x:Name="ComposerTextBox"
+                       Grid.Row="2"
+                       AcceptsReturn="True"
+                       IsVisible="{Binding HasNoPendingApproval}"
+                       MinHeight="76"
+                       MaxHeight="180"
+                       TextWrapping="Wrap"
+                       PlaceholderText="Ask about your code, paste files/images, or attach context"
+                       automation:AutomationProperties.Name="Prompt composer" />
 
               <Grid Grid.Row="3" ColumnDefinitions="Auto,*" ColumnSpacing="10">
                 <Button x:Name="AttachButton" Classes="ghost" Margin="0,0,0,8" Click="OnAttachClick" Content="Attach" automation:AutomationProperties.Name="Attach prompt file" />
