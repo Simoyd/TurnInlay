@@ -35,6 +35,7 @@ Current public control methods:
 - `ResetAsync()`
 - `SubmitPromptAsync(string text)`
 - `SubmitPromptAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)` when the active session supports structured prompt submissions
+- `SubmitPromptAsync(OpenCodePromptSubmission submission)` when a host or future built-in composer surface already has normalized structured prompt parts such as file mentions or agent mentions
 - `SetDraftText(string text)`
 - `AppendDraftText(string text)`
 - `CancelCurrentRunAsync()`
@@ -63,6 +64,7 @@ Current event behavior notes:
 - `MessageInvoked` now covers message copy, retry, code-block copy, and open-external actions raised by the built-in transcript surfaces.
 - `SubmitPromptAsync(string text)` rejects non-empty prompts when `AllowUserInput` is false and unless the active session state is `Ready`; the built-in submit button and keyboard submit path use the same gate.
 - `SubmitPromptAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)` allows attachment-only submissions, but requires the active session to implement `IOpenCodePromptSubmissionSession` when attachments are present.
+- `SubmitPromptAsync(OpenCodePromptSubmission submission)` uses the same input/state gate. Plain text-only submissions still fall back to `IOpenCodeSession.SubmitAsync(string)`, while attachments or structured `Parts` require `IOpenCodePromptSubmissionSession`.
 - The built-in composer submits on plain Enter. Shift+Enter and Control+Enter insert a newline instead of submitting.
 - Pasting local files or folders into the built-in composer adds attachment chips backed by upstream-compatible `file://` prompt parts. Pasting a clipboard bitmap adds a PNG `data:` attachment. Plain text paste remains text insertion when no file or bitmap data is present.
 - The built-in composer also exposes an `Attach` action for file picker selection and accepts drag/drop file attachments when Avalonia exposes file storage items for the platform.
@@ -72,6 +74,8 @@ Current event behavior notes:
 Current first-wave runtime and session contract shape:
 - `IOpenCodeSession` now includes `SubmitAsync`, `CancelAsync`, `RetryLastTurnAsync`, `SetModelAsync`, `SetVariantAsync`, `RespondToApprovalAsync`, `RespondToQuestionAsync`, and `RejectQuestionAsync`
 - `IOpenCodePromptSubmissionSession` is an optional extension for sessions that support structured prompt submissions with text plus `OpenCodePromptAttachment` file/image parts; `OpenCodeRuntimeSession` implements it for the built-in path.
+- `OpenCodePromptSubmission` now also supports an optional ordered `Parts` list. Existing text plus attachment submission remains supported, while future composer work can preserve upstream-compatible structure through `OpenCodePromptTextPart`, `OpenCodePromptFilePart`, and `OpenCodePromptAgentMentionPart`.
+- `IOpenCodeAgentSession`, `IOpenCodeCommandSession`, `IOpenCodeShellCommandSession`, and `IOpenCodeFileMentionSession` are optional extensions for agent discovery/selection, slash command discovery/execution, one-shot user shell commands, and file mention search.
 - `IOpenCodeSession` exposes normalized `Messages`, `ToolActivities`, `PendingApproval`, `PendingQuestion`, `Capabilities`, `State`, `StatusText`, and `LastError`
 - `IOpenCodeSession.Title` exposes the normalized upstream session title. The built-in runtime normalizes upstream default timestamp titles such as `New session - <timestamp>` to `New session`, updates it from `session.updated` events and refresh reconciliation, and preserves it in stable snapshots when available.
 - runtime command failures on submit, cancel, approval response, question response, and question rejection set `LastError`, notify the `Error` lane, force a refresh, and remain `Faulted` only if that refresh cannot recover server state
@@ -80,6 +84,7 @@ Current first-wave runtime and session contract shape:
 - `OpenCodeSessionCapabilities` now includes `SupportsMarkdown`, and the built-in runtime/parser path preserves explicit markdown metadata when upstream payloads surface `format`/`markdown` hints while defaulting assistant `text` parts to Markdown when upstream omits those hints
 - `OpenCodeSessionCapabilities.AvailableModels` now contains connected-provider models from upstream `/provider.connected` when that field is present, excludes deprecated upstream model rows, and carries provider display names through `OpenCodeModelOption.ProviderName` without exposing raw upstream provider objects.
 - `OpenCodeModelOption.ContextWindowTokens` carries optional selected-model context-window metadata when the runtime can parse it from provider model data; the control uses it only to calculate a context-size percentage when token diagnostics are also available.
+- `OpenCodeSessionCapabilities` now carries additive composer power-user metadata when available: `SupportsAgentSelection`, `SupportsAgentMentions`, `SupportsFileMentions`, `SupportsSlashCommands`, `SupportsShellCommands`, `AvailableAgents`, `CurrentAgent`, and `AvailableCommands`.
 - when no preferred model is supplied, the built-in runtime uses the upstream `/provider.default` model for the first connected provider that exposes one, then falls back to the first connected model.
 - Hosts can set a startup model from outside the control by assigning `OpenCodeControl.RuntimeConfiguration.PreferredModel` before `StartAsync(...)`; the sample host now demonstrates this by defaulting its built-in startup path to `openai/gpt-5.5 (low)`.
 - Hosts can set a startup session title from outside the control by assigning `OpenCodeControl.RuntimeConfiguration.SessionTitle` before `StartAsync(...)`, or can set `OpenCodeControl.HeaderTitle` when the toolbar title is layout-owned and should remain pinned even if upstream later generates a session title.
@@ -93,6 +98,7 @@ Current implemented rich built-ins:
 - compact active-only tool activity chips in the toolbar
 - composer-contained connected provider picker plus provider-filtered model picker
 - composer-contained variant picker
+- normalized runtime preparation for a future composer-contained primary agent picker (`build`, `plan`, and custom primary agents), plus `@`, `/`, and `!` composer affordances for file/subagent mentions, slash commands, and user-executed one-shot shell commands
 - composer-contained approval actions, send and stop actions, plus compact context-size text below the input surface, derived from the latest `tokens.total` diagnostic and shown with a percentage when selected-model context-window metadata exists
 - explicit markdown-formatted text rendering with safe text fallback for raw/unsupported HTML-like content
 - fenced code-block copy and lightweight syntax highlighting

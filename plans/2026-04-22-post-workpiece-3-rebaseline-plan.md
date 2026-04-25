@@ -168,6 +168,27 @@ Release posture is explicitly deferred until after host integration, including C
 
 Confidence: `84%`
 
+### 4A. Composer Runtime Command Seam And Power-User UI Roadmap
+Scope:
+- prepare normalized contracts for primary agent selection, slash commands, file/subagent mentions, and one-shot user shell commands
+- keep those features mapped to upstream runtime/server routes rather than upstream TUI/app UI code
+- update future UI plans so a pro OpenCode user can expect build/plan/custom agent selection, `@` mentions, `/` commands, `!` shell commands, compact, undo/redo, fork, share/unshare, and command palette integration where capabilities and host policy allow
+- keep child/subagent session navigation as host-owned navigation requests rather than control-owned tabs
+
+Why inserted:
+- the current control already has transcript, model, variant, approval, attachment, tool-detail, reasoning, markdown, and compaction visibility, but expert daily OpenCode usage also depends on composer-level command affordances
+- adding the runtime seam first prevents the future UI from hand-coding upstream behavior or moving integration to the wrong level
+
+Status: completed for runtime/contract preparation; UI implementation remains future work
+
+Outcome:
+- `OpenCodeSessionCapabilities` now carries agent, command, file mention, and shell command capability metadata
+- `OpenCodeRuntimeSession` now maps optional composer-power-user interfaces to upstream `/agent`, `/command`, `/find/file`, `/session/{id}/command`, and `/session/{id}/shell`
+- structured prompt submissions can carry ordered text/file/agent-mention parts for future `@` support
+- future UI work is explicitly scoped to Avalonia-native built-ins over normalized contracts, not an upstream TUI/app shell clone
+
+Execution authority for this seam lives in `plans/2026-04-24-composer-runtime-command-seam-plan.md`.
+
 ### 5. Final Validation And Release Readiness
 Scope:
 - run the full build/test/package matrix
@@ -183,7 +204,8 @@ Confidence: `79%`
 
 ## Execution Order
 1. Reference Integration Slice
-2. Final Validation And Release Readiness
+2. Composer power-user UI slice over the normalized runtime command seam, if prioritized before release readiness
+3. Final Validation And Release Readiness
 
 ## What Is Now Treated As Closed
 - contract/lifecycle hardening for the black-box path
@@ -192,6 +214,7 @@ Confidence: `79%`
 - Runtime Product Closure
 - Control Transcript Performance Baseline
 - Explicit Markdown And Rendering Polish
+- Composer Runtime Command Seam And Power-User UI Roadmap runtime/contract preparation
 - pre-reference integration control-correctness closure gate
 - no near-term hardening of advanced mode
 

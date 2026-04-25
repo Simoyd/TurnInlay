@@ -149,6 +149,54 @@ public sealed record OpenCodeModelOption(
     public string ProviderDisplayName => string.IsNullOrWhiteSpace(ProviderName) ? ProviderId : ProviderName;
 }
 
+public enum OpenCodeAgentMode
+{
+    Primary,
+    Subagent,
+    All,
+}
+
+public sealed record OpenCodeAgentOption(
+    string Name,
+    string? Description,
+    OpenCodeAgentMode Mode,
+    bool IsNative,
+    bool IsHidden)
+{
+    public string? Color { get; init; }
+
+    public OpenCodeModelSelection? DefaultModel { get; init; }
+
+    public string? DefaultVariant { get; init; }
+
+    public bool IsPrimarySelectable => !IsHidden && Mode != OpenCodeAgentMode.Subagent;
+
+    public bool IsMentionable => !IsHidden && Mode != OpenCodeAgentMode.Primary;
+}
+
+public enum OpenCodeCommandSource
+{
+    RuntimeCommand,
+    Mcp,
+    Skill,
+    ControlBuiltin,
+    Host,
+}
+
+public sealed record OpenCodeCommandOption(
+    string Name,
+    string? Description,
+    OpenCodeCommandSource Source)
+{
+    public string? Agent { get; init; }
+
+    public string? Model { get; init; }
+
+    public bool? RunsAsSubtask { get; init; }
+
+    public IReadOnlyList<string> Hints { get; init; } = Array.Empty<string>();
+}
+
 public sealed record OpenCodeDiagnosticItem(string Key, string Value);
 
 public sealed record OpenCodeToolActivity(
@@ -254,6 +302,16 @@ public sealed record OpenCodeSessionCapabilities
 
     public bool SupportsMessageActions { get; init; }
 
+    public bool SupportsAgentSelection { get; init; }
+
+    public bool SupportsAgentMentions { get; init; }
+
+    public bool SupportsFileMentions { get; init; }
+
+    public bool SupportsSlashCommands { get; init; }
+
+    public bool SupportsShellCommands { get; init; }
+
     public IReadOnlyList<OpenCodeModelOption> AvailableModels { get; init; } = Array.Empty<OpenCodeModelOption>();
 
     public OpenCodeModelSelection? CurrentModel { get; init; }
@@ -261,6 +319,12 @@ public sealed record OpenCodeSessionCapabilities
     public IReadOnlyList<string> AvailableVariants { get; init; } = Array.Empty<string>();
 
     public string? CurrentVariant { get; init; }
+
+    public IReadOnlyList<OpenCodeAgentOption> AvailableAgents { get; init; } = Array.Empty<OpenCodeAgentOption>();
+
+    public string? CurrentAgent { get; init; }
+
+    public IReadOnlyList<OpenCodeCommandOption> AvailableCommands { get; init; } = Array.Empty<OpenCodeCommandOption>();
 
     public static OpenCodeSessionCapabilities Empty { get; } = new();
 }
@@ -319,9 +383,60 @@ public sealed record OpenCodeMessage(
 
 public sealed record OpenCodePromptAttachment(string Url, string MimeType, string? FileName);
 
+public sealed record OpenCodeTextRange(int StartLine, int EndLine);
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
+[JsonDerivedType(typeof(OpenCodePromptTextPart), "text")]
+[JsonDerivedType(typeof(OpenCodePromptFilePart), "file")]
+[JsonDerivedType(typeof(OpenCodePromptAgentMentionPart), "agent")]
+public abstract record OpenCodePromptPart;
+
+public sealed record OpenCodePromptTextPart(string Text) : OpenCodePromptPart;
+
+public sealed record OpenCodePromptFilePart(string Url, string MimeType, string? FileName) : OpenCodePromptPart
+{
+    public string? SourceText { get; init; }
+
+    public string? SourcePath { get; init; }
+
+    public OpenCodeTextRange? Selection { get; init; }
+}
+
+public sealed record OpenCodePromptAgentMentionPart(string AgentName, string SourceText, int Start, int End) : OpenCodePromptPart;
+
 public sealed record OpenCodePromptSubmission(string Text, IReadOnlyList<OpenCodePromptAttachment> Attachments)
 {
-    public bool HasContent => !string.IsNullOrWhiteSpace(Text) || Attachments is { Count: > 0 };
+    public IReadOnlyList<OpenCodePromptPart> Parts { get; init; } = Array.Empty<OpenCodePromptPart>();
+
+    public string? Agent { get; init; }
+
+    public OpenCodeModelSelection? Model { get; init; }
+
+    public string? Variant { get; init; }
+
+    public bool HasContent => !string.IsNullOrWhiteSpace(Text)
+                              || Attachments is { Count: > 0 }
+                              || Parts is { Count: > 0 };
+}
+
+public sealed record OpenCodeFileMentionOption(string Path, string Display, bool IsDirectory);
+
+public sealed record OpenCodeCommandInvocation(string Name, string Arguments)
+{
+    public string? Agent { get; init; }
+
+    public OpenCodeModelSelection? Model { get; init; }
+
+    public string? Variant { get; init; }
+
+    public IReadOnlyList<OpenCodePromptFilePart> FileParts { get; init; } = Array.Empty<OpenCodePromptFilePart>();
+}
+
+public sealed record OpenCodeShellCommandInvocation(string Command)
+{
+    public string? Agent { get; init; }
+
+    public OpenCodeModelSelection? Model { get; init; }
 }
 
 public sealed class OpenCodeSessionChangedEventArgs : EventArgs
@@ -404,6 +519,34 @@ public interface IOpenCodeSession : IAsyncDisposable
 public interface IOpenCodePromptSubmissionSession
 {
     Task SubmitAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default);
+}
+
+public interface IOpenCodeAgentSession
+{
+    Task<IReadOnlyList<OpenCodeAgentOption>> ListAgentsAsync(CancellationToken cancellationToken = default);
+
+    Task SetAgentAsync(string agentName, CancellationToken cancellationToken = default);
+}
+
+public interface IOpenCodeCommandSession
+{
+    Task<IReadOnlyList<OpenCodeCommandOption>> ListCommandsAsync(CancellationToken cancellationToken = default);
+
+    Task ExecuteCommandAsync(OpenCodeCommandInvocation invocation, CancellationToken cancellationToken = default);
+}
+
+public interface IOpenCodeShellCommandSession
+{
+    Task ExecuteShellCommandAsync(OpenCodeShellCommandInvocation invocation, CancellationToken cancellationToken = default);
+}
+
+public interface IOpenCodeFileMentionSession
+{
+    Task<IReadOnlyList<OpenCodeFileMentionOption>> SearchFilesAsync(
+        string query,
+        bool includeDirectories = true,
+        int limit = 50,
+        CancellationToken cancellationToken = default);
 }
 
 public interface IOpenCodeSnapshotSession

@@ -65,6 +65,8 @@ This note is the shortest durable answer to "what is true right now?"
 - The composer now also supports explicit file attachment through an `Attach` action and drag/drop file attachments when the host platform exposes those storage items.
 - The composer keyboard contract is now plain Enter to submit, while Shift+Enter and Control+Enter insert a newline instead of submitting.
 - The composer now keeps approval actions, provider, model, variant, send, and stop controls inside the rounded input surface, with compact context-size text below it derived from the latest token diagnostics and a percentage when selected-model context-window metadata is available. Pending approvals hide normal prompt entry and present allow/reject as the active operator input.
+- The runtime/control contract now has an additive composer power-user seam for future UI work: normalized agent options, command options, structured prompt parts, file mention search, runtime command execution, and user shell command execution. The built-in runtime maps those contracts to upstream `/agent`, `/command`, `/find/file`, `/session/{id}/prompt_async`, `/session/{id}/command`, and `/session/{id}/shell` without exposing raw upstream runtime objects.
+- Build versus plan is now treated as upstream primary-agent selection rather than a separate Avalonia mode; the future UI should place an agent selector immediately left of provider/model and reserve `@`, `/`, and `!` for subagent/file mentions, slash commands, and one-shot user shell commands respectively.
 - The toolbar title now follows the normalized upstream OpenCode session title by default, including title-agent updates delivered through `session.updated`; hosts can pin the toolbar title with `OpenCodeControl.HeaderTitle`, which is also passed to built-in runtime session creation so upstream title generation does not replace a layout-owned name.
 - The black-box control path is implemented end to end.
 - Markdown is now an explicit normalized contract concern through `OpenCodeTextFormat`, `OpenCodeSessionCapabilities.SupportsMarkdown`, and the built-in `ShowMarkdown` feature toggle rather than only an implicit renderer choice over plain text.
@@ -109,6 +111,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The focused execution record for scrollbar/virtualization stability lives in `plans/2026-04-24-transcript-scroll-virtualization-stability-plan.md`.
 - The focused execution record for transcript tool-expander flicker lives in `plans/2026-04-24-tool-expander-flicker-fix-plan.md`.
 - The focused execution record for transcript expander scroll stability lives in `plans/2026-04-24-transcript-expander-scroll-stability-plan.md`.
+- The focused execution record for the composer runtime command seam and OpenCode power-user composer parity roadmap lives in `plans/2026-04-24-composer-runtime-command-seam-plan.md`.
 - The focused execution record for composer-contained selectors/actions and context-size text lives in `plans/2026-04-23-composer-controls-and-context-size-plan.md`.
 - The focused execution record for upstream session-title/header synchronization lives in `plans/2026-04-24-header-title-sync-plan.md`.
 - The focused execution record for transcript code-block bottom clipping lives in `plans/2026-04-24-code-block-bottom-clipping-fix-plan.md`.
