@@ -1,6 +1,6 @@
 # Upstream OpenCode Investigation
 
-Last updated: 2026-04-22
+Last updated: 2026-04-25
 
 This note captures the concrete findings from step 1 upstream research.
 
@@ -138,6 +138,21 @@ Implication:
 - The missing product surface is a normalized composer-command seam and Avalonia-native UI over it: primary agent selector, `@` mentions, `/` commands, and `!` shell command submission.
 - Slash command lists should combine runtime commands with future control-local and host-provided commands; upstream `/command` does not represent every app/TUI command palette action.
 - Shell command execution and command template execution remain runtime-owned. The control should surface results and approvals, not become a host-side shell executor or tool-override framework.
+
+### 8. Child sessions, actions, and compaction recall need normalized adapter seams
+Relevant upstream route families already identified from local inspection:
+- `/session/{sessionID}/children`
+- `/session/{sessionID}/fork`
+- `/session/{sessionID}/share` and `/session/{sessionID}/unshare`
+- `/session/{sessionID}/revert` and `/session/{sessionID}/unrevert`
+- summary or compaction-related routes/events such as `session.compacted`
+
+Current implementation note:
+- OpenCodeAvalonia now has normalized contracts and runtime adapter calls for child-session references, existing-session attach, compaction recall, and compact/undo/redo/fork/share/unshare actions.
+- No upstream OpenCode source edit was made in this pass. The compaction recall adapter uses a small generic route-shaped seam, `/session/{sessionID}/compacted_range`, and only shows control recall UI when a runtime advertises `SupportsCompactionRecall`.
+
+Implication:
+- If the pinned upstream sidecar does not yet expose archived compacted ranges, the next upstream work should add a generic server route for read-only archived-range retrieval rather than faking recall from visible transcript messages or adding Avalonia-specific upstream logic.
 
 ## Branch Findings
 

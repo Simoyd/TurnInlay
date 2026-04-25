@@ -27,11 +27,11 @@ This note is the short wayfinding guide for the current repository layout and cu
 
 | Path | Current role |
 | --- | --- |
-| `src/OpenCodeAvalonia.Core` | Durable contracts, message models, flags-based session change notifications, session interfaces, status vocabulary |
-| `src/OpenCodeAvalonia.Controls` | Reusable Avalonia `UserControl`, view models, UI-thread-safe control-facing events, reset/start lifecycle guards, host-bridge precedence, and black-box path surfaces |
-| `src/OpenCodeAvalonia.Runtime` | Reusable OpenCode-backed adapter, supported packaged sidecar runtime resolution for the locked RID matrix, dev-only repo-local upstream/Bun source launch, HTTP plus SSE transport, autosave restore/retention mechanics, accumulated refresh change sets, command failure recovery, and active-run polling fallback |
+| `src/OpenCodeAvalonia.Core` | Durable contracts, message models, flags-based session change notifications, session interfaces, status vocabulary, composer/action/navigation/compaction recall contracts |
+| `src/OpenCodeAvalonia.Controls` | Reusable Avalonia `UserControl`, view models, UI-thread-safe control-facing events, reset/start lifecycle guards, host-bridge precedence, composer power-user UI, child-session navigation requests, compaction recall UI, runtime action affordances, and black-box path surfaces |
+| `src/OpenCodeAvalonia.Runtime` | Reusable OpenCode-backed adapter, supported packaged sidecar runtime resolution for the locked RID matrix, dev-only repo-local upstream/Bun source launch, HTTP plus SSE transport, autosave restore/retention mechanics, accumulated refresh change sets, command failure recovery, active-run polling fallback, existing-session attach, child-session/action routes, and compaction recall route seam |
 | `samples/OpenCodeAvalonia.SampleOrchestration` | Reserved/deferred path for a possible tiny baseline starter helper; not landed because the barebones host does not need it yet |
-| `samples/OpenCodeAvalonia.SampleHost` | Runnable Avalonia debug-container host that embeds one `OpenCodeControl`, uses black-box startup, logs host events, delegates external opens through a sample `HostBridge`, and exposes a default-off toggle for opt-in approval/question bridge routing |
+| `samples/OpenCodeAvalonia.SampleHost` | Runnable Avalonia debug-container host that embeds one `OpenCodeControl`, uses black-box startup, logs host events, delegates external opens through a sample `HostBridge`, exposes a default-off toggle for opt-in approval/question bridge routing, and demonstrates host-owned existing-session navigation around the single embedded control |
 | `tests/OpenCodeAvalonia.Core.Tests` | Contract and model tests for the locked first-wave core surface |
 | `tests/OpenCodeAvalonia.Controls.Tests` | Headless control behavior tests for the baseline and thin rich surfaces |
 | `tests/OpenCodeAvalonia.Runtime.Tests` | Runtime smoke coverage for supported sidecar startup, RID-matrix asset reachability, persistence restore/retention, create, stream, and cancel |

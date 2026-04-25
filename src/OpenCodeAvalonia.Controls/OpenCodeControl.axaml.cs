@@ -187,6 +187,7 @@ public partial class OpenCodeControl : UserControl
     private int _thinkingAnimationFrame;
     private long _fileMentionSearchGeneration;
     private CancellationTokenSource? _fileMentionSearchCts;
+    private int _selectedComposerSuggestionIndex = -1;
 
     public OpenCodeControl()
     {
@@ -238,6 +239,8 @@ public partial class OpenCodeControl : UserControl
     public event EventHandler<OpenCodeApprovalRequestedEventArgs>? ApprovalRequested;
 
     public event EventHandler<OpenCodeExternalOpenRequestedEventArgs>? ExternalOpenRequested;
+
+    public event EventHandler<OpenCodeSessionNavigationRequestedEventArgs>? SessionNavigationRequested;
 
     public event EventHandler<OpenCodeErrorRaisedEventArgs>? ErrorRaised;
 
@@ -590,6 +593,39 @@ public partial class OpenCodeControl : UserControl
         }
 
         await shellSession.ExecuteShellCommandAsync(invocation, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action, CancellationToken cancellationToken = default)
+    {
+        EnsureSession();
+        if (_activeSession is not IOpenCodeRuntimeActionSession actionSession)
+        {
+            throw new NotSupportedException("The active session does not support runtime-backed actions.");
+        }
+
+        var result = await actionSession.ExecuteRuntimeActionAsync(action, cancellationToken).ConfigureAwait(false);
+        if (result.SessionReference is not null)
+        {
+            await RaiseOnUiThreadAsync(
+                SessionNavigationRequested,
+                new OpenCodeSessionNavigationRequestedEventArgs(new OpenCodeSessionNavigationRequest(result.SessionReference, OpenCodeSessionNavigationDirection.Specific, action.ToString()))).ConfigureAwait(false);
+        }
+    }
+
+    public string? ActiveSessionId => _activeSession?.SessionId;
+
+    public async Task<OpenCodeCompactedTranscriptRange> RecallCompactedRangeAsync(OpenCodeCompactionRangeReference reference, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        EnsureSession();
+        if (_activeSession is not IOpenCodeCompactionRecallSession recallSession)
+        {
+            throw new NotSupportedException("The active session does not support compaction recall.");
+        }
+
+        var range = await recallSession.RecallCompactedRangeAsync(reference, cancellationToken).ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() => _viewModel.AppendCompactedRange(range, FeatureToggles, DiagnosticsEnabled));
+        return range;
     }
 
     public async Task<OpenCodeSessionSnapshot> ExportSessionSnapshotAsync(CancellationToken cancellationToken = default)
@@ -1028,6 +1064,11 @@ public partial class OpenCodeControl : UserControl
         }
 
         if (changeKind.HasFlag(OpenCodeSessionChangeKind.Capabilities))
+        {
+            scope |= OpenCodeControlSyncScope.Capabilities | OpenCodeControlSyncScope.Transcript;
+        }
+
+        if (changeKind.HasFlag(OpenCodeSessionChangeKind.Children))
         {
             scope |= OpenCodeControlSyncScope.Capabilities | OpenCodeControlSyncScope.Transcript;
         }
@@ -2036,6 +2077,38 @@ public partial class OpenCodeControl : UserControl
         });
     }
 
+    private void OnChildSessionClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { CommandParameter: OpenCodeSessionReference reference })
+        {
+            return;
+        }
+
+        RaiseOnUiThread(
+            SessionNavigationRequested,
+            new OpenCodeSessionNavigationRequestedEventArgs(new OpenCodeSessionNavigationRequest(reference, OpenCodeSessionNavigationDirection.Specific, "child-session")));
+    }
+
+    private void OnRecallCompactionClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { CommandParameter: OpenCodeCompactionRangeReference reference })
+        {
+            return;
+        }
+
+        RunUiAction(() => RecallCompactedRangeAsync(reference));
+    }
+
+    private void OnRuntimeActionClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { CommandParameter: OpenCodeRuntimeActionKind action })
+        {
+            return;
+        }
+
+        RunUiAction(() => ExecuteRuntimeActionAsync(action));
+    }
+
     private void OnProviderSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_suppressSelectionEvents)
@@ -2109,17 +2182,40 @@ public partial class OpenCodeControl : UserControl
 
     private void OnComposerKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && _composerSuggestions.Count > 0)
+        if (_composerSuggestions.Count > 0 && (e.Key == Key.Escape || (e.Key == Key.G && e.KeyModifiers.HasFlag(KeyModifiers.Control))))
         {
             e.Handled = true;
             ClearComposerSuggestions();
             return;
         }
 
+        if (_composerSuggestions.Count > 0 && e.Key is Key.Down or Key.Up)
+        {
+            e.Handled = true;
+            MoveComposerSuggestionSelection(e.Key == Key.Down ? 1 : -1);
+            return;
+        }
+
         if (e.Key == Key.Tab && _composerSuggestions.Count > 0)
         {
             e.Handled = true;
-            ApplyComposerSuggestion(_composerSuggestions[0]);
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+            {
+                MoveComposerSuggestionSelection(-1);
+                return;
+            }
+
+            if (TryGetSelectedComposerSuggestion(out var selected))
+            {
+                ApplyComposerSuggestion(selected);
+            }
+            return;
+        }
+
+        if (e.Key == Key.J && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            e.Handled = true;
+            ReplaceComposerSelection(Environment.NewLine);
             return;
         }
 
@@ -2130,9 +2226,17 @@ public partial class OpenCodeControl : UserControl
 
         e.Handled = true;
 
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)
+            || e.KeyModifiers.HasFlag(KeyModifiers.Control)
+            || e.KeyModifiers.HasFlag(KeyModifiers.Alt))
         {
             ReplaceComposerSelection(Environment.NewLine);
+            return;
+        }
+
+        if (_composerSuggestions.Count > 0 && TryGetSelectedComposerSuggestion(out var selectedSuggestion) && selectedSuggestion.CanApplyFromKeyboard)
+        {
+            ApplyComposerSuggestion(selectedSuggestion);
             return;
         }
 
@@ -2206,6 +2310,10 @@ public partial class OpenCodeControl : UserControl
         var generation = ++_fileMentionSearchGeneration;
         var cts = new CancellationTokenSource();
         _fileMentionSearchCts = cts;
+        SyncComposerSuggestions(_composerSuggestions
+            .Where(suggestion => suggestion.Kind != ComposerSuggestionKind.FileMention && suggestion.Kind != ComposerSuggestionKind.Status)
+            .Append(ComposerSuggestionViewItem.ForStatus("Searching files", "File mention results are loading."))
+            .ToArray());
         _ = SearchFileMentionsAsync(fileMentionSession, query, tokenStart, tokenEnd, generation, cts.Token);
     }
 
@@ -2237,12 +2345,15 @@ public partial class OpenCodeControl : UserControl
                 }
 
                 var existing = _composerSuggestions
-                    .Where(suggestion => suggestion.Kind != ComposerSuggestionKind.FileMention)
+                    .Where(suggestion => suggestion.Kind != ComposerSuggestionKind.FileMention && suggestion.Kind != ComposerSuggestionKind.Status)
                     .ToArray();
                 var fileSuggestions = files
                     .Select(file => ComposerSuggestionViewItem.ForFileMention(file, tokenStart, tokenEnd))
                     .ToArray();
-                SyncComposerSuggestions(existing.Concat(fileSuggestions).Take(12).ToArray());
+                var next = fileSuggestions.Length == 0
+                    ? existing.Append(ComposerSuggestionViewItem.ForStatus("No file matches", "Keep typing or choose an agent mention.")).ToArray()
+                    : existing.Concat(fileSuggestions).Take(12).ToArray();
+                SyncComposerSuggestions(next);
             });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -2250,7 +2361,16 @@ public partial class OpenCodeControl : UserControl
         }
         catch (Exception ex)
         {
-            RaiseError(ex);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (generation == _fileMentionSearchGeneration)
+                {
+                    SyncComposerSuggestions(_composerSuggestions
+                        .Where(suggestion => suggestion.Kind != ComposerSuggestionKind.FileMention && suggestion.Kind != ComposerSuggestionKind.Status)
+                        .Append(ComposerSuggestionViewItem.ForStatus("File search failed", ex.Message))
+                        .ToArray());
+                }
+            });
         }
     }
 
@@ -2263,9 +2383,10 @@ public partial class OpenCodeControl : UserControl
     private void SyncComposerSuggestions(IReadOnlyList<ComposerSuggestionViewItem> suggestions)
     {
         _composerSuggestions.Clear();
-        foreach (var suggestion in suggestions)
+        _selectedComposerSuggestionIndex = suggestions.Count == 0 ? -1 : Math.Clamp(_selectedComposerSuggestionIndex, 0, suggestions.Count - 1);
+        for (var index = 0; index < suggestions.Count; index++)
         {
-            _composerSuggestions.Add(suggestion);
+            _composerSuggestions.Add(suggestions[index].WithSelection(index == _selectedComposerSuggestionIndex));
         }
 
         SyncComposerSuggestionVisibility();
@@ -2275,12 +2396,47 @@ public partial class OpenCodeControl : UserControl
     {
         _fileMentionSearchCts?.Cancel();
         _composerSuggestions.Clear();
+        _selectedComposerSuggestionIndex = -1;
         SyncComposerSuggestionVisibility();
     }
 
     private void SyncComposerSuggestionVisibility()
     {
         _composerSuggestionCard.IsVisible = _composerSuggestions.Count > 0;
+    }
+
+    private ComposerSuggestionViewItem? MoveComposerSuggestionSelection(int direction)
+    {
+        if (_composerSuggestions.Count == 0)
+        {
+            return null;
+        }
+
+        var next = _selectedComposerSuggestionIndex < 0
+            ? 0
+            : (_selectedComposerSuggestionIndex + direction + _composerSuggestions.Count) % _composerSuggestions.Count;
+        _selectedComposerSuggestionIndex = next;
+        var snapshot = _composerSuggestions.Select((suggestion, index) => suggestion.WithSelection(index == next)).ToArray();
+        _composerSuggestions.Clear();
+        foreach (var suggestion in snapshot)
+        {
+            _composerSuggestions.Add(suggestion);
+        }
+
+        return _composerSuggestions[next];
+    }
+
+    private bool TryGetSelectedComposerSuggestion(out ComposerSuggestionViewItem suggestion)
+    {
+        var index = _selectedComposerSuggestionIndex < 0 ? 0 : _selectedComposerSuggestionIndex;
+        if (index >= 0 && index < _composerSuggestions.Count)
+        {
+            suggestion = _composerSuggestions[index];
+            return true;
+        }
+
+        suggestion = null!;
+        return false;
     }
 
     private void OnComposerSuggestionClick(object? sender, RoutedEventArgs e)
@@ -2293,6 +2449,11 @@ public partial class OpenCodeControl : UserControl
 
     private void ApplyComposerSuggestion(ComposerSuggestionViewItem suggestion)
     {
+        if (!suggestion.CanApplyFromKeyboard)
+        {
+            return;
+        }
+
         if (suggestion.Kind == ComposerSuggestionKind.ShellMode)
         {
             _composerTextBox.Focus();
@@ -2742,6 +2903,7 @@ public partial class OpenCodeControl : UserControl
         AgentMention,
         FileMention,
         ShellMode,
+        Status,
     }
 
     private sealed class ComposerSuggestionViewItem
@@ -2794,14 +2956,53 @@ public partial class OpenCodeControl : UserControl
 
         public OpenCodeFileMentionOption? FileMention { get; }
 
+        public bool IsSelected { get; private init; }
+
+        public bool CanApplyFromKeyboard => Kind is ComposerSuggestionKind.Command or ComposerSuggestionKind.AgentMention or ComposerSuggestionKind.FileMention;
+
+        public string AutomationName => IsSelected
+            ? $"Selected composer suggestion {Title}"
+            : $"Composer suggestion {Title}";
+
+        public string MetadataText => Description;
+
+        public ComposerSuggestionViewItem WithSelection(bool isSelected)
+        {
+            return new ComposerSuggestionViewItem(
+                Kind,
+                Shortcut,
+                Title,
+                Description,
+                KindText,
+                ReplacementText,
+                SourceText,
+                MentionValue,
+                TokenStart,
+                TokenEnd,
+                FileMention)
+            {
+                IsSelected = isSelected,
+            };
+        }
+
         public static ComposerSuggestionViewItem ForCommand(OpenCodeCommandOption command, int tokenStart, int tokenEnd)
         {
             var replacement = $"/{command.Name} ";
+            var metadata = new[]
+                {
+                    command.Description,
+                    command.Agent is null ? null : $"agent {command.Agent}",
+                    command.Model is null ? null : $"model {command.Model}",
+                    command.RunsAsSubtask == true ? "runs as subtask" : null,
+                    command.Hints.Count == 0 ? null : string.Join(", ", command.Hints),
+                    command.DisabledReason,
+                }
+                .Where(value => !string.IsNullOrWhiteSpace(value));
             return new ComposerSuggestionViewItem(
                 ComposerSuggestionKind.Command,
                 $"/{command.Name}",
                 command.Name,
-                string.IsNullOrWhiteSpace(command.Description) ? "Run slash command" : command.Description,
+                string.Join(" - ", metadata.DefaultIfEmpty("Run slash command")),
                 command.Source.ToString(),
                 replacement,
                 replacement.TrimEnd(),
@@ -2854,6 +3055,21 @@ public partial class OpenCodeControl : UserControl
                 "One-shot shell command",
                 "Enter sends the command to the runtime shell seam; this is not an embedded terminal.",
                 "Shell",
+                string.Empty,
+                string.Empty,
+                string.Empty,
+                0,
+                0);
+        }
+
+        public static ComposerSuggestionViewItem ForStatus(string title, string description)
+        {
+            return new ComposerSuggestionViewItem(
+                ComposerSuggestionKind.Status,
+                string.Empty,
+                title,
+                description,
+                "Status",
                 string.Empty,
                 string.Empty,
                 string.Empty,
@@ -2936,6 +3152,16 @@ public partial class OpenCodeControl : UserControl
         public OpenCodeExternalOpenRequest Request { get; }
 
         public bool HandledByHostBridge { get; }
+    }
+
+    public sealed class OpenCodeSessionNavigationRequestedEventArgs : EventArgs
+    {
+        public OpenCodeSessionNavigationRequestedEventArgs(OpenCodeSessionNavigationRequest request)
+        {
+            Request = request;
+        }
+
+        public OpenCodeSessionNavigationRequest Request { get; }
     }
 
     public sealed class OpenCodeErrorRaisedEventArgs : EventArgs

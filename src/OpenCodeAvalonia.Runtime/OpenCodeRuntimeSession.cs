@@ -15,7 +15,10 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     IOpenCodeAgentSession,
     IOpenCodeCommandSession,
     IOpenCodeShellCommandSession,
-    IOpenCodeFileMentionSession
+    IOpenCodeFileMentionSession,
+    IOpenCodeSessionNavigationSession,
+    IOpenCodeCompactionRecallSession,
+    IOpenCodeRuntimeActionSession
 {
     private static readonly Regex DefaultSessionTitlePattern = new(
         "^(New session|Child session) - \\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
@@ -167,7 +170,9 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             Capabilities = await LoadCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
             NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
 
-            var sessionInfo = await CreateSessionAsync(cancellationToken).ConfigureAwait(false);
+            var sessionInfo = string.IsNullOrWhiteSpace(_configuration.ExistingSessionId)
+                ? await CreateSessionAsync(cancellationToken).ConfigureAwait(false)
+                : await AttachSessionAsync(_configuration.ExistingSessionId!, cancellationToken).ConfigureAwait(false);
             SessionId = sessionInfo.Id;
             UpdateTitle(sessionInfo.Title);
             await RestoreLatestAutosaveIfAvailableAsync(cancellationToken).ConfigureAwait(false);
@@ -550,6 +555,59 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         return ParseFileMentionOptions(document.RootElement).ToReadOnly();
     }
 
+    public async Task<IReadOnlyList<OpenCodeSessionReference>> ListChildSessionsAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        EnsureInitialized();
+
+        using var document = await SendAndReadDocumentAsync(HttpMethod.Get, $"/session/{SessionId}/children", null, cancellationToken).ConfigureAwait(false);
+        var children = ParseSessionReferences(document.RootElement, SessionId, null, null).ToReadOnly();
+        Capabilities = Capabilities with
+        {
+            SupportsChildSessions = true,
+            ChildSessions = children,
+        };
+        NotifyChanged(OpenCodeSessionChangeKind.Capabilities | OpenCodeSessionChangeKind.Children);
+        return children;
+    }
+
+    public async Task<OpenCodeCompactedTranscriptRange> RecallCompactedRangeAsync(OpenCodeCompactionRangeReference reference, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        EnsureInitialized();
+        ArgumentNullException.ThrowIfNull(reference);
+
+        var query = $"marker={Uri.EscapeDataString(reference.MarkerId)}";
+        if (!string.IsNullOrWhiteSpace(reference.TailStartMessageId))
+        {
+            query += $"&tail_start_id={Uri.EscapeDataString(reference.TailStartMessageId)}";
+        }
+
+        using var document = await SendAndReadDocumentAsync(HttpMethod.Get, $"/session/{SessionId}/compacted_range?{query}", null, cancellationToken).ConfigureAwait(false);
+        return ParseCompactedTranscriptRange(document.RootElement, reference);
+    }
+
+    public async Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        EnsureInitialized();
+
+        var path = action switch
+        {
+            OpenCodeRuntimeActionKind.Compact => $"/session/{SessionId}/summarize",
+            OpenCodeRuntimeActionKind.Undo => $"/session/{SessionId}/revert",
+            OpenCodeRuntimeActionKind.Redo => $"/session/{SessionId}/unrevert",
+            OpenCodeRuntimeActionKind.Fork => $"/session/{SessionId}/fork",
+            OpenCodeRuntimeActionKind.Share => $"/session/{SessionId}/share",
+            OpenCodeRuntimeActionKind.Unshare => $"/session/{SessionId}/unshare",
+            _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
+        };
+
+        using var document = await SendAndReadDocumentAsync(HttpMethod.Post, path, new { }, cancellationToken).ConfigureAwait(false);
+        QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Capabilities);
+        return ParseRuntimeActionResult(action, document.RootElement);
+    }
+
     public Task<OpenCodeSessionSnapshot> ExportSnapshotAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
@@ -831,6 +889,12 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             body,
             cancellationToken).ConfigureAwait(false);
         return ParseSessionInfo(document.RootElement);
+    }
+
+    private async Task<UpstreamSessionInfo> AttachSessionAsync(string sessionId, CancellationToken cancellationToken)
+    {
+        SessionId = sessionId.Trim();
+        return await LoadSessionInfoAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<UpstreamSessionInfo> LoadSessionInfoAsync(CancellationToken cancellationToken)
@@ -1970,6 +2034,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsFileMentions = true,
             SupportsSlashCommands = commands.Count > 0,
             SupportsShellCommands = true,
+            SupportsChildSessions = true,
+            SupportsRuntimeActions = true,
             AvailableModels = new ReadOnlyCollection<OpenCodeModelOption>(models),
             CurrentModel = selected is null ? null : new OpenCodeModelSelection(selected.ProviderId, selected.ModelId, _preferredVariant),
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
@@ -1977,6 +2043,20 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             AvailableAgents = new ReadOnlyCollection<OpenCodeAgentOption>(agents.ToList()),
             CurrentAgent = ResolveCurrentAgent(agents),
             AvailableCommands = new ReadOnlyCollection<OpenCodeCommandOption>(commands.ToList()),
+            RuntimeActions = CreateRuntimeActionOptions(),
+        };
+    }
+
+    private static IReadOnlyList<OpenCodeRuntimeActionOption> CreateRuntimeActionOptions()
+    {
+        return new OpenCodeRuntimeActionOption[]
+        {
+            new(OpenCodeRuntimeActionKind.Compact, "Compact"),
+            new(OpenCodeRuntimeActionKind.Undo, "Undo"),
+            new(OpenCodeRuntimeActionKind.Redo, "Redo"),
+            new(OpenCodeRuntimeActionKind.Fork, "Fork"),
+            new(OpenCodeRuntimeActionKind.Share, "Share", RequiresHostPolicy: true),
+            new(OpenCodeRuntimeActionKind.Unshare, "Unshare", RequiresHostPolicy: true),
         };
     }
 
@@ -2098,6 +2178,140 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
                         || filePath.EndsWith("/", StringComparison.Ordinal)
                         || filePath.EndsWith("\\", StringComparison.Ordinal);
         return new OpenCodeFileMentionOption(filePath, GetOptionalString(item, "display") ?? filePath, directory);
+    }
+
+    private static IReadOnlyList<OpenCodeSessionReference> ParseSessionReferences(
+        JsonElement root,
+        string? parentSessionId,
+        string? sourceMessageId,
+        string? sourceToolCallId)
+    {
+        var items = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("children", out var children)
+            ? children
+            : root;
+        if (items.ValueKind != JsonValueKind.Array)
+        {
+            return Array.Empty<OpenCodeSessionReference>();
+        }
+
+        return items.EnumerateArray()
+            .Select(item => ParseSessionReference(item, parentSessionId, sourceMessageId, sourceToolCallId))
+            .Where(reference => reference is not null)
+            .Select(reference => reference!)
+            .ToReadOnly();
+    }
+
+    private static OpenCodeSessionReference? ParseSessionReference(
+        JsonElement item,
+        string? parentSessionId,
+        string? sourceMessageId,
+        string? sourceToolCallId)
+    {
+        if (item.ValueKind == JsonValueKind.String)
+        {
+            var stringId = item.GetString();
+            return string.IsNullOrWhiteSpace(stringId)
+                ? null
+                : new OpenCodeSessionReference(stringId, parentSessionId, null, null, null, null, sourceMessageId, sourceToolCallId);
+        }
+
+        if (item.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var id = GetOptionalString(item, "id")
+                 ?? GetOptionalString(item, "sessionID")
+                 ?? GetOptionalString(item, "sessionId");
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return null;
+        }
+
+        return new OpenCodeSessionReference(
+            id,
+            GetOptionalString(item, "parentID") ?? GetOptionalString(item, "parentSessionID") ?? parentSessionId,
+            NormalizeUpstreamSessionTitle(GetOptionalString(item, "title")),
+            GetOptionalString(item, "description") ?? GetOptionalString(item, "summary"),
+            GetOptionalString(item, "agent"),
+            ParseModel(item),
+            GetOptionalString(item, "messageID") ?? GetOptionalString(item, "sourceMessageID") ?? sourceMessageId,
+            GetOptionalString(item, "callID") ?? GetOptionalString(item, "toolCallID") ?? sourceToolCallId);
+    }
+
+    private static IReadOnlyList<OpenCodeSessionReference> ExtractChildSessionReferences(IEnumerable<OpenCodeMessage> messages)
+    {
+        return messages
+            .SelectMany(message => message.Parts.OfType<OpenCodeChildSessionMessagePart>().Select(part => part.Reference))
+            .ToReadOnly();
+    }
+
+    private static IReadOnlyList<OpenCodeSessionReference> MergeChildSessionReferences(
+        IReadOnlyList<OpenCodeSessionReference> existing,
+        IReadOnlyList<OpenCodeSessionReference> discovered)
+    {
+        return existing
+            .Concat(discovered)
+            .Where(reference => !string.IsNullOrWhiteSpace(reference.SessionId))
+            .GroupBy(reference => reference.SessionId, StringComparer.Ordinal)
+            .Select(group => group.First())
+            .ToReadOnly();
+    }
+
+    private OpenCodeCompactedTranscriptRange ParseCompactedTranscriptRange(JsonElement root, OpenCodeCompactionRangeReference requestedReference)
+    {
+        var messagesElement = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("messages", out var messages)
+            ? messages
+            : root;
+        var parsedMessages = new List<OpenCodeMessage>();
+        if (messagesElement.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in messagesElement.EnumerateArray())
+            {
+                parsedMessages.Add(ParseMessageWithPartIds(item).Message);
+            }
+        }
+
+        var reference = requestedReference;
+        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("reference", out var referenceElement) && referenceElement.ValueKind == JsonValueKind.Object)
+        {
+            reference = new OpenCodeCompactionRangeReference(
+                GetOptionalString(referenceElement, "markerID") ?? GetOptionalString(referenceElement, "markerId") ?? requestedReference.MarkerId,
+                GetOptionalString(referenceElement, "tailStartID") ?? GetOptionalString(referenceElement, "tail_start_id") ?? requestedReference.TailStartMessageId,
+                GetOptionalString(referenceElement, "messageID") ?? requestedReference.SourceMessageId);
+        }
+
+        return new OpenCodeCompactedTranscriptRange(
+            reference,
+            parsedMessages.ToReadOnly(),
+            !root.TryGetProperty("complete", out var complete) || complete.ValueKind != JsonValueKind.False,
+            root.ValueKind == JsonValueKind.Object ? GetOptionalString(root, "notice") : null);
+    }
+
+    private static OpenCodeRuntimeActionResult ParseRuntimeActionResult(OpenCodeRuntimeActionKind action, JsonElement root)
+    {
+        var status = root.ValueKind == JsonValueKind.Object
+            ? GetOptionalString(root, "status") ?? "Action completed"
+            : "Action completed";
+        var result = new OpenCodeRuntimeActionResult(action, status);
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return result;
+        }
+
+        var sessionElement = root.TryGetProperty("session", out var session) ? session : root;
+        var reference = ParseSessionReference(sessionElement, null, null, null);
+        if (reference is not null && action == OpenCodeRuntimeActionKind.Fork)
+        {
+            result = result with { SessionReference = reference };
+        }
+
+        if (root.TryGetProperty("url", out var url) && url.ValueKind == JsonValueKind.String && Uri.TryCreate(url.GetString(), UriKind.Absolute, out var shareUri))
+        {
+            result = result with { ShareUri = shareUri };
+        }
+
+        return result;
     }
 
     private static OpenCodeAgentMode ParseAgentMode(string? mode)
@@ -2287,6 +2501,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsMarkdown = messages.Any(message => message.HasMarkdownContent) || Capabilities.SupportsMarkdown,
             SupportsReasoning = messages.Any(message => message.HasReasoning) || Capabilities.AvailableModels.Any(option => option.SupportsReasoning),
             SupportsCompactionMarkers = messages.Any(message => message.HasCompactionMarker) || Capabilities.SupportsCompactionMarkers,
+            SupportsChildSessions = messages.Any(message => message.Parts.OfType<OpenCodeChildSessionMessagePart>().Any()) || Capabilities.SupportsChildSessions,
+            ChildSessions = MergeChildSessionReferences(Capabilities.ChildSessions, ExtractChildSessionReferences(messages)),
             CurrentModel = model,
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
             CurrentVariant = _preferredVariant,
@@ -2939,7 +3155,11 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             case "compaction":
                 messagePart = new OpenCodeCompactionMessagePart(
                     part.TryGetProperty("auto", out var auto) && auto.ValueKind == JsonValueKind.True,
-                    part.TryGetProperty("overflow", out var overflow) && overflow.ValueKind == JsonValueKind.True);
+                    part.TryGetProperty("overflow", out var overflow) && overflow.ValueKind == JsonValueKind.True)
+                {
+                    MarkerId = GetOptionalString(part, "id") ?? GetOptionalString(part, "markerID") ?? GetOptionalString(part, "markerId"),
+                    TailStartMessageId = GetOptionalString(part, "tail_start_id") ?? GetOptionalString(part, "tailStartID") ?? GetOptionalString(part, "tailStartId"),
+                };
                 return true;
             case "file":
                 messagePart = new OpenCodeFileMessagePart(
@@ -2951,6 +3171,12 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
                 messagePart = ParseToolPart(part);
                 return true;
             case "subtask":
+                if (ParseSessionReference(part, null, null, GetOptionalString(part, "callID")) is { } childReference)
+                {
+                    messagePart = new OpenCodeChildSessionMessagePart(childReference);
+                    return true;
+                }
+
                 messagePart = new OpenCodeTextMessagePart(GetOptionalString(part, "description") ?? string.Empty);
                 return true;
             default:

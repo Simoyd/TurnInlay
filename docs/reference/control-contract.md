@@ -15,7 +15,7 @@ If upstream OpenCode code needs new integration seams, those seams should live a
 The first-five implementation lock pass is now landed.
 
 Current public control inputs on `OpenCodeControl`:
-- `RuntimeConfiguration` with `WorkspacePath` required and optional `SessionTitle`, `ServerEndpoint`, `Hostname`, `Port`, `PureMode`, `PreferredAgent`, and `PreferredModel`
+- `RuntimeConfiguration` with `WorkspacePath` required and optional `ExistingSessionId`, `SessionTitle`, `ServerEndpoint`, `Hostname`, `Port`, `PureMode`, `PreferredAgent`, and `PreferredModel`
 - `StorageRoot` for the built-in runtime-owned persistence root when the host wants product-owned snapshot files inside an approved location
 - `PersistenceOptions` for host-owned enablement, autosave, and retention settings on the built-in path
 - `Session` for the retained advanced escape hatch, still public but explicitly preview/deferred and mutually exclusive with built-in startup in one active instance
@@ -28,7 +28,7 @@ Current public control inputs on `OpenCodeControl`:
 - `HeaderContent`
 - `FooterContent`
 - `DiagnosticsEnabled`
-- `FeatureToggles` for built-in agent picker, model picker, variant picker, slash commands, agent mentions, file mentions, shell commands, markdown, reasoning, compaction markers, diagnostics, and message-action visibility
+- `FeatureToggles` for built-in agent picker, model picker, variant picker, slash commands, agent mentions, file mentions, shell commands, child sessions, runtime actions, markdown, reasoning, compaction markers, compaction recall, diagnostics, and message-action visibility
 
 Current public control methods:
 - `StartAsync(...)`
@@ -44,6 +44,8 @@ Current public control methods:
 - `SetAgentAsync(string agentName)` when the active session supports primary agent selection
 - `ExecuteCommandAsync(OpenCodeCommandInvocation invocation)` when the active session supports runtime slash commands
 - `ExecuteShellCommandAsync(OpenCodeShellCommandInvocation invocation)` when the active session supports one-shot shell commands
+- `ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action)` when the active session supports runtime-backed actions such as compact, undo/redo, fork, share, or unshare
+- `RecallCompactedRangeAsync(OpenCodeCompactionRangeReference reference)` when the active session supports read-only compaction recall
 - `SetModelAsync(OpenCodeModelSelection selection)`
 - `SetVariantAsync(string? variant)`
 - `ExportSessionSnapshotAsync()` when the active session supports snapshots
@@ -56,6 +58,7 @@ Current public control events:
 - `MessageInvoked`
 - `ApprovalRequested`
 - `ExternalOpenRequested`
+- `SessionNavigationRequested`, raised when a child-session or fork affordance asks the host to navigate to another session; the control does not switch sessions by itself
 - `ErrorRaised`
 
 Current event behavior notes:
@@ -71,8 +74,12 @@ Current event behavior notes:
 - The built-in composer submits on plain Enter. Shift+Enter and Control+Enter insert a newline instead of submitting.
 - Pasting local files or folders into the built-in composer adds attachment chips backed by upstream-compatible `file://` prompt parts. Pasting a clipboard bitmap adds a PNG `data:` attachment. Plain text paste remains text insertion when no file or bitmap data is present.
 - The built-in composer also exposes an `Attach` action for file picker selection and accepts drag/drop file attachments when Avalonia exposes file storage items for the platform.
-- The built-in composer exposes power-user affordances when the active session advertises support: a primary agent selector immediately left of provider/model, `/` command suggestions and execution through `IOpenCodeCommandSession`, `@` mention insertion for mentionable agents and file/folder search results, and `!` one-shot shell submission through `IOpenCodeShellCommandSession`. The composer suggestion card stays inside the darker input surface and renders above the draft text box.
+- The built-in composer exposes power-user affordances when the active session advertises support: a primary agent selector immediately left of provider/model, `/` command suggestions and execution through `IOpenCodeCommandSession`, `@` mention insertion for mentionable agents and file/folder search results, and `!` one-shot shell submission through `IOpenCodeShellCommandSession`. The composer suggestion card stays inside the darker input surface and renders above the draft text box, keeps an explicit selected suggestion, supports contextual Up/Down navigation, Tab/Enter application when applicable, Escape/Control+G dismissal, and Shift/Control/Alt+Enter or Control+J newline insertion.
+- File mention search is non-blocking and can show loading, empty, and error rows without preventing normal prompt entry.
 - The `!` composer path is explicitly one-shot runtime-owned shell execution; the control does not become an embedded terminal emulator.
+- Child sessions are surfaced as `OpenCodeSessionReference` values and `SessionNavigationRequested` events. Host apps own actual routing; the reusable control remains one active session per instance.
+- Compaction recall is read-only transcript inspection. A control affordance appears on compaction markers only when `SupportsCompactionRecall` is true and the active session implements `IOpenCodeCompactionRecallSession`.
+- Runtime-backed actions are optional and capability-gated through `OpenCodeRuntimeActionOption`. `Share` and `Unshare` are policy-sensitive and should be displayed as runtime/host-policy actions rather than silent control-owned shell behavior.
 - Built-in async UI interaction paths now route submit, keyboard-submit, retry, copy, open, model, and variant failures through `ErrorRaised` instead of surfacing as unhandled UI-thread exceptions.
 - External-open URL classification treats only exact `http` and `https` schemes as URLs; other absolute schemes are surfaced as file/external targets for host policy.
 
@@ -81,6 +88,7 @@ Current first-wave runtime and session contract shape:
 - `IOpenCodePromptSubmissionSession` is an optional extension for sessions that support structured prompt submissions with text plus `OpenCodePromptAttachment` file/image parts; `OpenCodeRuntimeSession` implements it for the built-in path.
 - `OpenCodePromptSubmission` now also supports an optional ordered `Parts` list. Existing text plus attachment submission remains supported, while future composer work can preserve upstream-compatible structure through `OpenCodePromptTextPart`, `OpenCodePromptFilePart`, and `OpenCodePromptAgentMentionPart`.
 - `IOpenCodeAgentSession`, `IOpenCodeCommandSession`, `IOpenCodeShellCommandSession`, and `IOpenCodeFileMentionSession` are optional extensions for agent discovery/selection, slash command discovery/execution, one-shot user shell commands, and file mention search.
+- `IOpenCodeSessionNavigationSession`, `IOpenCodeCompactionRecallSession`, and `IOpenCodeRuntimeActionSession` are optional extensions for child-session discovery, read-only compacted transcript recall, and runtime-backed compact/undo/redo/fork/share/unshare actions.
 - `IOpenCodeSession` exposes normalized `Messages`, `ToolActivities`, `PendingApproval`, `PendingQuestion`, `Capabilities`, `State`, `StatusText`, and `LastError`
 - `IOpenCodeSession.Title` exposes the normalized upstream session title. The built-in runtime normalizes upstream default timestamp titles such as `New session - <timestamp>` to `New session`, updates it from `session.updated` events and refresh reconciliation, and preserves it in stable snapshots when available.
 - runtime command failures on submit, cancel, approval response, question response, and question rejection set `LastError`, notify the `Error` lane, force a refresh, and remain `Faulted` only if that refresh cannot recover server state
@@ -90,10 +98,13 @@ Current first-wave runtime and session contract shape:
 - `OpenCodeSessionCapabilities.AvailableModels` now contains connected-provider models from upstream `/provider.connected` when that field is present, excludes deprecated upstream model rows, and carries provider display names through `OpenCodeModelOption.ProviderName` without exposing raw upstream provider objects.
 - `OpenCodeModelOption.ContextWindowTokens` carries optional selected-model context-window metadata when the runtime can parse it from provider model data; the control uses it only to calculate a context-size percentage when token diagnostics are also available.
 - `OpenCodeSessionCapabilities` now carries additive composer power-user metadata when available: `SupportsAgentSelection`, `SupportsAgentMentions`, `SupportsFileMentions`, `SupportsSlashCommands`, `SupportsShellCommands`, `AvailableAgents`, `CurrentAgent`, and `AvailableCommands`.
+- `OpenCodeSessionCapabilities` now also carries `SupportsChildSessions`, `ChildSessions`, `SupportsCompactionRecall`, `SupportsRuntimeActions`, and `RuntimeActions` for optional navigation, recall, and runtime action affordances.
 - when no preferred model is supplied, the built-in runtime uses the upstream `/provider.default` model for the first connected provider that exposes one, then falls back to the first connected model.
 - Hosts can set a startup model from outside the control by assigning `OpenCodeControl.RuntimeConfiguration.PreferredModel` before `StartAsync(...)`; the sample host now demonstrates this by defaulting its built-in startup path to `openai/gpt-5.5 (low)`.
 - Hosts can set a startup session title from outside the control by assigning `OpenCodeControl.RuntimeConfiguration.SessionTitle` before `StartAsync(...)`, or can set `OpenCodeControl.HeaderTitle` when the toolbar title is layout-owned and should remain pinned even if upstream later generates a session title.
+- Hosts can reopen an existing session in the built-in runtime path by setting `OpenCodeControl.RuntimeConfiguration.ExistingSessionId` before `StartAsync(...)`; replacing the active session still requires `ResetAsync()` first.
 - `IOpenCodeHostBridge` currently covers approval requests, question requests, and external-open requests only; there is still no normalized host tool-request/decision seam in v1
+- Host-provided slash commands are not public execution APIs in this phase. Future host command discovery/execution should remain source-separated from runtime, MCP, skill, and control built-ins; raw `/name` submit remains runtime-owned until an explicit host executor contract is added.
 - `IOpenCodeSnapshotSession` now exports and imports a versioned runtime-owned stable-resume envelope on the built-in runtime path
 - The built-in runtime startup path now defaults to a supported packaged sidecar flow owned by `OpenCodeAvalonia.Runtime`, currently pinned to upstream OpenCode `v1.14.24`; the repo-local `upstream/opencode` plus Bun lane is retained as a dev-only opt-in fallback and is not the normal host path
 
@@ -175,6 +186,15 @@ Current implemented rich built-ins:
 - Tool activity and tool-result visibility remain part of the control's built-in transcript and status surfaces.
 - Host-side tool override/control mediation is explicitly deferred and is not part of the current normalized public contract.
 - The sample/reference path may demonstrate host approval/question decisions, external-open delegation, and tool activity visibility, but must not create a sample-only host tool override framework or imply one exists in the product contract.
+
+## Future Host Slash Command Design
+- Host slash commands remain design-only in the current implementation. There is no public host command provider or executor API yet.
+- Command sources remain distinct: `RuntimeCommand`, `Mcp`, `Skill`, `ControlBuiltin`, and `Host`. Suggestions should show source-qualified metadata when collisions are possible.
+- Raw `/name arguments` submit remains runtime-only until an explicit host executor exists. A future selected host suggestion may execute through a host command contract, but typing the same raw name should not silently bypass the runtime route.
+- Future command discovery should include name, description, hints, keybind display, agent/model override metadata, disabled reason, policy metadata, and whether the command runs as a subtask.
+- Future host command invocation should carry the selected command identity, raw argument text, parsed argument payload when available, current prompt parts, and policy context without exposing raw OpenCode runtime objects.
+- Future host command failures should surface as control status/transcript events that are visibly host-owned, not as OpenCode runtime command output.
+- Host commands must not imply host-side tool override/control mediation; that remains a separate deferred seam.
 
 ## Ownership Split
 

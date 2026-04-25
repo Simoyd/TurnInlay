@@ -55,6 +55,9 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | Markdown, thinking, and compaction rendering | host may replace | yes by default | provides normalized data and events |
 | Model and variant controls | host may replace | yes when capability exists | provides model and variant data |
 | Agent, command, mention, and shell-command composer affordances | may replace or provide host commands/palette integration | yes when capability exists | provides agent/command/file discovery and executes runtime-owned prompt, command, and shell requests |
+| Child-session navigation | owns routing, back stack, and session switching | raises normalized navigation requests only | provides child/fork session references when available |
+| Compaction recall | chooses whether to expose or replace recall UX | renders read-only recalled ranges when capability exists | retrieves archived ranges through a generic runtime/server seam |
+| Runtime-backed actions | owns policy-sensitive display and host policy around share/unshare | shows capability-gated action affordances only | executes compact, undo/redo, fork, share, and unshare when supported |
 | Transcript virtualization and bounded render caches | no | yes | provides compacted or normalized transcript data |
 | Draft input and focus state | no | yes | no |
 | Runtime startup and asset resolution | may provide overrides only | initiates built-in startup in black-box mode | owns process bootstrap, transport, and interim bundled assets |
@@ -94,7 +97,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - The control should use virtualization or other bounded rendering strategies so long transcripts and compacted history remain high performance.
 - The control should request external opens instead of embedding browsers, editors, or general viewers.
 - Shell command execution remains runtime-owned and is surfaced as user-executed shell/tool output. The control should not become an embedded terminal emulator or a host-side shell executor.
-- Slash command discovery can include runtime commands, MCP prompts, skills, host commands, and control-local built-ins, but command-file management, MCP/skill/custom-tool configuration, provider auth, and organization policy stay outside the control boundary.
+- Slash command discovery can include runtime commands, MCP prompts, skills, future host commands, and control-local built-ins, but host command execution remains design-only in the current phase and command-file management, MCP/skill/custom-tool configuration, provider auth, and organization policy stay outside the control boundary.
 - Subagent and child-session metadata may be displayed or exposed as host navigation requests, but the control should not own multi-session tabs, child-session routing doctrine, or app-level navigation.
 - The sample host may demonstrate real child-session navigation around the reusable single-session control, but that navigation remains host-owned sample shell behavior and must use explicit control lifecycle boundaries rather than turning the control into a tab or router owner.
 - The control should be able to survive explicit reset, unload, and rebind without host-side surgery.

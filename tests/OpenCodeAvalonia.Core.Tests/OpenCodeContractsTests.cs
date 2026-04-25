@@ -69,6 +69,32 @@ public sealed class OpenCodeContractsTests
     }
 
     [Fact]
+    public void NavigationCompactionAndRuntimeActionModelsCarryNormalizedReferences()
+    {
+        var reference = new OpenCodeSessionReference(
+            "ses-child",
+            "ses-parent",
+            "Child session",
+            "Investigate failing test",
+            "explore",
+            new OpenCodeModelSelection("openai", "gpt-5.5"),
+            "msg-1",
+            "call-1");
+        var request = new OpenCodeSessionNavigationRequest(reference, OpenCodeSessionNavigationDirection.Specific, "test");
+        var marker = new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact");
+        var action = new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Share, "Share", RequiresHostPolicy: true)
+        {
+            DisabledReason = "Host policy has not allowed sharing.",
+        };
+
+        Assert.Equal("ses-child", request.Target.SessionId);
+        Assert.Equal("Child session", reference.DisplayTitle);
+        Assert.Equal("tail-1", marker.TailStartMessageId);
+        Assert.True(action.RequiresHostPolicy);
+        Assert.True(action.IsDisabled);
+    }
+
+    [Fact]
     public void SessionSnapshotRoundTripsThroughJsonWithTypedMessageParts()
     {
         var snapshot = new OpenCodeSessionSnapshot(

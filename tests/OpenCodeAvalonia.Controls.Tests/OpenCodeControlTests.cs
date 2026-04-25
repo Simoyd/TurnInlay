@@ -347,6 +347,178 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    public async Task ComposerNavigatesSelectedSuggestionsAndAppliesSelectedCommand()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                AvailableCommands =
+                [
+                    new OpenCodeCommandOption("review", "Review changes", OpenCodeCommandSource.RuntimeCommand)
+                    {
+                        RunsAsSubtask = true,
+                        Agent = "build",
+                        Hints = ["$ARGUMENTS"],
+                    },
+                    new OpenCodeCommandOption("test", "Run tests", OpenCodeCommandSource.RuntimeCommand),
+                ],
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            window.Show();
+            await Task.Delay(75);
+            composer!.Text = "/";
+            composer.CaretIndex = composer.Text.Length;
+            await Task.Delay(75);
+
+            var suggestions = control.FindControl<ItemsControl>("ComposerSuggestionItems");
+            var rows = ((IEnumerable<object>)suggestions!.ItemsSource!).ToArray();
+            Assert.Equal(2, rows.Length);
+            Assert.True(ReadBoolProperty(rows[0], "IsSelected"));
+            Assert.Contains("runs as subtask", ReadStringProperty(rows[0], "MetadataText"), StringComparison.OrdinalIgnoreCase);
+
+            var down = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down };
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, down);
+            Assert.True(down.Handled);
+            rows = ((IEnumerable<object>)suggestions.ItemsSource!).ToArray();
+            Assert.True(ReadBoolProperty(rows[1], "IsSelected"));
+            Assert.Contains("Selected composer suggestion", ReadStringProperty(rows[1], "AutomationName"), StringComparison.Ordinal);
+
+            var enter = CreateEnterKeyArgs(KeyModifiers.None);
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, enter);
+            Assert.True(enter.Handled);
+            Assert.StartsWith("/test ", composer.Text, StringComparison.Ordinal);
+            Assert.Null(fakeSession.LastCommandInvocation);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerShowsFileMentionLoadingAndEmptyStates()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.FileMentionOptions = [];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            window.Show();
+            await Task.Delay(75);
+            composer!.Text = "@missing";
+            composer.CaretIndex = composer.Text.Length;
+
+            var suggestions = control.FindControl<ItemsControl>("ComposerSuggestionItems");
+            await WaitUntilAsync(() => ((IEnumerable<object>)suggestions!.ItemsSource!).Any(row => ReadStringProperty(row, "Title") == "Searching files"), TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => ((IEnumerable<object>)suggestions!.ItemsSource!).Any(row => ReadStringProperty(row, "Title") == "No file matches"), TimeSpan.FromSeconds(2));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ChildSessionAffordancesRaiseHostNavigationRequests()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var child = new OpenCodeSessionReference("ses-child", "ses-test", "Child task", "Inspect child", "explore", null, "msg-rich", "call-child");
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages = [fakeSession.Messages[0] with { Parts = fakeSession.Messages[0].Parts.Append(new OpenCodeChildSessionMessagePart(child)).ToArray() }];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsChildSessions = true, ChildSessions = [child] };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            OpenCodeSessionNavigationRequest? request = null;
+            control.SessionNavigationRequested += (_, args) => request = args.Request;
+
+            window.Show();
+            await Task.Delay(100);
+            var open = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Open"));
+            Assert.NotNull(open);
+            open!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(75);
+
+            Assert.NotNull(request);
+            Assert.Equal("ses-child", request!.Target.SessionId);
+            Assert.Equal(OpenCodeSessionNavigationDirection.Specific, request.Direction);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CompactionRecallAffordanceLoadsReadOnlyRange()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages = [fakeSession.Messages[0] with { Parts = [new OpenCodeTextMessagePart("Summary"), new OpenCodeCompactionMessagePart(true, true) { MarkerId = "marker-1", TailStartMessageId = "tail-1" }] }];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsCompactionRecall = true };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+            var recall = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Show compacted range"));
+            Assert.NotNull(recall);
+            recall!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(150);
+
+            Assert.NotNull(fakeSession.LastCompactionRecallReference);
+            Assert.Equal("marker-1", fakeSession.LastCompactionRecallReference!.MarkerId);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && string.Equals(block.Text, "recalled earlier turn", StringComparison.Ordinal));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RuntimeForkActionFeedsHostOwnedNavigationPath()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Fork, "Fork")],
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            OpenCodeSessionNavigationRequest? request = null;
+            control.SessionNavigationRequested += (_, args) => request = args.Request;
+
+            window.Show();
+            await Task.Delay(100);
+            var fork = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Fork"));
+            Assert.NotNull(fork);
+            fork!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            Assert.Equal(OpenCodeRuntimeActionKind.Fork, fakeSession.LastRuntimeAction);
+            Assert.NotNull(request);
+            Assert.Equal("ses-fork", request!.Target.SessionId);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ToolbarTitleFollowsSessionTitleUpdates()
     {
         await _session.Dispatch(async () =>
@@ -2935,7 +3107,7 @@ Bottom code block
         }, CancellationToken.None);
     }
 
-    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeSessionNavigationSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession
     {
         private const string MarkdownSample = """
 # Build Plan
@@ -2982,7 +3154,7 @@ console.log("markdown");
 
         public string? LastError { get; private set; }
 
-        public IReadOnlyList<OpenCodeMessage> Messages { get; private set; } = Array.Empty<OpenCodeMessage>();
+        public IReadOnlyList<OpenCodeMessage> Messages { get; set; } = Array.Empty<OpenCodeMessage>();
 
         public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private set; } = Array.Empty<OpenCodeToolActivity>();
 
@@ -2990,7 +3162,7 @@ console.log("markdown");
 
         public OpenCodeQuestionRequest? PendingQuestion { get; private set; }
 
-        public OpenCodeSessionCapabilities Capabilities { get; private set; } = OpenCodeSessionCapabilities.Empty;
+        public OpenCodeSessionCapabilities Capabilities { get; set; } = OpenCodeSessionCapabilities.Empty;
 
         public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed;
 
@@ -3005,6 +3177,12 @@ console.log("markdown");
         public OpenCodeShellCommandInvocation? LastShellCommandInvocation { get; private set; }
 
         public string? LastSelectedAgent { get; private set; }
+
+        public IReadOnlyList<OpenCodeFileMentionOption>? FileMentionOptions { get; set; }
+
+        public OpenCodeRuntimeActionKind? LastRuntimeAction { get; private set; }
+
+        public OpenCodeCompactionRangeReference? LastCompactionRecallReference { get; private set; }
 
         public int SubmitAsyncCallCount { get; private set; }
 
@@ -3917,7 +4095,7 @@ var value = {index};
 
         public Task<IReadOnlyList<OpenCodeFileMentionOption>> SearchFilesAsync(string query, bool includeDirectories = true, int limit = 50, CancellationToken cancellationToken = default)
         {
-            IReadOnlyList<OpenCodeFileMentionOption> files =
+            IReadOnlyList<OpenCodeFileMentionOption> files = FileMentionOptions ??
             [
                 new OpenCodeFileMentionOption("src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs", "src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs", false),
                 new OpenCodeFileMentionOption("docs/architecture", "docs/architecture", true),
@@ -3929,6 +4107,36 @@ var value = {index};
                                || file.Path.Contains(query, StringComparison.OrdinalIgnoreCase))
                 .Take(limit)
                 .ToArray());
+        }
+
+        public Task<IReadOnlyList<OpenCodeSessionReference>> ListChildSessionsAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(Capabilities.ChildSessions);
+        }
+
+        public Task<OpenCodeCompactedTranscriptRange> RecallCompactedRangeAsync(OpenCodeCompactionRangeReference reference, CancellationToken cancellationToken = default)
+        {
+            LastCompactionRecallReference = reference;
+            return Task.FromResult(new OpenCodeCompactedTranscriptRange(
+                reference,
+                [CreateMessage("msg-recalled", OpenCodeMessageRole.Assistant, "recalled earlier turn", DateTimeOffset.UtcNow)],
+                true,
+                "Loaded compacted range."));
+        }
+
+        public Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action, CancellationToken cancellationToken = default)
+        {
+            LastRuntimeAction = action;
+            var result = new OpenCodeRuntimeActionResult(action, $"{action} completed");
+            if (action == OpenCodeRuntimeActionKind.Fork)
+            {
+                result = result with
+                {
+                    SessionReference = new OpenCodeSessionReference("ses-fork", SessionId, "Forked session", null, "build", null, Messages.LastOrDefault()?.Id, null),
+                };
+            }
+
+            return Task.FromResult(result);
         }
 
         public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
@@ -4132,6 +4340,23 @@ var value = {index};
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             await Task.Delay(16);
         }
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)
+    {
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            if (predicate())
+            {
+                return;
+            }
+
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            await Task.Delay(25);
+        }
+
+        Assert.True(predicate(), "Timed out waiting for condition.");
     }
 
     private static MessageAnchor? GetFirstVisibleMessageAnchor(OpenCodeControl control, ScrollViewer scrollViewer)
