@@ -490,8 +490,10 @@
                        PlaceholderText="Ask about your code, paste files/images, or attach context"
                        automation:AutomationProperties.Name="Prompt composer" />
 
-              <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Grid Grid.Row="2" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <Button x:Name="AttachButton" Classes="ghost" Margin="0,0,0,8" Click="OnAttachClick" Content="Attach" automation:AutomationProperties.Name="Attach prompt file" />
+
+                <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                   <ComboBox x:Name="ProviderPicker"
                             Margin="0,0,8,8"
                             automation:AutomationProperties.Name="Provider selector"
@@ -525,13 +527,9 @@
                             IsVisible="{Binding ShowVariantPicker}"
                             ItemsSource="{Binding AvailableVariants}"
                             SelectionChanged="OnVariantSelectionChanged" />
-                  <Button x:Name="AttachButton" Classes="ghost" Margin="0,0,8,8" Click="OnAttachClick" Content="Attach" automation:AutomationProperties.Name="Attach prompt file" />
+                  <Button x:Name="CancelButton" Classes="danger" Margin="0,0,8,8" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
+                  <Button x:Name="SubmitButton" Classes="primary" Margin="0,0,0,8" Click="OnSubmitClick" Content="Send" automation:AutomationProperties.Name="Submit prompt" />
                 </WrapPanel>
-
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                  <Button x:Name="CancelButton" Classes="danger" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
-                  <Button x:Name="SubmitButton" Classes="primary" Click="OnSubmitClick" Content="Send" automation:AutomationProperties.Name="Submit prompt" />
-                </StackPanel>
               </Grid>
             </Grid>
           </Border>
