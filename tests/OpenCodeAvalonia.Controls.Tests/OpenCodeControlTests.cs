@@ -1418,6 +1418,56 @@ Folders in the parent directory
     }
 
     [Fact]
+    public async Task ReasoningTraceExpansionPausesTranscriptAutoFollow()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscriptWithReasoningTail(80);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 620,
+                Height = 500,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(250);
+
+            var transcript = control.FindControl<ListBox>("TranscriptItems");
+            Assert.NotNull(transcript);
+            var scrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+            Assert.NotNull(scrollViewer);
+            Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            var reasoningExpander = window.GetVisualDescendants()
+                .OfType<Expander>()
+                .FirstOrDefault(expander => Equals(expander.Header, "Reasoning trace"));
+            Assert.NotNull(reasoningExpander);
+            Assert.False(reasoningExpander!.IsExpanded);
+            var offsetBeforeExpansion = scrollViewer.Offset.Y;
+            var extentBeforeExpansion = scrollViewer.Extent.Height;
+
+            InvokeNonPublicHandler(control, "BeginTranscriptDetailExpanderInteraction", reasoningExpander);
+            reasoningExpander.IsExpanded = true;
+            await Task.Delay(350);
+
+            Assert.True(reasoningExpander.IsExpanded);
+            fakeSession.AppendAssistantMessage("msg-after-reasoning-inspection", CreateMultilineText("new output while reasoning is open", 30));
+            await Task.Delay(300);
+
+            Assert.False(IsAtScrollBottom(scrollViewer), $"Expected reasoning inspection to pause bottom-follow instead of snapping to later output. BeforeOffset={offsetBeforeExpansion}, BeforeExtent={extentBeforeExpansion}, Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PendingApprovalDoesNotRouteToHostBridgeByDefault()
     {
         await _session.Dispatch(async () =>
@@ -2448,6 +2498,36 @@ console.log("markdown");
             session.Capabilities = session.Capabilities with
             {
                 SupportsMarkdown = true,
+                SupportsDiagnostics = true,
+                SupportsMessageActions = true,
+            };
+
+            return session;
+        }
+
+        public static FakeSession CreateLongTranscriptWithReasoningTail(int count)
+        {
+            var session = CreateLongTranscript(count);
+            var reasoning = string.Join(Environment.NewLine, Enumerable.Range(0, 80).Select(index => $"reasoning step {index:D2}"));
+            var tail = new OpenCodeMessage(
+                "msg-reasoning-tail",
+                OpenCodeMessageRole.Assistant,
+                DateTimeOffset.UtcNow,
+                [
+                    new OpenCodeReasoningMessagePart(reasoning),
+                    new OpenCodeTextMessagePart("Final answer after the reasoning trace."),
+                ],
+                new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.Copy);
+
+            session.Messages = session.Messages
+                .Take(Math.Max(0, count - 1))
+                .Append(tail)
+                .ToArray();
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsReasoning = true,
                 SupportsDiagnostics = true,
                 SupportsMessageActions = true,
             };

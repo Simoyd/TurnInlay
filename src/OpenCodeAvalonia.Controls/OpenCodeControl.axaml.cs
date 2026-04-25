@@ -172,6 +172,11 @@ public partial class OpenCodeControl : UserControl
     private double _transcriptUserScrollStartOffsetY;
     private double _transcriptUserScrollStartBottomY;
     private Expander? _pendingTranscriptDetailExpanderInteraction;
+    private Control? _pendingTranscriptDetailAnchor;
+    private bool _hasPendingTranscriptDetailAnchorPoint;
+    private double _pendingTranscriptDetailAnchorY;
+    private double _pendingTranscriptDetailOffsetY;
+    private long _transcriptDetailAnchorGeneration;
     private int _thinkingAnimationFrame;
 
     public OpenCodeControl()
@@ -723,7 +728,7 @@ public partial class OpenCodeControl : UserControl
     {
         if (sender is Expander expander)
         {
-            _pendingTranscriptDetailExpanderInteraction = expander;
+            BeginTranscriptDetailExpanderInteraction(expander);
         }
     }
 
@@ -731,7 +736,7 @@ public partial class OpenCodeControl : UserControl
     {
         if (sender is Expander expander && e.Key is Key.Enter or Key.Space)
         {
-            _pendingTranscriptDetailExpanderInteraction = expander;
+            BeginTranscriptDetailExpanderInteraction(expander);
         }
     }
 
@@ -750,8 +755,8 @@ public partial class OpenCodeControl : UserControl
 
         if (isOperatorInteraction)
         {
+            QueueTranscriptDetailAnchorRestore(expander, _transcriptDetailAnchorGeneration, 0);
             _pendingTranscriptDetailExpanderInteraction = null;
-            PauseTranscriptAutoFollowForDetailInteraction();
         }
     }
 
@@ -774,6 +779,12 @@ public partial class OpenCodeControl : UserControl
 
         if ((_transcriptUserScrollActive || _transcriptUserScrollPending) && ApplyTranscriptUserScrollInput(scrollViewer))
         {
+            return;
+        }
+
+        if (_pendingTranscriptDetailAnchor is { } anchor)
+        {
+            RestoreTranscriptDetailAnchor(anchor);
             return;
         }
 
@@ -1237,6 +1248,117 @@ public partial class OpenCodeControl : UserControl
         _transcriptUserScrollPending = false;
         _transcriptUserScrollGeneration++;
         _transcriptFollowGeneration++;
+    }
+
+    private void BeginTranscriptDetailExpanderInteraction(Expander expander)
+    {
+        _pendingTranscriptDetailExpanderInteraction = expander;
+        CaptureTranscriptDetailAnchor(expander);
+        PauseTranscriptAutoFollowForDetailInteraction();
+        QueueTranscriptDetailAnchorRestore(expander, _transcriptDetailAnchorGeneration, 0);
+    }
+
+    private void CaptureTranscriptDetailAnchor(Control anchor)
+    {
+        EnsureTranscriptScrollViewer();
+        _transcriptDetailAnchorGeneration++;
+        _pendingTranscriptDetailAnchor = null;
+        _hasPendingTranscriptDetailAnchorPoint = false;
+
+        if (_transcriptScrollViewer is null)
+        {
+            return;
+        }
+
+        _pendingTranscriptDetailAnchor = anchor;
+        _pendingTranscriptDetailOffsetY = _transcriptScrollViewer.Offset.Y;
+
+        var point = anchor.TranslatePoint(new Point(0, 0), _transcriptScrollViewer);
+        if (point is null)
+        {
+            return;
+        }
+
+        _hasPendingTranscriptDetailAnchorPoint = true;
+        _pendingTranscriptDetailAnchorY = point.Value.Y;
+    }
+
+    private void QueueTranscriptDetailAnchorRestore(Control anchor, long generation, int pass)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (generation != _transcriptDetailAnchorGeneration || !ReferenceEquals(_pendingTranscriptDetailAnchor, anchor))
+            {
+                return;
+            }
+
+            RestoreTranscriptDetailAnchor(anchor);
+            if (pass < 2)
+            {
+                QueueTranscriptDetailAnchorRestore(anchor, generation, pass + 1);
+                return;
+            }
+
+            QueueTranscriptDetailAnchorCleanup(generation);
+        }, DispatcherPriority.Background);
+    }
+
+    private void QueueTranscriptDetailAnchorCleanup(long generation)
+    {
+        _ = ClearTranscriptDetailAnchorAfterDelayAsync(generation);
+    }
+
+    private async Task ClearTranscriptDetailAnchorAfterDelayAsync(long generation)
+    {
+        await Task.Delay(500).ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (generation == _transcriptDetailAnchorGeneration)
+            {
+                _pendingTranscriptDetailAnchor = null;
+                _hasPendingTranscriptDetailAnchorPoint = false;
+            }
+        });
+    }
+
+    private void RestoreTranscriptDetailAnchor(Control anchor)
+    {
+        EnsureTranscriptScrollViewer();
+        if (_transcriptScrollViewer is null)
+        {
+            return;
+        }
+
+        var point = anchor.TranslatePoint(new Point(0, 0), _transcriptScrollViewer);
+        var hasAnchorPoint = _hasPendingTranscriptDetailAnchorPoint && point is not null;
+        if (!hasAnchorPoint
+            && Math.Abs(_transcriptScrollViewer.Offset.Y - _pendingTranscriptDetailOffsetY) <= TranscriptBottomTolerance)
+        {
+            return;
+        }
+
+        var deltaY = hasAnchorPoint ? point!.Value.Y - _pendingTranscriptDetailAnchorY : 0;
+        if (Math.Abs(deltaY) <= 0.5
+            && Math.Abs(_transcriptScrollViewer.Offset.Y - _pendingTranscriptDetailOffsetY) <= TranscriptBottomTolerance)
+        {
+            return;
+        }
+
+        var maximumOffsetY = Math.Max(0, _transcriptScrollViewer.Extent.Height - _transcriptScrollViewer.Viewport.Height);
+        var targetOffsetY = Math.Abs(deltaY) > 0.5
+            ? _transcriptScrollViewer.Offset.Y + deltaY
+            : _pendingTranscriptDetailOffsetY;
+        targetOffsetY = Math.Clamp(targetOffsetY, 0, maximumOffsetY);
+
+        _transcriptProgrammaticScroll = true;
+        try
+        {
+            _transcriptScrollViewer.Offset = new Vector(_transcriptScrollViewer.Offset.X, targetOffsetY);
+        }
+        finally
+        {
+            _transcriptProgrammaticScroll = false;
+        }
     }
 
     private bool ApplyTranscriptUserScrollInput(ScrollViewer scrollViewer)
