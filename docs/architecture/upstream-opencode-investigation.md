@@ -154,6 +154,23 @@ Current implementation note:
 Implication:
 - If the pinned upstream sidecar does not yet expose archived compacted ranges, the next upstream work should add a generic server route for read-only archived-range retrieval rather than faking recall from visible transcript messages or adding Avalonia-specific upstream logic.
 
+### 9. CLI parity should be route-first and anti-duplication gated
+Relevant upstream areas re-checked during the 2026-04-25 parity review:
+- session routes: `upstream/opencode/packages/opencode/src/server/routes/instance/session.ts`
+- command registry and command source metadata: `upstream/opencode/packages/opencode/src/command/index.ts`
+- instance routes for agents, commands, files, providers, permissions, questions, and events
+- app prompt input and request-part builder: `upstream/opencode/packages/app/src/components/prompt-input/submit.ts` and `build-request-parts.ts`
+- upstream UI transcript and tool rendering components as semantic reference only
+
+Concrete evidence:
+- Most OpenCodeAvalonia power-user parity is already backed by upstream runtime routes: agents, commands, prompt parts, file search, shell commands, child sessions, fork/share/revert/summarize actions, provider/model data, permissions, questions, and message/tool events.
+- The most likely remaining duplication pressure is in composer draft-to-prompt-part construction, command resolution/preview, event reconnect filtering, coherent startup snapshots, and friendly tool display descriptors.
+- The upstream CLI/TUI/app surfaces include useful behavior but are shell/UI-coupled. They should not be ported directly into `OpenCodeAvalonia.Controls`.
+
+Implication:
+- Future parity slices should include a parity-intake gate that names the upstream source of truth, the normalized OpenCodeAvalonia contract, the capability/feature toggle, the app/TUI code that must not be copied, and the tests that prove delegation rather than duplication.
+- If a behavior only exists in upstream UI code and materially reduces duplication, prefer a small generic route or SDK seam such as composer draft-to-parts, command resolution preview, session-scoped filtered events, session control snapshots, tool display descriptors, or archived compaction range retrieval.
+
 ## Branch Findings
 
 ### Relevant branch comparisons
@@ -180,6 +197,10 @@ Implication:
 
 ## Minimal Upstream Seams Most Likely To Help Later
 - session-scoped event streaming or easier server-side event filtering
+- composer draft-to-prompt-parts resolution so clients do not clone upstream file/image/context/mention semantics
+- command-resolution preview so clients do not clone template, placeholder, subtask, agent, or model override semantics
+- coherent single-session control snapshots for startup/resume without duplicating route ordering logic
+- generic tool display descriptors so native controls do not hardcode every upstream tool's friendly summary behavior
 - a generic external-open request event if host-owned open behavior needs runtime participation
 - small client-generic session controller helpers over the existing route set
 

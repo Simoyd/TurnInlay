@@ -18,6 +18,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - The fork strategy should preserve upstream mergeability by favoring additive seams over broad rewrites.
 - A small early seam set is acceptable when it stays generic and materially improves the supported integration path.
 - Any new hook added near the OpenCode CLI or runtime should be generic enough that a future non-Avalonia UI could reuse it.
+- Future OpenCode CLI/TUI parity slices should start from the upstream server, SDK-shaped route contracts, event stream, command registry, agent registry, and runtime-owned session behavior; upstream app/TUI code is a behavioral reference, not implementation material to port into the Avalonia control.
 - Before inventing new seams, the implementation path should check whether OpenCode's beta ADE client or a related upstream branch already exposes suitable hooks.
 - The supported boundary should expose small hookup APIs such as methods, callbacks, commands, and event subscriptions rather than opinionated shell infrastructure.
 - The control can be rich and full-featured, but built-in surfaces should be optional and host-overridable instead of becoming shell doctrine.
@@ -126,6 +127,7 @@ See `docs/reference/control-contract.md` for the contract direction.
 - embedding a code editor, browser, or general file viewer into the supported component
 - exposing every internal OpenCode concept through the first public control surface
 - turning OpenCode power-user composer parity into a full upstream TUI/app shell clone
+- copying upstream CLI/TUI/app feature logic into product code when a server/runtime seam or a small generic upstream seam can own the behavior instead
 - embedding an interactive terminal for `!` shell commands
 - owning command, MCP, skill, custom tool, provider, or share-policy configuration UI
 - exposing raw runtime bundle paths, Bun or Node layout details, or CLI launch assumptions as part of the public control contract
