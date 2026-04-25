@@ -1667,6 +1667,61 @@ Folders in the parent directory
     }
 
     [Fact]
+    public async Task ToolDetailExpansionSurvivesTranscriptRefresh()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateToolOnlyTranscript(OpenCodeToolStatus.Completed);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            Assert.NotNull(transcript);
+
+            var toolExpander = window.GetVisualDescendants()
+                .OfType<Expander>()
+                .FirstOrDefault(expander => expander.Header?.ToString()?.Contains("bash", StringComparison.OrdinalIgnoreCase) == true);
+            Assert.NotNull(toolExpander);
+            Assert.False(toolExpander!.IsExpanded);
+
+            toolExpander.IsExpanded = true;
+            await Task.Delay(100);
+
+            var message = Assert.Single((IEnumerable<object>)transcript!.ItemsSource!);
+            var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
+            Assert.True(ReadBoolProperty(toolSegment, "IsExpanded"));
+
+            fakeSession.UpdateToolOnlyOutput("AudioTunePipeline\nBlazorApp1\nOpenCodeAvalonia");
+            await Task.Delay(150);
+
+            message = Assert.Single((IEnumerable<object>)transcript.ItemsSource!);
+            toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
+            Assert.True(ReadBoolProperty(toolSegment, "IsExpanded"));
+
+            toolExpander = window.GetVisualDescendants()
+                .OfType<Expander>()
+                .FirstOrDefault(expander => expander.Header?.ToString()?.Contains("bash", StringComparison.OrdinalIgnoreCase) == true);
+            Assert.NotNull(toolExpander);
+            Assert.True(toolExpander!.IsExpanded);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task FencedCodeBlockCopyCopiesOnlyCodeContent()
     {
         await _session.Dispatch(async () =>
@@ -2474,6 +2529,28 @@ var value = {index};
             Messages = Messages
                 .Take(Messages.Count - 1)
                 .Append(tail with { Parts = updatedParts })
+                .ToArray();
+
+            RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+        }
+
+        public void UpdateToolOnlyOutput(string output)
+        {
+            if (Messages.Count == 0)
+            {
+                return;
+            }
+
+            var message = Messages[^1];
+            var updatedParts = message.Parts
+                .Select(part => part is OpenCodeToolMessagePart tool
+                    ? tool with { Summary = output }
+                    : part)
+                .ToArray();
+
+            Messages = Messages
+                .Take(Messages.Count - 1)
+                .Append(message with { Parts = updatedParts })
                 .ToArray();
 
             RaiseChanged(OpenCodeSessionChangeKind.Transcript);

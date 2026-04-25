@@ -780,7 +780,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         _textSegments = renderState.TextSegments;
         _textBlocks = renderState.TextBlocks;
         _reasoningSegments = renderState.ReasoningSegments;
-        _toolSegments = renderState.ToolSegments;
+        _toolSegments = MergeToolExpansionState(_toolSegments, renderState.ToolSegments);
         _compactionSegments = renderState.CompactionSegments;
         _files = renderState.Files;
         _diagnosticItems = renderState.DiagnosticItems;
@@ -815,13 +815,65 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
+
+    private static IReadOnlyList<OpenCodeToolDetailViewItem> MergeToolExpansionState(
+        IReadOnlyList<OpenCodeToolDetailViewItem> previous,
+        IReadOnlyList<OpenCodeToolDetailViewItem> next)
+    {
+        if (previous.Count == 0 || next.Count == 0)
+        {
+            return next;
+        }
+
+        var matchedPrevious = new bool[previous.Count];
+        for (var nextIndex = 0; nextIndex < next.Count; nextIndex++)
+        {
+            var previousIndex = FindMatchingToolSegment(previous, next[nextIndex], matchedPrevious);
+            if (previousIndex < 0)
+            {
+                continue;
+            }
+
+            var previousSegment = previous[previousIndex];
+            if (previousSegment.HasOperatorExpansionState
+                || previousSegment.IsExpandedByDefault == next[nextIndex].IsExpandedByDefault)
+            {
+                next[nextIndex].RestoreExpansionState(previousSegment.IsExpanded, previousSegment.HasOperatorExpansionState);
+            }
+
+            matchedPrevious[previousIndex] = true;
+        }
+
+        return next;
+    }
+
+    private static int FindMatchingToolSegment(
+        IReadOnlyList<OpenCodeToolDetailViewItem> previous,
+        OpenCodeToolDetailViewItem next,
+        bool[] matchedPrevious)
+    {
+        for (var index = 0; index < previous.Count; index++)
+        {
+            if (!matchedPrevious[index]
+                && string.Equals(previous[index].ExpansionKey, next.ExpansionKey, StringComparison.Ordinal))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
 }
 
 internal sealed record OpenCodeExternalTargetViewItem(string MessageId, string Target, string DisplayName, OpenCodeExternalOpenKind Kind);
 
-internal sealed class OpenCodeToolDetailViewItem
+internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
 {
+    private bool _isExpanded;
+    private bool _hasOperatorExpansionState;
+
     public OpenCodeToolDetailViewItem(
+        string expansionKey,
         string callId,
         string toolName,
         string statusText,
@@ -833,6 +885,7 @@ internal sealed class OpenCodeToolDetailViewItem
         IReadOnlyList<OpenCodeDiagnosticViewItem> details,
         bool isExpandedByDefault)
     {
+        ExpansionKey = expansionKey;
         CallId = callId;
         ToolName = toolName;
         StatusText = statusText;
@@ -843,7 +896,12 @@ internal sealed class OpenCodeToolDetailViewItem
         ErrorText = errorText;
         Details = details;
         IsExpandedByDefault = isExpandedByDefault;
+        _isExpanded = isExpandedByDefault;
     }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public string ExpansionKey { get; }
 
     public string CallId { get; }
 
@@ -864,6 +922,19 @@ internal sealed class OpenCodeToolDetailViewItem
     public IReadOnlyList<OpenCodeDiagnosticViewItem> Details { get; }
 
     public bool IsExpandedByDefault { get; }
+
+    internal bool HasOperatorExpansionState => _hasOperatorExpansionState;
+
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        set => SetExpansionState(value, hasOperatorExpansionState: true);
+    }
+
+    internal void RestoreExpansionState(bool isExpanded, bool hasOperatorExpansionState)
+    {
+        SetExpansionState(isExpanded, hasOperatorExpansionState);
+    }
 
     public bool HasCallId => !string.IsNullOrWhiteSpace(CallId);
 
@@ -886,6 +957,7 @@ internal sealed class OpenCodeToolDetailViewItem
             : $"{toolName} - {part.Title} - {statusText}";
 
         return new OpenCodeToolDetailViewItem(
+            CreateExpansionKey(part, toolName),
             part.CallId,
             toolName,
             statusText,
@@ -896,6 +968,32 @@ internal sealed class OpenCodeToolDetailViewItem
             part.ErrorText,
             part.Details.Select(detail => OpenCodeDiagnosticViewItem.Create(new OpenCodeDiagnosticItem(detail.Key, detail.Value))).ToArray(),
             part.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running);
+    }
+
+    private static string CreateExpansionKey(OpenCodeToolMessagePart part, string toolName)
+    {
+        if (!string.IsNullOrWhiteSpace(part.CallId))
+        {
+            return $"call:{part.CallId}";
+        }
+
+        return $"tool:{toolName}|title:{part.Title}|input:{part.Input}";
+    }
+
+    private void SetExpansionState(bool isExpanded, bool hasOperatorExpansionState)
+    {
+        if (_isExpanded == isExpanded && _hasOperatorExpansionState == hasOperatorExpansionState)
+        {
+            return;
+        }
+
+        var expansionChanged = _isExpanded != isExpanded;
+        _isExpanded = isExpanded;
+        _hasOperatorExpansionState = hasOperatorExpansionState;
+        if (expansionChanged)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExpanded)));
+        }
     }
 
     private static string FormatToolStatus(OpenCodeToolStatus status)
