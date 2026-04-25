@@ -1,7 +1,7 @@
 # 2026-04-23 Reference Integration Slice Design Plan
 
 ## Status
-Completed For Barebones First Pass
+Completed For Barebones First Pass; closure pass planned in `plans/2026-04-24-reference-integration-epic-closure-plan.md`
 
 ## First-Pass Cut
 This pass intentionally narrows the reference integration slice to a barebones sample host debug container. The goal is to run the existing control in a host, smoke major control functionality, and expose integration issues quickly, not to polish a starter ADE.
@@ -9,7 +9,7 @@ This pass intentionally narrows the reference integration slice to a barebones s
 The six-agent planning pass for this turn converged on this minimum:
 - create only `samples/OpenCodeAvalonia.SampleHost` for now
 - use black-box `OpenCodeControl` startup only
-- attach a crude sample `HostBridge` for approvals, questions, and external opens
+- attach a crude sample `HostBridge` for external opens plus opt-in approval/question dialogs
 - add a simple host debug log for control events and bridge calls
 - add deterministic sample-host composition/configuration tests that do not require provider credentials or a live runtime
 - defer `samples/OpenCodeAvalonia.SampleOrchestration` until repeated sample glue proves a tiny helper is needed
@@ -20,7 +20,7 @@ Assumptions:
 - the sample uses black-box control mode only and never sets the preview/deferred `Session` path
 - workspace identity is host/sample-owned through a command-line argument or editable text box
 - sample storage and autosave are host/sample-owned and opt-in
-- when present, `HostBridge` is the handler for approvals, questions, and external opens; public events are logged as notifications only
+- external opens flow through `HostBridge`; approvals/questions use the control's composer-contained UI by default and route to `HostBridge` only when the host explicitly opts into `RoutePendingRequestsToHostBridge`
 - built-in OpenCode tool execution remains runtime-owned in v1
 
 Unknowns:
@@ -48,7 +48,7 @@ The pre-host hardening pass closed the product-side gate needed before sample/re
 - The sample host chooses one workspace path at startup through a simple host-owned prompt or argument; the control does not discover or own workspace identity.
 - The sample storage root is host-owned and sample-local, under an obvious application data or temporary sample path rather than inside product assemblies.
 - Autosave is opt-in in the sample UX. The sample may expose a simple checkbox/default setting, but it must make clear that hosts own persistence policy.
-- Approval and question handling flow through `HostBridge`; public events may be logged or displayed as notifications, but the bridge is the handler when present.
+- Approval and question handling stays composer-contained by default; public events may be logged or displayed as notifications, and `HostBridge` handles approvals/questions only when `RoutePendingRequestsToHostBridge` is explicitly enabled.
 - External file and URL opens flow through `HostBridge.OpenExternalAsync(...)` and delegate to the operating system or host callback. The sample must not embed a browser, editor, or file viewer.
 - Tool activity is visible through the built-in control surface. The sample must not introduce host tool override/control mediation or imply that v1 supports it.
 - If the sample host includes dynamic panel layout, it should follow the accepted Zellij-style `swap_tiled_layout` subset: selectable layout modes over existing host-owned panels only, no startup panes, no app tabs, no command/plugin/editor execution, and tolerant diagnostics for ignored unsupported Zellij features.
@@ -59,7 +59,7 @@ The pre-host hardening pass closed the product-side gate needed before sample/re
 - defer `samples/OpenCodeAvalonia.SampleOrchestration` unless a small shared sample helper materially reduces host code repetition
 - add sample projects to `OpenCodeAvalonia.sln`
 - wire black-box startup from selected workspace and optional sample storage root
-- implement a sample `IOpenCodeHostBridge` for approvals, questions, and external opens
+- implement a sample `IOpenCodeHostBridge` for external opens plus opt-in approval/question dialogs
 - show status/error surfaces from the control rather than duplicating transcript or runtime state in sample-only product doctrine
 - optionally add a sample-host panel layout interpreter for `swap_tiled_layout` files if the host shell grows beyond one embedded control surface; this interpreter must stay under sample code and outside the reusable control contract
 - add focused sample smoke coverage once the sample project exists
@@ -75,7 +75,7 @@ The pre-host hardening pass closed the product-side gate needed before sample/re
 
 ## Acceptance Criteria
 - a developer can run the sample host, choose or provide a workspace, start the built-in runtime path, submit a prompt, cancel a running turn, and see transcript/tool/status updates through `OpenCodeControl`
-- approval and question prompts are handled through the sample host bridge without double-handling through event subscribers
+- approval and question prompts use composer-contained control UI by default, with sample host-bridge dialogs available only through an explicit opt-in path and without double-handling through event subscribers
 - external opens use OS delegation or host callbacks and do not embed viewer surfaces
 - optional sample autosave writes only under the sample-owned storage root selected by the host/sample
 - sample docs and code state plainly that built-in tool execution remains runtime-owned in v1
@@ -98,7 +98,7 @@ The pre-host hardening pass closed the product-side gate needed before sample/re
 - The sample host exposes only debug-container chrome: workspace path, sample storage root, autosave checkbox, start/reset buttons, sample status text, and host debug log.
 - Startup config uses black-box mode only by setting `RuntimeConfiguration`, optional `StorageRoot`, `PersistenceOptions`, and `HostBridge`, then calling `StartAsync()`.
 - The sample host never sets `Session`; advanced host-provided session mode remains out of this sample pass.
-- The sample `HostBridge` handles approvals/questions through crude dialogs and delegates external opens to the OS/default handler, with an injected callback seam used by tests.
+- The sample `HostBridge` includes crude approval/question dialogs for the opt-in host-routed path and delegates external opens to the OS/default handler, with an injected callback seam used by tests.
 - No sample orchestration project was created in this pass.
 
 ## Validation Results
@@ -120,6 +120,7 @@ dotnet run --project samples/OpenCodeAvalonia.SampleHost/OpenCodeAvalonia.Sample
 ## Residual Risks / Follow-ups
 - Full runtime/manual prompt smoke still depends on local sidecar reachability and provider credentials.
 - Approval/question dialogs are intentionally crude and should be treated as a debug surface only.
+- The closure pass should make host-routed approval/question dialogs an explicit sample toggle rather than implying they are the default path.
 - The sample host does not yet include snapshot import/export buttons or a richer diagnostics side panel.
 - The Zellij-style layout subset remains deferred because this first debug container only needs one control plus one log panel.
 - If the sample host starts accumulating repeated startup or policy glue, revisit whether a tiny `OpenCodeAvalonia.SampleOrchestration` helper is justified.

@@ -677,6 +677,84 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task StructuredPromptPartsArePostedInOrder()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await ((IOpenCodePromptSubmissionSession)session).SubmitAsync(new OpenCodePromptSubmission(string.Empty, Array.Empty<OpenCodePromptAttachment>())
+        {
+            Parts = new OpenCodePromptPart[]
+            {
+                new OpenCodePromptTextPart("Review "),
+                new OpenCodePromptFilePart("file:///repo/src/App.cs", "text/plain", "App.cs")
+                {
+                    SourceText = "@src/App.cs",
+                    SourcePath = "/repo/src/App.cs",
+                },
+                new OpenCodePromptAgentMentionPart("explore", "@explore", 8, 16),
+            },
+        });
+
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var document = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var parts = document.RootElement.GetProperty("parts").EnumerateArray().ToArray();
+
+        Assert.Equal(3, parts.Length);
+        Assert.Equal("text", parts[0].GetProperty("type").GetString());
+        Assert.Equal("Review ", parts[0].GetProperty("text").GetString());
+        Assert.Equal("file", parts[1].GetProperty("type").GetString());
+        Assert.Equal("file:///repo/src/App.cs", parts[1].GetProperty("url").GetString());
+        Assert.Equal("/repo/src/App.cs", parts[1].GetProperty("source").GetProperty("path").GetString());
+        Assert.Equal("agent", parts[2].GetProperty("type").GetString());
+        Assert.Equal("explore", parts[2].GetProperty("name").GetString());
+        Assert.Equal("@explore", parts[2].GetProperty("source").GetProperty("value").GetString());
+    }
+
+    [Fact]
+    public async Task RuntimeLoadsAgentsAndCommandsIntoCapabilities()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.True(session.Capabilities.SupportsAgentSelection);
+        Assert.True(session.Capabilities.SupportsAgentMentions);
+        Assert.True(session.Capabilities.SupportsSlashCommands);
+        Assert.True(session.Capabilities.SupportsShellCommands);
+        Assert.Contains(session.Capabilities.AvailableAgents, agent => agent.Name == "build" && agent.Mode == OpenCodeAgentMode.Primary);
+        Assert.Contains(session.Capabilities.AvailableAgents, agent => agent.Name == "explore" && agent.IsMentionable);
+        Assert.Contains(session.Capabilities.AvailableCommands, command => command.Name == "review" && command.RunsAsSubtask == true);
+    }
+
+    [Fact]
+    public async Task AgentCommandAndShellMethodsUseUpstreamRuntimeRoutes()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await ((IOpenCodeAgentSession)session).SetAgentAsync("plan");
+        await ((IOpenCodeCommandSession)session).ExecuteCommandAsync(new OpenCodeCommandInvocation("review", "branch")
+        {
+            Variant = "low",
+        });
+        await ((IOpenCodeShellCommandSession)session).ExecuteShellCommandAsync(new OpenCodeShellCommandInvocation("dotnet test"));
+
+        Assert.NotNull(server.LastCommandBodyJson);
+        using (var command = JsonDocument.Parse(server.LastCommandBodyJson!))
+        {
+            Assert.Equal("review", command.RootElement.GetProperty("command").GetString());
+            Assert.Equal("branch", command.RootElement.GetProperty("arguments").GetString());
+            Assert.Equal("plan", command.RootElement.GetProperty("agent").GetString());
+            Assert.Equal("low", command.RootElement.GetProperty("variant").GetString());
+        }
+
+        Assert.NotNull(server.LastShellBodyJson);
+        using var shell = JsonDocument.Parse(server.LastShellBodyJson!);
+        Assert.Equal("dotnet test", shell.RootElement.GetProperty("command").GetString());
+        Assert.Equal("plan", shell.RootElement.GetProperty("agent").GetString());
+    }
+
+    [Fact]
     public async Task FailedSubmitSetsErrorAndRefreshesBackToServerState()
     {
         using var server = new FakeOpenCodeServer();
@@ -1349,6 +1427,8 @@ public sealed class OpenCodeRuntimeSessionTests
         private readonly List<SseStream> _eventStreams = [];
         private readonly FakeOpenCodeHttpHandler _handler;
         private JsonElement _providerPayload;
+        private JsonElement _agentsPayload;
+        private JsonElement _commandsPayload;
         private string _sessionTitle = "New session - 2026-04-24T18:30:00.000Z";
         private int _eventConnectionCount;
         private int _permissionReplyCount;
@@ -1364,6 +1444,17 @@ public sealed class OpenCodeRuntimeSessionTests
             SetPermissions(SessionId, []);
             SetQuestions(SessionId, []);
             SetProviderPayload(new { all = Array.Empty<object>() });
+            SetAgentsPayload(new object[]
+            {
+                new { name = "build", description = "Build", mode = "primary", native = true },
+                new { name = "plan", description = "Plan", mode = "primary", native = true },
+                new { name = "explore", description = "Explore", mode = "subagent", native = true },
+            });
+            SetCommandsPayload(new object[]
+            {
+                new { name = "init", description = "guided setup", source = "command", hints = Array.Empty<string>() },
+                new { name = "review", description = "review changes", source = "command", subtask = true, hints = new[] { "$ARGUMENTS" } },
+            });
         }
 
         public string SessionId { get; } = $"ses_{Guid.NewGuid():N}";
@@ -1373,6 +1464,10 @@ public sealed class OpenCodeRuntimeSessionTests
         public int QuestionReplyCount => Volatile.Read(ref _questionReplyCount);
 
         public string? LastPromptBodyJson { get; private set; }
+
+        public string? LastCommandBodyJson { get; private set; }
+
+        public string? LastShellBodyJson { get; private set; }
 
         public string? LastCreateSessionBodyJson { get; private set; }
 
@@ -1678,6 +1773,22 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        public void SetAgentsPayload(object payload)
+        {
+            lock (_sync)
+            {
+                _agentsPayload = SerializeToElement(payload);
+            }
+        }
+
+        public void SetCommandsPayload(object payload)
+        {
+            lock (_sync)
+            {
+                _commandsPayload = SerializeToElement(payload);
+            }
+        }
+
         public void PushEvent(string type, object properties)
         {
             BroadcastEvent(new
@@ -1805,6 +1916,22 @@ public sealed class OpenCodeRuntimeSessionTests
                 }
             }
 
+            if (request.Method == HttpMethod.Get && path == "/agent")
+            {
+                lock (_sync)
+                {
+                    return JsonResponse(_agentsPayload.Clone());
+                }
+            }
+
+            if (request.Method == HttpMethod.Get && path == "/command")
+            {
+                lock (_sync)
+                {
+                    return JsonResponse(_commandsPayload.Clone());
+                }
+            }
+
             if (request.Method == HttpMethod.Post && path == "/session")
             {
                 LastCreateSessionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
@@ -1880,6 +2007,20 @@ public sealed class OpenCodeRuntimeSessionTests
                     };
                 }
 
+                SetStatus(SessionId, new { type = "busy" });
+                return JsonResponse(new { ok = true });
+            }
+
+            if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/command")
+            {
+                LastCommandBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                SetStatus(SessionId, new { type = "busy" });
+                return JsonResponse(new { ok = true });
+            }
+
+            if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/shell")
+            {
+                LastShellBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
                 SetStatus(SessionId, new { type = "busy" });
                 return JsonResponse(new { ok = true });
             }

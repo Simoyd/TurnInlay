@@ -58,6 +58,7 @@ This note is the shortest durable answer to "what is true right now?"
 - When the operator is reading off-bottom, the control now preserves a visible-message viewport anchor through append, tail resize, detail expansion/collapse, and host resize/reflow so measured rich message bubbles do not visually jump the reader around.
 - The top toolbar now includes compact active tool chips for pending/running tools on a dedicated wrapping toolbar line, using short tool/status labels; completed/error tool activity is removed from the toolbar and verbose details remain in transcript/run detail surfaces.
 - Transcript tool usage now renders as collapsible tool-detail expanders rather than always-expanded string cards, preserving available tool title, status, call id, input, output, error text, and parsed detail metadata while keeping the toolbar chips compact and active-only.
+- `apply_patch` tool details now derive a live patch-progress summary from the streamed tool input, showing the current patch phase, affected files, and addition/deletion counts while a patch is being prepared or applied instead of waiting for the final tool output.
 - Transcript tool-detail expander state is now operator-owned after interaction: manual expansion/collapse is preserved across transcript refreshes, virtualization recycle, and control snapshot export/import for the same privacy-safe message/tool identity, and detail interaction pauses bottom-follow so the clicked detail is not immediately scrolled away.
 - Operator expansion of transcript reasoning and tool detail surfaces now captures the clicked expander as a viewport anchor before layout changes and restores that anchor after virtualized layout settles, preventing detail inspection from jumping to older transcript messages or snapping to the expanded content bottom.
 - Tool-only upstream assistant messages now present in the transcript with a `Tool` display role and tool styling, while pending/running tool detail expanders open by default so live tool output does not appear to be assistant text replacing itself.
@@ -66,6 +67,8 @@ This note is the shortest durable answer to "what is true right now?"
 - The composer now also supports explicit file attachment through an `Attach` action and drag/drop file attachments when the host platform exposes those storage items.
 - The composer keyboard contract is now plain Enter to submit, while Shift+Enter and Control+Enter insert a newline instead of submitting.
 - The composer now keeps approval actions, provider, model, variant, send, and stop controls inside the rounded input surface, with compact context-size text below it derived from the latest token diagnostics and a percentage when selected-model context-window metadata is available. Pending approvals hide normal prompt entry and present allow/reject as the active operator input.
+- The runtime/control contract now has an additive composer power-user seam for future UI work: normalized agent options, command options, structured prompt parts, file mention search, runtime command execution, and user shell command execution. The built-in runtime maps those contracts to upstream `/agent`, `/command`, `/find/file`, `/session/{id}/prompt_async`, `/session/{id}/command`, and `/session/{id}/shell` without exposing raw upstream runtime objects.
+- Build versus plan is now treated as upstream primary-agent selection rather than a separate Avalonia mode; the future UI should place an agent selector immediately left of provider/model and reserve `@`, `/`, and `!` for subagent/file mentions, slash commands, and one-shot user shell commands respectively.
 - The toolbar title now follows the normalized upstream OpenCode session title by default, including title-agent updates delivered through `session.updated`; hosts can pin the toolbar title with `OpenCodeControl.HeaderTitle`, which is also passed to built-in runtime session creation so upstream title generation does not replace a layout-owned name.
 - The black-box control path is implemented end to end.
 - Markdown is now an explicit normalized contract concern through `OpenCodeTextFormat`, `OpenCodeSessionCapabilities.SupportsMarkdown`, and the built-in `ShowMarkdown` feature toggle rather than only an implicit renderer choice over plain text.
@@ -111,6 +114,8 @@ This note is the shortest durable answer to "what is true right now?"
 - The focused execution record for stable virtualized transcript scroll and tool expansion presentation-state persistence lives in `plans/2026-04-24-stable-virtualized-transcript-scroll-plan.md`.
 - The focused execution record for transcript tool-expander flicker lives in `plans/2026-04-24-tool-expander-flicker-fix-plan.md`.
 - The focused execution record for transcript expander scroll stability lives in `plans/2026-04-24-transcript-expander-scroll-stability-plan.md`.
+- The focused execution record for derived `apply_patch` progress rendering lives in `plans/2026-04-24-patch-progress-streaming-plan.md`.
+- The focused execution record for the composer runtime command seam and OpenCode power-user composer parity roadmap lives in `plans/2026-04-24-composer-runtime-command-seam-plan.md`.
 - The focused execution record for composer-contained selectors/actions and context-size text lives in `plans/2026-04-23-composer-controls-and-context-size-plan.md`.
 - The focused execution record for upstream session-title/header synchronization lives in `plans/2026-04-24-header-title-sync-plan.md`.
 - The focused execution record for transcript code-block bottom clipping lives in `plans/2026-04-24-code-block-bottom-clipping-fix-plan.md`.
@@ -130,6 +135,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The completed six-lane host-integration readiness review now lives in `plans/2026-04-23-host-integration-readiness-review.md`.
 - The completed pre-host integration hardening execution record now lives in `plans/2026-04-23-pre-host-integration-hardening-plan.md`.
 - The barebones sample-host Reference Integration Slice execution record now lives in `plans/2026-04-23-reference-integration-slice-design-plan.md`.
+- The execution-grade closure plan for the final Reference Integration Slice pass now lives in `plans/2026-04-24-reference-integration-epic-closure-plan.md`.
 - The completed execution record for remaining-work piece 1 now lives in `plans/2026-04-22-contract-and-lifecycle-hardening-lock-plan.md`.
 - The completed execution record for remaining-work piece 2 now lives in `plans/2026-04-22-runtime-streaming-correctness-lock-plan.md`.
 - The completed execution record for remaining-work piece 3 now lives in `plans/2026-04-22-stable-resume-snapshot-and-persistence-lock-plan.md`.
@@ -181,9 +187,9 @@ The transfer target was repo-operating discipline and documentation structure, n
 - Keep product assemblies under `src/` and sample assemblies under `samples/`.
 
 ## Immediate Next Steps
-1. manually smoke `samples/OpenCodeAvalonia.SampleHost` against a real workspace/provider setup
-2. record any control issues found by the debug-container sample and keep fixes in product code when they belong to the reusable control/runtime
-3. close with the full release-readiness validation matrix
+1. close the Reference Integration Slice through `plans/2026-04-24-reference-integration-epic-closure-plan.md`
+2. correct the sample-host approval/question routing story so composer-contained handling is default and host-bridge dialogs are explicit opt-in
+3. then move to layout/Zellij sample evolution or final release-readiness, depending on user priority
 
 ## Explicit Deferred Items
 - secured-remote `ServerEndpoint` auth/header hardening remains deferred unless that remote-connect scenario is promoted into the supported near-term path
@@ -191,6 +197,7 @@ The transfer target was repo-operating discipline and documentation structure, n
 - the advanced host-provided `Session` path remains a preview/deferred escape hatch and is not part of the currently hardened supported lane
 - host tool override/control mediation remains deferred; built-in OpenCode tool execution stays in the supported v1 black-box path
 - broader host-facing autosave-discovery convenience APIs remain deferred; the current supported behavior is runtime-owned autosave discovery/restore from `StorageRoot`
+- deeper interactive save/restore UX smoke remains deferred until the later layout/Zellij sample evolution pass; current runtime-owned persistence remains covered by automated runtime tests and the sample only maps opt-in autosave configuration
 - release posture work remains deferred until after host integration, including CI, package metadata, `dotnet pack`, native sidecar bundling rules, sidecar integrity verification, cross-platform CI execution, and the full release-regression matrix
 
 ## Validation State

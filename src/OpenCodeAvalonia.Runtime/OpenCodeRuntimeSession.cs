@@ -9,7 +9,13 @@ using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Runtime;
 
-public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeSnapshotSession
+public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
+    IOpenCodePromptSubmissionSession,
+    IOpenCodeSnapshotSession,
+    IOpenCodeAgentSession,
+    IOpenCodeCommandSession,
+    IOpenCodeShellCommandSession,
+    IOpenCodeFileMentionSession
 {
     private static readonly Regex DefaultSessionTitlePattern = new(
         "^(New session|Child session) - \\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
@@ -189,7 +195,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
 
         var text = submission.Text ?? string.Empty;
         var attachments = submission.Attachments ?? Array.Empty<OpenCodePromptAttachment>();
-        if (string.IsNullOrWhiteSpace(text) && attachments.Count == 0)
+        var promptParts = submission.Parts ?? Array.Empty<OpenCodePromptPart>();
+        if (string.IsNullOrWhiteSpace(text) && attachments.Count == 0 && promptParts.Count == 0)
         {
             throw new ArgumentException("Prompt text or at least one attachment is required.", nameof(submission));
         }
@@ -197,23 +204,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
         EnsureInitialized();
         SetState(OpenCodeSessionState.Running, "Submitting prompt...");
 
-        var model = _preferredModel ?? Capabilities.CurrentModel;
-        var parts = new List<Dictionary<string, object?>>
-        {
-            new()
-            {
-                ["type"] = "text",
-                ["text"] = text,
-            },
-        };
-
-        parts.AddRange(attachments.Select(attachment => new Dictionary<string, object?>
-        {
-            ["type"] = "file",
-            ["mime"] = attachment.MimeType,
-            ["filename"] = attachment.FileName,
-            ["url"] = attachment.Url,
-        }));
+        var model = submission.Model ?? _preferredModel ?? Capabilities.CurrentModel;
+        var parts = BuildPromptPartPayloads(text, attachments, promptParts);
 
         var body = new Dictionary<string, object?>
         {
@@ -229,14 +221,16 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
             };
         }
 
-        if (!string.IsNullOrWhiteSpace(_preferredVariant))
+        var variant = string.IsNullOrWhiteSpace(submission.Variant) ? _preferredVariant : submission.Variant;
+        if (!string.IsNullOrWhiteSpace(variant))
         {
-            body["variant"] = _preferredVariant;
+            body["variant"] = variant;
         }
 
-        if (!string.IsNullOrWhiteSpace(_preferredAgent))
+        var agent = string.IsNullOrWhiteSpace(submission.Agent) ? _preferredAgent : submission.Agent;
+        if (!string.IsNullOrWhiteSpace(agent))
         {
-            body["agent"] = _preferredAgent;
+            body["agent"] = agent;
         }
 
         try
@@ -253,6 +247,112 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
                 cancellationToken).ConfigureAwait(false);
             throw;
         }
+    }
+
+    private async Task SendRuntimeCommandAsync(string path, object body, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await SendAsync(HttpMethod.Post, path, body, cancellationToken).ConfigureAwait(false);
+            QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State);
+            EnsurePollingLoop();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await RecoverFromCommandFailureAsync(
+                ex,
+                OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State,
+                cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private static List<Dictionary<string, object?>> BuildPromptPartPayloads(
+        string text,
+        IReadOnlyList<OpenCodePromptAttachment> attachments,
+        IReadOnlyList<OpenCodePromptPart> parts)
+    {
+        if (parts.Count > 0)
+        {
+            return parts.Select(SerializePromptPart).ToList();
+        }
+
+        var payloads = new List<Dictionary<string, object?>>
+        {
+            new()
+            {
+                ["type"] = "text",
+                ["text"] = text,
+            },
+        };
+
+        payloads.AddRange(attachments.Select(attachment => new Dictionary<string, object?>
+        {
+            ["type"] = "file",
+            ["mime"] = attachment.MimeType,
+            ["filename"] = attachment.FileName,
+            ["url"] = attachment.Url,
+        }));
+        return payloads;
+    }
+
+    private static Dictionary<string, object?> SerializePromptPart(OpenCodePromptPart part)
+    {
+        return part switch
+        {
+            OpenCodePromptTextPart text => new Dictionary<string, object?>
+            {
+                ["type"] = "text",
+                ["text"] = text.Text,
+            },
+            OpenCodePromptFilePart file => SerializePromptFilePart(file),
+            OpenCodePromptAgentMentionPart agent => new Dictionary<string, object?>
+            {
+                ["type"] = "agent",
+                ["name"] = agent.AgentName,
+                ["source"] = new Dictionary<string, object?>
+                {
+                    ["value"] = agent.SourceText,
+                    ["start"] = agent.Start,
+                    ["end"] = agent.End,
+                },
+            },
+            _ => throw new NotSupportedException($"Prompt part type '{part.GetType().Name}' is not supported by the OpenCode runtime adapter."),
+        };
+    }
+
+    private static Dictionary<string, object?> SerializePromptFilePart(OpenCodePromptFilePart file)
+    {
+        var payload = new Dictionary<string, object?>
+        {
+            ["type"] = "file",
+            ["mime"] = file.MimeType,
+            ["filename"] = file.FileName,
+            ["url"] = file.Url,
+        };
+
+        if (!string.IsNullOrWhiteSpace(file.SourceText) || !string.IsNullOrWhiteSpace(file.SourcePath))
+        {
+            var source = new Dictionary<string, object?> { ["type"] = "file" };
+            if (!string.IsNullOrWhiteSpace(file.SourcePath))
+            {
+                source["path"] = file.SourcePath;
+            }
+
+            if (!string.IsNullOrWhiteSpace(file.SourceText))
+            {
+                source["text"] = new Dictionary<string, object?>
+                {
+                    ["value"] = file.SourceText,
+                    ["start"] = 0,
+                    ["end"] = file.SourceText.Length,
+                };
+            }
+
+            payload["source"] = source;
+        }
+
+        return payload;
     }
 
     public async Task CancelAsync(CancellationToken cancellationToken = default)
@@ -311,6 +411,143 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
         UpdateCapabilitiesFromMessages(Messages);
         NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
         return Task.CompletedTask;
+    }
+
+    public async Task<IReadOnlyList<OpenCodeAgentOption>> ListAgentsAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        EnsureInitialized();
+
+        var agents = await LoadAgentsAsync(cancellationToken, tolerateFailure: false).ConfigureAwait(false);
+        Capabilities = Capabilities with
+        {
+            SupportsAgentSelection = agents.Any(agent => agent.IsPrimarySelectable),
+            SupportsAgentMentions = agents.Any(agent => agent.IsMentionable),
+            AvailableAgents = new ReadOnlyCollection<OpenCodeAgentOption>(agents.ToList()),
+            CurrentAgent = ResolveCurrentAgent(agents),
+        };
+        NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
+        return Capabilities.AvailableAgents;
+    }
+
+    public Task SetAgentAsync(string agentName, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        if (string.IsNullOrWhiteSpace(agentName))
+        {
+            throw new ArgumentException("Agent name is required.", nameof(agentName));
+        }
+
+        _preferredAgent = agentName.Trim();
+        Capabilities = Capabilities with { CurrentAgent = _preferredAgent };
+        NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
+        return Task.CompletedTask;
+    }
+
+    public async Task<IReadOnlyList<OpenCodeCommandOption>> ListCommandsAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        EnsureInitialized();
+
+        var commands = await LoadCommandsAsync(cancellationToken, tolerateFailure: false).ConfigureAwait(false);
+        Capabilities = Capabilities with
+        {
+            SupportsSlashCommands = commands.Count > 0,
+            AvailableCommands = new ReadOnlyCollection<OpenCodeCommandOption>(commands.ToList()),
+        };
+        NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
+        return Capabilities.AvailableCommands;
+    }
+
+    public async Task ExecuteCommandAsync(OpenCodeCommandInvocation invocation, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(invocation);
+        EnsureInitialized();
+
+        if (string.IsNullOrWhiteSpace(invocation.Name))
+        {
+            throw new ArgumentException("Command name is required.", nameof(invocation));
+        }
+
+        SetState(OpenCodeSessionState.Running, $"Running /{invocation.Name.Trim()}...");
+        var body = new Dictionary<string, object?>
+        {
+            ["command"] = invocation.Name.Trim(),
+            ["arguments"] = invocation.Arguments ?? string.Empty,
+        };
+
+        var agent = string.IsNullOrWhiteSpace(invocation.Agent) ? _preferredAgent : invocation.Agent;
+        if (!string.IsNullOrWhiteSpace(agent))
+        {
+            body["agent"] = agent;
+        }
+
+        var model = invocation.Model ?? _preferredModel ?? Capabilities.CurrentModel;
+        if (model is not null)
+        {
+            body["model"] = $"{model.ProviderId}/{model.ModelId}";
+        }
+
+        var variant = string.IsNullOrWhiteSpace(invocation.Variant) ? _preferredVariant : invocation.Variant;
+        if (!string.IsNullOrWhiteSpace(variant))
+        {
+            body["variant"] = variant;
+        }
+
+        if (invocation.FileParts.Count > 0)
+        {
+            body["parts"] = invocation.FileParts.Select(SerializePromptFilePart).ToArray();
+        }
+
+        await SendRuntimeCommandAsync($"/session/{SessionId}/command", body, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task ExecuteShellCommandAsync(OpenCodeShellCommandInvocation invocation, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(invocation);
+        EnsureInitialized();
+
+        if (string.IsNullOrWhiteSpace(invocation.Command))
+        {
+            throw new ArgumentException("Shell command is required.", nameof(invocation));
+        }
+
+        SetState(OpenCodeSessionState.Running, "Running shell command...");
+        var agent = string.IsNullOrWhiteSpace(invocation.Agent) ? _preferredAgent : invocation.Agent;
+        var body = new Dictionary<string, object?>
+        {
+            ["agent"] = string.IsNullOrWhiteSpace(agent) ? Capabilities.CurrentAgent ?? "build" : agent,
+            ["command"] = invocation.Command,
+        };
+
+        var model = invocation.Model ?? _preferredModel ?? Capabilities.CurrentModel;
+        if (model is not null)
+        {
+            body["model"] = new Dictionary<string, object?>
+            {
+                ["providerID"] = model.ProviderId,
+                ["modelID"] = model.ModelId,
+            };
+        }
+
+        await SendRuntimeCommandAsync($"/session/{SessionId}/shell", body, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<OpenCodeFileMentionOption>> SearchFilesAsync(
+        string query,
+        bool includeDirectories = true,
+        int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        EnsureInitialized();
+
+        var safeLimit = Math.Clamp(limit, 1, 200);
+        var path = $"/find/file?query={Uri.EscapeDataString(query ?? string.Empty)}&dirs={includeDirectories.ToString().ToLowerInvariant()}&limit={safeLimit.ToString(CultureInfo.InvariantCulture)}";
+        using var document = await SendAndReadDocumentAsync(HttpMethod.Get, path, null, cancellationToken).ConfigureAwait(false);
+        return ParseFileMentionOptions(document.RootElement).ToReadOnly();
     }
 
     public Task<OpenCodeSessionSnapshot> ExportSnapshotAsync(CancellationToken cancellationToken = default)
@@ -1643,6 +1880,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
     private async Task<OpenCodeSessionCapabilities> LoadCapabilitiesAsync(CancellationToken cancellationToken)
     {
         using var document = await SendAndReadDocumentAsync(HttpMethod.Get, "/provider", null, cancellationToken).ConfigureAwait(false);
+        var agents = await LoadAgentsAsync(cancellationToken, tolerateFailure: true).ConfigureAwait(false);
+        var commands = await LoadCommandsAsync(cancellationToken, tolerateFailure: true).ConfigureAwait(false);
         var models = new List<OpenCodeModelOption>();
         var connectedProviderIds = ReadConnectedProviderIds(document.RootElement, out var hasConnectedProviderList);
         var providerDefaults = ReadProviderDefaults(document.RootElement);
@@ -1726,11 +1965,216 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
             SupportsApprovalHandling = true,
             SupportsDiagnostics = true,
             SupportsMessageActions = true,
+            SupportsAgentSelection = agents.Any(agent => agent.IsPrimarySelectable),
+            SupportsAgentMentions = agents.Any(agent => agent.IsMentionable),
+            SupportsFileMentions = true,
+            SupportsSlashCommands = commands.Count > 0,
+            SupportsShellCommands = true,
             AvailableModels = new ReadOnlyCollection<OpenCodeModelOption>(models),
             CurrentModel = selected is null ? null : new OpenCodeModelSelection(selected.ProviderId, selected.ModelId, _preferredVariant),
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
             CurrentVariant = _preferredVariant,
+            AvailableAgents = new ReadOnlyCollection<OpenCodeAgentOption>(agents.ToList()),
+            CurrentAgent = ResolveCurrentAgent(agents),
+            AvailableCommands = new ReadOnlyCollection<OpenCodeCommandOption>(commands.ToList()),
         };
+    }
+
+    private async Task<IReadOnlyList<OpenCodeAgentOption>> LoadAgentsAsync(CancellationToken cancellationToken, bool tolerateFailure)
+    {
+        try
+        {
+            using var document = await SendAndReadDocumentAsync(HttpMethod.Get, "/agent", null, cancellationToken).ConfigureAwait(false);
+            return document.RootElement.ValueKind == JsonValueKind.Array
+                ? document.RootElement.EnumerateArray().Select(ParseAgentOption).Where(agent => agent is not null).Select(agent => agent!).ToReadOnly()
+                : Array.Empty<OpenCodeAgentOption>();
+        }
+        catch (InvalidOperationException) when (tolerateFailure)
+        {
+            return Array.Empty<OpenCodeAgentOption>();
+        }
+    }
+
+    private async Task<IReadOnlyList<OpenCodeCommandOption>> LoadCommandsAsync(CancellationToken cancellationToken, bool tolerateFailure)
+    {
+        try
+        {
+            using var document = await SendAndReadDocumentAsync(HttpMethod.Get, "/command", null, cancellationToken).ConfigureAwait(false);
+            return document.RootElement.ValueKind == JsonValueKind.Array
+                ? document.RootElement.EnumerateArray().Select(ParseCommandOption).Where(command => command is not null).Select(command => command!).ToReadOnly()
+                : Array.Empty<OpenCodeCommandOption>();
+        }
+        catch (InvalidOperationException) when (tolerateFailure)
+        {
+            return Array.Empty<OpenCodeCommandOption>();
+        }
+    }
+
+    private static OpenCodeAgentOption? ParseAgentOption(JsonElement agent)
+    {
+        var name = GetOptionalString(agent, "name");
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return null;
+        }
+
+        return new OpenCodeAgentOption(
+            name,
+            GetOptionalString(agent, "description"),
+            ParseAgentMode(GetOptionalString(agent, "mode")),
+            GetOptionalBoolean(agent, "native") ?? false,
+            GetOptionalBoolean(agent, "hidden") ?? false)
+        {
+            Color = GetOptionalString(agent, "color"),
+            DefaultModel = TryParseAgentDefaultModel(agent, out var model) ? model : null,
+            DefaultVariant = GetOptionalString(agent, "variant"),
+        };
+    }
+
+    private static OpenCodeCommandOption? ParseCommandOption(JsonElement command)
+    {
+        var name = GetOptionalString(command, "name");
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return null;
+        }
+
+        return new OpenCodeCommandOption(
+            name,
+            GetOptionalString(command, "description"),
+            ParseCommandSource(GetOptionalString(command, "source")))
+        {
+            Agent = GetOptionalString(command, "agent"),
+            Model = GetOptionalString(command, "model"),
+            RunsAsSubtask = GetOptionalBoolean(command, "subtask"),
+            Hints = command.TryGetProperty("hints", out var hints) && hints.ValueKind == JsonValueKind.Array
+                ? hints.EnumerateArray().Select(value => value.GetString()).Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value!).ToReadOnly()
+                : Array.Empty<string>(),
+        };
+    }
+
+    private static IReadOnlyList<OpenCodeFileMentionOption> ParseFileMentionOptions(JsonElement root)
+    {
+        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("files", out var files))
+        {
+            return ParseFileMentionOptions(files);
+        }
+
+        if (root.ValueKind != JsonValueKind.Array)
+        {
+            return Array.Empty<OpenCodeFileMentionOption>();
+        }
+
+        return root.EnumerateArray()
+            .Select(ParseFileMentionOption)
+            .Where(option => option is not null)
+            .Select(option => option!)
+            .ToReadOnly();
+    }
+
+    private static OpenCodeFileMentionOption? ParseFileMentionOption(JsonElement item)
+    {
+        if (item.ValueKind == JsonValueKind.String)
+        {
+            var path = item.GetString();
+            return string.IsNullOrWhiteSpace(path)
+                ? null
+                : new OpenCodeFileMentionOption(path, path, path.EndsWith("/", StringComparison.Ordinal) || path.EndsWith("\\", StringComparison.Ordinal));
+        }
+
+        if (item.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var filePath = GetOptionalString(item, "path") ?? GetOptionalString(item, "name");
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return null;
+        }
+
+        var kind = GetOptionalString(item, "type") ?? GetOptionalString(item, "kind");
+        var directory = string.Equals(kind, "directory", StringComparison.OrdinalIgnoreCase)
+                        || filePath.EndsWith("/", StringComparison.Ordinal)
+                        || filePath.EndsWith("\\", StringComparison.Ordinal);
+        return new OpenCodeFileMentionOption(filePath, GetOptionalString(item, "display") ?? filePath, directory);
+    }
+
+    private static OpenCodeAgentMode ParseAgentMode(string? mode)
+    {
+        return mode?.ToLowerInvariant() switch
+        {
+            "subagent" => OpenCodeAgentMode.Subagent,
+            "all" => OpenCodeAgentMode.All,
+            _ => OpenCodeAgentMode.Primary,
+        };
+    }
+
+    private static OpenCodeCommandSource ParseCommandSource(string? source)
+    {
+        return source?.ToLowerInvariant() switch
+        {
+            "mcp" => OpenCodeCommandSource.Mcp,
+            "skill" => OpenCodeCommandSource.Skill,
+            _ => OpenCodeCommandSource.RuntimeCommand,
+        };
+    }
+
+    private static bool TryParseAgentDefaultModel(JsonElement agent, out OpenCodeModelSelection? model)
+    {
+        model = null;
+        if (!agent.TryGetProperty("model", out var value))
+        {
+            return false;
+        }
+
+        if (value.ValueKind == JsonValueKind.String)
+        {
+            return TryParseModelSelection(value.GetString(), out model);
+        }
+
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        var providerId = GetOptionalString(value, "providerID");
+        var modelId = GetOptionalString(value, "modelID");
+        if (string.IsNullOrWhiteSpace(providerId) || string.IsNullOrWhiteSpace(modelId))
+        {
+            return false;
+        }
+
+        model = new OpenCodeModelSelection(providerId, modelId, GetOptionalString(agent, "variant"));
+        return true;
+    }
+
+    private static bool TryParseModelSelection(string? value, out OpenCodeModelSelection? model)
+    {
+        model = null;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        var slash = value.IndexOf('/', StringComparison.Ordinal);
+        if (slash <= 0 || slash >= value.Length - 1)
+        {
+            return false;
+        }
+
+        model = new OpenCodeModelSelection(value[..slash], value[(slash + 1)..]);
+        return true;
+    }
+
+    private string? ResolveCurrentAgent(IReadOnlyList<OpenCodeAgentOption> agents)
+    {
+        if (!string.IsNullOrWhiteSpace(_preferredAgent))
+        {
+            return _preferredAgent;
+        }
+
+        return agents.FirstOrDefault(agent => agent.IsPrimarySelectable)?.Name;
     }
 
     private static HashSet<string> ReadConnectedProviderIds(JsonElement root, out bool hasConnectedProviderList)
@@ -1776,6 +2220,21 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
         return element.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
+    }
+
+    private static bool? GetOptionalBoolean(JsonElement element, string propertyName)
+    {
+        if (!element.TryGetProperty(propertyName, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => null,
+        };
     }
 
     private static long? ReadContextWindowTokens(JsonElement model)
@@ -1831,6 +2290,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSu
             CurrentModel = model,
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
             CurrentVariant = _preferredVariant,
+            CurrentAgent = ResolveCurrentAgent(Capabilities.AvailableAgents),
             SupportsVariantSelection = selected?.Variants.Count > 0,
         };
     }

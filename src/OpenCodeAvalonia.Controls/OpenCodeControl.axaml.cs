@@ -453,15 +453,26 @@ public partial class OpenCodeControl : UserControl
         return SubmitPromptAsync(text, Array.Empty<OpenCodePromptAttachment>(), cancellationToken);
     }
 
-    public async Task SubmitPromptAsync(
+    public Task SubmitPromptAsync(
         string text,
         IReadOnlyList<OpenCodePromptAttachment> attachments,
         CancellationToken cancellationToken = default)
     {
         var normalizedText = text ?? string.Empty;
         var normalizedAttachments = attachments ?? Array.Empty<OpenCodePromptAttachment>();
-        var submission = new OpenCodePromptSubmission(normalizedText, normalizedAttachments);
-        if (!submission.HasContent)
+        return SubmitPromptAsync(new OpenCodePromptSubmission(normalizedText, normalizedAttachments), cancellationToken);
+    }
+
+    public async Task SubmitPromptAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(submission);
+        var normalizedSubmission = submission with
+        {
+            Text = submission.Text ?? string.Empty,
+            Attachments = submission.Attachments ?? Array.Empty<OpenCodePromptAttachment>(),
+            Parts = submission.Parts ?? Array.Empty<OpenCodePromptPart>(),
+        };
+        if (!normalizedSubmission.HasContent)
         {
             return;
         }
@@ -477,20 +488,21 @@ public partial class OpenCodeControl : UserControl
             throw new InvalidOperationException($"Prompt submission is not allowed while the session state is '{activeSession.State}'.");
         }
 
-        if (normalizedAttachments.Count == 0)
+        var hasStructuredContent = normalizedSubmission.Attachments.Count > 0 || normalizedSubmission.Parts.Count > 0;
+        if (!hasStructuredContent)
         {
-            await activeSession.SubmitAsync(normalizedText, cancellationToken).ConfigureAwait(false);
+            await activeSession.SubmitAsync(normalizedSubmission.Text, cancellationToken).ConfigureAwait(false);
         }
         else if (activeSession is IOpenCodePromptSubmissionSession promptSession)
         {
-            await promptSession.SubmitAsync(submission, cancellationToken).ConfigureAwait(false);
+            await promptSession.SubmitAsync(normalizedSubmission, cancellationToken).ConfigureAwait(false);
         }
         else
         {
-            throw new InvalidOperationException("Prompt attachments require an active session that supports structured prompt submissions.");
+            throw new InvalidOperationException("Structured prompt submissions require an active session that supports structured prompt submissions.");
         }
 
-        await RaiseOnUiThreadAsync(PromptSubmitted, normalizedText).ConfigureAwait(false);
+        await RaiseOnUiThreadAsync(PromptSubmitted, normalizedSubmission.Text).ConfigureAwait(false);
     }
 
     public void SetDraftText(string text)
