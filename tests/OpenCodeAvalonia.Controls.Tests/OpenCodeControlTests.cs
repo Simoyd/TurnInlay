@@ -456,11 +456,11 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
-    public async Task ThinkingIndicatorShowsAboveComposerWhileSessionIsBusy()
+    public async Task ThinkingIndicatorShowsInsideActiveAssistantMessageAboveActions()
     {
         await _session.Dispatch(async () =>
         {
-            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running);
+            var fakeSession = FakeSession.CreateRichWithActiveTool();
             var control = new OpenCodeControl
             {
                 Session = fakeSession,
@@ -475,23 +475,43 @@ public sealed class OpenCodeControlTests : IDisposable
             window.Show();
             await Task.Delay(75);
 
-            var indicator = control.FindControl<Border>("ThinkingIndicatorCard");
-            var indicatorText = control.FindControl<TextBlock>("ThinkingIndicatorTextBlock");
-            var indicatorDots = control.FindControl<TextBlock>("ThinkingIndicatorDotsBlock");
-            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var indicator = window.GetVisualDescendants()
+                .OfType<Border>()
+                .SingleOrDefault(border => border.Name == "InlineThinkingIndicatorCard" && border.IsVisible);
+            var indicatorText = window.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .SingleOrDefault(block => block.Name == "InlineThinkingIndicatorTextBlock" && block.IsVisible);
+            var indicatorDots = window.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .SingleOrDefault(block => block.Name == "InlineThinkingIndicatorDotsBlock" && block.IsVisible);
+            var copyButton = window.GetVisualDescendants()
+                .OfType<Button>()
+                .SingleOrDefault(button => button.IsVisible && Equals(button.Content, "Copy"));
+            var retryButton = window.GetVisualDescendants()
+                .OfType<Button>()
+                .SingleOrDefault(button => button.IsVisible && Equals(button.Content, "Retry"));
 
             Assert.NotNull(indicator);
             Assert.NotNull(indicatorText);
             Assert.NotNull(indicatorDots);
-            Assert.NotNull(composer);
+            Assert.NotNull(copyButton);
+            Assert.NotNull(retryButton);
             Assert.True(indicator!.IsVisible);
-            Assert.Equal("Thinking", indicatorText!.Text);
+            Assert.Equal("Running tools", indicatorText!.Text);
+            Assert.NotNull(indicator.DataContext);
+            Assert.Equal("Assistant", ReadProperty<string>(indicator.DataContext!, "Role"));
+            Assert.DoesNotContain(
+                window.GetVisualDescendants().OfType<Border>(),
+                border => border.Name == "ThinkingIndicatorCard" && border.IsVisible);
 
             var indicatorPoint = indicator.TranslatePoint(new Point(0, 0), window);
-            var composerPoint = composer!.TranslatePoint(new Point(0, 0), window);
+            var copyPoint = copyButton!.TranslatePoint(new Point(0, 0), window);
+            var retryPoint = retryButton!.TranslatePoint(new Point(0, 0), window);
             Assert.NotNull(indicatorPoint);
-            Assert.NotNull(composerPoint);
-            Assert.True(indicatorPoint!.Value.Y < composerPoint!.Value.Y);
+            Assert.NotNull(copyPoint);
+            Assert.NotNull(retryPoint);
+            Assert.True(indicatorPoint!.Value.Y < copyPoint!.Value.Y);
+            Assert.True(indicatorPoint.Value.Y < retryPoint!.Value.Y);
 
             var initialDots = indicatorDots!.Text;
             for (var attempt = 0; attempt < 10 && string.Equals(indicatorDots.Text, initialDots, StringComparison.Ordinal); attempt++)

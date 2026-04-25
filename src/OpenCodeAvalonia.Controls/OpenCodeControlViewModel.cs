@@ -358,6 +358,11 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             SyncCapabilities(session, toggles, diagnosticsEnabled);
         }
+
+        if (scope.HasFlag(OpenCodeControlSyncScope.State) || scope.HasFlag(OpenCodeControlSyncScope.Transcript))
+        {
+            SyncInlineThinkingIndicator();
+        }
     }
 
     private static string ResolveTitleText(string? sessionTitle, string? fixedHeaderTitle)
@@ -454,11 +459,13 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     public void AdvanceThinkingIndicatorFrame(int frame)
     {
         ThinkingIndicatorDots = new string('.', frame % 3 + 1);
+        SyncInlineThinkingIndicator();
     }
 
     public void ResetThinkingIndicatorFrame()
     {
         ThinkingIndicatorDots = ".";
+        SyncInlineThinkingIndicator();
     }
 
     private void SyncThinkingIndicator(OpenCodeSessionState state, string statusText)
@@ -469,6 +476,21 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             or OpenCodeSessionState.Cancelling;
 
         ThinkingIndicatorText = ResolveThinkingIndicatorText(state, statusText);
+    }
+
+    private void SyncInlineThinkingIndicator()
+    {
+        var activeMessage = IsThinking
+            ? Messages.LastOrDefault(static message => message.CanHostInlineThinkingIndicator)
+            : null;
+
+        foreach (var message in Messages)
+        {
+            message.SetInlineThinkingIndicator(
+                ReferenceEquals(message, activeMessage),
+                ThinkingIndicatorText,
+                ThinkingIndicatorDots);
+        }
     }
 
     private static string ResolveThinkingIndicatorText(OpenCodeSessionState state, string statusText)
@@ -919,6 +941,9 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     private OpenCodeMessageActionAvailability _actions;
     private string _plainText = string.Empty;
     private OpenCodeExternalTargetViewItem? _primaryExternalTarget;
+    private bool _showInlineThinkingIndicator;
+    private string _inlineThinkingIndicatorText = "Thinking";
+    private string _inlineThinkingIndicatorDots = ".";
 
     public OpenCodeMessageViewItem(string id)
     {
@@ -953,6 +978,12 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 
     public OpenCodeExternalTargetViewItem? PrimaryExternalTarget => _primaryExternalTarget;
 
+    public bool ShowInlineThinkingIndicator => _showInlineThinkingIndicator;
+
+    public string InlineThinkingIndicatorText => _inlineThinkingIndicatorText;
+
+    public string InlineThinkingIndicatorDots => _inlineThinkingIndicatorDots;
+
     public bool HasText => TextBlocks.Count > 0;
 
     public bool HasReasoning => ReasoningSegments.Count > 0;
@@ -970,6 +1001,9 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     public bool CanRetry => Actions.HasFlag(OpenCodeMessageActionAvailability.Retry);
 
     public bool CanOpenExternal => PrimaryExternalTarget is not null;
+
+    public bool CanHostInlineThinkingIndicator => string.Equals(Role, nameof(OpenCodeMessageRole.Assistant), StringComparison.OrdinalIgnoreCase)
+        || string.Equals(Role, ToolDisplayRole, StringComparison.OrdinalIgnoreCase);
 
     public void Apply(OpenCodeMessageRenderState renderState)
     {
@@ -1013,6 +1047,28 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanCopy));
         OnPropertyChanged(nameof(CanRetry));
         OnPropertyChanged(nameof(CanOpenExternal));
+        OnPropertyChanged(nameof(CanHostInlineThinkingIndicator));
+    }
+
+    public void SetInlineThinkingIndicator(bool isVisible, string text, string dots)
+    {
+        if (_showInlineThinkingIndicator != isVisible)
+        {
+            _showInlineThinkingIndicator = isVisible;
+            OnPropertyChanged(nameof(ShowInlineThinkingIndicator));
+        }
+
+        if (!string.Equals(_inlineThinkingIndicatorText, text, StringComparison.Ordinal))
+        {
+            _inlineThinkingIndicatorText = text;
+            OnPropertyChanged(nameof(InlineThinkingIndicatorText));
+        }
+
+        if (!string.Equals(_inlineThinkingIndicatorDots, dots, StringComparison.Ordinal))
+        {
+            _inlineThinkingIndicatorDots = dots;
+            OnPropertyChanged(nameof(InlineThinkingIndicatorDots));
+        }
     }
 
     private void OnPropertyChanged(string propertyName)
