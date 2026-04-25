@@ -401,6 +401,47 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    public async Task ComposerShowsRuntimeActionsAsBuiltinSlashCommands()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Compact, "Compact")],
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            window.Show();
+            await Task.Delay(75);
+            composer!.Text = "/sum";
+            composer.CaretIndex = composer.Text.Length;
+            await Task.Delay(75);
+
+            var suggestions = control.FindControl<ItemsControl>("ComposerSuggestionItems");
+            var rows = ((IEnumerable<object>)suggestions!.ItemsSource!).ToArray();
+            Assert.Single(rows);
+            Assert.Equal("/compact", ReadStringProperty(rows[0], "Shortcut"));
+            Assert.Equal("ControlBuiltin", ReadStringProperty(rows[0], "KindText"));
+            Assert.Contains("/summarize", ReadStringProperty(rows[0], "MetadataText"), StringComparison.OrdinalIgnoreCase);
+
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+
+            Assert.Equal(OpenCodeRuntimeActionKind.Compact, fakeSession.LastRuntimeAction);
+            Assert.Null(fakeSession.LastCommandInvocation);
+            Assert.Equal(string.Empty, composer.Text);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ComposerShowsFileMentionLoadingAndEmptyStates()
     {
         await _session.Dispatch(async () =>
@@ -486,7 +527,7 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
-    public async Task RuntimeForkActionFeedsHostOwnedNavigationPath()
+    public async Task RuntimeForkSlashCommandFeedsHostOwnedNavigationPath()
     {
         await _session.Dispatch(async () =>
         {
@@ -503,14 +544,19 @@ public sealed class OpenCodeControlTests : IDisposable
 
             window.Show();
             await Task.Delay(100);
-            var fork = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Fork"));
-            Assert.NotNull(fork);
-            fork!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && Equals(button.Content, "Fork"));
+
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(composer);
+            composer!.Text = "/fork";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
             await Task.Delay(100);
 
             Assert.Equal(OpenCodeRuntimeActionKind.Fork, fakeSession.LastRuntimeAction);
             Assert.NotNull(request);
             Assert.Equal("ses-fork", request!.Target.SessionId);
+            Assert.Equal(string.Empty, composer.Text);
 
             window.Close();
             await fakeSession.DisposeAsync();

@@ -592,20 +592,56 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         ThrowIfDisposed();
         EnsureInitialized();
 
-        var path = action switch
+        var model = GetRuntimeActionModel();
+        var request = action switch
         {
-            OpenCodeRuntimeActionKind.Compact => $"/session/{SessionId}/summarize",
-            OpenCodeRuntimeActionKind.Undo => $"/session/{SessionId}/revert",
-            OpenCodeRuntimeActionKind.Redo => $"/session/{SessionId}/unrevert",
-            OpenCodeRuntimeActionKind.Fork => $"/session/{SessionId}/fork",
-            OpenCodeRuntimeActionKind.Share => $"/session/{SessionId}/share",
-            OpenCodeRuntimeActionKind.Unshare => $"/session/{SessionId}/unshare",
+            OpenCodeRuntimeActionKind.Compact when model is not null => (HttpMethod.Post, $"/session/{SessionId}/summarize", (object?)new { providerID = model.ProviderId, modelID = model.ModelId }),
+            OpenCodeRuntimeActionKind.Compact => throw new InvalidOperationException("A selected model is required to compact the active session."),
+            OpenCodeRuntimeActionKind.Undo => (HttpMethod.Post, $"/session/{SessionId}/revert", (object?)new { messageID = GetLastUserMessageId() }),
+            OpenCodeRuntimeActionKind.Redo => (HttpMethod.Post, $"/session/{SessionId}/unrevert", (object?)new { }),
+            OpenCodeRuntimeActionKind.Fork => (HttpMethod.Post, $"/session/{SessionId}/fork", (object?)new { }),
+            OpenCodeRuntimeActionKind.Share => (HttpMethod.Post, $"/session/{SessionId}/share", (object?)new { }),
+            OpenCodeRuntimeActionKind.Unshare => (HttpMethod.Delete, $"/session/{SessionId}/share", (object?)null),
             _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
         };
 
-        using var document = await SendAndReadDocumentAsync(HttpMethod.Post, path, new { }, cancellationToken).ConfigureAwait(false);
+        using var document = await SendAndReadDocumentAsync(request.Item1, request.Item2, request.Item3, cancellationToken).ConfigureAwait(false);
         QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Capabilities);
         return ParseRuntimeActionResult(action, document.RootElement);
+    }
+
+    private string GetLastUserMessageId()
+    {
+        var message = Messages.LastOrDefault(message => message.Role == OpenCodeMessageRole.User);
+        if (message is null)
+        {
+            throw new InvalidOperationException("There is no user message to undo in the active session.");
+        }
+
+        return message.Id;
+    }
+
+    private OpenCodeModelSelection? GetRuntimeActionModel()
+    {
+        if (_preferredModel is not null)
+        {
+            return _preferredModel;
+        }
+
+        if (Capabilities.CurrentModel is not null
+            && (Capabilities.AvailableModels.Count == 0 || Capabilities.AvailableModels.Any(model => IsSameModel(model, Capabilities.CurrentModel))))
+        {
+            return Capabilities.CurrentModel;
+        }
+
+        var fallback = Capabilities.AvailableModels.FirstOrDefault();
+        return fallback is null ? null : new OpenCodeModelSelection(fallback.ProviderId, fallback.ModelId, fallback.Variants.FirstOrDefault());
+    }
+
+    private static bool IsSameModel(OpenCodeModelOption option, OpenCodeModelSelection selection)
+    {
+        return string.Equals(option.ProviderId, selection.ProviderId, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(option.ModelId, selection.ModelId, StringComparison.OrdinalIgnoreCase);
     }
 
     public Task<OpenCodeSessionSnapshot> ExportSnapshotAsync(CancellationToken cancellationToken = default)
@@ -2309,6 +2345,14 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         if (root.TryGetProperty("url", out var url) && url.ValueKind == JsonValueKind.String && Uri.TryCreate(url.GetString(), UriKind.Absolute, out var shareUri))
         {
             result = result with { ShareUri = shareUri };
+        }
+        else if (root.TryGetProperty("share", out var share)
+            && share.ValueKind == JsonValueKind.Object
+            && share.TryGetProperty("url", out var shareUrl)
+            && shareUrl.ValueKind == JsonValueKind.String
+            && Uri.TryCreate(shareUrl.GetString(), UriKind.Absolute, out var nestedShareUri))
+        {
+            result = result with { ShareUri = nestedShareUri };
         }
 
         return result;

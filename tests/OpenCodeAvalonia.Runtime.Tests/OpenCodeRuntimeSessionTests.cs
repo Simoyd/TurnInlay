@@ -799,6 +799,30 @@ public sealed class OpenCodeRuntimeSessionTests
     public async Task RuntimeRecallsCompactedRangeAndExecutesActionsThroughRoutes()
     {
         using var server = new FakeOpenCodeServer();
+        server.SetProviderPayload(new
+        {
+            connected = new[] { "anthropic" },
+            @default = new Dictionary<string, string> { ["anthropic"] = "claude-opus" },
+            all = new object[]
+            {
+                new
+                {
+                    id = "anthropic",
+                    name = "Anthropic",
+                    models = new Dictionary<string, object>
+                    {
+                        ["claude-opus"] = new
+                        {
+                            id = "claude-opus",
+                            providerID = "anthropic",
+                            name = "Claude Opus",
+                            capabilities = new { reasoning = true, toolcall = true },
+                        },
+                    },
+                },
+            },
+        });
+        server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-user", "please help"), server.CreateAssistantMessage("msg-assistant", "ready")]);
         server.SetCompactedRangePayload(new
         {
             reference = new { markerID = "marker-1", tailStartID = "tail-1", messageID = "msg-compact" },
@@ -815,6 +839,28 @@ public sealed class OpenCodeRuntimeSessionTests
         var fork = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Fork);
         Assert.Equal("ses-fork", fork.SessionReference?.SessionId);
         Assert.Equal($"/session/{session.SessionId}/fork", server.LastRuntimeActionPath);
+
+        await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact);
+        Assert.Equal("POST", server.LastRuntimeActionMethod);
+        Assert.Equal($"/session/{session.SessionId}/summarize", server.LastRuntimeActionPath);
+        Assert.NotNull(server.LastRuntimeActionBodyJson);
+        using (var compact = JsonDocument.Parse(server.LastRuntimeActionBodyJson!))
+        {
+            Assert.Equal("anthropic", compact.RootElement.GetProperty("providerID").GetString());
+            Assert.Equal("claude-opus", compact.RootElement.GetProperty("modelID").GetString());
+        }
+
+        await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Undo);
+        Assert.Equal($"/session/{session.SessionId}/revert", server.LastRuntimeActionPath);
+        Assert.NotNull(server.LastRuntimeActionBodyJson);
+        using (var undo = JsonDocument.Parse(server.LastRuntimeActionBodyJson!))
+        {
+            Assert.Equal("msg-user", undo.RootElement.GetProperty("messageID").GetString());
+        }
+
+        await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Unshare);
+        Assert.Equal("DELETE", server.LastRuntimeActionMethod);
+        Assert.Equal($"/session/{session.SessionId}/share", server.LastRuntimeActionPath);
     }
 
     [Fact]
@@ -1543,6 +1589,10 @@ public sealed class OpenCodeRuntimeSessionTests
 
         public string? LastRuntimeActionPath { get; private set; }
 
+        public string? LastRuntimeActionMethod { get; private set; }
+
+        public string? LastRuntimeActionBodyJson { get; private set; }
+
         public string? LastPermissionReplyBodyJson { get; private set; }
 
         public void FailNextPrompt()
@@ -2138,17 +2188,24 @@ public sealed class OpenCodeRuntimeSessionTests
                 return JsonResponse(new { ok = true });
             }
 
-            if (request.Method == HttpMethod.Post && path.StartsWith($"/session/{SessionId}/", StringComparison.Ordinal))
+            if ((request.Method == HttpMethod.Post || request.Method == HttpMethod.Delete) && path.StartsWith($"/session/{SessionId}/", StringComparison.Ordinal))
             {
                 LastRuntimeActionPath = path;
+                LastRuntimeActionMethod = request.Method.Method;
+                LastRuntimeActionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
                 if (path.EndsWith("/fork", StringComparison.Ordinal))
                 {
                     return JsonResponse(new { session = new { id = "ses-fork", parentID = SessionId, title = "Forked session" }, status = "forked" });
                 }
 
-                if (path.EndsWith("/share", StringComparison.Ordinal))
+                if (request.Method == HttpMethod.Post && path.EndsWith("/share", StringComparison.Ordinal))
                 {
                     return JsonResponse(new { status = "shared", url = "https://example.com/share/ses" });
+                }
+
+                if (request.Method == HttpMethod.Delete && path.EndsWith("/share", StringComparison.Ordinal))
+                {
+                    return JsonResponse(new { status = "unshared" });
                 }
 
                 return JsonResponse(new { status = "ok" });

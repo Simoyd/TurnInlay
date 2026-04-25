@@ -631,18 +631,6 @@
                             IsVisible="{Binding ShowVariantPicker}"
                             ItemsSource="{Binding AvailableVariants}"
                              SelectionChanged="OnVariantSelectionChanged" />
-                  <ItemsControl IsVisible="{Binding ShowRuntimeActions}" ItemsSource="{Binding RuntimeActions}">
-                    <ItemsControl.ItemsPanel>
-                      <ItemsPanelTemplate>
-                        <WrapPanel Orientation="Horizontal" />
-                      </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate>
-                        <Button Classes="ghost" Margin="0,0,8,8" Click="OnRuntimeActionClick" CommandParameter="{Binding Kind}" Content="{Binding DisplayName}" automation:AutomationProperties.Name="Runtime action" />
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
                   <Button x:Name="CancelButton" Classes="danger" Margin="0,0,8,8" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
                   <Button x:Name="SubmitButton" Classes="primary" Margin="0,0,0,8" Click="OnSubmitClick" Content="Send" automation:AutomationProperties.Name="Submit prompt" />
                 </WrapPanel>

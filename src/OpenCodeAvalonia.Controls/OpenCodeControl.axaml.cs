@@ -189,6 +189,16 @@ public partial class OpenCodeControl : UserControl
     private CancellationTokenSource? _fileMentionSearchCts;
     private int _selectedComposerSuggestionIndex = -1;
 
+    private static readonly RuntimeActionCommandDescriptor[] RuntimeActionCommandDescriptors =
+    [
+        new(OpenCodeRuntimeActionKind.Compact, "compact", "Compact session", "Summarize and compact the current session.", ["summarize"]),
+        new(OpenCodeRuntimeActionKind.Undo, "undo", "Undo previous message", "Revert the previous user message when the runtime supports it."),
+        new(OpenCodeRuntimeActionKind.Redo, "redo", "Redo", "Restore the next reverted message when the runtime supports it."),
+        new(OpenCodeRuntimeActionKind.Fork, "fork", "Fork session", "Create a fork of the current session."),
+        new(OpenCodeRuntimeActionKind.Share, "share", "Share session", "Create or copy a runtime-managed share link."),
+        new(OpenCodeRuntimeActionKind.Unshare, "unshare", "Unshare session", "Remove the runtime-managed share link."),
+    ];
+
     public OpenCodeControl()
     {
         InitializeComponent();
@@ -1838,6 +1848,12 @@ public partial class OpenCodeControl : UserControl
     {
         if (TryParseSlashCommandInput(text, out var commandName, out var commandArguments))
         {
+            if (string.IsNullOrWhiteSpace(commandArguments) && TryGetRuntimeActionCommand(commandName, out var actionOption, out _))
+            {
+                await ExecuteRuntimeActionAsync(actionOption.Kind).ConfigureAwait(false);
+                return;
+            }
+
             var fileParts = BuildComposerMentionParts(text).OfType<OpenCodePromptFilePart>().ToArray();
             await ExecuteCommandAsync(new OpenCodeCommandInvocation(commandName, commandArguments)
             {
@@ -2265,11 +2281,12 @@ public partial class OpenCodeControl : UserControl
             if (tokenStart == 0 && token.StartsWith("/", StringComparison.Ordinal) && _viewModel.ShowSlashCommands)
             {
                 var query = token[1..];
-                SyncComposerSuggestions(_viewModel.AvailableCommands
+                var runtimeCommandSuggestions = _viewModel.AvailableCommands
                     .Where(command => MatchesComposerQuery(command.Name, query) || MatchesComposerQuery(command.Description, query))
                     .Take(8)
-                    .Select(command => ComposerSuggestionViewItem.ForCommand(command, tokenStart, tokenEnd))
-                    .ToArray());
+                    .Select(command => ComposerSuggestionViewItem.ForCommand(command, tokenStart, tokenEnd));
+                var actionSuggestions = GetRuntimeActionCommandSuggestions(query, tokenStart, tokenEnd);
+                SyncComposerSuggestions(runtimeCommandSuggestions.Concat(actionSuggestions).Take(10).ToArray());
                 return;
             }
 
@@ -2380,6 +2397,58 @@ public partial class OpenCodeControl : UserControl
             || (!string.IsNullOrWhiteSpace(value) && value.Contains(query, StringComparison.OrdinalIgnoreCase));
     }
 
+    private IReadOnlyList<ComposerSuggestionViewItem> GetRuntimeActionCommandSuggestions(string query, int tokenStart, int tokenEnd)
+    {
+        if (!_viewModel.ShowRuntimeActions)
+        {
+            return Array.Empty<ComposerSuggestionViewItem>();
+        }
+
+        return RuntimeActionCommandDescriptors
+            .Select(descriptor => (Descriptor: descriptor, Option: FindRuntimeActionOption(descriptor.Kind)))
+            .Where(item => item.Option is not null && !item.Option.IsDisabled)
+            .Where(item => MatchesRuntimeActionCommand(item.Descriptor, query))
+            .Select(item => ComposerSuggestionViewItem.ForRuntimeActionCommand(item.Descriptor, item.Option!, tokenStart, tokenEnd))
+            .ToArray();
+    }
+
+    private bool TryGetRuntimeActionCommand(string commandName, out OpenCodeRuntimeActionOption option, out RuntimeActionCommandDescriptor descriptor)
+    {
+        option = null!;
+        descriptor = null!;
+        if (!_viewModel.ShowSlashCommands || !_viewModel.ShowRuntimeActions)
+        {
+            return false;
+        }
+
+        descriptor = RuntimeActionCommandDescriptors.FirstOrDefault(item => item.Matches(commandName))!;
+        if (descriptor is null)
+        {
+            return false;
+        }
+
+        option = FindRuntimeActionOption(descriptor.Kind) ?? throw new InvalidOperationException($"The /{descriptor.Name} command is not available for the active session.");
+        if (option.IsDisabled)
+        {
+            throw new InvalidOperationException(option.DisabledReason ?? $"The /{descriptor.Name} command is disabled for the active session.");
+        }
+
+        return true;
+    }
+
+    private OpenCodeRuntimeActionOption? FindRuntimeActionOption(OpenCodeRuntimeActionKind kind)
+    {
+        return _viewModel.RuntimeActions.FirstOrDefault(action => action.Kind == kind);
+    }
+
+    private static bool MatchesRuntimeActionCommand(RuntimeActionCommandDescriptor descriptor, string query)
+    {
+        return MatchesComposerQuery(descriptor.Name, query)
+            || MatchesComposerQuery(descriptor.Title, query)
+            || MatchesComposerQuery(descriptor.Description, query)
+            || descriptor.Aliases.Any(alias => MatchesComposerQuery(alias, query));
+    }
+
     private void SyncComposerSuggestions(IReadOnlyList<ComposerSuggestionViewItem> suggestions)
     {
         _composerSuggestions.Clear();
@@ -2457,6 +2526,16 @@ public partial class OpenCodeControl : UserControl
         if (suggestion.Kind == ComposerSuggestionKind.ShellMode)
         {
             _composerTextBox.Focus();
+            return;
+        }
+
+        if (suggestion.RuntimeAction is not null)
+        {
+            _composerTextBox.Text = string.Empty;
+            ClearComposerAttachments();
+            ClearComposerSuggestions();
+            _composerTextBox.Focus();
+            RunUiAction(() => ExecuteRuntimeActionAsync(suggestion.RuntimeAction.Value));
             return;
         }
 
@@ -2900,10 +2979,27 @@ public partial class OpenCodeControl : UserControl
     private enum ComposerSuggestionKind
     {
         Command,
+        RuntimeActionCommand,
         AgentMention,
         FileMention,
         ShellMode,
         Status,
+    }
+
+    private sealed record RuntimeActionCommandDescriptor(
+        OpenCodeRuntimeActionKind Kind,
+        string Name,
+        string Title,
+        string Description,
+        IReadOnlyList<string>? CommandAliases = null)
+    {
+        public IReadOnlyList<string> Aliases { get; } = CommandAliases ?? Array.Empty<string>();
+
+        public bool Matches(string name)
+        {
+            return string.Equals(Name, name, StringComparison.OrdinalIgnoreCase)
+                || Aliases.Any(alias => string.Equals(alias, name, StringComparison.OrdinalIgnoreCase));
+        }
     }
 
     private sealed class ComposerSuggestionViewItem
@@ -2919,6 +3015,7 @@ public partial class OpenCodeControl : UserControl
             string mentionValue,
             int tokenStart,
             int tokenEnd,
+            OpenCodeRuntimeActionKind? runtimeAction = null,
             OpenCodeFileMentionOption? fileMention = null)
         {
             Kind = kind;
@@ -2931,6 +3028,7 @@ public partial class OpenCodeControl : UserControl
             MentionValue = mentionValue;
             TokenStart = tokenStart;
             TokenEnd = tokenEnd;
+            RuntimeAction = runtimeAction;
             FileMention = fileMention;
         }
 
@@ -2954,11 +3052,13 @@ public partial class OpenCodeControl : UserControl
 
         public int TokenEnd { get; }
 
+        public OpenCodeRuntimeActionKind? RuntimeAction { get; }
+
         public OpenCodeFileMentionOption? FileMention { get; }
 
         public bool IsSelected { get; private init; }
 
-        public bool CanApplyFromKeyboard => Kind is ComposerSuggestionKind.Command or ComposerSuggestionKind.AgentMention or ComposerSuggestionKind.FileMention;
+        public bool CanApplyFromKeyboard => Kind is ComposerSuggestionKind.Command or ComposerSuggestionKind.RuntimeActionCommand or ComposerSuggestionKind.AgentMention or ComposerSuggestionKind.FileMention;
 
         public string AutomationName => IsSelected
             ? $"Selected composer suggestion {Title}"
@@ -2979,6 +3079,7 @@ public partial class OpenCodeControl : UserControl
                 MentionValue,
                 TokenStart,
                 TokenEnd,
+                RuntimeAction,
                 FileMention)
             {
                 IsSelected = isSelected,
@@ -3009,6 +3110,35 @@ public partial class OpenCodeControl : UserControl
                 command.Name,
                 tokenStart,
                 tokenEnd);
+        }
+
+        public static ComposerSuggestionViewItem ForRuntimeActionCommand(RuntimeActionCommandDescriptor descriptor, OpenCodeRuntimeActionOption option, int tokenStart, int tokenEnd)
+        {
+            var aliases = descriptor.Aliases.Count == 0
+                ? null
+                : $"aliases {string.Join(", ", descriptor.Aliases.Select(alias => $"/{alias}"))}";
+            var policy = option.RequiresHostPolicy ? "host policy" : null;
+            var metadata = new[]
+                {
+                    option.Description,
+                    descriptor.Description,
+                    aliases,
+                    policy,
+                    option.DisabledReason,
+                }
+                .Where(value => !string.IsNullOrWhiteSpace(value));
+            return new ComposerSuggestionViewItem(
+                ComposerSuggestionKind.RuntimeActionCommand,
+                $"/{descriptor.Name}",
+                descriptor.Title,
+                string.Join(" - ", metadata.DefaultIfEmpty("Run session action")),
+                "ControlBuiltin",
+                string.Empty,
+                $"/{descriptor.Name}",
+                descriptor.Name,
+                tokenStart,
+                tokenEnd,
+                descriptor.Kind);
         }
 
         public static ComposerSuggestionViewItem ForAgentMention(OpenCodeAgentOption agent, int tokenStart, int tokenEnd)
@@ -3044,6 +3174,7 @@ public partial class OpenCodeControl : UserControl
                 mentionValue,
                 tokenStart,
                 tokenEnd,
+                null,
                 file);
         }
 

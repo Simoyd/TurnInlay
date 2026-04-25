@@ -750,7 +750,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         ShowAgentPicker = toggles.ShowAgentPicker && session.Capabilities.SupportsAgentSelection && AvailablePrimaryAgents.Count > 0;
         ShowModelPicker = toggles.ShowModelPicker && session.Capabilities.SupportsModelSelection;
         ShowVariantPicker = toggles.ShowVariantPicker && session.Capabilities.SupportsVariantSelection;
-        ShowSlashCommands = toggles.ShowSlashCommands && session.Capabilities.SupportsSlashCommands;
+        ShowSlashCommands = toggles.ShowSlashCommands && (session.Capabilities.SupportsSlashCommands || (session.Capabilities.SupportsRuntimeActions && RuntimeActions.Count > 0));
         ShowAgentMentions = toggles.ShowAgentMentions && session.Capabilities.SupportsAgentMentions;
         ShowFileMentions = toggles.ShowFileMentions && session.Capabilities.SupportsFileMentions;
         ShowShellCommands = toggles.ShowShellCommands && session.Capabilities.SupportsShellCommands;
