@@ -13,6 +13,7 @@ public partial class MainWindow : Window
     private const int MaxDebugEntries = 300;
 
     private readonly ObservableCollection<string> _debugEntries = new();
+    private readonly OpenCodeModelSelection? _startupModel;
     private readonly TextBox _workspacePathBox;
     private readonly TextBox _storageRootBox;
     private readonly CheckBox _autosaveCheckBox;
@@ -29,6 +30,7 @@ public partial class MainWindow : Window
     public MainWindow(SampleHostSettings settings)
     {
         InitializeComponent();
+        _startupModel = settings.PreferredModel;
 
         ControlSurface = this.FindControl<OpenCodeControl>("OpenCodeSurface") ?? throw new InvalidOperationException("OpenCodeSurface was not found.");
         _workspacePathBox = this.FindControl<TextBox>("WorkspacePathBox") ?? throw new InvalidOperationException("WorkspacePathBox was not found.");
@@ -101,6 +103,7 @@ public partial class MainWindow : Window
         ControlSurface.RuntimeConfiguration = new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = workspacePath,
+            PreferredModel = _startupModel,
         };
 
         if (AutosaveEnabled)
@@ -149,7 +152,7 @@ public partial class MainWindow : Window
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
         SetSampleStatus("Starting built-in runtime path...");
-        AppendDebugEntry($"starting control for workspace '{ControlSurface.RuntimeConfiguration?.WorkspacePath}'");
+        AppendDebugEntry($"starting control for workspace '{ControlSurface.RuntimeConfiguration?.WorkspacePath}' with model '{ControlSurface.RuntimeConfiguration?.PreferredModel}'");
 
         try
         {

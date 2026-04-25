@@ -1,8 +1,14 @@
+using OpenCodeAvalonia.Core;
+
 namespace OpenCodeAvalonia.SampleHost;
 
 public sealed record SampleHostSettings(string WorkspacePath, string StorageRoot, bool AutosaveEnabled)
 {
     public const string DefaultWorkspacePath = @"C:\Users\operator\source\repos\chat";
+
+    public static OpenCodeModelSelection DefaultPreferredModel { get; } = new("openai", "gpt-5.5", "low");
+
+    public OpenCodeModelSelection? PreferredModel { get; init; } = DefaultPreferredModel;
 
     public static SampleHostSettings CreateDefault()
     {

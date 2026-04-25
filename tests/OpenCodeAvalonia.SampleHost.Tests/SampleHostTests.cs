@@ -51,6 +51,7 @@ public sealed class SampleHostTests : IDisposable
             Assert.Null(errorMessage);
             Assert.NotNull(window.ControlSurface.RuntimeConfiguration);
             Assert.Equal(Path.GetFullPath(workspace.Path), window.ControlSurface.RuntimeConfiguration!.WorkspacePath);
+            Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), window.ControlSurface.RuntimeConfiguration.PreferredModel);
             Assert.Null(window.ControlSurface.StorageRoot);
             Assert.False(window.ControlSurface.PersistenceOptions.Enabled);
             Assert.False(window.ControlSurface.PersistenceOptions.AutosaveEnabled);
@@ -116,6 +117,7 @@ public sealed class SampleHostTests : IDisposable
         var settings = SampleHostSettings.CreateDefault();
 
         Assert.Equal(@"C:\Users\operator\source\repos\chat", settings.WorkspacePath);
+        Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), settings.PreferredModel);
     }
 
     private sealed class TemporaryDirectory : IDisposable
