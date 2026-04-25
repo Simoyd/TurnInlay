@@ -148,7 +148,16 @@ Focused execution record for that gate: `plans/2026-04-23-pre-host-integration-h
 
 Reference Integration Slice design: `plans/2026-04-23-reference-integration-slice-design-plan.md`.
 
-Reference Integration Slice closure plan: `plans/2026-04-24-reference-integration-epic-closure-plan.md`.
+Reference Integration Slice closure record: `plans/2026-04-24-reference-integration-epic-closure-plan.md`.
+
+Status: completed
+
+Outcome:
+- the barebones sample host remains a debug container over one black-box `OpenCodeControl`
+- external opens stay delegated through `HostBridge`
+- approvals/questions stay composer-contained by default and route to host dialogs only when the sample's explicit startup toggle is enabled
+- sample-host tests prove both routing states without live runtime startup
+- `samples/OpenCodeAvalonia.SampleOrchestration` remains deferred because no repeated sample glue justified extraction
 
 Closed gate items:
 - blocked-state submit behavior in both UI and method paths
@@ -168,7 +177,7 @@ Pre-host hardening/design gate closed on `2026-04-23`:
 
 Release posture is explicitly deferred until after host integration, including CI, package metadata, `dotnet pack`, native sidecar bundling rules, sidecar integrity verification, cross-platform CI execution, and the full release-regression matrix.
 
-Confidence: `84%`
+Confidence: completed
 
 ### 4A. Composer Runtime Command Seam And Power-User UI Roadmap
 Scope:
@@ -205,8 +214,8 @@ Why last:
 Confidence: `79%`
 
 ## Execution Order
-1. Reference Integration Slice
-2. Composer power-user UI slice over the normalized runtime command seam, if prioritized before release readiness
+1. Composer power-user UI slice over the normalized runtime command seam, if prioritized before release readiness
+2. Layout/Zellij sample evolution, if prioritized before release readiness
 3. Final Validation And Release Readiness
 
 ## What Is Now Treated As Closed
@@ -218,6 +227,7 @@ Confidence: `79%`
 - Explicit Markdown And Rendering Polish
 - Composer Runtime Command Seam And Power-User UI Roadmap runtime/contract preparation
 - pre-reference integration control-correctness closure gate
+- Reference Integration Slice
 - no near-term hardening of advanced mode
 
 ## Open Questions Still Worth Tracking
@@ -226,7 +236,7 @@ Confidence: `79%`
 ## Pre-Reference Integration Gate
 Closed on `2026-04-23` through `plans/2026-04-23-pre-reference-integration-closure-plan.md`.
 
-The next honest step is now `Reference Integration Slice`.
+The next honest step is now layout/Zellij sample evolution or final validation/release readiness, depending on user priority.
 
 ## Confidence Summary
 | Work piece | Confidence |
@@ -234,7 +244,7 @@ The next honest step is now `Reference Integration Slice`.
 | Runtime Product Closure | completed |
 | Control Transcript Performance Baseline | completed |
 | Explicit Markdown And Rendering Polish | completed |
-| Reference Integration Slice | `84%` |
+| Reference Integration Slice | completed |
 | Final Validation And Release Readiness | `79%` |
 
 ## Six-Agent Review Checklist
@@ -250,7 +260,7 @@ The next honest step is now `Reference Integration Slice`.
 - [x] status: completed | owner: completed implementation agent | file scope: `src/OpenCodeAvalonia.Controls`, control tests, relevant docs | deliverable: Control Transcript Performance Baseline | verification: `dotnet build OpenCodeAvalonia.sln`; `dotnet test OpenCodeAvalonia.sln --no-build`; long-session streaming, compaction-heavy, edge-triggered pending-event, and virtualization-focused control tests | blocker: none | done-when: transcript updates and rendering are bounded enough for long sessions
 - [x] status: completed | owner: completed implementation agent | file scope: core/control contracts, control runtime rendering, tests/docs | deliverable: Explicit Markdown And Rendering Polish | verification: `dotnet build OpenCodeAvalonia.sln`; `dotnet test OpenCodeAvalonia.sln --no-build`; markdown rendering, toggle fallback, code-block copy/highlighting, diagnostics/message-action, and markdown/render-cache-focused tests | blocker: none | done-when: markdown and render polish are real product features rather than placeholders
 - [x] status: completed | owner: completed implementation agent | file scope: core/runtime/control code, focused tests, docs/plans | deliverable: Pre-Host Integration Hardening | verification: `dotnet build OpenCodeAvalonia.sln`; `dotnet test OpenCodeAvalonia.sln` | blocker: none | done-when: `plans/2026-04-23-pre-host-integration-hardening-plan.md` is completed or blockers are explicit
-- [ ] status: pending | owner: task worktree implementation agent | file scope: `samples/OpenCodeAvalonia.SampleHost`, sample tests, sample docs | deliverable: Reference Integration Slice closure pass | verification: sample host route-mapping tests plus `dotnet build OpenCodeAvalonia.sln` and `dotnet test OpenCodeAvalonia.sln` | blocker: none | done-when: sample/reference code demonstrates the settled product path without stale host-bridge/default-routing ambiguity or becoming product authority
+- [x] status: completed | owner: task worktree implementation agent | file scope: `samples/OpenCodeAvalonia.SampleHost`, sample tests, sample docs | deliverable: Reference Integration Slice closure pass | verification: sample host route-mapping tests plus `dotnet build OpenCodeAvalonia.sln` and `dotnet test OpenCodeAvalonia.sln` | blocker: none | done-when: sample/reference code demonstrates the settled product path without stale host-bridge/default-routing ambiguity or becoming product authority
 - [ ] status: pending | owner: task worktree implementation agent | file scope: solution-wide docs/tests/validation scripts if needed | deliverable: Final Validation And Release Readiness | verification: full matrix across runtime, control, packaging, and sample lanes | blocker: earlier work pieces must land first | done-when: repo has an honest release/readiness story
 
 ## Done When

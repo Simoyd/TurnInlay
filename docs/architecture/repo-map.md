@@ -31,7 +31,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `src/OpenCodeAvalonia.Controls` | Reusable Avalonia `UserControl`, view models, UI-thread-safe control-facing events, reset/start lifecycle guards, host-bridge precedence, and black-box path surfaces |
 | `src/OpenCodeAvalonia.Runtime` | Reusable OpenCode-backed adapter, supported packaged sidecar runtime resolution for the locked RID matrix, dev-only repo-local upstream/Bun source launch, HTTP plus SSE transport, autosave restore/retention mechanics, accumulated refresh change sets, command failure recovery, and active-run polling fallback |
 | `samples/OpenCodeAvalonia.SampleOrchestration` | Reserved/deferred path for a possible tiny baseline starter helper; not landed because the barebones host does not need it yet |
-| `samples/OpenCodeAvalonia.SampleHost` | Runnable Avalonia debug-container host that embeds one `OpenCodeControl`, uses black-box startup, logs host events, delegates external opens through a sample `HostBridge`, and keeps approval/question bridge routing as an explicit opt-in path |
+| `samples/OpenCodeAvalonia.SampleHost` | Runnable Avalonia debug-container host that embeds one `OpenCodeControl`, uses black-box startup, logs host events, delegates external opens through a sample `HostBridge`, and exposes a default-off toggle for opt-in approval/question bridge routing |
 | `tests/OpenCodeAvalonia.Core.Tests` | Contract and model tests for the locked first-wave core surface |
 | `tests/OpenCodeAvalonia.Controls.Tests` | Headless control behavior tests for the baseline and thin rich surfaces |
 | `tests/OpenCodeAvalonia.Runtime.Tests` | Runtime smoke coverage for supported sidecar startup, RID-matrix asset reachability, persistence restore/retention, create, stream, and cancel |
@@ -78,7 +78,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-23-host-integration-readiness-review.md` | Completed six-lane host-integration readiness review before sample/reference implementation |
 | `plans/2026-04-23-pre-host-integration-hardening-plan.md` | Completed focused hardening plan closed before sample/reference host work starts |
 | `plans/2026-04-23-reference-integration-slice-design-plan.md` | Barebones sample-host debug-container execution record |
-| `plans/2026-04-24-reference-integration-epic-closure-plan.md` | Execution-grade closure plan for the final Reference Integration Slice pass |
+| `plans/2026-04-24-reference-integration-epic-closure-plan.md` | Final Reference Integration Slice closure execution record |
 | `plans/2026-04-23-sample-default-workspace-and-model-selector-plan.md` | Sample default-workspace and upstream-consistent connected-provider model selector execution record |
 | `plans/2026-04-24-opencode-1-14-24-runtime-bump-plan.md` | OpenCode `1.14.24` sidecar pin and local upstream checkout execution record |
 | `plans/2026-04-23-opencode-1-14-22-runtime-bump-plan.md` | Historical OpenCode `1.14.22` sidecar pin and local upstream checkout execution record |

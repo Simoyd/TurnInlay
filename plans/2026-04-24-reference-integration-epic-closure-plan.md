@@ -1,7 +1,7 @@
 # 2026-04-24 Reference Integration Epic Closure Plan
 
 ## Status
-Ready For Agent Implementation
+Completed
 
 ## Why This Plan Exists
 The Reference Integration Slice is already past the vague design stage. The barebones sample host exists, the reusable control is stable enough for baseline usage, automated sample-host coverage exists, and the user has already been doing manual smoke by finding and reporting real control issues.
@@ -99,6 +99,18 @@ If `dotnet test OpenCodeAvalonia.sln` is blocked by a locked sample-host build a
 - The docs stop carrying stale language that host dialogs are the default approval/question path.
 - The task branch has a local commit with the finished closure pass.
 - The next active epic can honestly become layout/Zellij sample evolution or final release-readiness, depending on user priority.
+
+## Implementation Results
+- Added a visible `Host approval dialogs` startup toggle to `samples/OpenCodeAvalonia.SampleHost`; it defaults off.
+- `TryConfigureControlForStart(...)` now always keeps `HostBridge` assigned for external opens and maps `OpenCodeControl.RoutePendingRequestsToHostBridge` from the toggle before `StartAsync()`.
+- The startup configuration toggle is disabled with the rest of the sample configuration while the control is running.
+- Sample-host copy now states that external opens are delegated through `HostBridge`, while approvals/questions stay composer-contained unless the toggle is enabled.
+- Focused sample-host tests now prove both default composer-contained routing and explicit opt-in host-dialog routing without starting a live runtime.
+- No `OpenCodeAvalonia.SampleOrchestration` project, Zellij/layout code, snapshot UI, release packaging, or host tool override/control seam was added.
+
+## Validation Results
+- `dotnet build OpenCodeAvalonia.sln` passed.
+- `dotnet test OpenCodeAvalonia.sln` passed.
 
 ## Agent Handoff Prompt
 Use this prompt for the implementation agent that closes the epic:

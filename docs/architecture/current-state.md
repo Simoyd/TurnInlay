@@ -97,7 +97,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The sample host owns workspace path input, optional sample-owned storage root, opt-in autosave policy, and a sample startup model preference, then sets `RuntimeConfiguration`, `StorageRoot`, `PersistenceOptions`, and `HostBridge` before calling `StartAsync()`.
 - The sample host now defaults its workspace path to `C:\Users\operator\source\repos\chat`, while still allowing command-line or text-box overrides, and defaults its startup model preference to `openai/gpt-5.5 (low)` through `OpenCodeRuntimeConfiguration.PreferredModel`.
 - The sample host includes a crude host debug log for control events, bridge decisions, runtime errors, and external-open notifications without duplicating the transcript or becoming an ADE shell.
-- The sample host keeps `HostBridge` for delegated external file/URL opens, but the reusable control no longer routes approvals or questions to host-bridge dialogs by default. Built-in approvals are composer-contained unless a host explicitly opts into `RoutePendingRequestsToHostBridge`; the sample bridge dialog implementation remains available for that opt-in path and does not introduce host tool override/control mediation.
+- The sample host keeps `HostBridge` for delegated external file/URL opens, but the reusable control no longer routes approvals or questions to host-bridge dialogs by default. Built-in approvals are composer-contained unless the sample's visible host-dialog toggle opts into `RoutePendingRequestsToHostBridge`; the sample bridge dialog implementation remains available for that opt-in path and does not introduce host tool override/control mediation.
 - `samples/OpenCodeAvalonia.SampleOrchestration` remains intentionally deferred for this barebones first host pass because no repeated sample glue justified a separate helper yet.
 - `tests/OpenCodeAvalonia.SampleHost.Tests` now covers sample-host composition, black-box-mode configuration mapping, autosave policy mapping, external-open delegation, and argument parsing without requiring provider credentials or a live runtime.
 - The control model selector now follows the upstream OpenCode connected-provider shape more closely: `OpenCodeAvalonia.Runtime` reads `/provider.connected`, filters disconnected providers and deprecated models out of `AvailableModels`, preserves provider display names, chooses the upstream provider default or first connected model when no preferred model is set, and the control renders provider and model selectors instead of one flat model list.
@@ -135,7 +135,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The completed six-lane host-integration readiness review now lives in `plans/2026-04-23-host-integration-readiness-review.md`.
 - The completed pre-host integration hardening execution record now lives in `plans/2026-04-23-pre-host-integration-hardening-plan.md`.
 - The barebones sample-host Reference Integration Slice execution record now lives in `plans/2026-04-23-reference-integration-slice-design-plan.md`.
-- The execution-grade closure plan for the final Reference Integration Slice pass now lives in `plans/2026-04-24-reference-integration-epic-closure-plan.md`.
+- The final Reference Integration Slice closure pass is now landed and recorded in `plans/2026-04-24-reference-integration-epic-closure-plan.md`.
 - The completed execution record for remaining-work piece 1 now lives in `plans/2026-04-22-contract-and-lifecycle-hardening-lock-plan.md`.
 - The completed execution record for remaining-work piece 2 now lives in `plans/2026-04-22-runtime-streaming-correctness-lock-plan.md`.
 - The completed execution record for remaining-work piece 3 now lives in `plans/2026-04-22-stable-resume-snapshot-and-persistence-lock-plan.md`.
@@ -187,9 +187,9 @@ The transfer target was repo-operating discipline and documentation structure, n
 - Keep product assemblies under `src/` and sample assemblies under `samples/`.
 
 ## Immediate Next Steps
-1. close the Reference Integration Slice through `plans/2026-04-24-reference-integration-epic-closure-plan.md`
-2. correct the sample-host approval/question routing story so composer-contained handling is default and host-bridge dialogs are explicit opt-in
-3. then move to layout/Zellij sample evolution or final release-readiness, depending on user priority
+1. move to layout/Zellij sample evolution or final release-readiness, depending on user priority
+2. preserve the sample-host approval/question routing story: composer-contained handling is default and host-bridge dialogs are explicit opt-in
+3. keep deferred save/restore UX smoke, sample orchestration extraction, and release packaging work out of the closed Reference Integration Slice unless separately prioritized
 
 ## Explicit Deferred Items
 - secured-remote `ServerEndpoint` auth/header hardening remains deferred unless that remote-connect scenario is promoted into the supported near-term path
@@ -230,7 +230,7 @@ The transfer target was repo-operating discipline and documentation structure, n
 - Focused runtime tests now also cover shorter live text part updates not replacing accumulated assistant streaming text with fragments, while still allowing final endpoint reconciliation.
 - Focused runtime tests now also cover stale full-refresh snapshots not replacing longer accumulated live SSE assistant text during active streaming, while still allowing equal-or-longer endpoint reconciliation.
 - Focused pre-host hardening tests now cover multi-lane session change flags, runtime command failure recovery, UI-thread-safe prompt events from background callers, reset-cancelled host-bridge awaits, opt-in pending-request routing to `HostBridge`, `AllowUserInput`/state-aligned programmatic submit gating, combined change-set control sync, bridge-present/bridge-absent external-open precedence, and exact `http`/`https` external-open classification
-- Sample-host tests now cover deterministic debug-container composition, configuration mapping, default workspace behavior, and external-open delegation without starting a real runtime.
+- Sample-host tests now cover deterministic debug-container composition, configuration mapping, approval/question route mapping for default composer-contained handling plus opt-in host-dialog handling, default workspace behavior, and external-open delegation without starting a real runtime.
 - Sample-host tests now also cover that default startup configuration passes `openai/gpt-5.5 (low)` into the control's runtime configuration before built-in startup.
 - The focused execution record for prompt-fill flicker and bottom-scroll hardening lives in `plans/2026-04-24-prompt-fill-flicker-and-bottom-scroll-plan.md`.
 - The focused execution record for sticky transcript bottom-follow after delayed virtualized layout corrections lives in `plans/2026-04-24-transcript-autoscroll-sticky-bottom-fix-plan.md`.

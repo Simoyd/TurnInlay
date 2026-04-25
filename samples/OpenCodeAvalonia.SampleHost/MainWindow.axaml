@@ -13,16 +13,17 @@
     <Border Grid.Row="0" Grid.ColumnSpan="2" Padding="10" Background="#151A22" CornerRadius="8">
       <StackPanel Spacing="8">
         <TextBlock FontWeight="Bold" Text="Barebones debug container for OpenCodeControl" />
-        <TextBlock Opacity="0.8" Text="This sample intentionally avoids ADE shell polish. Use it to start/reset the black-box control path and watch host events." TextWrapping="Wrap" />
-        <Grid ColumnDefinitions="Auto,*,Auto,240,Auto,Auto,Auto" ColumnSpacing="8" RowDefinitions="Auto,Auto" RowSpacing="8">
+        <TextBlock Opacity="0.8" Text="This sample intentionally avoids ADE shell polish. External opens are delegated through HostBridge; approvals/questions stay in the control unless host dialogs are explicitly enabled." TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="Auto,*,Auto,240,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowDefinitions="Auto,Auto" RowSpacing="8">
           <TextBlock Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" Text="Workspace" />
           <TextBox x:Name="WorkspacePathBox" Grid.Row="0" Grid.Column="1" MinWidth="280" PlaceholderText="Path to workspace" />
           <TextBlock Grid.Row="0" Grid.Column="2" VerticalAlignment="Center" Text="Storage" />
           <TextBox x:Name="StorageRootBox" Grid.Row="0" Grid.Column="3" PlaceholderText="Sample-owned storage root" />
           <CheckBox x:Name="AutosaveCheckBox" Grid.Row="0" Grid.Column="4" VerticalAlignment="Center" Content="Autosave" />
-          <Button x:Name="StartButton" Grid.Row="0" Grid.Column="5" MinWidth="72" Click="OnStartClick" Content="Start" />
-          <Button x:Name="ResetButton" Grid.Row="0" Grid.Column="6" MinWidth="72" Click="OnResetClick" Content="Reset" />
-          <TextBlock x:Name="SampleStatusText" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="7" Opacity="0.85" Text="Idle" TextWrapping="Wrap" />
+          <CheckBox x:Name="HostDialogRoutingCheckBox" Grid.Row="0" Grid.Column="5" VerticalAlignment="Center" Content="Host approval dialogs" />
+          <Button x:Name="StartButton" Grid.Row="0" Grid.Column="6" MinWidth="72" Click="OnStartClick" Content="Start" />
+          <Button x:Name="ResetButton" Grid.Row="0" Grid.Column="7" MinWidth="72" Click="OnResetClick" Content="Reset" />
+          <TextBlock x:Name="SampleStatusText" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="8" Opacity="0.85" Text="Idle" TextWrapping="Wrap" />
         </Grid>
       </StackPanel>
     </Border>
@@ -38,7 +39,7 @@
             <TextBlock DockPanel.Dock="Left" FontWeight="Bold" Text="Host debug log" />
             <Button x:Name="ClearLogButton" DockPanel.Dock="Right" Click="OnClearLogClick" Content="Clear" />
           </DockPanel>
-          <TextBlock Opacity="0.75" Text="Notifications only. Approvals/questions/external opens are handled by HostBridge." TextWrapping="Wrap" />
+          <TextBlock Opacity="0.75" Text="Notifications only. External opens are handled by HostBridge. Approvals/questions use the composer by default and route to HostBridge only when the startup toggle is enabled." TextWrapping="Wrap" />
         </StackPanel>
         <ListBox x:Name="DebugLogList" Margin="0,10,0,0" />
       </DockPanel>

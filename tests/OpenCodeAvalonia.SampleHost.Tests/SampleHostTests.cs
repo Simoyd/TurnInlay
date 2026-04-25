@@ -30,6 +30,8 @@ public sealed class SampleHostTests : IDisposable
             Assert.Single(window.GetVisualDescendants().OfType<OpenCodeControl>());
             Assert.Null(window.ControlSurface.Session);
             Assert.Same(window.HostBridge, window.ControlSurface.HostBridge);
+            Assert.False(window.HostDialogRoutingEnabled);
+            Assert.False(window.ControlSurface.RoutePendingRequestsToHostBridge);
             Assert.Contains(window.DebugLogEntries, entry => entry.Contains("sample host initialized", StringComparison.Ordinal));
 
             window.Close();
@@ -55,6 +57,7 @@ public sealed class SampleHostTests : IDisposable
             Assert.Null(window.ControlSurface.StorageRoot);
             Assert.False(window.ControlSurface.PersistenceOptions.Enabled);
             Assert.False(window.ControlSurface.PersistenceOptions.AutosaveEnabled);
+            Assert.False(window.ControlSurface.RoutePendingRequestsToHostBridge);
             Assert.Null(window.ControlSurface.Session);
 
             window.AutosaveEnabled = true;
@@ -65,7 +68,36 @@ public sealed class SampleHostTests : IDisposable
             Assert.True(window.ControlSurface.PersistenceOptions.Enabled);
             Assert.True(window.ControlSurface.PersistenceOptions.AutosaveEnabled);
             Assert.Equal(1, window.ControlSurface.PersistenceOptions.MaxAutosaveSnapshots);
+            Assert.False(window.ControlSurface.RoutePendingRequestsToHostBridge);
             Assert.Null(window.ControlSurface.Session);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SampleConfigurationMapsHostDialogRoutingOnlyWhenOptedIn()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var storage = TemporaryDirectory.Create();
+
+        await _session.Dispatch(() =>
+        {
+            var window = new MainWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false));
+
+            Assert.False(window.HostDialogRoutingEnabled);
+            Assert.True(window.TryConfigureControlForStart(out var errorMessage));
+            Assert.Null(errorMessage);
+            Assert.Same(window.HostBridge, window.ControlSurface.HostBridge);
+            Assert.False(window.ControlSurface.RoutePendingRequestsToHostBridge);
+
+            window.HostDialogRoutingEnabled = true;
+
+            Assert.True(window.TryConfigureControlForStart(out errorMessage));
+            Assert.Null(errorMessage);
+            Assert.Same(window.HostBridge, window.ControlSurface.HostBridge);
+            Assert.True(window.ControlSurface.RoutePendingRequestsToHostBridge);
 
             window.Close();
             return true;

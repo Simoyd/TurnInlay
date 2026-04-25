@@ -192,7 +192,7 @@ Optional autosave smoke path:
 dotnet run --project samples/OpenCodeAvalonia.SampleHost/OpenCodeAvalonia.SampleHost.csproj -- --workspace "<path-to-workspace>" --storage-root "<sample-storage-path>" --autosave true
 ```
 
-The sample host owns workspace and storage choices. External opens delegate to the OS/default handler, and v1 still has no host tool override/control seam.
+The sample host owns workspace and storage choices. External opens delegate to the OS/default handler through `HostBridge`; approvals/questions stay composer-contained by default and use host dialogs only when the sample opt-in is enabled. v1 still has no host tool override/control seam.
 
 ## Documentation
 

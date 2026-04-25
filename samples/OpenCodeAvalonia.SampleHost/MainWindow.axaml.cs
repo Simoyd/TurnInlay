@@ -17,6 +17,7 @@ public partial class MainWindow : Window
     private readonly TextBox _workspacePathBox;
     private readonly TextBox _storageRootBox;
     private readonly CheckBox _autosaveCheckBox;
+    private readonly CheckBox _hostDialogRoutingCheckBox;
     private readonly TextBlock _sampleStatusText;
     private readonly Button _startButton;
     private readonly Button _resetButton;
@@ -36,6 +37,7 @@ public partial class MainWindow : Window
         _workspacePathBox = this.FindControl<TextBox>("WorkspacePathBox") ?? throw new InvalidOperationException("WorkspacePathBox was not found.");
         _storageRootBox = this.FindControl<TextBox>("StorageRootBox") ?? throw new InvalidOperationException("StorageRootBox was not found.");
         _autosaveCheckBox = this.FindControl<CheckBox>("AutosaveCheckBox") ?? throw new InvalidOperationException("AutosaveCheckBox was not found.");
+        _hostDialogRoutingCheckBox = this.FindControl<CheckBox>("HostDialogRoutingCheckBox") ?? throw new InvalidOperationException("HostDialogRoutingCheckBox was not found.");
         _sampleStatusText = this.FindControl<TextBlock>("SampleStatusText") ?? throw new InvalidOperationException("SampleStatusText was not found.");
         _startButton = this.FindControl<Button>("StartButton") ?? throw new InvalidOperationException("StartButton was not found.");
         _resetButton = this.FindControl<Button>("ResetButton") ?? throw new InvalidOperationException("ResetButton was not found.");
@@ -48,6 +50,7 @@ public partial class MainWindow : Window
         _workspacePathBox.Text = settings.WorkspacePath;
         _storageRootBox.Text = settings.StorageRoot;
         _autosaveCheckBox.IsChecked = settings.AutosaveEnabled;
+        _hostDialogRoutingCheckBox.IsChecked = false;
         _debugLogList.ItemsSource = _debugEntries;
         _resetButton.IsEnabled = false;
 
@@ -77,6 +80,12 @@ public partial class MainWindow : Window
     {
         get => _autosaveCheckBox.IsChecked == true;
         set => _autosaveCheckBox.IsChecked = value;
+    }
+
+    public bool HostDialogRoutingEnabled
+    {
+        get => _hostDialogRoutingCheckBox.IsChecked == true;
+        set => _hostDialogRoutingCheckBox.IsChecked = value;
     }
 
     public bool TryConfigureControlForStart(out string? errorMessage)
@@ -135,6 +144,7 @@ public partial class MainWindow : Window
         }
 
         ControlSurface.HostBridge = HostBridge;
+        ControlSurface.RoutePendingRequestsToHostBridge = HostDialogRoutingEnabled;
         WorkspacePath = workspacePath;
         return true;
     }
@@ -230,6 +240,7 @@ public partial class MainWindow : Window
         _workspacePathBox.IsEnabled = enabled;
         _storageRootBox.IsEnabled = enabled;
         _autosaveCheckBox.IsEnabled = enabled;
+        _hostDialogRoutingCheckBox.IsEnabled = enabled;
     }
 
     private void SetSampleStatus(string message)

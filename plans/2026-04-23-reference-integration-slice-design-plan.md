@@ -1,7 +1,7 @@
 # 2026-04-23 Reference Integration Slice Design Plan
 
 ## Status
-Completed For Barebones First Pass; closure pass planned in `plans/2026-04-24-reference-integration-epic-closure-plan.md`
+Completed; final closure pass landed in `plans/2026-04-24-reference-integration-epic-closure-plan.md`
 
 ## First-Pass Cut
 This pass intentionally narrows the reference integration slice to a barebones sample host debug container. The goal is to run the existing control in a host, smoke major control functionality, and expose integration issues quickly, not to polish a starter ADE.
@@ -9,7 +9,7 @@ This pass intentionally narrows the reference integration slice to a barebones s
 The six-agent planning pass for this turn converged on this minimum:
 - create only `samples/OpenCodeAvalonia.SampleHost` for now
 - use black-box `OpenCodeControl` startup only
-- attach a crude sample `HostBridge` for external opens plus opt-in approval/question dialogs
+- attach a crude sample `HostBridge` for external opens plus explicit default-off approval/question dialog routing
 - add a simple host debug log for control events and bridge calls
 - add deterministic sample-host composition/configuration tests that do not require provider credentials or a live runtime
 - defer `samples/OpenCodeAvalonia.SampleOrchestration` until repeated sample glue proves a tiny helper is needed
@@ -99,12 +99,13 @@ The pre-host hardening pass closed the product-side gate needed before sample/re
 - Startup config uses black-box mode only by setting `RuntimeConfiguration`, optional `StorageRoot`, `PersistenceOptions`, and `HostBridge`, then calling `StartAsync()`.
 - The sample host never sets `Session`; advanced host-provided session mode remains out of this sample pass.
 - The sample `HostBridge` includes crude approval/question dialogs for the opt-in host-routed path and delegates external opens to the OS/default handler, with an injected callback seam used by tests.
+- The sample host exposes a visible startup toggle for host-routed approval/question dialogs; it defaults off so composer-contained handling remains the normal product demonstration.
 - No sample orchestration project was created in this pass.
 
 ## Validation Results
 - `dotnet build OpenCodeAvalonia.sln` passed.
 - `dotnet test OpenCodeAvalonia.sln` passed.
-- Automated sample-host smoke coverage now runs in `tests/OpenCodeAvalonia.SampleHost.Tests` without provider credentials or live runtime startup.
+- Automated sample-host smoke coverage now runs in `tests/OpenCodeAvalonia.SampleHost.Tests` without provider credentials or live runtime startup, including default-off and opt-in `RoutePendingRequestsToHostBridge` mapping.
 - Interactive GUI smoke was not launched in this turn because the sample host is a desktop app that stays open for operator testing.
 
 ## Manual Smoke Command
@@ -119,8 +120,7 @@ dotnet run --project samples/OpenCodeAvalonia.SampleHost/OpenCodeAvalonia.Sample
 
 ## Residual Risks / Follow-ups
 - Full runtime/manual prompt smoke still depends on local sidecar reachability and provider credentials.
-- Approval/question dialogs are intentionally crude and should be treated as a debug surface only.
-- The closure pass should make host-routed approval/question dialogs an explicit sample toggle rather than implying they are the default path.
+- Approval/question dialogs are intentionally crude, default-off, and should be treated as a debug surface only.
 - The sample host does not yet include snapshot import/export buttons or a richer diagnostics side panel.
 - The Zellij-style layout subset remains deferred because this first debug container only needs one control plus one log panel.
 - If the sample host starts accumulating repeated startup or policy glue, revisit whether a tiny `OpenCodeAvalonia.SampleOrchestration` helper is justified.
