@@ -1418,6 +1418,142 @@ Folders in the parent directory
     }
 
     [Fact]
+    public async Task TranscriptBottomLockedResizeTracksRecalculatedBottom()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateVariableHeightTranscript(160);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 760,
+                Height = 520,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(300);
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+            var before = ReadScrollState(scrollViewer);
+
+            window.Width = 480;
+            window.Height = 420;
+            await Task.Delay(400);
+
+            var narrowed = ReadScrollState(scrollViewer);
+            Assert.True(Math.Abs(narrowed.ExtentHeight - before.ExtentHeight) > 1 || Math.Abs(narrowed.ViewportHeight - before.ViewportHeight) > 1);
+            AssertAtBottom(narrowed);
+
+            window.Width = 900;
+            window.Height = 620;
+            await Task.Delay(400);
+
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptOffBottomAppendAndTailResizePreserveOperatorAnchor()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateVariableHeightTranscript(180);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 720,
+                Height = 480,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(300);
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
+            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, 0);
+            await Task.Delay(350);
+
+            var before = ReadScrollState(scrollViewer);
+            var anchorBefore = GetFirstVisibleMessageAnchor(control, scrollViewer);
+            Assert.NotNull(anchorBefore);
+
+            fakeSession.AppendAssistantMessage("msg-stability-tail", CreateMultilineText("tail below viewport", 120));
+            await Task.Delay(350);
+            fakeSession.UpdateTailText(CreateMultilineText("tail below viewport resized", 30));
+            await Task.Delay(350);
+
+            var after = ReadScrollState(scrollViewer);
+            var anchorAfter = GetFirstVisibleMessageAnchor(control, scrollViewer);
+            Assert.NotNull(anchorAfter);
+            Assert.Equal(anchorBefore!.Value.MessageId, anchorAfter!.Value.MessageId);
+            Assert.InRange(Math.Abs(anchorAfter.Value.Y - anchorBefore.Value.Y), 0, 12);
+            Assert.InRange(Math.Abs(after.OffsetY - before.OffsetY), 0, 16);
+            Assert.False(IsAtScrollBottom(scrollViewer));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptOffBottomResizePreservesVisibleMessageAnchor()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateVariableHeightTranscript(180);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 820,
+                Height = 520,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(300);
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
+            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, 0);
+            await Task.Delay(350);
+
+            var anchorBefore = GetFirstVisibleMessageAnchor(control, scrollViewer);
+            Assert.NotNull(anchorBefore);
+
+            window.Width = 520;
+            window.Height = 430;
+            await Task.Delay(500);
+
+            var anchorAfter = GetFirstVisibleMessageAnchor(control, scrollViewer);
+            Assert.NotNull(anchorAfter);
+            Assert.Equal(anchorBefore!.Value.MessageId, anchorAfter!.Value.MessageId);
+            Assert.InRange(Math.Abs(anchorAfter.Value.Y - anchorBefore.Value.Y), 0, 24);
+            Assert.False(IsAtScrollBottom(scrollViewer));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PendingApprovalDoesNotRouteToHostBridgeByDefault()
     {
         await _session.Dispatch(async () =>
@@ -1911,6 +2047,73 @@ Folders in the parent directory
     }
 
     [Fact]
+    public async Task ToolDetailExpansionRoundTripsThroughControlSnapshotPresentationState()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var exportSession = FakeSession.CreateToolOnlyTranscript(OpenCodeToolStatus.Completed);
+            var exportControl = new OpenCodeControl
+            {
+                Session = exportSession,
+            };
+            var exportWindow = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = exportControl,
+            };
+
+            exportWindow.Show();
+            await Task.Delay(100);
+
+            var toolExpander = exportWindow.GetVisualDescendants()
+                .OfType<Expander>()
+                .FirstOrDefault(expander => expander.Header?.ToString()?.Contains("bash", StringComparison.OrdinalIgnoreCase) == true);
+            Assert.NotNull(toolExpander);
+            Assert.False(toolExpander!.IsExpanded);
+
+            toolExpander.IsExpanded = true;
+            await Task.Delay(100);
+
+            var snapshot = await exportControl.ExportSessionSnapshotAsync();
+            var detailState = Assert.Single(snapshot.TranscriptPresentationState!.DetailExpansionStates);
+            Assert.True(detailState.IsExpanded);
+            Assert.DoesNotContain("ls ..", detailState.DetailKey, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("command", detailState.DetailKey, StringComparison.OrdinalIgnoreCase);
+
+            exportWindow.Close();
+
+            var importSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            var importControl = new OpenCodeControl
+            {
+                Session = importSession,
+            };
+            var importWindow = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = importControl,
+            };
+
+            importWindow.Show();
+            await importControl.ImportSessionSnapshotAsync(snapshot);
+            await Task.Delay(150);
+
+            var importedExpander = importWindow.GetVisualDescendants()
+                .OfType<Expander>()
+                .FirstOrDefault(expander => expander.Header?.ToString()?.Contains("bash", StringComparison.OrdinalIgnoreCase) == true);
+
+            Assert.NotNull(importedExpander);
+            Assert.True(importedExpander!.IsExpanded);
+
+            importWindow.Close();
+            await exportSession.DisposeAsync();
+            await importSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task FencedCodeBlockCopyCopiesOnlyCodeContent()
     {
         await _session.Dispatch(async () =>
@@ -2206,7 +2409,7 @@ Folders in the parent directory
         }, CancellationToken.None);
     }
 
-    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeSnapshotSession
     {
         private const string MarkdownSample = """
 # Build Plan
@@ -2425,6 +2628,62 @@ console.log("markdown");
                 Capabilities = new OpenCodeSessionCapabilities
                 {
                     SupportsCompactionMarkers = includeCompactionMarkers,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                },
+            };
+        }
+
+        public static FakeSession CreateVariableHeightTranscript(int count)
+        {
+            var start = DateTimeOffset.UtcNow.AddMinutes(-count);
+            var messages = Enumerable.Range(0, count)
+                .Select(index =>
+                {
+                    var text = index % 9 == 0
+                        ? CreateMultilineText($"assistant wrapped response {index}", 24)
+                        : index % 5 == 0
+                            ? CreateMultilineText($"assistant medium response {index}", 8)
+                            : $"message {index}";
+                    var format = index % 11 == 0 ? OpenCodeTextFormat.Markdown : OpenCodeTextFormat.PlainText;
+                    var parts = new List<OpenCodeMessagePart>();
+                    if (index % 13 == 0)
+                    {
+                        parts.Add(new OpenCodeReasoningMessagePart(CreateMultilineText($"reasoning {index}", 5)));
+                    }
+
+                    if (index % 17 == 0)
+                    {
+                        parts.Add(new OpenCodeToolMessagePart($"tool-{index}", "bash", OpenCodeToolStatus.Completed, "List files", CreateMultilineText($"file {index}", 10), null)
+                        {
+                            Input = $"{{\"command\":\"ls fixture {index}\"}}",
+                        });
+                    }
+
+                    return CreateMessage(
+                        $"msg-variable-{index}",
+                        index % 2 == 0 ? OpenCodeMessageRole.User : OpenCodeMessageRole.Assistant,
+                        format == OpenCodeTextFormat.Markdown
+                            ? $"# Message {index}\n\n{text}\n\n```text\n{CreateMultilineText($"code {index}", 12)}\n```"
+                            : text,
+                        start.AddSeconds(index),
+                        includeCompactionMarker: index > 0 && index % 19 == 0,
+                        isOverflow: false,
+                        format: format,
+                        additionalParts: parts);
+                })
+                .ToArray();
+
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Ready",
+                Messages = messages,
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsMarkdown = true,
+                    SupportsReasoning = true,
+                    SupportsCompactionMarkers = true,
                     SupportsDiagnostics = true,
                     SupportsMessageActions = true,
                 },
@@ -2848,6 +3107,53 @@ var value = {index};
                 : Task.FromException(SubmitException);
         }
 
+        public Task<OpenCodeSessionSnapshot> ExportSnapshotAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(new OpenCodeSessionSnapshot(
+                OpenCodeSessionSnapshot.CurrentSchemaVersion,
+                SessionId,
+                DateTimeOffset.UtcNow,
+                "C:/repo",
+                State,
+                State,
+                StatusText,
+                LastError,
+                Messages,
+                ToolActivities,
+                Capabilities,
+                Capabilities.CurrentModel,
+                Capabilities.CurrentVariant,
+                null,
+                PendingApproval,
+                PendingQuestion,
+                Array.Empty<OpenCodeSnapshotCheckpointReference>(),
+                Array.Empty<OpenCodeSnapshotNotice>(),
+                Title));
+        }
+
+        public Task ImportSnapshotAsync(OpenCodeSessionSnapshot snapshot, CancellationToken cancellationToken = default)
+        {
+            SessionId = snapshot.SessionId;
+            Title = snapshot.Title;
+            State = snapshot.RestoredState;
+            StatusText = snapshot.StatusText;
+            LastError = snapshot.LastError;
+            Messages = snapshot.Messages;
+            ToolActivities = snapshot.ToolActivities;
+            Capabilities = snapshot.Capabilities;
+            PendingApproval = snapshot.PendingApproval;
+            PendingQuestion = snapshot.PendingQuestion;
+            RaiseChanged(
+                OpenCodeSessionChangeKind.Transcript
+                | OpenCodeSessionChangeKind.ToolActivity
+                | OpenCodeSessionChangeKind.State
+                | OpenCodeSessionChangeKind.Capabilities
+                | OpenCodeSessionChangeKind.Approval
+                | OpenCodeSessionChangeKind.Question
+                | OpenCodeSessionChangeKind.Title);
+            return Task.CompletedTask;
+        }
+
         public Task CancelAsync(CancellationToken cancellationToken = default)
         {
             State = OpenCodeSessionState.Ready;
@@ -3030,6 +3336,76 @@ var value = {index};
         var bottom = Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height);
         return bottom - scrollViewer.Offset.Y <= 8;
     }
+
+    private static ScrollViewer GetTranscriptScrollViewer(OpenCodeControl control)
+    {
+        var transcript = control.FindControl<ListBox>("TranscriptItems");
+        Assert.NotNull(transcript);
+        var scrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        Assert.NotNull(scrollViewer);
+        return scrollViewer!;
+    }
+
+    private static ScrollState ReadScrollState(ScrollViewer scrollViewer)
+    {
+        return new ScrollState(
+            scrollViewer.Offset.Y,
+            scrollViewer.Extent.Height,
+            scrollViewer.Viewport.Height,
+            Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height));
+    }
+
+    private static void AssertAtBottom(ScrollState state, double tolerance = 8)
+    {
+        Assert.InRange(Math.Abs(state.BottomY - state.OffsetY), 0, tolerance);
+    }
+
+    private static MessageAnchor? GetFirstVisibleMessageAnchor(OpenCodeControl control, ScrollViewer scrollViewer)
+    {
+        var transcript = control.FindControl<ListBox>("TranscriptItems");
+        Assert.NotNull(transcript);
+        return transcript!
+            .GetVisualDescendants()
+            .OfType<ListBoxItem>()
+            .Select(item => CreateMessageAnchor(scrollViewer, item))
+            .Where(anchor => anchor is not null)
+            .OrderBy(anchor => Math.Abs(Math.Min(0, anchor!.Value.Y)))
+            .ThenBy(anchor => anchor!.Value.Y)
+            .FirstOrDefault();
+    }
+
+    private static MessageAnchor? CreateMessageAnchor(ScrollViewer scrollViewer, ListBoxItem item)
+    {
+        if (item.DataContext is null)
+        {
+            return null;
+        }
+
+        var property = item.DataContext.GetType().GetProperty("Id");
+        var id = property?.GetValue(item.DataContext)?.ToString();
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return null;
+        }
+
+        var point = item.TranslatePoint(new Point(0, 0), scrollViewer);
+        if (point is null)
+        {
+            return null;
+        }
+
+        var y = point.Value.Y;
+        if (y + item.Bounds.Height < 0 || y > scrollViewer.Viewport.Height)
+        {
+            return null;
+        }
+
+        return new MessageAnchor(id, y);
+    }
+
+    private readonly record struct ScrollState(double OffsetY, double ExtentHeight, double ViewportHeight, double BottomY);
+
+    private readonly record struct MessageAnchor(string MessageId, double Y);
 
     private static string CreateMultilineText(string prefix, int count)
     {

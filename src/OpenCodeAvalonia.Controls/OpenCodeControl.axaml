@@ -199,7 +199,12 @@
                   <TextBlock HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Timestamp}" />
                 </DockPanel>
 
-                <Expander IsVisible="{Binding HasReasoning}" Header="Reasoning trace">
+                <Expander IsVisible="{Binding HasReasoning}"
+                          Header="Reasoning trace"
+                          Expanded="OnTranscriptDetailExpanderExpansionChanged"
+                          Collapsed="OnTranscriptDetailExpanderExpansionChanged"
+                          PointerPressed="OnTranscriptDetailExpanderPointerPressed"
+                          KeyDown="OnTranscriptDetailExpanderKeyDown">
                   <ItemsControl ItemsSource="{Binding ReasoningSegments}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>

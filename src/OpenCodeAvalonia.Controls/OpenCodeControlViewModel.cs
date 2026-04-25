@@ -2,6 +2,8 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using OpenCodeAvalonia.Core;
 
@@ -42,6 +44,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     private readonly Dictionary<string, OpenCodeMarkdownParseResult> _markdownRenderCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LinkedListNode<string>> _markdownRenderCacheNodes = new(StringComparer.Ordinal);
     private readonly LinkedList<string> _markdownRenderCacheLru = new();
+    private readonly Dictionary<string, OpenCodeTranscriptDetailExpansionState> _detailExpansionOverrides = new(StringComparer.Ordinal);
     private string _titleText = DefaultTitleText;
     private string _statusText = "Not started";
     private string? _errorText;
@@ -330,6 +333,59 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         return PendingQuestion?.BuildResponse();
     }
 
+    public OpenCodeTranscriptPresentationState? ExportTranscriptPresentationState()
+    {
+        var statesByKey = new Dictionary<string, OpenCodeTranscriptDetailExpansionState>(_detailExpansionOverrides, StringComparer.Ordinal);
+        foreach (var detail in Messages.SelectMany(message => message.ToolSegments))
+        {
+            if (detail.HasOperatorExpansionState)
+            {
+                statesByKey[detail.ExpansionKey] = new OpenCodeTranscriptDetailExpansionState(
+                    detail.ExpansionKey,
+                    detail.IsExpanded,
+                    DateTimeOffset.UtcNow);
+            }
+        }
+
+        var states = statesByKey.Values
+            .OrderBy(state => state.DetailKey, StringComparer.Ordinal)
+            .ToArray();
+
+        return states.Length == 0
+            ? null
+            : new OpenCodeTranscriptPresentationState(states);
+    }
+
+    public void ImportTranscriptPresentationState(OpenCodeTranscriptPresentationState? state)
+    {
+        _detailExpansionOverrides.Clear();
+        if (state is null)
+        {
+            ApplyExpansionOverridesToMessages();
+            return;
+        }
+
+        foreach (var detailState in state.DetailExpansionStates)
+        {
+            if (!string.IsNullOrWhiteSpace(detailState.DetailKey))
+            {
+                _detailExpansionOverrides[detailState.DetailKey] = detailState;
+            }
+        }
+
+        ApplyExpansionOverridesToMessages();
+    }
+
+    public void SetToolDetailExpansion(OpenCodeToolDetailViewItem detail, bool isExpanded)
+    {
+        ArgumentNullException.ThrowIfNull(detail);
+        detail.RestoreExpansionState(isExpanded, hasOperatorExpansionState: true);
+        _detailExpansionOverrides[detail.ExpansionKey] = new OpenCodeTranscriptDetailExpansionState(
+            detail.ExpansionKey,
+            isExpanded,
+            DateTimeOffset.UtcNow);
+    }
+
     public OpenCodeModelOption? SelectModelProvider(string providerId)
     {
         var provider = AvailableModelProviders.FirstOrDefault(item =>
@@ -446,7 +502,46 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         }
 
         _contextTokenCount = ExtractLatestContextTokenCount(source);
+        TrimExpansionOverridesToCurrentTranscript();
         RefreshContextSizeText();
+    }
+
+    private void ApplyExpansionOverridesToMessages()
+    {
+        foreach (var message in Messages)
+        {
+            foreach (var detail in message.ToolSegments)
+            {
+                if (_detailExpansionOverrides.TryGetValue(detail.ExpansionKey, out var state))
+                {
+                    detail.RestoreExpansionState(state.IsExpanded, hasOperatorExpansionState: true);
+                    continue;
+                }
+
+                detail.RestoreExpansionState(detail.IsExpandedByDefault, hasOperatorExpansionState: false);
+            }
+        }
+    }
+
+    private void TrimExpansionOverridesToCurrentTranscript()
+    {
+        if (_detailExpansionOverrides.Count == 0)
+        {
+            return;
+        }
+
+        var currentKeys = Messages
+            .SelectMany(message => message.ToolSegments)
+            .Select(detail => detail.ExpansionKey)
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var key in _detailExpansionOverrides.Keys.ToArray())
+        {
+            if (!currentKeys.Contains(key))
+            {
+                _detailExpansionOverrides.Remove(key);
+            }
+        }
     }
 
     private void SyncCapabilities(IOpenCodeSession session, OpenCodeFeatureToggles toggles, bool diagnosticsEnabled)
@@ -603,11 +698,24 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             return cached.RenderState;
         }
 
-        var renderState = OpenCodeMessageRenderState.Create(message, options, fingerprint, GetOrCreateMarkdownParseResult);
+        var renderState = OpenCodeMessageRenderState.Create(
+            message,
+            options,
+            fingerprint,
+            GetOrCreateMarkdownParseResult,
+            RestoreToolExpansionOverride);
         _messageRenderCache[message.Id] = new OpenCodeMessageRenderCacheEntry(fingerprint, renderState);
         TouchRenderCache(message.Id);
         TrimRenderCache();
         return renderState;
+    }
+
+    private void RestoreToolExpansionOverride(OpenCodeToolDetailViewItem detail)
+    {
+        if (_detailExpansionOverrides.TryGetValue(detail.ExpansionKey, out var state))
+        {
+            detail.RestoreExpansionState(state.IsExpanded, hasOperatorExpansionState: true);
+        }
     }
 
     private OpenCodeMarkdownParseResult GetOrCreateMarkdownParseResult(string markdown)
@@ -973,7 +1081,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
 
     public bool HasDetails => Details.Count > 0;
 
-    public static OpenCodeToolDetailViewItem Create(OpenCodeToolMessagePart part)
+    public static OpenCodeToolDetailViewItem Create(OpenCodeToolMessagePart part, string messageId, int toolPartOrdinal)
     {
         var toolName = string.IsNullOrWhiteSpace(part.ToolName) ? "tool" : part.ToolName;
         var statusText = FormatToolStatus(part.Status);
@@ -982,7 +1090,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
             : $"{toolName} - {part.Title} - {statusText}";
 
         return new OpenCodeToolDetailViewItem(
-            CreateExpansionKey(part, toolName),
+            CreateExpansionKey(part, messageId, toolPartOrdinal, toolName),
             part.CallId,
             toolName,
             statusText,
@@ -995,14 +1103,17 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
             part.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running);
     }
 
-    private static string CreateExpansionKey(OpenCodeToolMessagePart part, string toolName)
+    private static string CreateExpansionKey(OpenCodeToolMessagePart part, string messageId, int toolPartOrdinal, string toolName)
     {
+        var normalizedMessageId = string.IsNullOrWhiteSpace(messageId) ? "unknown" : messageId;
         if (!string.IsNullOrWhiteSpace(part.CallId))
         {
-            return $"call:{part.CallId}";
+            return $"v1:tool|message:{normalizedMessageId}|call:{part.CallId}";
         }
 
-        return $"tool:{toolName}|title:{part.Title}|input:{part.Input}";
+        var identity = string.Join("\n", toolName, part.Title, part.Input, part.Summary, part.ErrorText);
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..16].ToLowerInvariant();
+        return $"v1:tool|message:{normalizedMessageId}|ordinal:{toolPartOrdinal.ToString(CultureInfo.InvariantCulture)}|hash:{hash}";
     }
 
     private void SetExpansionState(bool isExpanded, bool hasOperatorExpansionState)
@@ -1399,7 +1510,8 @@ internal sealed class OpenCodeMessageRenderState
         OpenCodeMessage message,
         OpenCodeMessageRenderOptions options,
         int fingerprint,
-        Func<string, OpenCodeMarkdownParseResult> getMarkdownParseResult)
+        Func<string, OpenCodeMarkdownParseResult> getMarkdownParseResult,
+        Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride)
     {
         var textParts = message.Parts
             .OfType<OpenCodeTextMessagePart>()
@@ -1432,8 +1544,12 @@ internal sealed class OpenCodeMessageRenderState
 
         var toolSegments = message.Parts
             .OfType<OpenCodeToolMessagePart>()
-            .Select(OpenCodeToolDetailViewItem.Create)
+            .Select((part, index) => OpenCodeToolDetailViewItem.Create(part, message.Id, index))
             .ToArray();
+        foreach (var toolSegment in toolSegments)
+        {
+            restoreToolExpansionOverride(toolSegment);
+        }
 
         var compactionSegments = options.ShowCompactionMarkers
             ? message.Parts

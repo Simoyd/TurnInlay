@@ -212,6 +212,14 @@ public sealed record OpenCodeSnapshotCheckpointReference(
 
 public sealed record OpenCodeSnapshotNotice(string Code, string Message);
 
+public sealed record OpenCodeTranscriptPresentationState(
+    IReadOnlyList<OpenCodeTranscriptDetailExpansionState> DetailExpansionStates);
+
+public sealed record OpenCodeTranscriptDetailExpansionState(
+    string DetailKey,
+    bool IsExpanded,
+    DateTimeOffset UpdatedAtUtc);
+
 public sealed record OpenCodeSessionSnapshot(
     int SchemaVersion,
     string SessionId,
@@ -234,6 +242,8 @@ public sealed record OpenCodeSessionSnapshot(
     string? Title = null)
 {
     public const int CurrentSchemaVersion = 1;
+
+    public OpenCodeTranscriptPresentationState? TranscriptPresentationState { get; init; }
 }
 
 public sealed record OpenCodeSessionCapabilities
