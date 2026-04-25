@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using OpenCodeAvalonia.Core;
 
@@ -1015,6 +1016,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
         string? input,
         string? output,
         string? errorText,
+        OpenCodePatchProgressViewItem? patchProgress,
         IReadOnlyList<OpenCodeDiagnosticViewItem> details,
         bool isExpandedByDefault)
     {
@@ -1027,6 +1029,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
         Input = input;
         Output = output;
         ErrorText = errorText;
+        PatchProgress = patchProgress;
         Details = details;
         IsExpandedByDefault = isExpandedByDefault;
         _isExpanded = isExpandedByDefault;
@@ -1051,6 +1054,8 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
     public string? Output { get; }
 
     public string? ErrorText { get; }
+
+    public OpenCodePatchProgressViewItem? PatchProgress { get; }
 
     public IReadOnlyList<OpenCodeDiagnosticViewItem> Details { get; }
 
@@ -1079,15 +1084,18 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
 
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorText);
 
+    public bool HasPatchProgress => PatchProgress is not null;
+
     public bool HasDetails => Details.Count > 0;
 
     public static OpenCodeToolDetailViewItem Create(OpenCodeToolMessagePart part, string messageId, int toolPartOrdinal)
     {
         var toolName = string.IsNullOrWhiteSpace(part.ToolName) ? "tool" : part.ToolName;
         var statusText = FormatToolStatus(part.Status);
-        var header = string.IsNullOrWhiteSpace(part.Title) || string.Equals(part.Title, toolName, StringComparison.OrdinalIgnoreCase)
+        var patchProgress = OpenCodePatchProgressViewItem.TryCreate(part);
+        var header = patchProgress?.Header ?? (string.IsNullOrWhiteSpace(part.Title) || string.Equals(part.Title, toolName, StringComparison.OrdinalIgnoreCase)
             ? $"{toolName} - {statusText}"
-            : $"{toolName} - {part.Title} - {statusText}";
+            : $"{toolName} - {part.Title} - {statusText}");
 
         return new OpenCodeToolDetailViewItem(
             CreateExpansionKey(part, messageId, toolPartOrdinal, toolName),
@@ -1099,6 +1107,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
             part.Input,
             part.Summary,
             part.ErrorText,
+            patchProgress,
             part.Details.Select(detail => OpenCodeDiagnosticViewItem.Create(new OpenCodeDiagnosticItem(detail.Key, detail.Value))).ToArray(),
             part.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running);
     }
@@ -1143,6 +1152,171 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
             _ => status.ToString(),
         };
     }
+}
+
+internal sealed record OpenCodePatchProgressViewItem(
+    string PhaseText,
+    string SummaryText,
+    IReadOnlyList<OpenCodePatchFileViewItem> Files)
+{
+    public string Header => $"Patch - {PhaseText} - {SummaryText}";
+
+    public bool HasFiles => Files.Count > 0;
+
+    public static OpenCodePatchProgressViewItem? TryCreate(OpenCodeToolMessagePart part)
+    {
+        if (!string.Equals(part.ToolName, "apply_patch", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(part.ToolName, "patch", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var phase = part.Status switch
+        {
+            OpenCodeToolStatus.Pending => "Preparing patch",
+            OpenCodeToolStatus.Running => "Applying patch",
+            OpenCodeToolStatus.Completed => "Applied patch",
+            OpenCodeToolStatus.Error => "Patch failed",
+            _ => "Patch",
+        };
+
+        var patchText = ExtractPatchText(part.Input);
+        if (string.IsNullOrWhiteSpace(patchText))
+        {
+            return new OpenCodePatchProgressViewItem(phase, "waiting for patch text", Array.Empty<OpenCodePatchFileViewItem>());
+        }
+
+        var files = ParsePatchFiles(patchText);
+        if (files.Count == 0)
+        {
+            return new OpenCodePatchProgressViewItem(phase, "patch text received", Array.Empty<OpenCodePatchFileViewItem>());
+        }
+
+        var additions = files.Sum(file => file.Additions);
+        var deletions = files.Sum(file => file.Deletions);
+        var fileLabel = files.Count == 1 ? "1 file" : $"{files.Count.ToString(CultureInfo.InvariantCulture)} files";
+        var summary = $"{fileLabel}, +{additions.ToString(CultureInfo.InvariantCulture)}/-{deletions.ToString(CultureInfo.InvariantCulture)}";
+        return new OpenCodePatchProgressViewItem(phase, summary, files);
+    }
+
+    private static string? ExtractPatchText(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return null;
+        }
+
+        var trimmed = input.Trim();
+        if (trimmed.StartsWith("*** Begin Patch", StringComparison.Ordinal))
+        {
+            return trimmed;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(trimmed);
+            if (document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("patchText", out var patchText)
+                && patchText.ValueKind == JsonValueKind.String)
+            {
+                return patchText.GetString();
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return null;
+    }
+
+    private static IReadOnlyList<OpenCodePatchFileViewItem> ParsePatchFiles(string patchText)
+    {
+        var files = new List<PatchFileBuilder>();
+        PatchFileBuilder? current = null;
+        foreach (var rawLine in patchText.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n'))
+        {
+            var line = rawLine.TrimEnd();
+            if (TryReadPatchHeader(line, "*** Add File:", out var path))
+            {
+                current = AddFile(files, path, "Created");
+                continue;
+            }
+
+            if (TryReadPatchHeader(line, "*** Delete File:", out path))
+            {
+                current = AddFile(files, path, "Deleted");
+                continue;
+            }
+
+            if (TryReadPatchHeader(line, "*** Update File:", out path))
+            {
+                current = AddFile(files, path, "Patched");
+                continue;
+            }
+
+            if (current is not null && TryReadPatchHeader(line, "*** Move to:", out path))
+            {
+                current.Action = "Moved";
+                current.Path = $"{current.Path} -> {path}";
+                continue;
+            }
+
+            if (current is null || line.StartsWith("***", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (line.StartsWith('+') && !line.StartsWith("+++", StringComparison.Ordinal))
+            {
+                current.Additions++;
+                continue;
+            }
+
+            if (line.StartsWith('-') && !line.StartsWith("---", StringComparison.Ordinal))
+            {
+                current.Deletions++;
+            }
+        }
+
+        return files
+            .Select(file => new OpenCodePatchFileViewItem(file.Action, file.Path, file.Additions, file.Deletions))
+            .ToArray();
+    }
+
+    private static PatchFileBuilder AddFile(ICollection<PatchFileBuilder> files, string path, string action)
+    {
+        var file = new PatchFileBuilder(path, action);
+        files.Add(file);
+        return file;
+    }
+
+    private static bool TryReadPatchHeader(string line, string prefix, out string path)
+    {
+        path = string.Empty;
+        if (!line.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        path = line[prefix.Length..].Trim();
+        return !string.IsNullOrWhiteSpace(path);
+    }
+
+    private sealed class PatchFileBuilder(string path, string action)
+    {
+        public string Path { get; set; } = path;
+
+        public string Action { get; set; } = action;
+
+        public int Additions { get; set; }
+
+        public int Deletions { get; set; }
+    }
+}
+
+internal sealed record OpenCodePatchFileViewItem(string Action, string Path, int Additions, int Deletions)
+{
+    public string ChangeText => $"+{Additions.ToString(CultureInfo.InvariantCulture)}/-{Deletions.ToString(CultureInfo.InvariantCulture)}";
 }
 
 internal sealed record OpenCodeDiagnosticViewItem(string Label, string Value)
