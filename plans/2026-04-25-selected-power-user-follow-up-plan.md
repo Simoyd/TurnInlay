@@ -24,14 +24,17 @@ This plan must not reclassify already-landed work as pending. Runtime-backed com
 - The sample host already demonstrates host-owned existing-session navigation by resetting and restarting one embedded control against `OpenCodeRuntimeConfiguration.ExistingSessionId`.
 - Compaction recall is already normalized through `OpenCodeCompactionRangeReference`, `OpenCodeCompactedTranscriptRange`, `IOpenCodeCompactionRecallSession`, and capability-gated control rendering.
 - The built-in runtime can start new conversations in runtime-ready/no-session mode and lazily create the upstream session on first prompt, runtime slash command, or one-shot shell command.
+- Existing-session attach currently means opening an already-known/upstream-existing session id through `OpenCodeRuntimeConfiguration.ExistingSessionId`; it is useful for child/subagent navigation, fork-result navigation, host session history, and live reconnect if the host UI dies while the background runtime/session remains available. It is not the same as snapshot restore from disk.
 - Approvals are composer-contained by default, while questions still render in a separate card above the composer in current XAML.
 - `OpenCodeExternalOpenRequest` currently carries only `Kind`, `Target`, and optional `Title`; message/source correlation exists in some view-model paths but is not part of the public external-open request contract.
 - There is no control-local command palette model, no prompt history model, no compact decision/approval review surface, and no normalized read-only task/todo progress contract.
+- `plans/2026-04-25-transcript-message-group-layout-plan.md` covers one-message-to-one-group transcript presentation. It does not cover the newly clarified work-span collapse UX that groups intermediate work between a user prompt and final assistant output.
 
 ## Selected Scope Still Not Implemented
 - Control-local command palette for one active control instance.
 - OpenCode-aligned prompt history.
 - Compact decision/approval review affordance near the composer controls.
+- Prompt-to-output work-span collapse for intermediate assistant/tool/reasoning activity, split on compaction boundaries.
 - Read-only runtime task/todo progress surface.
 - Richer external-open request context for host policy, audit, and routing.
 
@@ -39,8 +42,16 @@ This plan must not reclassify already-landed work as pending. Runtime-backed com
 - Compact, undo/redo, and fork are not pending baseline work anymore; only refinements to availability, cursor accuracy, or policy behavior should be handled by later parity work.
 - Child-session navigation requests are not pending baseline work anymore; only additional navigation polish or sample proof gaps should be handled by later work.
 - Share/unshare were not selected in the stale roadmap, but are already implemented as runtime-backed actions and should be treated as current state, not removed in this plan.
-- Compaction recall was not selected in the stale roadmap, but is already implemented and should stay current state.
+- Compaction recall was not selected in the stale roadmap, but is already implemented and should stay current state as a capability-gated fallback for archived/unavailable ranges. It should not be treated as the primary compaction UX.
 - Lazy lifecycle was not selected in the stale roadmap, but is already implemented and should stay current state.
+
+## Main-Thread Convergence Notes
+- Power users still need a real command palette. Composer `/`, `@`, and `!` affordances are not enough because OpenCode-style usage also has a `Ctrl+P` command-list/palette path for control/app actions.
+- The command palette should be parity-oriented but control-scoped: it should invoke control-local actions and normalized runtime-backed actions without becoming a global ADE shell palette.
+- Compaction recall caused confusion because CLI-style behavior generally keeps pre-compaction transcript visible. The primary UX should not be "fetch old compacted content" when the content is already in the transcript.
+- The desired compaction-related UX is work-span collapse: the user sees their prompt, a compact one-line "work was done" section for intermediate activity, and the final answer/output.
+- If compaction happens between the prompt and final answer, it splits the intermediate work into multiple collapsed spans. Expanding the post-compaction span should show the compaction output/summary first, followed by the work that happened after that compaction boundary.
+- Existing-session attach should be explained as opening a known/live upstream session id. Its main current use is host-owned child/subagent/fork navigation around one embedded control, with secondary use cases for host session history and live reconnect when the background runtime survives a host UI crash.
 
 ## Boundary Guardrails
 - Keep every item scoped to one reusable `OpenCodeControl` instance unless a host explicitly wires host-owned behavior around it.
@@ -57,7 +68,7 @@ Scope:
 - Add a command-palette model for control-local actions only, separate from raw runtime `/command` execution.
 - Include actions that already exist on the control or runtime capability surface: focus composer, cancel active run, retry last turn when available, copy selected/current message if selection exists, open runtime-action commands, and navigation/recall affordances only when capability-backed.
 - Reuse the existing command/source vocabulary where possible, but do not ship host command execution as part of this package.
-- Keep palette invocation scoped to the control. Recommended first shortcut is `Ctrl+P` only when focus is inside the control and not inside a text-editing context that would reasonably own the key; otherwise expose a small toolbar/composer button first and defer a default shortcut.
+- Keep palette invocation scoped to the control. `Ctrl+P` is the desired parity shortcut when focus is inside the control and not inside a text-editing context that would reasonably own the key; a small toolbar/composer button can exist as an accessible fallback, but it should not replace keyboard-first parity.
 - The palette may surface runtime-backed action rows, but those rows must call `IOpenCodeRuntimeActionSession`, not `IOpenCodeCommandSession`.
 - Disabled rows must use existing `DisabledReason` metadata or control-local gate explanations.
 
@@ -70,7 +81,31 @@ Stop conditions:
 - Stop if shortcut parity requires overriding normal text editing outside a relevant control context.
 - Stop if the palette starts pulling in provider/auth/MCP/configuration UI, session tabs, file tree, terminal, or host shell routing.
 
-## Work Package 2: Prompt History
+## Work Package 2: Prompt-To-Output Work-Span Collapse
+Status: design-first implementation slice.
+
+Scope:
+- Add a transcript presentation model that collapses intermediate assistant/tool/reasoning activity between a user prompt and the final assistant answer/output into one-line expandable work spans.
+- The default visible transcript shape for a completed turn should be: user prompt, one collapsed "work was done" row for intermediate activity, and final assistant output.
+- If one or more compaction markers occur between the prompt and final output, split the hidden intermediate activity into multiple work spans at those compaction boundaries.
+- When expanding a post-compaction work span, show the compaction output/summary as the first expanded item, followed by the work that happened after that compaction boundary.
+- Keep the content in the transcript; this is presentation collapse/expand over visible normalized messages, not compaction recall or archived-range retrieval.
+- Preserve active approvals/questions and other required operator inputs outside collapsed spans while they need action.
+- Keep final assistant output visible by default and avoid hiding the answer inside a collapsed work span.
+- Treat `plans/2026-04-25-transcript-message-group-layout-plan.md` as related but insufficient: that plan groups parts within one message, while this package groups intermediate work across a prompt-to-output turn.
+
+Validation:
+- Controls tests for prompt, collapsed work span, final output ordering on a completed turn.
+- Controls tests for compaction splitting work into multiple spans and showing the compaction summary first when the later span is expanded.
+- Controls tests that active approval/question UI remains visible and actionable instead of hidden inside a collapsed span.
+- Scroll/follow tests proving collapsed and expanded spans preserve bottom-follow and off-bottom reading stability.
+
+Stop conditions:
+- Stop if the runtime cannot reliably identify final output boundaries from current normalized messages and session state.
+- Stop if the implementation requires changing core `OpenCodeMessage` semantics instead of adding a control-layer presentation projection.
+- Stop if the UI hides required operator decisions or final assistant output by default.
+
+## Work Package 3: Prompt History
 Status: research-first implementation slice.
 
 Scope:
@@ -90,7 +125,7 @@ Stop conditions:
 - Stop if upstream behavior is materially different across CLI/TUI/app and no clear reusable-control choice exists.
 - Stop if persisted history would require host-owned privacy/storage policy decisions.
 
-## Work Package 3: Decision And Approval Review Surface
+## Work Package 4: Decision And Approval Review Surface
 Status: design then implementation.
 
 Scope:
@@ -110,7 +145,7 @@ Stop conditions:
 - Stop if the surface becomes a compliance/audit product, host approval-policy editor, or auto-accept toggle.
 - Stop if recent records require persisting sensitive tool arguments without an explicit storage/privacy decision.
 
-## Work Package 4: Read-Only Runtime Task Progress
+## Work Package 5: Read-Only Runtime Task Progress
 Status: upstream-metadata-gated research slice.
 
 Scope:
@@ -130,7 +165,7 @@ Stop conditions:
 - Stop if implementation would require inventing local task semantics or scraping assistant prose.
 - Stop if the UI starts becoming a project/task-management product surface.
 
-## Work Package 5: Richer External-Open Context
+## Work Package 6: Richer External-Open Context
 Status: small contract-hardening slice.
 
 Scope:
@@ -157,7 +192,8 @@ Stop conditions:
 - Add a decision note before making any command palette host extension, persisted prompt history, durable approval audit, or task-editing surface public.
 
 ## Checklist
-- [ ] status: pending | owner: implementation agent | file scope: `src/OpenCodeAvalonia.Controls`, tests, docs | deliverable: control-local command palette over already-normalized control/runtime actions | verification: controls tests plus `dotnet build OpenCodeAvalonia.sln` and `dotnet test OpenCodeAvalonia.sln` | blocker: final shortcut/context choice | done-when: keyboard/button-invoked palette works without becoming a global shell command manager
+- [ ] status: pending | owner: implementation agent | file scope: `src/OpenCodeAvalonia.Controls`, tests, docs | deliverable: control-local command palette over already-normalized control/runtime actions | verification: controls tests plus `dotnet build OpenCodeAvalonia.sln` and `dotnet test OpenCodeAvalonia.sln` | blocker: final shortcut/context choice | done-when: `Ctrl+P` plus accessible fallback invokes a control-scoped palette without becoming a global shell command manager
+- [ ] status: pending | owner: design + implementation agent | file scope: `src/OpenCodeAvalonia.Controls`, tests, docs | deliverable: prompt-to-output work-span collapse with compaction boundary splitting | verification: controls scroll/grouping tests plus full build/test | blocker: final-output boundary detection | done-when: users see prompt, collapsed work row(s), and final output by default, with compaction summaries first in expanded post-compaction spans
 - [ ] status: pending | owner: research + implementation agent | file scope: upstream research, `src/OpenCodeAvalonia.Controls`, tests, docs | deliverable: OpenCode-aligned prompt history | verification: upstream notes plus controls tests | blocker: upstream behavior confirmation | done-when: history navigation handles draft preservation, multiline prompts, reset, and busy-state behavior predictably
 - [ ] status: pending | owner: implementation agent | file scope: `src/OpenCodeAvalonia.Controls`, tests, docs | deliverable: compact decision/approval review surface | verification: controls tests | blocker: recent-record privacy scope | done-when: pending and recent interactions are inspectable without changing host-bridge approval policy
 - [ ] status: pending | owner: research agent | file scope: upstream research, `src/OpenCodeAvalonia.Core`, `src/OpenCodeAvalonia.Runtime`, `src/OpenCodeAvalonia.Controls`, tests, docs | deliverable: read-only task progress if upstream metadata is stable, or explicit defer note if not | verification: runtime/control tests or documented no-go | blocker: upstream stable metadata availability | done-when: task progress is visible as read-only status without inventing local task semantics
@@ -175,3 +211,4 @@ dotnet test OpenCodeAvalonia.sln
 - No product code was changed during this planning pass.
 - `dotnet build OpenCodeAvalonia.sln` passed with `0` warnings and `0` errors.
 - `dotnet test OpenCodeAvalonia.sln` passed: Core `7`, Runtime `44`, Controls `85`, SampleHost `6`.
+- Follow-up discussion addendum locked in `Ctrl+P` as desired command-palette parity, clarified compaction recall as secondary to work-span collapse, captured existing-session attach use cases, and added prompt-to-output work-span collapse as a selected follow-up package.
