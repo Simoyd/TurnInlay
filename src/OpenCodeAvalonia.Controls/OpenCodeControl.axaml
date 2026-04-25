@@ -137,7 +137,7 @@
       <ContentPresenter x:Name="HeaderPresenter" Grid.Row="0" />
 
       <Border Grid.Row="1" Padding="12" Background="{DynamicResource OpenCodeControlPanelBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16">
-        <Grid RowDefinitions="Auto,Auto" RowSpacing="8">
+        <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
           <Grid>
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
               <Border Width="10" Height="10" Background="{DynamicResource OpenCodeControlAccentBrush}" CornerRadius="999" />
@@ -165,6 +165,23 @@
                     <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding StatusText}" />
                   </StackPanel>
                 </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <ItemsControl x:Name="ChildSessionItems"
+                        Grid.Row="2"
+                        IsVisible="{Binding ShowChildSessions}"
+                        ItemsSource="{Binding ChildSessions}"
+                        automation:AutomationProperties.Name="Child session navigation">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Button Classes="ghost" Margin="0,0,6,0" Click="OnChildSessionClick" CommandParameter="{Binding}" Content="{Binding DisplayTitle}" automation:AutomationProperties.Name="Open child session" />
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
@@ -365,7 +382,26 @@
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                       <Border Padding="10" Background="#242A34" BorderBrush="#394353" BorderThickness="1" CornerRadius="10">
-                        <TextBlock FontStyle="Italic" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding}" TextWrapping="Wrap" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                          <TextBlock FontStyle="Italic" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
+                          <Button Grid.Column="1" Classes="ghost" IsVisible="{Binding CanRecall}" CommandParameter="{Binding Reference}" Click="OnRecallCompactionClick" Content="Show compacted range" automation:AutomationProperties.Name="Show compacted transcript range" />
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <ItemsControl IsVisible="{Binding HasChildSessions}" ItemsSource="{Binding ChildSessions}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Padding="10" Background="#172A3A" BorderBrush="#2C5877" BorderThickness="1" CornerRadius="10">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                          <StackPanel Spacing="2">
+                            <TextBlock FontWeight="SemiBold" Text="{Binding DisplayTitle}" />
+                            <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Description}" TextWrapping="Wrap" />
+                          </StackPanel>
+                          <Button Grid.Column="1" Classes="ghost" Click="OnChildSessionClick" CommandParameter="{Binding}" Content="Open" automation:AutomationProperties.Name="Open child session" />
+                        </Grid>
                       </Border>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
@@ -401,6 +437,14 @@
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
+
+                <Border x:Name="InlineThinkingIndicatorCard" Padding="10,8" Background="#182130" BorderBrush="#32445C" BorderThickness="1" CornerRadius="14" IsVisible="{Binding ShowInlineThinkingIndicator}" automation:AutomationProperties.Name="Inline thinking indicator">
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Border Width="8" Height="8" Background="{DynamicResource OpenCodeControlAccentStrongBrush}" CornerRadius="999" />
+                    <TextBlock x:Name="InlineThinkingIndicatorTextBlock" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding InlineThinkingIndicatorText}" />
+                    <TextBlock x:Name="InlineThinkingIndicatorDotsBlock" Width="24" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding InlineThinkingIndicatorDots}" />
+                  </StackPanel>
+                </Border>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="{Binding Role, Converter={x:Static controls:MessageActionAlignmentConverter.Instance}}" IsVisible="{Binding ., Converter={x:Static controls:MessageActionVisibilityConverter.Instance}}" Spacing="6">
                   <Button Classes="ghost" Click="OnCopyMessageClick" CommandParameter="{Binding Id}" Content="Copy" IsVisible="{Binding CanCopy}" automation:AutomationProperties.Name="Copy message" />
@@ -460,17 +504,6 @@
             <Button Grid.Column="1" Click="OnRetryLastTurnClick" Content="Retry last turn" automation:AutomationProperties.Name="Retry last turn" />
           </Grid>
         </Border>
-
-        <Border x:Name="ThinkingIndicatorCard" Padding="12,10" Background="#182130" BorderBrush="#32445C" BorderThickness="1" CornerRadius="16" IsVisible="{Binding IsThinking}" automation:AutomationProperties.Name="Thinking indicator">
-          <DockPanel>
-            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-              <Border Width="8" Height="8" Background="{DynamicResource OpenCodeControlAccentStrongBrush}" CornerRadius="999" />
-              <TextBlock x:Name="ThinkingIndicatorTextBlock" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding ThinkingIndicatorText}" />
-              <TextBlock x:Name="ThinkingIndicatorDotsBlock" Width="24" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding ThinkingIndicatorDots}" />
-            </StackPanel>
-            <TextBlock HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Assistant is still working" />
-          </DockPanel>
-        </Border>
       </StackPanel>
 
       <Border Grid.Row="4" Padding="12" Background="{DynamicResource OpenCodeControlComposerBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="22">
@@ -523,12 +556,12 @@
                 <ItemsControl x:Name="ComposerSuggestionItems">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                      <Button Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,8" CommandParameter="{Binding}" Click="OnComposerSuggestionClick" automation:AutomationProperties.Name="Apply composer suggestion">
+                      <Button Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,8" CommandParameter="{Binding}" Click="OnComposerSuggestionClick" automation:AutomationProperties.Name="{Binding AutomationName}">
                         <Grid ColumnDefinitions="70,*,Auto" ColumnSpacing="10">
                           <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding Shortcut}" />
                           <StackPanel Grid.Column="1" Spacing="2">
                             <TextBlock FontSize="13" FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                            <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Description}" TextTrimming="CharacterEllipsis" />
+                             <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding MetadataText}" TextTrimming="CharacterEllipsis" />
                           </StackPanel>
                           <TextBlock Grid.Column="2" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding KindText}" />
                         </Grid>
@@ -597,7 +630,7 @@
                             Width="135"
                             IsVisible="{Binding ShowVariantPicker}"
                             ItemsSource="{Binding AvailableVariants}"
-                            SelectionChanged="OnVariantSelectionChanged" />
+                             SelectionChanged="OnVariantSelectionChanged" />
                   <Button x:Name="CancelButton" Classes="danger" Margin="0,0,8,8" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
                   <Button x:Name="SubmitButton" Classes="primary" Margin="0,0,0,8" Click="OnSubmitClick" Content="Send" automation:AutomationProperties.Name="Submit prompt" />
                 </WrapPanel>

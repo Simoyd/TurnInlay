@@ -27,11 +27,11 @@ This note is the short wayfinding guide for the current repository layout and cu
 
 | Path | Current role |
 | --- | --- |
-| `src/OpenCodeAvalonia.Core` | Durable contracts, message models, flags-based session change notifications, session interfaces, status vocabulary |
-| `src/OpenCodeAvalonia.Controls` | Reusable Avalonia `UserControl`, view models, UI-thread-safe control-facing events, reset/start lifecycle guards, host-bridge precedence, and black-box path surfaces |
-| `src/OpenCodeAvalonia.Runtime` | Reusable OpenCode-backed adapter, supported packaged sidecar runtime resolution for the locked RID matrix, dev-only repo-local upstream/Bun source launch, HTTP plus SSE transport, autosave restore/retention mechanics, accumulated refresh change sets, command failure recovery, and active-run polling fallback |
+| `src/OpenCodeAvalonia.Core` | Durable contracts, message models, flags-based session change notifications, session interfaces, status vocabulary, composer/action/navigation/compaction recall contracts |
+| `src/OpenCodeAvalonia.Controls` | Reusable Avalonia `UserControl`, view models, UI-thread-safe control-facing events, reset/start lifecycle guards, host-bridge precedence, composer power-user UI, lazy active-session reporting, child-session navigation requests, compaction recall UI, runtime action affordances, and black-box path surfaces |
+| `src/OpenCodeAvalonia.Runtime` | Reusable OpenCode-backed adapter, supported packaged sidecar runtime resolution for the locked RID matrix, dev-only repo-local upstream/Bun source launch, HTTP plus SSE transport, lazy new-conversation active-session creation, autosave restore/retention mechanics, accumulated refresh change sets, command failure recovery, active-run polling fallback, existing-session attach, child-session/action routes, and compaction recall route seam |
 | `samples/OpenCodeAvalonia.SampleOrchestration` | Reserved/deferred path for a possible tiny baseline starter helper; not landed because the barebones host does not need it yet |
-| `samples/OpenCodeAvalonia.SampleHost` | Runnable Avalonia debug-container host that embeds one `OpenCodeControl`, uses black-box startup, logs host events, delegates external opens through a sample `HostBridge`, and exposes a default-off toggle for opt-in approval/question bridge routing |
+| `samples/OpenCodeAvalonia.SampleHost` | Runnable Avalonia debug-container host that embeds one `OpenCodeControl`, uses black-box runtime/control initialization, logs host events, delegates external opens through a sample `HostBridge`, exposes a default-off toggle for opt-in approval/question bridge routing, and demonstrates host-owned existing-session navigation around the single embedded control |
 | `tests/OpenCodeAvalonia.Core.Tests` | Contract and model tests for the locked first-wave core surface |
 | `tests/OpenCodeAvalonia.Controls.Tests` | Headless control behavior tests for the baseline and thin rich surfaces |
 | `tests/OpenCodeAvalonia.Runtime.Tests` | Runtime smoke coverage for supported sidecar startup, RID-matrix asset reachability, persistence restore/retention, create, stream, and cancel |
@@ -44,7 +44,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | --- | --- |
 | `docs/architecture/current-state.md` | Live repo truth and immediate next steps |
 | `docs/architecture/cold-start-discovery-feature-considerations.md` | Future-looking feature considerations surfaced by cold-start market/discoverability research |
-| `docs/architecture/power-user-control-feature-ideas.md` | Future-looking power-user control feature ideas outside the active roadmap |
+| `docs/architecture/power-user-control-feature-ideas.md` | Future-looking power-user control feature ideas outside the selected follow-up plan |
 | `docs/architecture/adapter-strategy-decision-surface.md` | Decision breakdown for the first OpenCode-backed session adapter |
 | `docs/architecture/adapter-strategy-log.md` | Running log of user answers and resulting adapter decisions |
 | `docs/architecture/product-boundary.md` | Product-vs-sample boundary |
@@ -98,7 +98,11 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-23-composer-controls-and-context-size-plan.md` | Composer-contained selector/action controls and context-size text execution record |
 | `plans/2026-04-24-header-title-sync-plan.md` | Upstream session-title/header synchronization execution record |
 | `plans/2026-04-24-power-user-composer-ui-plan.md` | Power-user composer UI implementation record for agent selection, `/` commands, `@` mentions, and `!` shell commands |
-| `plans/2026-04-25-power-user-control-roadmap-plan.md` | Active next-wave power-user control roadmap for command palette, prompt history, session power actions, subagent navigation, decision/approval editor, todos, and external-open context |
+| `plans/2026-04-25-power-user-control-roadmap-plan.md` | Completed first power-user control roadmap and implementation record after composer parity landed |
+| `plans/2026-04-25-cli-ui-parity-nuance-review-plan.md` | Durable six-track review of CLI/TUI UI and use-case parity nuances for the reusable control/sample host, including next candidate parity backlog |
+| `plans/2026-04-25-cli-ui-residual-parity-implementation-plan.md` | Implementation-ready plan for residual simple/medium CLI UI parity work not already owned by lazy lifecycle or upstream-seam plans |
+| `plans/2026-04-25-inline-run-indicator-plan.md` | Inline assistant/tool run indicator placement execution record |
+| `plans/2026-04-25-selected-power-user-follow-up-plan.md` | Current replan for selected but not yet implemented power-user control work after the first roadmap landed |
 | `plans/2026-04-23-merge-dev-worktree-cleanup-policy-plan.md` | Merge-to-`origin/dev` root-sync and task-worktree cleanup policy execution record |
 | `plans/2026-04-24-push-it-workflow-clarification-plan.md` | Bare `push it` means merge-to-`origin/dev`, not task-branch push, workflow clarification record |
 | `plans/2026-04-24-upstream-opencode-update-workspace-policy-plan.md` | Upstream OpenCode update workspace and parent-commit policy execution record |

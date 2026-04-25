@@ -66,6 +66,8 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     private bool _showAgentMentions;
     private bool _showFileMentions;
     private bool _showShellCommands;
+    private bool _showChildSessions;
+    private bool _showRuntimeActions;
     private long? _contextTokenCount;
     private string _contextSizeText = "Context --";
     private bool _showDiagnostics;
@@ -93,6 +95,10 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     public ObservableCollection<OpenCodeAgentOption> MentionableAgents { get; } = new();
 
     public ObservableCollection<OpenCodeCommandOption> AvailableCommands { get; } = new();
+
+    public ObservableCollection<OpenCodeSessionReference> ChildSessions { get; } = new();
+
+    public ObservableCollection<OpenCodeRuntimeActionOption> RuntimeActions { get; } = new();
 
     public ObservableCollection<string> AvailableVariants { get; } = new();
 
@@ -248,6 +254,18 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         private set => SetField(ref _showShellCommands, value);
     }
 
+    public bool ShowChildSessions
+    {
+        get => _showChildSessions;
+        private set => SetField(ref _showChildSessions, value);
+    }
+
+    public bool ShowRuntimeActions
+    {
+        get => _showRuntimeActions;
+        private set => SetField(ref _showRuntimeActions, value);
+    }
+
     public string ContextSizeText
     {
         get => _contextSizeText;
@@ -358,6 +376,11 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             SyncCapabilities(session, toggles, diagnosticsEnabled);
         }
+
+        if (scope.HasFlag(OpenCodeControlSyncScope.State) || scope.HasFlag(OpenCodeControlSyncScope.Transcript))
+        {
+            SyncInlineThinkingIndicator();
+        }
     }
 
     private static string ResolveTitleText(string? sessionTitle, string? fixedHeaderTitle)
@@ -425,6 +448,56 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         ApplyExpansionOverridesToMessages();
     }
 
+    public void AppendCompactedRange(
+        OpenCodeCompactedTranscriptRange range,
+        OpenCodeFeatureToggles toggles,
+        bool diagnosticsEnabled)
+    {
+        ArgumentNullException.ThrowIfNull(range);
+        var notice = string.IsNullOrWhiteSpace(range.Notice)
+            ? "Recalled compacted transcript range."
+            : range.Notice.Trim();
+        var messages = new List<OpenCodeMessage>
+        {
+            new(
+                $"compaction-recall-{range.Reference.MarkerId}-notice",
+                OpenCodeMessageRole.System,
+                DateTimeOffset.UtcNow,
+                [new OpenCodeTextMessagePart(notice)],
+                new OpenCodeMessageMetadata(null, null),
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.Copy),
+        };
+        messages.AddRange(range.Messages);
+
+        var capabilities = new OpenCodeSessionCapabilities
+        {
+            SupportsMarkdown = true,
+            SupportsReasoning = true,
+            SupportsCompactionMarkers = true,
+            SupportsDiagnostics = true,
+            SupportsMessageActions = true,
+        };
+        var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled);
+        foreach (var message in messages)
+        {
+            var renderState = GetOrCreateRenderState(message, renderOptions);
+            var id = message.Id;
+            if (_messagesById.TryGetValue(id, out var existing))
+            {
+                existing.Apply(renderState);
+                continue;
+            }
+
+            var created = new OpenCodeMessageViewItem(id);
+            created.Apply(renderState);
+            _messagesById[id] = created;
+            Messages.Add(created);
+        }
+
+        SyncInlineThinkingIndicator();
+    }
+
     public void SetToolDetailExpansion(OpenCodeToolDetailViewItem detail, bool isExpanded)
     {
         ArgumentNullException.ThrowIfNull(detail);
@@ -454,11 +527,13 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     public void AdvanceThinkingIndicatorFrame(int frame)
     {
         ThinkingIndicatorDots = new string('.', frame % 3 + 1);
+        SyncInlineThinkingIndicator();
     }
 
     public void ResetThinkingIndicatorFrame()
     {
         ThinkingIndicatorDots = ".";
+        SyncInlineThinkingIndicator();
     }
 
     private void SyncThinkingIndicator(OpenCodeSessionState state, string statusText)
@@ -469,6 +544,21 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             or OpenCodeSessionState.Cancelling;
 
         ThinkingIndicatorText = ResolveThinkingIndicatorText(state, statusText);
+    }
+
+    private void SyncInlineThinkingIndicator()
+    {
+        var activeMessage = IsThinking
+            ? Messages.LastOrDefault(static message => message.CanHostInlineThinkingIndicator)
+            : null;
+
+        foreach (var message in Messages)
+        {
+            message.SetInlineThinkingIndicator(
+                ReferenceEquals(message, activeMessage),
+                ThinkingIndicatorText,
+                ThinkingIndicatorDots);
+        }
     }
 
     private static string ResolveThinkingIndicatorText(OpenCodeSessionState state, string statusText)
@@ -643,19 +733,29 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         var commands = session.Capabilities.AvailableCommands
             .OrderBy(command => command.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
+        var childSessions = session.Capabilities.ChildSessions
+            .OrderBy(sessionReference => sessionReference.DisplayTitle, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var runtimeActions = session.Capabilities.RuntimeActions
+            .OrderBy(action => action.Kind)
+            .ToArray();
         SyncCollection(AvailablePrimaryAgents, primaryAgents);
         SyncCollection(MentionableAgents, mentionableAgents);
         SyncCollection(AvailableCommands, commands);
+        SyncCollection(ChildSessions, childSessions);
+        SyncCollection(RuntimeActions, runtimeActions);
         SelectedAgent = string.IsNullOrWhiteSpace(session.Capabilities.CurrentAgent)
             ? AvailablePrimaryAgents.FirstOrDefault()
             : AvailablePrimaryAgents.FirstOrDefault(agent => string.Equals(agent.Name, session.Capabilities.CurrentAgent, StringComparison.OrdinalIgnoreCase));
         ShowAgentPicker = toggles.ShowAgentPicker && session.Capabilities.SupportsAgentSelection && AvailablePrimaryAgents.Count > 0;
         ShowModelPicker = toggles.ShowModelPicker && session.Capabilities.SupportsModelSelection;
         ShowVariantPicker = toggles.ShowVariantPicker && session.Capabilities.SupportsVariantSelection;
-        ShowSlashCommands = toggles.ShowSlashCommands && session.Capabilities.SupportsSlashCommands;
+        ShowSlashCommands = toggles.ShowSlashCommands && (session.Capabilities.SupportsSlashCommands || (session.Capabilities.SupportsRuntimeActions && RuntimeActions.Count > 0));
         ShowAgentMentions = toggles.ShowAgentMentions && session.Capabilities.SupportsAgentMentions;
         ShowFileMentions = toggles.ShowFileMentions && session.Capabilities.SupportsFileMentions;
         ShowShellCommands = toggles.ShowShellCommands && session.Capabilities.SupportsShellCommands;
+        ShowChildSessions = toggles.ShowChildSessions && session.Capabilities.SupportsChildSessions && ChildSessions.Count > 0;
+        ShowRuntimeActions = toggles.ShowRuntimeActions && session.Capabilities.SupportsRuntimeActions && RuntimeActions.Count > 0;
         ShowDiagnostics = toggles.ShowDiagnostics && diagnosticsEnabled && session.Capabilities.SupportsDiagnostics;
         ShowReasoning = toggles.ShowReasoning && session.Capabilities.SupportsReasoning;
         ShowCompactionMarkers = toggles.ShowCompactionMarkers && session.Capabilities.SupportsCompactionMarkers;
@@ -913,12 +1013,16 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     private IReadOnlyList<OpenCodeTextBlockViewItem> _textBlocks = Array.Empty<OpenCodeTextBlockViewItem>();
     private IReadOnlyList<string> _reasoningSegments = Array.Empty<string>();
     private IReadOnlyList<OpenCodeToolDetailViewItem> _toolSegments = Array.Empty<OpenCodeToolDetailViewItem>();
-    private IReadOnlyList<string> _compactionSegments = Array.Empty<string>();
+    private IReadOnlyList<OpenCodeCompactionMarkerViewItem> _compactionSegments = Array.Empty<OpenCodeCompactionMarkerViewItem>();
+    private IReadOnlyList<OpenCodeSessionReference> _childSessions = Array.Empty<OpenCodeSessionReference>();
     private IReadOnlyList<OpenCodeExternalTargetViewItem> _files = Array.Empty<OpenCodeExternalTargetViewItem>();
     private IReadOnlyList<OpenCodeDiagnosticViewItem> _diagnosticItems = Array.Empty<OpenCodeDiagnosticViewItem>();
     private OpenCodeMessageActionAvailability _actions;
     private string _plainText = string.Empty;
     private OpenCodeExternalTargetViewItem? _primaryExternalTarget;
+    private bool _showInlineThinkingIndicator;
+    private string _inlineThinkingIndicatorText = "Thinking";
+    private string _inlineThinkingIndicatorDots = ".";
 
     public OpenCodeMessageViewItem(string id)
     {
@@ -941,7 +1045,9 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 
     public IReadOnlyList<OpenCodeToolDetailViewItem> ToolSegments => _toolSegments;
 
-    public IReadOnlyList<string> CompactionSegments => _compactionSegments;
+    public IReadOnlyList<OpenCodeCompactionMarkerViewItem> CompactionSegments => _compactionSegments;
+
+    public IReadOnlyList<OpenCodeSessionReference> ChildSessions => _childSessions;
 
     public IReadOnlyList<OpenCodeExternalTargetViewItem> Files => _files;
 
@@ -953,6 +1059,12 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 
     public OpenCodeExternalTargetViewItem? PrimaryExternalTarget => _primaryExternalTarget;
 
+    public bool ShowInlineThinkingIndicator => _showInlineThinkingIndicator;
+
+    public string InlineThinkingIndicatorText => _inlineThinkingIndicatorText;
+
+    public string InlineThinkingIndicatorDots => _inlineThinkingIndicatorDots;
+
     public bool HasText => TextBlocks.Count > 0;
 
     public bool HasReasoning => ReasoningSegments.Count > 0;
@@ -960,6 +1072,8 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     public bool HasToolSegments => ToolSegments.Count > 0;
 
     public bool HasCompactionMarkers => CompactionSegments.Count > 0;
+
+    public bool HasChildSessions => ChildSessions.Count > 0;
 
     public bool HasFiles => Files.Count > 0;
 
@@ -970,6 +1084,9 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     public bool CanRetry => Actions.HasFlag(OpenCodeMessageActionAvailability.Retry);
 
     public bool CanOpenExternal => PrimaryExternalTarget is not null;
+
+    public bool CanHostInlineThinkingIndicator => string.Equals(Role, nameof(OpenCodeMessageRole.Assistant), StringComparison.OrdinalIgnoreCase)
+        || string.Equals(Role, ToolDisplayRole, StringComparison.OrdinalIgnoreCase);
 
     public void Apply(OpenCodeMessageRenderState renderState)
     {
@@ -986,6 +1103,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         _reasoningSegments = renderState.ReasoningSegments;
         _toolSegments = MergeToolExpansionState(_toolSegments, renderState.ToolSegments);
         _compactionSegments = renderState.CompactionSegments;
+        _childSessions = renderState.ChildSessions;
         _files = renderState.Files;
         _diagnosticItems = renderState.DiagnosticItems;
         _actions = renderState.Actions;
@@ -999,6 +1117,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(ReasoningSegments));
         OnPropertyChanged(nameof(ToolSegments));
         OnPropertyChanged(nameof(CompactionSegments));
+        OnPropertyChanged(nameof(ChildSessions));
         OnPropertyChanged(nameof(Files));
         OnPropertyChanged(nameof(DiagnosticItems));
         OnPropertyChanged(nameof(Actions));
@@ -1008,11 +1127,34 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasReasoning));
         OnPropertyChanged(nameof(HasToolSegments));
         OnPropertyChanged(nameof(HasCompactionMarkers));
+        OnPropertyChanged(nameof(HasChildSessions));
         OnPropertyChanged(nameof(HasFiles));
         OnPropertyChanged(nameof(HasDiagnostics));
         OnPropertyChanged(nameof(CanCopy));
         OnPropertyChanged(nameof(CanRetry));
         OnPropertyChanged(nameof(CanOpenExternal));
+        OnPropertyChanged(nameof(CanHostInlineThinkingIndicator));
+    }
+
+    public void SetInlineThinkingIndicator(bool isVisible, string text, string dots)
+    {
+        if (_showInlineThinkingIndicator != isVisible)
+        {
+            _showInlineThinkingIndicator = isVisible;
+            OnPropertyChanged(nameof(ShowInlineThinkingIndicator));
+        }
+
+        if (!string.Equals(_inlineThinkingIndicatorText, text, StringComparison.Ordinal))
+        {
+            _inlineThinkingIndicatorText = text;
+            OnPropertyChanged(nameof(InlineThinkingIndicatorText));
+        }
+
+        if (!string.Equals(_inlineThinkingIndicatorDots, dots, StringComparison.Ordinal))
+        {
+            _inlineThinkingIndicatorDots = dots;
+            OnPropertyChanged(nameof(InlineThinkingIndicatorDots));
+        }
     }
 
     private void OnPropertyChanged(string propertyName)
@@ -1389,6 +1531,11 @@ internal sealed record OpenCodePatchFileViewItem(string Action, string Path, int
     public string ChangeText => $"+{Additions.ToString(CultureInfo.InvariantCulture)}/-{Deletions.ToString(CultureInfo.InvariantCulture)}";
 }
 
+internal sealed record OpenCodeCompactionMarkerViewItem(string DisplayText, OpenCodeCompactionRangeReference? Reference)
+{
+    public bool CanRecall => Reference is not null;
+}
+
 internal sealed record OpenCodeDiagnosticViewItem(string Label, string Value)
 {
     public static OpenCodeDiagnosticViewItem Create(OpenCodeDiagnosticItem item)
@@ -1531,6 +1678,7 @@ internal readonly record struct OpenCodeMessageRenderOptions(
     bool ShowMarkdown,
     bool ShowReasoning,
     bool ShowCompactionMarkers,
+    bool ShowCompactionRecall,
     bool ShowDiagnostics,
     bool ShowMessageActions)
 {
@@ -1543,6 +1691,7 @@ internal readonly record struct OpenCodeMessageRenderOptions(
             toggles.ShowMarkdown && capabilities.SupportsMarkdown,
             toggles.ShowReasoning && capabilities.SupportsReasoning,
             toggles.ShowCompactionMarkers && capabilities.SupportsCompactionMarkers,
+            toggles.ShowCompactionRecall && capabilities.SupportsCompactionRecall,
             toggles.ShowDiagnostics && diagnosticsEnabled && capabilities.SupportsDiagnostics,
             toggles.ShowMessageActions && capabilities.SupportsMessageActions);
     }
@@ -1702,7 +1851,8 @@ internal sealed class OpenCodeMessageRenderState
         IReadOnlyList<OpenCodeTextBlockViewItem> textBlocks,
         IReadOnlyList<string> reasoningSegments,
         IReadOnlyList<OpenCodeToolDetailViewItem> toolSegments,
-        IReadOnlyList<string> compactionSegments,
+        IReadOnlyList<OpenCodeCompactionMarkerViewItem> compactionSegments,
+        IReadOnlyList<OpenCodeSessionReference> childSessions,
         IReadOnlyList<OpenCodeExternalTargetViewItem> files,
         IReadOnlyList<OpenCodeDiagnosticViewItem> diagnosticItems,
         OpenCodeMessageActionAvailability actions,
@@ -1717,6 +1867,7 @@ internal sealed class OpenCodeMessageRenderState
         ReasoningSegments = reasoningSegments;
         ToolSegments = toolSegments;
         CompactionSegments = compactionSegments;
+        ChildSessions = childSessions;
         Files = files;
         DiagnosticItems = diagnosticItems;
         Actions = actions;
@@ -1738,7 +1889,9 @@ internal sealed class OpenCodeMessageRenderState
 
     public IReadOnlyList<OpenCodeToolDetailViewItem> ToolSegments { get; }
 
-    public IReadOnlyList<string> CompactionSegments { get; }
+    public IReadOnlyList<OpenCodeCompactionMarkerViewItem> CompactionSegments { get; }
+
+    public IReadOnlyList<OpenCodeSessionReference> ChildSessions { get; }
 
     public IReadOnlyList<OpenCodeExternalTargetViewItem> Files { get; }
 
@@ -1798,11 +1951,14 @@ internal sealed class OpenCodeMessageRenderState
         var compactionSegments = options.ShowCompactionMarkers
             ? message.Parts
                 .OfType<OpenCodeCompactionMessagePart>()
-                .Select(part => part.IsOverflow
-                    ? "History compacted due to context overflow."
-                    : "Earlier transcript content was compacted.")
+                .Select((part, index) => CreateCompactionMarker(message.Id, part, index, options.ShowCompactionRecall))
                 .ToArray()
-            : Array.Empty<string>();
+            : Array.Empty<OpenCodeCompactionMarkerViewItem>();
+
+        var childSessions = message.Parts
+            .OfType<OpenCodeChildSessionMessagePart>()
+            .Select(part => part.Reference)
+            .ToArray();
 
         var files = message.Parts
             .OfType<OpenCodeFileMessagePart>()
@@ -1821,13 +1977,14 @@ internal sealed class OpenCodeMessageRenderState
 
         return new OpenCodeMessageRenderState(
             fingerprint,
-            ResolveDisplayRole(message.Role, textBlocks.Count, reasoningSegments.Length, toolSegments.Length, compactionSegments.Length, files.Length),
+            ResolveDisplayRole(message.Role, textBlocks.Count, reasoningSegments.Length, toolSegments.Length, compactionSegments.Length, childSessions.Length, files.Length),
             message.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture),
             textSegments,
             textBlocks.ToArray(),
             reasoningSegments,
             toolSegments,
             compactionSegments,
+            childSessions,
             files,
             diagnosticItems,
             options.ShowMessageActions ? message.AvailableActions : OpenCodeMessageActionAvailability.None,
@@ -1841,6 +1998,7 @@ internal sealed class OpenCodeMessageRenderState
         int reasoningCount,
         int toolCount,
         int compactionCount,
+        int childSessionCount,
         int fileCount)
     {
         return role == OpenCodeMessageRole.Assistant
@@ -1848,6 +2006,7 @@ internal sealed class OpenCodeMessageRenderState
                && textBlockCount == 0
                && reasoningCount == 0
                && compactionCount == 0
+               && childSessionCount == 0
                && fileCount == 0
             ? OpenCodeMessageViewItem.ToolDisplayRole
             : role.ToString();
@@ -1863,6 +2022,7 @@ internal sealed class OpenCodeMessageRenderState
         hash.Add(options.ShowMarkdown);
         hash.Add(options.ShowReasoning);
         hash.Add(options.ShowCompactionMarkers);
+        hash.Add(options.ShowCompactionRecall);
         hash.Add(options.ShowDiagnostics);
         hash.Add(options.ShowMessageActions);
 
@@ -1884,6 +2044,8 @@ internal sealed class OpenCodeMessageRenderState
                     hash.Add(3);
                     hash.Add(compaction.IsAutomatic);
                     hash.Add(compaction.IsOverflow);
+                    hash.Add(compaction.MarkerId, StringComparer.Ordinal);
+                    hash.Add(compaction.TailStartMessageId, StringComparer.Ordinal);
                     break;
                 case OpenCodeFileMessagePart file:
                     hash.Add(4);
@@ -1905,6 +2067,15 @@ internal sealed class OpenCodeMessageRenderState
                         hash.Add(detail.Value, StringComparer.Ordinal);
                     }
                     break;
+                case OpenCodeChildSessionMessagePart child:
+                    hash.Add(6);
+                    hash.Add(child.Reference.SessionId, StringComparer.Ordinal);
+                    hash.Add(child.Reference.ParentSessionId, StringComparer.Ordinal);
+                    hash.Add(child.Reference.Title, StringComparer.Ordinal);
+                    hash.Add(child.Reference.Description, StringComparer.Ordinal);
+                    hash.Add(child.Reference.SourceMessageId, StringComparer.Ordinal);
+                    hash.Add(child.Reference.SourceToolCallId, StringComparer.Ordinal);
+                    break;
             }
         }
 
@@ -1919,6 +2090,24 @@ internal sealed class OpenCodeMessageRenderState
 
         hash.Add(options.ShowMessageActions ? (int)message.AvailableActions : 0);
         return hash.ToHashCode();
+    }
+
+    private static OpenCodeCompactionMarkerViewItem CreateCompactionMarker(
+        string messageId,
+        OpenCodeCompactionMessagePart part,
+        int ordinal,
+        bool canRecall)
+    {
+        var text = part.IsOverflow
+            ? "History compacted due to context overflow."
+            : "Earlier transcript content was compacted.";
+        var markerId = string.IsNullOrWhiteSpace(part.MarkerId)
+            ? $"{messageId}:compaction:{ordinal.ToString(CultureInfo.InvariantCulture)}"
+            : part.MarkerId.Trim();
+        var reference = canRecall
+            ? new OpenCodeCompactionRangeReference(markerId, part.TailStartMessageId, messageId)
+            : null;
+        return new OpenCodeCompactionMarkerViewItem(text, reference);
     }
 
     private static OpenCodeExternalTargetViewItem? ResolvePrimaryExternalTarget(

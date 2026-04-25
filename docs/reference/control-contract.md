@@ -15,7 +15,7 @@ If upstream OpenCode code needs new integration seams, those seams should live a
 The first-five implementation lock pass is now landed.
 
 Current public control inputs on `OpenCodeControl`:
-- `RuntimeConfiguration` with `WorkspacePath` required and optional `SessionTitle`, `ServerEndpoint`, `Hostname`, `Port`, `PureMode`, `PreferredAgent`, and `PreferredModel`
+- `RuntimeConfiguration` with `WorkspacePath` required and optional `ExistingSessionId`, `CreateSessionOnStart`, `SessionTitle`, `ServerEndpoint`, `Hostname`, `Port`, `PureMode`, `PreferredAgent`, and `PreferredModel`
 - `StorageRoot` for the built-in runtime-owned persistence root when the host wants product-owned snapshot files inside an approved location
 - `PersistenceOptions` for host-owned enablement, autosave, and retention settings on the built-in path
 - `Session` for the retained advanced escape hatch, still public but explicitly preview/deferred and mutually exclusive with built-in startup in one active instance
@@ -28,7 +28,7 @@ Current public control inputs on `OpenCodeControl`:
 - `HeaderContent`
 - `FooterContent`
 - `DiagnosticsEnabled`
-- `FeatureToggles` for built-in agent picker, model picker, variant picker, slash commands, agent mentions, file mentions, shell commands, markdown, reasoning, compaction markers, diagnostics, and message-action visibility
+- `FeatureToggles` for built-in agent picker, model picker, variant picker, slash commands, agent mentions, file mentions, shell commands, child sessions, runtime actions, markdown, reasoning, compaction markers, compaction recall, diagnostics, and message-action visibility
 
 Current public control methods:
 - `StartAsync(...)`
@@ -44,6 +44,8 @@ Current public control methods:
 - `SetAgentAsync(string agentName)` when the active session supports primary agent selection
 - `ExecuteCommandAsync(OpenCodeCommandInvocation invocation)` when the active session supports runtime slash commands
 - `ExecuteShellCommandAsync(OpenCodeShellCommandInvocation invocation)` when the active session supports one-shot shell commands
+- `ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action)` when the active session supports runtime-backed actions such as compact, undo/redo, fork, share, or unshare
+- `RecallCompactedRangeAsync(OpenCodeCompactionRangeReference reference)` when the active session supports read-only compaction recall
 - `SetModelAsync(OpenCodeModelSelection selection)`
 - `SetVariantAsync(string? variant)`
 - `ExportSessionSnapshotAsync()` when the active session supports snapshots
@@ -56,6 +58,7 @@ Current public control events:
 - `MessageInvoked`
 - `ApprovalRequested`
 - `ExternalOpenRequested`
+- `SessionNavigationRequested`, raised when a child-session or fork affordance asks the host to navigate to another session; the control does not switch sessions by itself
 - `ErrorRaised`
 
 Current event behavior notes:
@@ -71,8 +74,12 @@ Current event behavior notes:
 - The built-in composer submits on plain Enter. Shift+Enter and Control+Enter insert a newline instead of submitting.
 - Pasting local files or folders into the built-in composer adds attachment chips backed by upstream-compatible `file://` prompt parts. Pasting a clipboard bitmap adds a PNG `data:` attachment. Plain text paste remains text insertion when no file or bitmap data is present.
 - The built-in composer also exposes an `Attach` action for file picker selection and accepts drag/drop file attachments when Avalonia exposes file storage items for the platform.
-- The built-in composer exposes power-user affordances when the active session advertises support: a primary agent selector immediately left of provider/model, `/` command suggestions and execution through `IOpenCodeCommandSession`, `@` mention insertion for mentionable agents and file/folder search results, and `!` one-shot shell submission through `IOpenCodeShellCommandSession`. The composer suggestion card stays inside the darker input surface and renders above the draft text box.
+- The built-in composer exposes power-user affordances when the active session advertises support: a primary agent selector immediately left of provider/model, `/` command suggestions and execution through `IOpenCodeCommandSession`, `@` mention insertion for mentionable agents and file/folder search results, and `!` one-shot shell submission through `IOpenCodeShellCommandSession`. The composer suggestion card stays inside the darker input surface and renders above the draft text box, keeps an explicit selected suggestion, supports contextual Up/Down navigation, Tab/Enter application when applicable, Escape/Control+G dismissal, and Shift/Control/Alt+Enter or Control+J newline insertion.
+- File mention search is non-blocking and can show loading, empty, and error rows without preventing normal prompt entry.
 - The `!` composer path is explicitly one-shot runtime-owned shell execution; the control does not become an embedded terminal emulator.
+- Child sessions are surfaced as `OpenCodeSessionReference` values and `SessionNavigationRequested` events. Host apps own actual routing; the reusable control remains one active session per instance.
+- Compaction recall is read-only transcript inspection. A control affordance appears on compaction markers only when `SupportsCompactionRecall` is true and the active session implements `IOpenCodeCompactionRecallSession`.
+- Runtime-backed actions are optional and capability-gated through `OpenCodeRuntimeActionOption`. `Share` and `Unshare` are policy-sensitive and should be displayed as runtime/host-policy actions rather than silent control-owned shell behavior. The built-in control UX exposes available runtime-backed session actions as slash-first control built-ins (`/compact`, `/summarize`, `/undo`, `/redo`, `/fork`, `/share`, and `/unshare`) while still executing them through `IOpenCodeRuntimeActionSession` instead of upstream `/command`.
 - Built-in async UI interaction paths now route submit, keyboard-submit, retry, copy, open, model, and variant failures through `ErrorRaised` instead of surfacing as unhandled UI-thread exceptions.
 - External-open URL classification treats only exact `http` and `https` schemes as URLs; other absolute schemes are surfaced as file/external targets for host policy.
 
@@ -80,7 +87,8 @@ Current first-wave runtime and session contract shape:
 - `IOpenCodeSession` now includes `SubmitAsync`, `CancelAsync`, `RetryLastTurnAsync`, `SetModelAsync`, `SetVariantAsync`, `RespondToApprovalAsync`, `RespondToQuestionAsync`, and `RejectQuestionAsync`
 - `IOpenCodePromptSubmissionSession` is an optional extension for sessions that support structured prompt submissions with text plus `OpenCodePromptAttachment` file/image parts; `OpenCodeRuntimeSession` implements it for the built-in path.
 - `OpenCodePromptSubmission` now also supports an optional ordered `Parts` list. Existing text plus attachment submission remains supported, while future composer work can preserve upstream-compatible structure through `OpenCodePromptTextPart`, `OpenCodePromptFilePart`, and `OpenCodePromptAgentMentionPart`.
-- `IOpenCodeAgentSession`, `IOpenCodeCommandSession`, `IOpenCodeShellCommandSession`, and `IOpenCodeFileMentionSession` are optional extensions for agent discovery/selection, slash command discovery/execution, one-shot user shell commands, and file mention search.
+- `IOpenCodeAgentSession`, `IOpenCodeCommandSession`, `IOpenCodeShellCommandSession`, and `IOpenCodeFileMentionSession` are optional extensions for agent discovery/selection, runtime slash command discovery/execution, one-shot user shell commands, and file mention search.
+- `IOpenCodeSessionNavigationSession`, `IOpenCodeCompactionRecallSession`, and `IOpenCodeRuntimeActionSession` are optional extensions for child-session discovery, read-only compacted transcript recall, and runtime-backed compact/undo/redo/fork/share/unshare actions. The control may project those runtime actions into `/` suggestions as `ControlBuiltin` rows, but selected built-ins and exact built-in slash submits do not call `IOpenCodeCommandSession`.
 - `IOpenCodeSession` exposes normalized `Messages`, `ToolActivities`, `PendingApproval`, `PendingQuestion`, `Capabilities`, `State`, `StatusText`, and `LastError`
 - `IOpenCodeSession.Title` exposes the normalized upstream session title. The built-in runtime normalizes upstream default timestamp titles such as `New session - <timestamp>` to `New session`, updates it from `session.updated` events and refresh reconciliation, and preserves it in stable snapshots when available.
 - runtime command failures on submit, cancel, approval response, question response, and question rejection set `LastError`, notify the `Error` lane, force a refresh, and remain `Faulted` only if that refresh cannot recover server state
@@ -90,10 +98,14 @@ Current first-wave runtime and session contract shape:
 - `OpenCodeSessionCapabilities.AvailableModels` now contains connected-provider models from upstream `/provider.connected` when that field is present, excludes deprecated upstream model rows, and carries provider display names through `OpenCodeModelOption.ProviderName` without exposing raw upstream provider objects.
 - `OpenCodeModelOption.ContextWindowTokens` carries optional selected-model context-window metadata when the runtime can parse it from provider model data; the control uses it only to calculate a context-size percentage when token diagnostics are also available.
 - `OpenCodeSessionCapabilities` now carries additive composer power-user metadata when available: `SupportsAgentSelection`, `SupportsAgentMentions`, `SupportsFileMentions`, `SupportsSlashCommands`, `SupportsShellCommands`, `AvailableAgents`, `CurrentAgent`, and `AvailableCommands`.
+- `OpenCodeSessionCapabilities` now also carries `SupportsChildSessions`, `ChildSessions`, `SupportsCompactionRecall`, `SupportsRuntimeActions`, and `RuntimeActions` for optional navigation, recall, and runtime action affordances.
 - when no preferred model is supplied, the built-in runtime uses the upstream `/provider.default` model for the first connected provider that exposes one, then falls back to the first connected model.
 - Hosts can set a startup model from outside the control by assigning `OpenCodeControl.RuntimeConfiguration.PreferredModel` before `StartAsync(...)`; the sample host now demonstrates this by defaulting its built-in startup path to `openai/gpt-5.5 (low)`.
 - Hosts can set a startup session title from outside the control by assigning `OpenCodeControl.RuntimeConfiguration.SessionTitle` before `StartAsync(...)`, or can set `OpenCodeControl.HeaderTitle` when the toolbar title is layout-owned and should remain pinned even if upstream later generates a session title.
+- Hosts can reopen an existing session in the built-in runtime path by setting `OpenCodeControl.RuntimeConfiguration.ExistingSessionId` before `StartAsync(...)`; replacing the active session still requires `ResetAsync()` first.
+- New built-in conversations default to lazy upstream session creation. `StartAsync(...)` initializes the runtime/control and exposes runtime-scope provider/model/agent/command/file-search capabilities with `ActiveSessionId == null`; the first prompt, runtime slash command, or `!` shell command creates the upstream session and immediately dispatches through the same route-backed path. Hosts that explicitly require the old eager blank-session behavior can set `OpenCodeRuntimeConfiguration.CreateSessionOnStart = true`.
 - `IOpenCodeHostBridge` currently covers approval requests, question requests, and external-open requests only; there is still no normalized host tool-request/decision seam in v1
+- Host-provided slash commands are not public execution APIs in this phase. Future host command discovery/execution should remain source-separated from runtime, MCP, skill, and control built-ins; raw `/name` submit remains runtime-owned until an explicit host executor contract is added.
 - `IOpenCodeSnapshotSession` now exports and imports a versioned runtime-owned stable-resume envelope on the built-in runtime path
 - The built-in runtime startup path now defaults to a supported packaged sidecar flow owned by `OpenCodeAvalonia.Runtime`, currently pinned to upstream OpenCode `v1.14.24`; the repo-local `upstream/opencode` plus Bun lane is retained as a dev-only opt-in fallback and is not the normal host path
 
@@ -103,12 +115,12 @@ Current implemented rich built-ins:
 - compact active-only tool activity chips in the toolbar
 - composer-contained connected provider picker plus provider-filtered model picker
 - composer-contained variant picker
-- composer-contained primary agent picker (`build`, `plan`, and custom primary agents), plus `@`, `/`, and `!` composer affordances for file/subagent mentions, slash commands, and user-executed one-shot shell commands, with the suggestion card above the draft text box inside the darker input surface
+- composer-contained primary agent picker (`build`, `plan`, and custom primary agents), plus `@`, `/`, and `!` composer affordances for file/subagent mentions, runtime slash commands, control built-in session actions, and user-executed one-shot shell commands, with the suggestion card above the draft text box inside the darker input surface
 - composer-contained approval actions, send and stop actions, plus compact context-size text below the input surface, derived from the latest `tokens.total` diagnostic and shown with a percentage when selected-model context-window metadata exists
 - explicit markdown-formatted text rendering with safe text fallback for raw/unsupported HTML-like content
 - fenced code-block copy and lightweight syntax highlighting
 - collapsible reasoning section rendered before assistant output so visible transcript chronology follows reasoning then response
-- bottom thinking/activity strip directly above the composer for busy assistant states, with a lightweight animated ellipsis and no new host-facing API
+- inline thinking/activity indicator in the active assistant or tool transcript item for busy assistant states, with a lightweight animated ellipsis and no new host-facing API
 - collapsible transcript tool usage details with title, status, call id, input, output, error, and parsed metadata when available
 - derived `apply_patch` progress details inside the existing tool-detail surface, showing patch phase, affected files, and addition/deletion counts from streamed tool input while the patch is pending or running; this is visibility-only and does not create host-side tool mediation
 - tool-only upstream assistant messages are presented with a `Tool` display role and tool styling, and pending/running tool detail expanders open by default so live tool output remains visibly separate from assistant text
@@ -125,7 +137,7 @@ Near-term planned power-user control additions are now tracked in `plans/2026-04
 ## Current Transcript Rendering Rules
 - Transcript items are reused by stable message id instead of clearing and rebuilding the full transcript collection on normal session refreshes.
 - Flags-based `OpenCodeSessionChangeKind` values now drive selective control/view-model sync so transcript, state, approval/question, tool-activity, and capability lanes do not all rebuild together by default while still allowing coalesced multi-lane notifications.
-- The transcript surface now uses a virtualized `ListBox`/`VirtualizingStackPanel` path with bounded per-message render caches plus bounded markdown parse/render caches for long-session scaling.
+- The transcript surface currently uses a measured `ListBox`/`StackPanel` path with bounded per-message render caches plus bounded markdown parse/render caches because the previous variable-height virtualization direction caused disruptive scrollbar extent jumps in large mixed transcripts.
 - When `SupportsMarkdown` and the `ShowMarkdown` toggle are both enabled, markdown-formatted text is rendered as structured headings, paragraphs, quote/list markers, horizontal rules, fenced code blocks, and external-open affordances rather than as a separate browser/document surface.
 - Markdown transcript text and fenced code-block token text use explicit line metrics so Avalonia font fallback does not under-measure and vertically clip rendered text.
 - When markdown is disabled or unavailable, the same message parts fall back to raw text rendering without changing the normalized transcript model.
@@ -135,10 +147,10 @@ Near-term planned power-user control additions are now tracked in `plans/2026-04
 - On the built-in runtime path, `message.updated`, `message.part.updated`, and text/reasoning `message.part.delta` SSE events are applied to a runtime-owned live transcript cache so assistant bubbles can populate while generation is still in flight. Full transcript refresh remains the reconciliation fallback for reconnects, unsupported part shapes, out-of-order events, and stable-boundary updates.
 - For a known live text or reasoning part, shorter in-flight `message.part.updated` replacements and stale full-refresh snapshots preserve the longer accumulated text already built from deltas so the visible assistant bubble does not regress to individual fragments while the model is still generating. Equal-or-longer full transcript refresh data remains the reconciliation authority.
 - When a message has both reasoning and assistant text, the control renders the reasoning section before the text output rather than below it.
-- While a session is starting, running, using tools, or cancelling, the control renders a bottom thinking/activity strip above the composer. The strip is derived from session state/status text and stays inside control-owned presentation state.
-- The transcript uses an explicit user-intent bottom-lock behavior. While follow mode is locked and no operator scroll gesture is active, new output, streaming tail growth, bursty tail resizing, realized markdown/code-block growth, non-interactive tool/detail expansion, delayed virtualized layout corrections, resize/reflow, and virtualization/layout extent changes keep the transcript pinned to the newest content. Wheel, keyboard navigation, and scrollbar/thumb gestures temporarily suspend follow correction; if that explicit input leaves the transcript away from the bottom, follow mode unlocks and later layout drift or output does not snap the operator back down. Follow mode relocks only when the transcript reaches the actual bottom, or when the operator reaches the bottom position captured at the start of the gesture and virtualization extent corrections then settle through normal bottom-follow. Raw scroll offset/layout drift without user input is still forced back to the bottom and does not count as operator opt-out.
-- When the operator is not bottom-locked, the control captures the first visible realized message as a viewport anchor and restores that anchor after transcript resize, text reflow, and detail expansion/collapse. This preserves message-bubble-level virtualization while keeping the reader's visible position stable instead of treating scroll offset alone as the source of truth.
-- Manual interaction with a transcript detail expander is treated as operator inspection: the clicked detail is used as the high-priority viewport anchor while virtualized layout settles, tool expansion state is preserved by stable, privacy-safe message/tool identity across transcript refreshes and virtualization recycle, and bottom-follow pauses until the operator returns to the bottom through normal transcript scroll input.
+- While a session is starting, running, using tools, or cancelling, the control renders a compact thinking/activity indicator inside the latest assistant or tool transcript item, directly above that message's action row. The indicator is derived from session state/status text and stays inside control-owned presentation state.
+- The transcript uses an explicit user-intent bottom-lock behavior. While follow mode is locked and no operator scroll gesture is active, new output, streaming tail growth, bursty tail resizing, realized markdown/code-block growth, non-interactive tool/detail expansion, delayed layout corrections, resize/reflow, and layout extent changes keep the transcript pinned to the newest content. Wheel, keyboard navigation, and scrollbar/thumb gestures temporarily suspend follow correction; if that explicit input leaves the transcript away from the bottom, follow mode unlocks and later layout drift or output does not snap the operator back down. Follow mode relocks only when the transcript reaches the actual bottom, or when the operator reaches the bottom position captured at the start of the gesture and layout extent corrections then settle through normal bottom-follow. Raw scroll offset/layout drift without user input is still forced back to the bottom and does not count as operator opt-out.
+- When the operator is not bottom-locked, the control captures the first visible realized message as a viewport anchor and restores that anchor after transcript resize, text reflow, and detail expansion/collapse. This preserves message-bubble-level position while keeping the reader's visible position stable instead of treating scroll offset alone as the source of truth.
+- Manual interaction with a transcript detail expander is treated as operator inspection: the clicked detail is used as the high-priority viewport anchor while layout settles, tool expansion state is preserved by stable, privacy-safe message/tool identity across transcript refreshes and control snapshot export/import, and bottom-follow pauses until the operator returns to the bottom through normal transcript scroll input.
 - The control status toolbar is reserved for compact session/status/model controls plus short active-only tool chips on a dedicated wrapping toolbar line. Tool chips show only pending/running tools with a short tool/status label and disappear once the tool is completed or errored. Verbose tool activity details are rendered in transcript/run detail surfaces, not in the top toolbar chrome.
 - Transcript tool usage renders as collapsed-by-default detail expanders. The collapsed header identifies the tool/status, and the expanded body shows the normalized details available on the message part. This remains a visibility surface only; it does not create host-side tool override/control mediation.
 - When the tool is `apply_patch` and its input contains a parseable `patchText`, the control derives a patch-progress section from the patch envelope headers. Pending/running patch details show the phase, affected files, and addition/deletion counts before the final tool output arrives; exact per-file completion is not claimed because upstream does not emit per-file write-progress events in the current black-box path.
@@ -148,6 +160,9 @@ Near-term planned power-user control additions are now tracked in `plans/2026-04
 ## Current Lifecycle Rules
 - `ResetAsync()` is the explicit lifecycle boundary for an active control instance.
 - `StartAsync(...)` is valid only when `Session` is null and no active session is currently bound.
+- For new built-in conversations, `StartAsync(...)` initializes the OpenCode runtime without creating a blank upstream session unless `ExistingSessionId`, `CreateSessionOnStart`, or autosave restore requires an active session.
+- `ActiveSessionId` remains `null` during the runtime-ready/no-session state and becomes non-null after the runtime creates or attaches an upstream session.
+- Pre-session capabilities are limited to runtime-scope data such as providers/models, agents, slash command metadata, shell-command support, and file search. Session-only runtime actions, child-session navigation, compaction recall, approvals/questions, and snapshots require an active session.
 - concurrent `StartAsync(...)` calls are serialized, and a started control-owned session is disposed if lifecycle changes prevent binding it to the control.
 - Any active session replacement or mode switch requires `ResetAsync()` first or a fresh control instance.
 - `ResetAsync()` detaches control subscriptions, clears control-owned UI state, clears the public `Session` binding, and returns the control to the empty/uninitialized state.
@@ -177,6 +192,15 @@ Near-term planned power-user control additions are now tracked in `plans/2026-04
 - Tool activity and tool-result visibility remain part of the control's built-in transcript and status surfaces.
 - Host-side tool override/control mediation is explicitly deferred and is not part of the current normalized public contract.
 - The sample/reference path may demonstrate host approval/question decisions, external-open delegation, and tool activity visibility, but must not create a sample-only host tool override framework or imply one exists in the product contract.
+
+## Future Host Slash Command Design
+- Host slash commands remain design-only in the current implementation. There is no public host command provider or executor API yet.
+- Command sources remain distinct: `RuntimeCommand`, `Mcp`, `Skill`, `ControlBuiltin`, and `Host`. Suggestions should show source-qualified metadata when collisions are possible.
+- Raw `/name arguments` submit remains runtime-only until an explicit host executor exists. A future selected host suggestion may execute through a host command contract, but typing the same raw name should not silently bypass the runtime route.
+- Future command discovery should include name, description, hints, keybind display, agent/model override metadata, disabled reason, policy metadata, and whether the command runs as a subtask.
+- Future host command invocation should carry the selected command identity, raw argument text, parsed argument payload when available, current prompt parts, and policy context without exposing raw OpenCode runtime objects.
+- Future host command failures should surface as control status/transcript events that are visibly host-owned, not as OpenCode runtime command output.
+- Host commands must not imply host-side tool override/control mediation; that remains a separate deferred seam.
 
 ## Ownership Split
 
@@ -222,6 +246,7 @@ The sections below remain useful as forward contract direction, but the snapshot
 
 ## Planned Control Inputs
 - `RuntimeConfiguration` or equivalent startup settings for the built-in OpenCode-backed path, with `workspace path` as the primary required input and additional runtime options as optional overrides
+- an optional eager-session flag for hosts that need a blank upstream session before first operator input, while the default new-conversation path stays runtime-ready/no-session until first submit
 - an optional fixed session title for the built-in OpenCode-backed path when the host wants to prevent upstream title generation from renaming a layout-owned session
 - `StorageRoot` or equivalent storage-policy input for snapshot or cache-backed restore when the built-in path manages persisted session state
 - `PersistenceOptions` or equivalent host-owned enablement, autosave, and retention settings for the built-in path
@@ -266,6 +291,7 @@ The sections below remain useful as forward contract direction, but the snapshot
 - `ModelSelectionRequested`
 - `VariantSelectionRequested`
 - `CompactionInvoked`
+- `SessionNavigationRequested` for child-session, parent-session, or fork-result navigation requests that hosts own and route outside the control
 - `TranscriptVirtualizationStateChanged` only if surfaced as diagnostics rather than purely internal behavior
 
 The exact Avalonia shape is not locked yet. These may surface as CLR events, commands, callbacks, or observable state, but the public contract should support host subscription to these signals.
@@ -305,6 +331,7 @@ Likely capability groups:
 - markdown rendering
 - reasoning or thinking visibility
 - compaction markers and archived-history recall
+- child-session references and host-owned navigation requests
 - approval handling
 - diagnostics visibility
 - message actions such as copy, retry, or external open

@@ -19,9 +19,13 @@ public partial class MainWindow : Window
     private readonly CheckBox _autosaveCheckBox;
     private readonly CheckBox _hostDialogRoutingCheckBox;
     private readonly TextBlock _sampleStatusText;
+    private readonly TextBlock _navigationStatusText;
     private readonly Button _startButton;
     private readonly Button _resetButton;
+    private readonly Button _backButton;
     private readonly ListBox _debugLogList;
+    private readonly Stack<string> _navigationBackStack = new();
+    private string? _activeSessionId;
 
     public MainWindow()
         : this(SampleHostSettings.CreateDefault())
@@ -39,8 +43,10 @@ public partial class MainWindow : Window
         _autosaveCheckBox = this.FindControl<CheckBox>("AutosaveCheckBox") ?? throw new InvalidOperationException("AutosaveCheckBox was not found.");
         _hostDialogRoutingCheckBox = this.FindControl<CheckBox>("HostDialogRoutingCheckBox") ?? throw new InvalidOperationException("HostDialogRoutingCheckBox was not found.");
         _sampleStatusText = this.FindControl<TextBlock>("SampleStatusText") ?? throw new InvalidOperationException("SampleStatusText was not found.");
+        _navigationStatusText = this.FindControl<TextBlock>("NavigationStatusText") ?? throw new InvalidOperationException("NavigationStatusText was not found.");
         _startButton = this.FindControl<Button>("StartButton") ?? throw new InvalidOperationException("StartButton was not found.");
         _resetButton = this.FindControl<Button>("ResetButton") ?? throw new InvalidOperationException("ResetButton was not found.");
+        _backButton = this.FindControl<Button>("BackButton") ?? throw new InvalidOperationException("BackButton was not found.");
         _debugLogList = this.FindControl<ListBox>("DebugLogList") ?? throw new InvalidOperationException("DebugLogList was not found.");
 
         HostBridge = new SampleHostBridge(() => this, AppendDebugEntry);
@@ -53,9 +59,10 @@ public partial class MainWindow : Window
         _hostDialogRoutingCheckBox.IsChecked = false;
         _debugLogList.ItemsSource = _debugEntries;
         _resetButton.IsEnabled = false;
+        _backButton.IsEnabled = false;
 
         WireControlEvents();
-        AppendDebugEntry("sample host initialized; no runtime session started yet");
+        AppendDebugEntry("sample host initialized; no runtime started yet");
     }
 
     public OpenCodeControl ControlSurface { get; }
@@ -88,7 +95,7 @@ public partial class MainWindow : Window
         set => _hostDialogRoutingCheckBox.IsChecked = value;
     }
 
-    public bool TryConfigureControlForStart(out string? errorMessage)
+    public bool TryConfigureControlForStart(out string? errorMessage, string? existingSessionId = null)
     {
         errorMessage = null;
 
@@ -112,6 +119,7 @@ public partial class MainWindow : Window
         ControlSurface.RuntimeConfiguration = new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = workspacePath,
+            ExistingSessionId = string.IsNullOrWhiteSpace(existingSessionId) ? null : existingSessionId.Trim(),
             PreferredModel = _startupModel,
         };
 
@@ -161,14 +169,16 @@ public partial class MainWindow : Window
         SetConfigurationEnabled(false);
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
-        SetSampleStatus("Starting built-in runtime path...");
-        AppendDebugEntry($"starting control for workspace '{ControlSurface.RuntimeConfiguration?.WorkspacePath}' with model '{ControlSurface.RuntimeConfiguration?.PreferredModel}'");
+        SetSampleStatus("Initializing built-in runtime path...");
+        AppendDebugEntry($"initializing control for workspace '{ControlSurface.RuntimeConfiguration?.WorkspacePath}' with model '{ControlSurface.RuntimeConfiguration?.PreferredModel}'");
 
         try
         {
             await ControlSurface.StartAsync();
-            SetSampleStatus("Control started. Use the embedded composer for prompt/cancel smoke tests.");
-            AppendDebugEntry("control start completed");
+            _activeSessionId = ControlSurface.ActiveSessionId;
+            UpdateNavigationStatus();
+            SetSampleStatus("Control initialized. The first prompt, slash command, or shell command creates the OpenCode session.");
+            AppendDebugEntry(_activeSessionId is null ? "control runtime initialization completed without an active session" : $"control start attached active session: {_activeSessionId}");
             _resetButton.IsEnabled = true;
         }
         catch (Exception ex)
@@ -190,6 +200,9 @@ public partial class MainWindow : Window
         try
         {
             await ControlSurface.ResetAsync();
+            _activeSessionId = null;
+            _navigationBackStack.Clear();
+            UpdateNavigationStatus();
             SetConfigurationEnabled(true);
             _startButton.IsEnabled = true;
             SetSampleStatus("Reset complete. Adjust sample settings and start again.");
@@ -209,14 +222,29 @@ public partial class MainWindow : Window
         AppendDebugEntry("debug log cleared");
     }
 
+    private async void OnBackClick(object? sender, RoutedEventArgs e)
+    {
+        if (_navigationBackStack.Count == 0)
+        {
+            return;
+        }
+
+        await NavigateToExistingSessionAsync(_navigationBackStack.Pop(), pushCurrent: false);
+    }
+
     private void WireControlEvents()
     {
         ControlSurface.SessionStateChanged += (_, args) =>
         {
+            RefreshActiveSessionIdFromControl();
             SetSampleStatus($"Control state: {args.State} - {args.StatusText}");
             AppendDebugEntry($"state: {args.State} - {args.StatusText}");
         };
-        ControlSurface.PromptSubmitted += (_, text) => AppendDebugEntry($"prompt submitted: {TrimForLog(text)}");
+        ControlSurface.PromptSubmitted += (_, text) =>
+        {
+            RefreshActiveSessionIdFromControl();
+            AppendDebugEntry($"prompt submitted: {TrimForLog(text)}");
+        };
         ControlSurface.CancelRequested += (_, _) => AppendDebugEntry("cancel requested");
         ControlSurface.ErrorRaised += (_, args) =>
         {
@@ -233,6 +261,54 @@ public partial class MainWindow : Window
             AppendDebugEntry($"external open requested: {args.Request.Kind} {args.Request.Target}; hostBridge={args.HandledByHostBridge}");
         ControlSurface.MessageInvoked += (_, args) =>
             AppendDebugEntry($"message action: {args.Action} on {args.MessageId}");
+        ControlSurface.SessionNavigationRequested += async (_, args) =>
+        {
+            AppendDebugEntry($"navigation requested: {args.Request.Direction} {args.Request.Target.SessionId}");
+            await NavigateToExistingSessionAsync(args.Request.Target.SessionId, pushCurrent: true);
+        };
+    }
+
+    private async Task NavigateToExistingSessionAsync(string sessionId, bool pushCurrent)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            return;
+        }
+
+        if (pushCurrent && !string.IsNullOrWhiteSpace(_activeSessionId))
+        {
+            _navigationBackStack.Push(_activeSessionId);
+        }
+
+        SetConfigurationEnabled(false);
+        _startButton.IsEnabled = false;
+        _resetButton.IsEnabled = false;
+        _backButton.IsEnabled = false;
+        SetSampleStatus($"Opening existing session {sessionId}...");
+
+        try
+        {
+            await ControlSurface.ResetAsync();
+            if (!TryConfigureControlForStart(out var errorMessage, sessionId))
+            {
+                throw new InvalidOperationException(errorMessage ?? "Sample configuration is invalid.");
+            }
+
+            await ControlSurface.StartAsync();
+            _activeSessionId = sessionId;
+            SetSampleStatus($"Opened existing session {sessionId}.");
+            AppendDebugEntry($"opened existing session: {sessionId}");
+        }
+        catch (Exception ex)
+        {
+            SetSampleStatus($"Navigation failed: {ex.Message}");
+            AppendDebugEntry($"navigation failed: {ex.Message}");
+        }
+        finally
+        {
+            _resetButton.IsEnabled = true;
+            UpdateNavigationStatus();
+        }
     }
 
     private void SetConfigurationEnabled(bool enabled)
@@ -241,6 +317,28 @@ public partial class MainWindow : Window
         _storageRootBox.IsEnabled = enabled;
         _autosaveCheckBox.IsEnabled = enabled;
         _hostDialogRoutingCheckBox.IsEnabled = enabled;
+        _backButton.IsEnabled = !enabled && _navigationBackStack.Count > 0;
+    }
+
+    private void UpdateNavigationStatus()
+    {
+        _navigationStatusText.Text = string.IsNullOrWhiteSpace(_activeSessionId)
+            ? "Host-owned navigation: runtime ready; no active session yet"
+            : $"Host-owned navigation: active {_activeSessionId}, back stack {_navigationBackStack.Count}";
+        _backButton.IsEnabled = _activeSessionId is not null && _navigationBackStack.Count > 0;
+    }
+
+    private void RefreshActiveSessionIdFromControl()
+    {
+        var activeSessionId = ControlSurface.ActiveSessionId;
+        if (string.IsNullOrWhiteSpace(activeSessionId) || string.Equals(_activeSessionId, activeSessionId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _activeSessionId = activeSessionId;
+        UpdateNavigationStatus();
+        AppendDebugEntry($"active session created: {activeSessionId}");
     }
 
     private void SetSampleStatus(string message)

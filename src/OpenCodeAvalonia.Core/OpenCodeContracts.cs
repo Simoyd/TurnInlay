@@ -7,6 +7,10 @@ public sealed record OpenCodeRuntimeConfiguration
 {
     public required string WorkspacePath { get; init; }
 
+    public string? ExistingSessionId { get; init; }
+
+    public bool CreateSessionOnStart { get; init; }
+
     public string? SessionTitle { get; init; }
 
     public Uri? ServerEndpoint { get; init; }
@@ -49,11 +53,17 @@ public sealed record OpenCodeFeatureToggles
 
     public bool ShowShellCommands { get; init; } = true;
 
+    public bool ShowChildSessions { get; init; } = true;
+
+    public bool ShowRuntimeActions { get; init; } = true;
+
     public bool ShowMarkdown { get; init; } = true;
 
     public bool ShowReasoning { get; init; } = true;
 
     public bool ShowCompactionMarkers { get; init; } = true;
+
+    public bool ShowCompactionRecall { get; init; } = true;
 
     public bool ShowDiagnostics { get; init; } = true;
 
@@ -87,7 +97,8 @@ public enum OpenCodeSessionChangeKind
     Capabilities = 32,
     Error = 64,
     Title = 128,
-    All = State | Transcript | Approval | Question | ToolActivity | Capabilities | Error | Title,
+    Children = 256,
+    All = State | Transcript | Approval | Question | ToolActivity | Capabilities | Error | Title | Children,
 }
 
 public enum OpenCodeMessageRole
@@ -205,6 +216,76 @@ public sealed record OpenCodeCommandOption(
     public bool? RunsAsSubtask { get; init; }
 
     public IReadOnlyList<string> Hints { get; init; } = Array.Empty<string>();
+
+    public string? KeyBinding { get; init; }
+
+    public string? DisabledReason { get; init; }
+
+    public bool IsDisabled => !string.IsNullOrWhiteSpace(DisabledReason);
+}
+
+public enum OpenCodeSessionNavigationDirection
+{
+    Specific,
+    Parent,
+    FirstChild,
+    NextChild,
+    PreviousChild,
+}
+
+public sealed record OpenCodeSessionReference(
+    string SessionId,
+    string? ParentSessionId,
+    string? Title,
+    string? Description,
+    string? Agent,
+    OpenCodeModelSelection? Model,
+    string? SourceMessageId,
+    string? SourceToolCallId)
+{
+    public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? SessionId : Title.Trim();
+}
+
+public sealed record OpenCodeSessionNavigationRequest(
+    OpenCodeSessionReference Target,
+    OpenCodeSessionNavigationDirection Direction,
+    string? Source = null);
+
+public sealed record OpenCodeCompactionRangeReference(
+    string MarkerId,
+    string? TailStartMessageId = null,
+    string? SourceMessageId = null);
+
+public sealed record OpenCodeCompactedTranscriptRange(
+    OpenCodeCompactionRangeReference Reference,
+    IReadOnlyList<OpenCodeMessage> Messages,
+    bool IsComplete,
+    string? Notice = null);
+
+public enum OpenCodeRuntimeActionKind
+{
+    Compact,
+    Undo,
+    Redo,
+    Fork,
+    Share,
+    Unshare,
+}
+
+public sealed record OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind Kind, string DisplayName, bool RequiresHostPolicy = false)
+{
+    public string? Description { get; init; }
+
+    public string? DisabledReason { get; init; }
+
+    public bool IsDisabled => !string.IsNullOrWhiteSpace(DisabledReason);
+}
+
+public sealed record OpenCodeRuntimeActionResult(OpenCodeRuntimeActionKind Kind, string StatusText)
+{
+    public OpenCodeSessionReference? SessionReference { get; init; }
+
+    public Uri? ShareUri { get; init; }
 }
 
 public sealed record OpenCodeDiagnosticItem(string Key, string Value);
@@ -332,6 +413,12 @@ public sealed record OpenCodeSessionCapabilities
 
     public bool SupportsShellCommands { get; init; }
 
+    public bool SupportsChildSessions { get; init; }
+
+    public bool SupportsCompactionRecall { get; init; }
+
+    public bool SupportsRuntimeActions { get; init; }
+
     public IReadOnlyList<OpenCodeModelOption> AvailableModels { get; init; } = Array.Empty<OpenCodeModelOption>();
 
     public OpenCodeModelSelection? CurrentModel { get; init; }
@@ -346,6 +433,10 @@ public sealed record OpenCodeSessionCapabilities
 
     public IReadOnlyList<OpenCodeCommandOption> AvailableCommands { get; init; } = Array.Empty<OpenCodeCommandOption>();
 
+    public IReadOnlyList<OpenCodeSessionReference> ChildSessions { get; init; } = Array.Empty<OpenCodeSessionReference>();
+
+    public IReadOnlyList<OpenCodeRuntimeActionOption> RuntimeActions { get; init; } = Array.Empty<OpenCodeRuntimeActionOption>();
+
     public static OpenCodeSessionCapabilities Empty { get; } = new();
 }
 
@@ -357,13 +448,19 @@ public sealed record OpenCodeMessageMetadata(OpenCodeModelSelection? Model, stri
 [JsonDerivedType(typeof(OpenCodeCompactionMessagePart), "compaction")]
 [JsonDerivedType(typeof(OpenCodeFileMessagePart), "file")]
 [JsonDerivedType(typeof(OpenCodeToolMessagePart), "tool")]
+[JsonDerivedType(typeof(OpenCodeChildSessionMessagePart), "child-session")]
 public abstract record OpenCodeMessagePart;
 
 public sealed record OpenCodeTextMessagePart(string Text, OpenCodeTextFormat Format = OpenCodeTextFormat.PlainText) : OpenCodeMessagePart;
 
 public sealed record OpenCodeReasoningMessagePart(string Text, OpenCodeTextFormat Format = OpenCodeTextFormat.PlainText) : OpenCodeMessagePart;
 
-public sealed record OpenCodeCompactionMessagePart(bool IsAutomatic, bool IsOverflow) : OpenCodeMessagePart;
+public sealed record OpenCodeCompactionMessagePart(bool IsAutomatic, bool IsOverflow) : OpenCodeMessagePart
+{
+    public string? MarkerId { get; init; }
+
+    public string? TailStartMessageId { get; init; }
+}
 
 public sealed record OpenCodeFileMessagePart(string Target, string MimeType, string? FileName) : OpenCodeMessagePart;
 
@@ -379,6 +476,8 @@ public sealed record OpenCodeToolMessagePart(
 
     public IReadOnlyDictionary<string, string> Details { get; init; } = new Dictionary<string, string>();
 }
+
+public sealed record OpenCodeChildSessionMessagePart(OpenCodeSessionReference Reference) : OpenCodeMessagePart;
 
 public sealed record OpenCodeMessage(
     string Id,
@@ -566,6 +665,25 @@ public interface IOpenCodeFileMentionSession
         string query,
         bool includeDirectories = true,
         int limit = 50,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IOpenCodeSessionNavigationSession
+{
+    Task<IReadOnlyList<OpenCodeSessionReference>> ListChildSessionsAsync(CancellationToken cancellationToken = default);
+}
+
+public interface IOpenCodeCompactionRecallSession
+{
+    Task<OpenCodeCompactedTranscriptRange> RecallCompactedRangeAsync(
+        OpenCodeCompactionRangeReference reference,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IOpenCodeRuntimeActionSession
+{
+    Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(
+        OpenCodeRuntimeActionKind action,
         CancellationToken cancellationToken = default);
 }
 

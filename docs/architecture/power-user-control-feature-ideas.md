@@ -3,14 +3,14 @@
 Last updated: 2026-04-25
 
 ## Purpose
-This note tracks useful power-user control ideas that are not in the active power-user control roadmap. These are not current product promises and should not be presented as implemented behavior.
+This note tracks useful power-user control ideas that are not in the active selected follow-up plan. These are not current product promises and should not be presented as implemented behavior.
 
-The active roadmap is `plans/2026-04-25-power-user-control-roadmap-plan.md`.
+The active selected follow-up plan is `plans/2026-04-25-selected-power-user-follow-up-plan.md`. The completed first power-user roadmap is `plans/2026-04-25-power-user-control-roadmap-plan.md`.
 
 ## Possible Future Features
 
 ### Transcript Search And Filter
-Useful for long sessions where an operator needs to find prior errors, file names, commands, approvals, code blocks, or assistant claims. This is likely high value, but it is deferred so the current roadmap can focus on command palette, history, session actions, navigation, decisions, todos, and external-open context first.
+Useful for long sessions where an operator needs to find prior errors, file names, commands, approvals, code blocks, or assistant claims. This is likely high value, but it is deferred so the selected follow-up plan can focus on command palette, history, decision review, task progress, and external-open context first.
 
 ### Run Map Or Session Timeline
 Useful for jumping between prompts, tool bursts, approvals, errors, compactions, retries, and future undo/fork markers. This should stay control-local and optional if promoted later.
@@ -24,8 +24,8 @@ Useful when context pressure becomes hard to reason about from a single context-
 ### Recovery And Reconnect Surface
 Useful for faulted, restored, or degraded runtime states. A future surface could offer retry, refresh/reconnect, copy diagnostics, reset, or snapshot export actions over existing lifecycle contracts.
 
-### Share And Unshare
-Useful for collaboration, but policy-sensitive. If added later, it must be capability-gated and host-policy-aware rather than a blind control-owned publication feature.
+### Share Policy And Audit Guidance
+Share and unshare actions are already implemented as policy-sensitive runtime-backed control built-ins. Future work may still add stronger host policy display, audit guidance, or organization-level recommendations without turning the control into the owner of publication policy.
 
 ### Approval Mode Or Auto-Accept Toggle
 Useful for trusted work, but policy-sensitive. If added later, it must be runtime/host-policy owned and clearly scoped; the control should not silently bypass approvals.

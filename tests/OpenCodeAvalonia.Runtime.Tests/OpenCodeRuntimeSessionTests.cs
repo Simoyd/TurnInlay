@@ -90,6 +90,64 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task NewConversationStartupInitializesRuntimeWithoutCreatingBlankSession()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+
+        Assert.Equal(string.Empty, session.SessionId);
+        Assert.Equal(0, server.CreateSessionRequestCount);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        Assert.Equal("Runtime ready", session.StatusText);
+        Assert.True(session.Capabilities.SupportsAgentSelection);
+        Assert.True(session.Capabilities.SupportsSlashCommands);
+        Assert.True(session.Capabilities.SupportsShellCommands);
+        Assert.False(session.Capabilities.SupportsRuntimeActions);
+        Assert.Empty(session.Capabilities.RuntimeActions);
+    }
+
+    [Fact]
+    public async Task FirstPromptCreatesSessionAndUsesPromptAsyncRoute()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+
+        await session.SubmitAsync("hello from lazy session");
+
+        Assert.Equal(server.SessionId, session.SessionId);
+        Assert.Equal(1, server.CreateSessionRequestCount);
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        Assert.Equal("hello from lazy session", prompt.RootElement.GetProperty("parts")[0].GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task RuntimeCommandAndShellCreateSessionOnDemand()
+    {
+        using (var commandServer = new FakeOpenCodeServer())
+        {
+            await using var commandSession = await commandServer.CreateSessionAsync(createSessionOnStart: false);
+
+            await ((IOpenCodeCommandSession)commandSession).ExecuteCommandAsync(new OpenCodeCommandInvocation("review", "branch"));
+
+            Assert.Equal(commandServer.SessionId, commandSession.SessionId);
+            Assert.Equal(1, commandServer.CreateSessionRequestCount);
+            Assert.NotNull(commandServer.LastCommandBodyJson);
+        }
+
+        using (var shellServer = new FakeOpenCodeServer())
+        {
+            await using var shellSession = await shellServer.CreateSessionAsync(createSessionOnStart: false);
+
+            await ((IOpenCodeShellCommandSession)shellSession).ExecuteShellCommandAsync(new OpenCodeShellCommandInvocation("dotnet test"));
+
+            Assert.Equal(shellServer.SessionId, shellSession.SessionId);
+            Assert.Equal(1, shellServer.CreateSessionRequestCount);
+            Assert.NotNull(shellServer.LastShellBodyJson);
+        }
+    }
+
+    [Fact]
     public async Task AssistantTextWithoutExplicitFormatDefaultsToMarkdown()
     {
         using var server = new FakeOpenCodeServer();
@@ -752,6 +810,138 @@ public sealed class OpenCodeRuntimeSessionTests
         using var shell = JsonDocument.Parse(server.LastShellBodyJson!);
         Assert.Equal("dotnet test", shell.RootElement.GetProperty("command").GetString());
         Assert.Equal("plan", shell.RootElement.GetProperty("agent").GetString());
+    }
+
+    [Fact]
+    public async Task RuntimeAttachesExistingSessionWithoutCreatingNewSession()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(existingSessionId: server.SessionId);
+
+        Assert.Equal(server.SessionId, session.SessionId);
+        Assert.Equal(0, server.CreateSessionRequestCount);
+    }
+
+    [Fact]
+    public async Task RuntimeLoadsChildSessionsAndParsesSubtaskParts()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetChildrenPayload(new object[]
+        {
+            new { id = "ses-child", parentID = server.SessionId, title = "Child session", description = "Inspect issue", agent = "explore" },
+        });
+        await using var session = await server.CreateSessionAsync();
+
+        var children = await ((IOpenCodeSessionNavigationSession)session).ListChildSessionsAsync();
+
+        var child = Assert.Single(children);
+        Assert.Equal("ses-child", child.SessionId);
+        Assert.Equal("Child session", child.Title);
+
+        server.SetMessages(session.SessionId,
+        [
+            new
+            {
+                info = new { id = "msg-child", role = "assistant", agent = "assistant", time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } },
+                parts = new object[] { new { type = "subtask", id = "ses-from-part", title = "Part child", description = "From part", callID = "call-child" } },
+            },
+        ]);
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => session.Messages.SelectMany(message => message.Parts).OfType<OpenCodeChildSessionMessagePart>().Any(part => part.Reference.SessionId == "ses-from-part"),
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task RuntimeRecallsCompactedRangeAndExecutesActionsThroughRoutes()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetProviderPayload(new
+        {
+            connected = new[] { "anthropic" },
+            @default = new Dictionary<string, string> { ["anthropic"] = "claude-opus" },
+            all = new object[]
+            {
+                new
+                {
+                    id = "anthropic",
+                    name = "Anthropic",
+                    models = new Dictionary<string, object>
+                    {
+                        ["claude-opus"] = new
+                        {
+                            id = "claude-opus",
+                            providerID = "anthropic",
+                            name = "Claude Opus",
+                            capabilities = new { reasoning = true, toolcall = true },
+                        },
+                    },
+                },
+            },
+        });
+        server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-user", "please help"), server.CreateAssistantMessage("msg-assistant", "ready")]);
+        server.SetCompactedRangePayload(new
+        {
+            reference = new { markerID = "marker-1", tailStartID = "tail-1", messageID = "msg-compact" },
+            notice = "Loaded archive",
+            complete = true,
+            messages = new[] { server.CreateAssistantMessage("msg-archive", "archived turn") },
+        });
+        await using var session = await server.CreateSessionAsync();
+
+        var range = await ((IOpenCodeCompactionRecallSession)session).RecallCompactedRangeAsync(new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact"));
+        Assert.Equal("Loaded archive", range.Notice);
+        Assert.Contains(range.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "archived turn"));
+
+        var fork = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Fork);
+        Assert.Equal("ses-fork", fork.SessionReference?.SessionId);
+        Assert.Equal($"/session/{session.SessionId}/fork", server.LastRuntimeActionPath);
+
+        await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact);
+        Assert.Equal("POST", server.LastRuntimeActionMethod);
+        Assert.Equal($"/session/{session.SessionId}/summarize", server.LastRuntimeActionPath);
+        Assert.NotNull(server.LastRuntimeActionBodyJson);
+        using (var compact = JsonDocument.Parse(server.LastRuntimeActionBodyJson!))
+        {
+            Assert.Equal("anthropic", compact.RootElement.GetProperty("providerID").GetString());
+            Assert.Equal("claude-opus", compact.RootElement.GetProperty("modelID").GetString());
+        }
+
+        await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Undo);
+        Assert.Equal($"/session/{session.SessionId}/revert", server.LastRuntimeActionPath);
+        Assert.NotNull(server.LastRuntimeActionBodyJson);
+        using (var undo = JsonDocument.Parse(server.LastRuntimeActionBodyJson!))
+        {
+            Assert.Equal("msg-user", undo.RootElement.GetProperty("messageID").GetString());
+        }
+
+        await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Unshare);
+        Assert.Equal("DELETE", server.LastRuntimeActionMethod);
+        Assert.Equal($"/session/{session.SessionId}/share", server.LastRuntimeActionPath);
+    }
+
+    [Fact]
+    public async Task RuntimeActionOptionsGateActionsThatNeedPriorUserMessages()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Compact && action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Undo && action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Fork && action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Redo && action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Unshare && action.IsDisabled);
+
+        server.SetMessages(session.SessionId, [server.CreateUserMessage("msg-user", "please help")]);
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => session.Capabilities.RuntimeActions.Any(action => action.Kind == OpenCodeRuntimeActionKind.Compact && !action.IsDisabled),
+            TimeSpan.FromSeconds(3));
+
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Undo && !action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Fork && !action.IsDisabled);
     }
 
     [Fact]
@@ -1429,8 +1619,11 @@ public sealed class OpenCodeRuntimeSessionTests
         private JsonElement _providerPayload;
         private JsonElement _agentsPayload;
         private JsonElement _commandsPayload;
+        private JsonElement _childrenPayload;
+        private JsonElement _compactedRangePayload;
         private string _sessionTitle = "New session - 2026-04-24T18:30:00.000Z";
         private int _eventConnectionCount;
+        private int _createSessionRequestCount;
         private int _permissionReplyCount;
         private int _questionReplyCount;
         private int _failNextPrompt;
@@ -1455,6 +1648,8 @@ public sealed class OpenCodeRuntimeSessionTests
                 new { name = "init", description = "guided setup", source = "command", hints = Array.Empty<string>() },
                 new { name = "review", description = "review changes", source = "command", subtask = true, hints = new[] { "$ARGUMENTS" } },
             });
+            SetChildrenPayload(Array.Empty<object>());
+            SetCompactedRangePayload(new { messages = Array.Empty<object>() });
         }
 
         public string SessionId { get; } = $"ses_{Guid.NewGuid():N}";
@@ -1470,6 +1665,14 @@ public sealed class OpenCodeRuntimeSessionTests
         public string? LastShellBodyJson { get; private set; }
 
         public string? LastCreateSessionBodyJson { get; private set; }
+
+        public int CreateSessionRequestCount => Volatile.Read(ref _createSessionRequestCount);
+
+        public string? LastRuntimeActionPath { get; private set; }
+
+        public string? LastRuntimeActionMethod { get; private set; }
+
+        public string? LastRuntimeActionBodyJson { get; private set; }
 
         public string? LastPermissionReplyBodyJson { get; private set; }
 
@@ -1487,7 +1690,9 @@ public sealed class OpenCodeRuntimeSessionTests
             string? workspacePath = null,
             string? storageRoot = null,
             OpenCodePersistenceOptions? persistenceOptions = null,
-            string? sessionTitle = null)
+            string? sessionTitle = null,
+            string? existingSessionId = null,
+            bool createSessionOnStart = true)
         {
             var client = new HttpClient(_handler)
             {
@@ -1498,9 +1703,15 @@ public sealed class OpenCodeRuntimeSessionTests
             {
                 WorkspacePath = workspacePath ?? Path.GetTempPath(),
                 SessionTitle = sessionTitle,
+                ExistingSessionId = existingSessionId,
+                CreateSessionOnStart = createSessionOnStart,
             }, client, storageRoot, persistenceOptions);
             await session.InitializeAsync();
-            await WaitForEventConnectionsAsync(1, TimeSpan.FromSeconds(3));
+            if (!string.IsNullOrWhiteSpace(session.SessionId))
+            {
+                await WaitForEventConnectionsAsync(1, TimeSpan.FromSeconds(3));
+            }
+
             return session;
         }
 
@@ -1789,6 +2000,22 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        public void SetChildrenPayload(object payload)
+        {
+            lock (_sync)
+            {
+                _childrenPayload = SerializeToElement(payload);
+            }
+        }
+
+        public void SetCompactedRangePayload(object payload)
+        {
+            lock (_sync)
+            {
+                _compactedRangePayload = SerializeToElement(payload);
+            }
+        }
+
         public void PushEvent(string type, object properties)
         {
             BroadcastEvent(new
@@ -1934,6 +2161,7 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Post && path == "/session")
             {
+                Interlocked.Increment(ref _createSessionRequestCount);
                 LastCreateSessionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
                 if (!string.IsNullOrWhiteSpace(LastCreateSessionBodyJson))
                 {
@@ -1985,6 +2213,22 @@ public sealed class OpenCodeRuntimeSessionTests
                 return JsonResponse(GetMessages(SessionId));
             }
 
+            if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}/children")
+            {
+                lock (_sync)
+                {
+                    return JsonResponse(_childrenPayload.Clone());
+                }
+            }
+
+            if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}/compacted_range")
+            {
+                lock (_sync)
+                {
+                    return JsonResponse(_compactedRangePayload.Clone());
+                }
+            }
+
             if (request.Method == HttpMethod.Get && path == "/permission")
             {
                 return JsonResponse(GetPermissions(SessionId));
@@ -2029,6 +2273,29 @@ public sealed class OpenCodeRuntimeSessionTests
             {
                 SetStatus(SessionId, new { type = "idle" });
                 return JsonResponse(new { ok = true });
+            }
+
+            if ((request.Method == HttpMethod.Post || request.Method == HttpMethod.Delete) && path.StartsWith($"/session/{SessionId}/", StringComparison.Ordinal))
+            {
+                LastRuntimeActionPath = path;
+                LastRuntimeActionMethod = request.Method.Method;
+                LastRuntimeActionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                if (path.EndsWith("/fork", StringComparison.Ordinal))
+                {
+                    return JsonResponse(new { session = new { id = "ses-fork", parentID = SessionId, title = "Forked session" }, status = "forked" });
+                }
+
+                if (request.Method == HttpMethod.Post && path.EndsWith("/share", StringComparison.Ordinal))
+                {
+                    return JsonResponse(new { status = "shared", url = "https://example.com/share/ses" });
+                }
+
+                if (request.Method == HttpMethod.Delete && path.EndsWith("/share", StringComparison.Ordinal))
+                {
+                    return JsonResponse(new { status = "unshared" });
+                }
+
+                return JsonResponse(new { status = "ok" });
             }
 
             if (request.Method == HttpMethod.Post && path.StartsWith("/permission/", StringComparison.Ordinal))

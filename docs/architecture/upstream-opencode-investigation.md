@@ -1,6 +1,6 @@
 # Upstream OpenCode Investigation
 
-Last updated: 2026-04-22
+Last updated: 2026-04-25
 
 This note captures the concrete findings from step 1 upstream research.
 
@@ -139,6 +139,43 @@ Implication:
 - Slash command lists should combine runtime commands with future control-local and host-provided commands; upstream `/command` does not represent every app/TUI command palette action.
 - Shell command execution and command template execution remain runtime-owned. The control should surface results and approvals, not become a host-side shell executor or tool-override framework.
 
+### 8. Child sessions, actions, and compaction recall need normalized adapter seams
+Relevant upstream route families already identified from local inspection:
+- `/session/{sessionID}/children`
+- `/session/{sessionID}/fork`
+- `/session/{sessionID}/share` and `/session/{sessionID}/unshare`
+- `/session/{sessionID}/revert` and `/session/{sessionID}/unrevert`
+- summary or compaction-related routes/events such as `session.compacted`
+
+Current implementation note:
+- OpenCodeAvalonia now has normalized contracts and runtime adapter calls for child-session references, existing-session attach, compaction recall, and compact/undo/redo/fork/share/unshare actions.
+- No upstream OpenCode source edit was made in this pass. The compaction recall adapter uses a small generic route-shaped seam, `/session/{sessionID}/compacted_range`, and only shows control recall UI when a runtime advertises `SupportsCompactionRecall`.
+
+Implication:
+- If the pinned upstream sidecar does not yet expose archived compacted ranges, the next upstream work should add a generic server route for read-only archived-range retrieval rather than faking recall from visible transcript messages or adding Avalonia-specific upstream logic.
+
+### 9. CLI parity should be route-first and anti-duplication gated
+Relevant upstream areas re-checked during the 2026-04-25 parity review:
+- session routes: `upstream/opencode/packages/opencode/src/server/routes/instance/session.ts`
+- command registry and command source metadata: `upstream/opencode/packages/opencode/src/command/index.ts`
+- instance routes for agents, commands, files, providers, permissions, questions, and events
+- app prompt input and request-part builder: `upstream/opencode/packages/app/src/components/prompt-input/submit.ts` and `build-request-parts.ts`
+- upstream UI transcript and tool rendering components as semantic reference only
+
+Concrete evidence:
+- Most OpenCodeAvalonia power-user parity is already backed by upstream runtime routes: agents, commands, prompt parts, file search, shell commands, child sessions, fork/share/revert/summarize actions, provider/model data, permissions, questions, and message/tool events.
+- The most likely remaining duplication pressure is in composer draft-to-prompt-part construction, command resolution/preview, event reconnect filtering, coherent startup snapshots, and friendly tool display descriptors.
+- The upstream CLI/TUI/app surfaces include useful behavior but are shell/UI-coupled. They should not be ported directly into `OpenCodeAvalonia.Controls`.
+- The runtime adapter now matches upstream first-submit lifecycle more closely for new conversations: startup can stop at runtime-ready/no-session, then first prompt, runtime slash command, or one-shot shell command creates the upstream session and dispatches through `/session/{id}/prompt_async`, `/command`, or `/shell` routes.
+- Current composer prompt-part duplication is narrow and temporary: OpenCodeAvalonia serializes normalized text/file/agent prompt parts to upstream-compatible payloads, while richer upstream app semantics such as comment context, file selection query construction, optimistic parts, and full draft-to-parts resolution remain candidates for a future generic compose seam rather than code to port.
+- Current command preview duplication is intentionally avoided: OpenCodeAvalonia lists upstream command metadata and executes selected runtime commands through `/session/{id}/command`, but does not clone upstream template expansion, placeholder resolution, MCP prompt rendering, skill loading, or subtask execution semantics.
+- Current tool display logic primarily consumes upstream tool part `state.title`, `output`, `error`, `metadata`, and input fields. The only notable local tool-specific presentation is derived `apply_patch` progress, which remains a temporary visibility helper until upstream exposes generic tool display descriptors.
+
+Implication:
+- Future parity slices should include a parity-intake gate that names the upstream source of truth, the normalized OpenCodeAvalonia contract, the capability/feature toggle, the app/TUI code that must not be copied, and the tests that prove delegation rather than duplication.
+- If a behavior only exists in upstream UI code and materially reduces duplication, prefer a small generic route or SDK seam such as composer draft-to-parts, command resolution preview, session-scoped filtered events, session control snapshots, tool display descriptors, or archived compaction range retrieval.
+- Lazy session startup reduces the need for a pre-session readiness upstream seam in the near term, but a runtime-scope capability snapshot would still reduce client-side capability bootstrapping order if upstream adds one later.
+
 ## Branch Findings
 
 ### Relevant branch comparisons
@@ -165,6 +202,10 @@ Implication:
 
 ## Minimal Upstream Seams Most Likely To Help Later
 - session-scoped event streaming or easier server-side event filtering
+- composer draft-to-prompt-parts resolution so clients do not clone upstream file/image/context/mention semantics
+- command-resolution preview so clients do not clone template, placeholder, subtask, agent, or model override semantics
+- coherent single-session control snapshots for startup/resume without duplicating route ordering logic
+- generic tool display descriptors so native controls do not hardcode every upstream tool's friendly summary behavior
 - a generic external-open request event if host-owned open behavior needs runtime participation
 - small client-generic session controller helpers over the existing route set
 

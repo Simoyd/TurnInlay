@@ -18,6 +18,8 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - The fork strategy should preserve upstream mergeability by favoring additive seams over broad rewrites.
 - A small early seam set is acceptable when it stays generic and materially improves the supported integration path.
 - Any new hook added near the OpenCode CLI or runtime should be generic enough that a future non-Avalonia UI could reuse it.
+- Future OpenCode CLI/TUI parity slices should start from the upstream server, SDK-shaped route contracts, event stream, command registry, agent registry, and runtime-owned session behavior; upstream app/TUI code is a behavioral reference, not implementation material to port into the Avalonia control.
+- CLI/TUI parity is accepted only when it strengthens the reusable single-session operator surface; OpenCode Desktop/app-shell parity is not a target product for this repo.
 - Before inventing new seams, the implementation path should check whether OpenCode's beta ADE client or a related upstream branch already exposes suitable hooks.
 - The supported boundary should expose small hookup APIs such as methods, callbacks, commands, and event subscriptions rather than opinionated shell infrastructure.
 - The control can be rich and full-featured, but built-in surfaces should be optional and host-overridable instead of becoming shell doctrine.
@@ -55,6 +57,9 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | Markdown, thinking, and compaction rendering | host may replace | yes by default | provides normalized data and events |
 | Model and variant controls | host may replace | yes when capability exists | provides model and variant data |
 | Agent, command, mention, and shell-command composer affordances | may replace or provide host commands/palette integration | yes when capability exists | provides agent/command/file discovery and executes runtime-owned prompt, command, and shell requests |
+| Child-session navigation | owns routing, back stack, and session switching | raises normalized navigation requests only | provides child/fork session references when available |
+| Compaction recall | chooses whether to expose or replace recall UX | renders read-only recalled ranges when capability exists | retrieves archived ranges through a generic runtime/server seam |
+| Runtime-backed actions | owns policy-sensitive display and host policy around share/unshare | shows capability-gated action affordances only | executes compact, undo/redo, fork, share, and unshare when supported |
 | Transcript virtualization and bounded render caches | no | yes | provides compacted or normalized transcript data |
 | Draft input and focus state | no | yes | no |
 | Runtime startup and asset resolution | may provide overrides only | initiates built-in startup in black-box mode | owns process bootstrap, transport, and interim bundled assets |
@@ -89,14 +94,16 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - When a host supplies `HostBridge`, that bridge is the handler for external opens. Approval and question handling remains composer-contained by default and routes to `HostBridge` only when the host explicitly enables `RoutePendingRequestsToHostBridge`; public control events remain notifications and expose whether the bridge handled the request where relevant.
 - The control should support rich secondary capabilities such as model or variant selection, markdown rendering, thinking display, compaction display, and diagnostics when the session exposes them.
 - The control should support OpenCode expert composer affordances when the session exposes them: primary agent selection for build/plan/custom agents, `@` file or subagent mention insertion, `/` command completion/execution, and `!` one-shot user shell command submission. These are part of the reusable single-session operator surface, not a new canonical ADE shell.
-- The next control-level power-user roadmap may add command palette, prompt history, compact/undo/redo/fork actions, subagent navigation requests, decision/approval editor affordances, read-only todos, and richer external-open context, but those remain single-session operator surfaces behind optional capabilities and host-owned policy/navigation.
+- The built-in runtime/control path should match upstream interactive-client lifecycle at the runtime seam: new conversations may be runtime-ready before an upstream session exists, and the first prompt, runtime slash command, or one-shot shell command creates the upstream session through the route-backed adapter. Session-only actions stay hidden or disabled until an active session and required prior messages exist.
+- The selected follow-up power-user work may add a control-local command palette, prompt history, decision/approval review affordances, read-only task progress, and richer external-open context, but those remain single-session operator surfaces behind optional capabilities and host-owned policy/navigation.
 - The first visible control pass should be phased: baseline transcript, composer, status, approval, and tool surfaces first, then thin rich surfaces such as model selection, reasoning, compaction markers, diagnostics, and message actions, then markdown and performance polish.
 - Those built-ins should be disableable, styleable, and replaceable by host-owned UX when needed.
 - The control should use virtualization or other bounded rendering strategies so long transcripts and compacted history remain high performance.
 - The control should request external opens instead of embedding browsers, editors, or general viewers.
 - Shell command execution remains runtime-owned and is surfaced as user-executed shell/tool output. The control should not become an embedded terminal emulator or a host-side shell executor.
-- Slash command discovery can include runtime commands, MCP prompts, skills, host commands, and control-local built-ins, but command-file management, MCP/skill/custom-tool configuration, provider auth, and organization policy stay outside the control boundary.
+- Slash command discovery can include runtime commands, MCP prompts, skills, future host commands, and control-local built-ins, but host command execution remains design-only in the current phase and command-file management, MCP/skill/custom-tool configuration, provider auth, and organization policy stay outside the control boundary.
 - Subagent and child-session metadata may be displayed or exposed as host navigation requests, but the control should not own multi-session tabs, child-session routing doctrine, or app-level navigation.
+- The sample host may demonstrate real child-session navigation around the reusable single-session control, but that navigation remains host-owned sample shell behavior and must use explicit control lifecycle boundaries rather than turning the control into a tab or router owner.
 - The control should be able to survive explicit reset, unload, and rebind without host-side surgery.
 
 See `docs/reference/control-contract.md` for the contract direction.
@@ -123,6 +130,7 @@ See `docs/reference/control-contract.md` for the contract direction.
 - embedding a code editor, browser, or general file viewer into the supported component
 - exposing every internal OpenCode concept through the first public control surface
 - turning OpenCode power-user composer parity into a full upstream TUI/app shell clone
+- copying upstream CLI/TUI/app feature logic into product code when a server/runtime seam or a small generic upstream seam can own the behavior instead
 - embedding an interactive terminal for `!` shell commands
 - owning command, MCP, skill, custom tool, provider, or share-policy configuration UI
 - exposing raw runtime bundle paths, Bun or Node layout details, or CLI launch assumptions as part of the public control contract

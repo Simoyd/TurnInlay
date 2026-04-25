@@ -15,6 +15,8 @@ Task branches stay local by default. Agents must not push task branches to the s
 
 When the user says `merge to dev` or says `push it` with no other context after the agent has created a task-branch commit, `dev` means remote `origin/dev` unless the user explicitly says otherwise. After successfully fast-forward-pushing the finalized task branch to `origin/dev`, the agent must review the protected root checkout under the root-sync policy, fast-forward clean local `dev` when allowed, then close the completed task workspace by removing the task worktree and pruning stale worktree metadata.
 
+For this repo, the protected root checkout is `C:\Users\operator\source\repos\OpenCodeAvalonia`. Agents must use that exact checkout path, the current environment's exact workspace root folder, or a verified `git rev-parse --show-toplevel` result from an already-authorized checkout for post-merge root sync. Agents must not infer the root checkout by truncating a task worktree path, and must not target the parent repository container `C:\Users\operator\source\repos` for root status, branch, fetch, ancestry, or fast-forward checks.
+
 Worktree cleanup is only automatic for an authorized merge back to remote `origin/dev`, including the implied `origin/dev` target when the user says `dev`. For any other handoff or merge target, agents must not clean up the task worktree unless the user explicitly confirms cleanup, and must explicitly state that the task worktree has not been cleaned up.
 
 Upstream OpenCode update requests do not create a second OpenCodeAvalonia task worktree. They use the assigned parent task worktree plus, when upstream inspection or edits are needed, the `upstream/opencode` submodule checkout initialized inside that same task worktree. The required durable handoff remains a commit on this repo's task branch that records the submodule gitlink and docs/plan notes; see `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md`.
@@ -27,6 +29,8 @@ Using one exclusive worktree per thread avoids fragmented state, accidental move
 Using one canonical parent directory makes task sandboxes predictable for OpenCode permissions, operator cleanup, and cross-agent wayfinding while keeping the protected root checkout separate.
 
 Treating the branch as the authority keeps durable work in Git instead of leaving it only in a local worktree directory.
+
+Explicit root-checkout path handling avoids accidental permission prompts or operations against the parent repository container when closing a task branch after a successful remote `dev` update.
 
 ## Rules
 - Do not create a second task worktree in the same thread because scope changes, a follow-up request arrives, or documentation needs updating.
@@ -46,6 +50,8 @@ Treating the branch as the authority keeps durable work in Git instead of leavin
 - Merge work to `dev` only when the user explicitly asks.
 - Treat `merge to dev` as merge to remote `origin/dev`, not only local `dev`.
 - After a successful merge-to-`origin/dev`, review the protected root checkout under the root-sync policy and fast-forward local `dev` only when it is clean, already on `dev`, and ancestral to `origin/dev`.
+- During root-sync review, use only the exact protected root checkout path, the current environment's exact workspace root folder, or a verified `git rev-parse --show-toplevel` result from an already-authorized checkout.
+- Do not compute the protected root checkout by trimming `worktrees\<task-name>` from a task worktree path, and do not use the parent repository container `C:\Users\operator\source\repos` as a Git command workdir for root-sync checks.
 - After the remote `origin/dev` update and root checkout review/sync decision, remove the completed task worktree and prune stale worktree metadata.
 - Before removing the task worktree, verify it has no uncommitted changes and its finalized branch tip is reachable from `origin/dev`; if not, leave the worktree in place and report the blocker.
 - Delete the local task branch only after the worktree is removed and the branch tip is confirmed reachable from `origin/dev`.
