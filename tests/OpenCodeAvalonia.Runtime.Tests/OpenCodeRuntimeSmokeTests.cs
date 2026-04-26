@@ -120,14 +120,16 @@ public sealed class OpenCodeRuntimeSmokeTests
     {
         using var client = new HttpClient();
 
-        foreach (var asset in OpenCodeRuntimeSidecarResolver.SupportedRuntimeMatrix)
+        var checks = OpenCodeRuntimeSidecarResolver.SupportedRuntimeMatrix.Select(async asset =>
         {
             using var response = await client.GetAsync(
                 OpenCodeRuntimeSidecarResolver.GetAssetDownloadUri(asset),
                 HttpCompletionOption.ResponseHeadersRead);
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        }
+        });
+
+        await Task.WhenAll(checks);
     }
 
     private static string FindRepoRoot()

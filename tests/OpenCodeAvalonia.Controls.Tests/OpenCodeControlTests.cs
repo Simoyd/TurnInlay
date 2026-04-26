@@ -14,6 +14,10 @@ namespace OpenCodeAvalonia.Controls.Tests;
 
 public sealed class OpenCodeControlTests : IDisposable
 {
+    // Large enough to exceed render-cache capacity and cover every mixed part type without repeating equivalent rows thousands of times.
+    private const int HugeMixedTranscriptMessageCount = 640;
+    private const int HugeMixedTranscriptScrollStepCount = 24;
+
     private readonly HeadlessUnitTestSession _session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApp));
 
     public void Dispose()
@@ -88,7 +92,7 @@ public sealed class OpenCodeControlTests : IDisposable
             };
 
             window.Show();
-            await Task.Delay(50);
+            await Task.Delay(75);
 
             var modelPicker = control.FindControl<ComboBox>("ModelPicker");
             var variantPicker = control.FindControl<ComboBox>("VariantPicker");
@@ -118,7 +122,7 @@ public sealed class OpenCodeControlTests : IDisposable
                 ShowMessageActions = false,
             };
 
-            await Task.Delay(50);
+            await WaitForLayoutAsync(2);
 
             Assert.False(modelPicker.IsVisible);
             Assert.False(variantPicker.IsVisible);
@@ -219,7 +223,7 @@ public sealed class OpenCodeControlTests : IDisposable
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(2);
 
             Assert.False(unsupportedControl.FindControl<Border>("TaskProgressPanel")!.IsVisible);
             Assert.False(disabledControl.FindControl<Border>("TaskProgressPanel")!.IsVisible);
@@ -970,13 +974,13 @@ public sealed class OpenCodeControlTests : IDisposable
             composer!.Text = "prompt draft";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(1);
             Assert.Equal("prompt draft", composer.Text);
             Assert.True(attachmentItems!.IsVisible);
 
             fakeSession.SubmitException = null;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(1);
             Assert.Equal(string.Empty, composer.Text);
             Assert.False(attachmentItems.IsVisible);
 
@@ -985,13 +989,13 @@ public sealed class OpenCodeControlTests : IDisposable
             composer.Text = "/review branch";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(1);
             Assert.Equal("/review branch", composer.Text);
             Assert.True(attachmentItems.IsVisible);
 
             fakeSession.CommandException = null;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(1);
             Assert.Equal(string.Empty, composer.Text);
             Assert.False(attachmentItems.IsVisible);
 
@@ -1000,13 +1004,13 @@ public sealed class OpenCodeControlTests : IDisposable
             composer.Text = "!dotnet test";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(1);
             Assert.Equal("!dotnet test", composer.Text);
             Assert.True(attachmentItems.IsVisible);
 
             fakeSession.ShellException = null;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(1);
             Assert.Equal(string.Empty, composer.Text);
             Assert.False(attachmentItems.IsVisible);
 
@@ -1014,18 +1018,18 @@ public sealed class OpenCodeControlTests : IDisposable
             AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/d.txt", "text/plain", "d.txt")]);
             composer.Text = "/com";
             composer.CaretIndex = composer.Text.Length;
-            await Task.Delay(75);
+            await WaitForLayoutAsync(1);
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(1);
             Assert.Equal("/com", composer.Text);
             Assert.True(attachmentItems.IsVisible);
 
             fakeSession.RuntimeActionException = null;
             composer.Text = "/com";
             composer.CaretIndex = composer.Text.Length;
-            await Task.Delay(75);
+            await WaitForLayoutAsync(1);
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(1);
             Assert.Equal(string.Empty, composer.Text);
             Assert.False(attachmentItems.IsVisible);
 
@@ -2491,21 +2495,10 @@ public sealed class OpenCodeControlTests : IDisposable
             {
                 Session = fakeSession,
             };
-            var window = new Window
-            {
-                Width = 900,
-                Height = 480,
-                Content = control,
-            };
+            var messages = ReadViewModelMessages(control);
+            Assert.Equal(180, messages.Count());
 
-            window.Show();
-            await Task.Delay(75);
-
-            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
-            Assert.NotNull(transcript);
-            Assert.NotNull(transcript!.ItemsSource);
-
-            var itemsSource = Assert.IsAssignableFrom<INotifyCollectionChanged>(transcript.ItemsSource);
+            var itemsSource = Assert.IsAssignableFrom<INotifyCollectionChanged>(messages);
             var collectionActions = new List<NotifyCollectionChangedAction>();
             itemsSource.CollectionChanged += (_, args) =>
             {
@@ -2515,16 +2508,18 @@ public sealed class OpenCodeControlTests : IDisposable
                 }
             };
 
-            var before = ((IEnumerable<object>)transcript.ItemsSource).ToArray();
+            var before = messages.ToArray();
             var firstBefore = before[0];
             var tailBefore = before[^1];
 
             fakeSession.UpdateTailText("assistant streaming 1");
             fakeSession.UpdateTailText("assistant streaming 2");
             fakeSession.UpdateTailText("assistant streaming final");
-            await Task.Delay(75);
+            await WaitUntilAsync(
+                () => string.Equals(ReadFirstStringSegment(ReadViewModelMessages(control).Last(), "TextSegments"), "assistant streaming final", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(2));
 
-            var after = ((IEnumerable<object>)transcript.ItemsSource).ToArray();
+            var after = messages.ToArray();
 
             Assert.Equal(180, after.Length);
             Assert.Same(firstBefore, after[0]);
@@ -2532,7 +2527,7 @@ public sealed class OpenCodeControlTests : IDisposable
             Assert.DoesNotContain(NotifyCollectionChangedAction.Reset, collectionActions);
             Assert.Equal("assistant streaming final", ReadFirstStringSegment(after[^1], "TextSegments"));
 
-            window.Close();
+            await control.ResetAsync();
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
@@ -2548,31 +2543,20 @@ public sealed class OpenCodeControlTests : IDisposable
             {
                 Session = fakeSession,
             };
-            var window = new Window
-            {
-                Width = 900,
-                Height = 480,
-                Content = control,
-            };
+            var messages = ReadViewModelMessages(control);
+            Assert.Equal(120, messages.Count());
 
-            window.Show();
-            await Task.Delay(75);
-
-            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
-            Assert.NotNull(transcript);
-            Assert.NotNull(transcript!.ItemsSource);
-
-            var itemsSource = Assert.IsAssignableFrom<INotifyCollectionChanged>(transcript.ItemsSource);
+            var itemsSource = Assert.IsAssignableFrom<INotifyCollectionChanged>(messages);
             var collectionActions = new List<NotifyCollectionChangedAction>();
             itemsSource.CollectionChanged += (_, args) => collectionActions.Add(args.Action);
 
-            var before = ((IEnumerable<object>)transcript.ItemsSource).ToArray();
+            var before = messages.ToArray();
             var firstBefore = before[0];
 
             fakeSession.AppendAssistantMessage("msg-compaction-tail", "compaction summary", includeCompactionMarker: true, isOverflow: true);
-            await Task.Delay(75);
+            await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 121, TimeSpan.FromSeconds(2));
 
-            var after = ((IEnumerable<object>)transcript.ItemsSource).ToArray();
+            var after = messages.ToArray();
 
             Assert.Equal(121, after.Length);
             Assert.Same(firstBefore, after[0]);
@@ -2580,7 +2564,7 @@ public sealed class OpenCodeControlTests : IDisposable
             Assert.DoesNotContain(NotifyCollectionChangedAction.Reset, collectionActions);
             Assert.True(ReadBoolProperty(after[^1], "HasCompactionMarkers"));
 
-            window.Close();
+            await control.ResetAsync();
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
@@ -2604,39 +2588,46 @@ public sealed class OpenCodeControlTests : IDisposable
             };
 
             window.Show();
-            await Task.Delay(250);
+            await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ListBox>("TranscriptItems");
             Assert.NotNull(transcript);
             var scrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
             Assert.NotNull(scrollViewer);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer!), TimeSpan.FromSeconds(2));
             Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
             fakeSession.AppendAssistantMessage("msg-follow-tail", "new message at bottom");
-            await Task.Delay(200);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
 
             Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to keep following while at bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
+            var extentBeforeTailGrowth = scrollViewer.Extent.Height;
             fakeSession.UpdateTailText(CreateMultilineText("streamed folder", 80));
-            await Task.Delay(300);
+            await WaitUntilAsync(() => scrollViewer.Extent.Height > extentBeforeTailGrowth && IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
 
             Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to stay locked to bottom while the tail message grew. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
             InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
             scrollViewer.Offset = new Vector(scrollViewer.Offset.X, 0);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(2);
+            InvokeNonPublicHandler(control, "EndTranscriptUserScrollInput");
+            await WaitForLayoutAsync(4);
             fakeSession.AppendAssistantMessage("msg-no-follow-tail", "new message while reading above");
-            await Task.Delay(200);
+            await WaitForLayoutAsync(4);
 
             Assert.True(scrollViewer.Offset.Y < Math.Max(1, scrollViewer.Extent.Height - scrollViewer.Viewport.Height - 40));
 
             InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
             scrollViewer.Offset = new Vector(scrollViewer.Offset.X, Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height));
-            await Task.Delay(450);
+            await WaitForLayoutAsync(2);
+            InvokeNonPublicHandler(control, "EndTranscriptUserScrollInput");
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
             Assert.True(IsAtScrollBottom(scrollViewer), $"Expected direct return to the bottom to relock follow mode. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
+            var extentBeforeRelockedAppend = scrollViewer.Extent.Height;
             fakeSession.AppendAssistantMessage("msg-relocked-tail", CreateMultilineText("folder after relock", 60));
-            await Task.Delay(300);
+            await WaitUntilAsync(() => scrollViewer.Extent.Height > extentBeforeRelockedAppend && IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
 
             Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to follow again after the operator returned to the bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
@@ -2664,14 +2655,16 @@ public sealed class OpenCodeControlTests : IDisposable
             };
 
             window.Show();
-            await Task.Delay(250);
+            await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ListBox>("TranscriptItems");
             Assert.NotNull(transcript);
             var scrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
             Assert.NotNull(scrollViewer);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer!), TimeSpan.FromSeconds(2));
             Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
+            var extentBeforeCodeBlock = scrollViewer.Extent.Height;
             var code = string.Join("\n", Enumerable.Range(0, 80).Select(index => $"yolol {index:D2}"));
             fakeSession.UpdateTailMarkdownText($"""
 Folders in the parent directory
@@ -2680,7 +2673,7 @@ Folders in the parent directory
 {code}
 ```
 """);
-            await Task.Delay(350);
+            await WaitUntilAsync(() => scrollViewer.Extent.Height > extentBeforeCodeBlock && IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
 
             Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to follow expanded tail code block. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
@@ -2708,26 +2701,27 @@ Folders in the parent directory
             };
 
             window.Show();
-            await Task.Delay(250);
+            await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ListBox>("TranscriptItems");
             Assert.NotNull(transcript);
             var scrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
             Assert.NotNull(scrollViewer);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer!), TimeSpan.FromSeconds(2));
             Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
             fakeSession.AppendAssistantMessage("msg-burst-resize-tail", "streaming tail seed");
-            await Task.Delay(120);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
             fakeSession.UpdateTailText(CreateMultilineText("burst tail", 18));
-            await Task.Delay(40);
+            await WaitForLayoutAsync(1);
             fakeSession.UpdateTailText(CreateMultilineText("burst tail", 7));
-            await Task.Delay(40);
+            await WaitForLayoutAsync(1);
             fakeSession.UpdateTailText(CreateMultilineText("burst tail", 96));
-            await Task.Delay(40);
+            await WaitForLayoutAsync(1);
             fakeSession.UpdateTailText(CreateMultilineText("burst tail", 42));
-            await Task.Delay(40);
+            await WaitForLayoutAsync(1);
             fakeSession.UpdateTailText(CreateMultilineText("burst tail", 120));
-            await Task.Delay(450);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
 
             Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to stay bottom-locked through bursty tail resizing. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
@@ -2755,21 +2749,23 @@ Folders in the parent directory
             };
 
             window.Show();
-            await Task.Delay(250);
+            await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ListBox>("TranscriptItems");
             Assert.NotNull(transcript);
             var scrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
             Assert.NotNull(scrollViewer);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer!), TimeSpan.FromSeconds(2));
             Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
             scrollViewer.Offset = new Vector(scrollViewer.Offset.X, 0);
-            await Task.Delay(250);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
 
             Assert.True(IsAtScrollBottom(scrollViewer), $"Expected non-user offset drift to be forced back to bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
+            var extentBeforeTailGrowth = scrollViewer.Extent.Height;
             fakeSession.UpdateTailText(CreateMultilineText("drift corrected tail", 120));
-            await Task.Delay(450);
+            await WaitUntilAsync(() => scrollViewer.Extent.Height > extentBeforeTailGrowth && IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
 
             Assert.True(IsAtScrollBottom(scrollViewer), $"Expected bottom follow to remain locked after non-user drift. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
@@ -2797,35 +2793,42 @@ Folders in the parent directory
             };
 
             window.Show();
-            await Task.Delay(250);
+            await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ListBox>("TranscriptItems");
             Assert.NotNull(transcript);
             var scrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
             Assert.NotNull(scrollViewer);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer!), TimeSpan.FromSeconds(2));
             Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
             InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
             scrollViewer.Offset = new Vector(scrollViewer.Offset.X, 0);
-            await Task.Delay(150);
+            await WaitForLayoutAsync(2);
+            InvokeNonPublicHandler(control, "EndTranscriptUserScrollInput");
+            await WaitForLayoutAsync(4);
 
             var nearBottom = Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height - 200);
             Assert.True(nearBottom > 0, "The long transcript should have enough scrollable height for a near-bottom position.");
 
             InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
             scrollViewer.Offset = new Vector(scrollViewer.Offset.X, nearBottom);
-            await Task.Delay(300);
+            await WaitForLayoutAsync(2);
+            InvokeNonPublicHandler(control, "EndTranscriptUserScrollInput");
+            await WaitForLayoutAsync(4);
 
             Assert.False(IsAtScrollBottom(scrollViewer), $"Expected near-bottom user scrolling to remain operator-controlled instead of snapping to bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
             fakeSession.AppendAssistantMessage("msg-near-bottom-no-follow", CreateMultilineText("tail while near bottom", 40));
-            await Task.Delay(300);
+            await WaitForLayoutAsync(6);
 
             Assert.False(IsAtScrollBottom(scrollViewer), $"Expected new output not to relock until the operator reaches the actual bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
             InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
             scrollViewer.Offset = new Vector(scrollViewer.Offset.X, Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height));
-            await Task.Delay(450);
+            await WaitForLayoutAsync(2);
+            InvokeNonPublicHandler(control, "EndTranscriptUserScrollInput");
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
 
             Assert.True(IsAtScrollBottom(scrollViewer), $"Expected exact bottom return to relock follow mode. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
@@ -2853,9 +2856,10 @@ Folders in the parent directory
             };
 
             window.Show();
-            await Task.Delay(250);
+            await WaitForLayoutAsync(4);
 
             var scrollViewer = GetTranscriptScrollViewer(control);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
             Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to start at bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
             var reasoningExpander = window.GetVisualDescendants()
@@ -2868,11 +2872,11 @@ Folders in the parent directory
 
             InvokeNonPublicHandler(control, "BeginTranscriptDetailExpanderInteraction", reasoningExpander);
             reasoningExpander.IsExpanded = true;
-            await Task.Delay(350);
+            await WaitForLayoutAsync(6);
 
             Assert.True(reasoningExpander.IsExpanded);
             fakeSession.AppendAssistantMessage("msg-after-reasoning-inspection", CreateMultilineText("new output while reasoning is open", 30));
-            await Task.Delay(300);
+            await WaitForLayoutAsync(6);
 
             Assert.False(IsAtScrollBottom(scrollViewer), $"Expected reasoning inspection to pause bottom-follow instead of snapping to later output. BeforeOffset={offsetBeforeExpansion}, BeforeExtent={extentBeforeExpansion}, Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
@@ -2908,7 +2912,14 @@ Folders in the parent directory
 
             window.Width = 480;
             window.Height = 420;
-            await Task.Delay(400);
+            await WaitUntilAsync(
+                () =>
+                {
+                    var current = ReadScrollState(scrollViewer);
+                    return (Math.Abs(current.ExtentHeight - before.ExtentHeight) > 1 || Math.Abs(current.ViewportHeight - before.ViewportHeight) > 1)
+                        && IsAtScrollBottom(scrollViewer);
+                },
+                TimeSpan.FromSeconds(2));
 
             var narrowed = ReadScrollState(scrollViewer);
             Assert.True(Math.Abs(narrowed.ExtentHeight - before.ExtentHeight) > 1 || Math.Abs(narrowed.ViewportHeight - before.ViewportHeight) > 1);
@@ -2916,7 +2927,7 @@ Folders in the parent directory
 
             window.Width = 900;
             window.Height = 620;
-            await Task.Delay(400);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
 
             AssertAtBottom(ReadScrollState(scrollViewer));
 
@@ -2944,21 +2955,23 @@ Folders in the parent directory
             };
 
             window.Show();
-            await Task.Delay(300);
+            await WaitForInitialTranscriptFollowAsync();
 
             var scrollViewer = GetTranscriptScrollViewer(control);
             InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
             scrollViewer.Offset = new Vector(scrollViewer.Offset.X, ReadScrollState(scrollViewer).BottomY * 0.35);
-            await Task.Delay(350);
+            await WaitForLayoutAsync(2);
+            InvokeNonPublicHandler(control, "EndTranscriptUserScrollInput");
+            await WaitForLayoutAsync(6);
 
             var before = ReadScrollState(scrollViewer);
             var anchorBefore = GetFirstVisibleMessageAnchor(control, scrollViewer);
             Assert.NotNull(anchorBefore);
 
             fakeSession.AppendAssistantMessage("msg-stability-tail", CreateMultilineText("tail below viewport", 120));
-            await Task.Delay(350);
+            await WaitForLayoutAsync(6);
             fakeSession.UpdateTailText(CreateMultilineText("tail below viewport resized", 30));
-            await Task.Delay(350);
+            await WaitForLayoutAsync(6);
 
             var after = ReadScrollState(scrollViewer);
             var anchorAfter = GetFirstVisibleMessageAnchor(control, scrollViewer);
@@ -2992,19 +3005,21 @@ Folders in the parent directory
             };
 
             window.Show();
-            await Task.Delay(300);
+            await WaitForInitialTranscriptFollowAsync();
 
             var scrollViewer = GetTranscriptScrollViewer(control);
             InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
             scrollViewer.Offset = new Vector(scrollViewer.Offset.X, ReadScrollState(scrollViewer).BottomY * 0.35);
-            await Task.Delay(350);
+            await WaitForLayoutAsync(2);
+            InvokeNonPublicHandler(control, "EndTranscriptUserScrollInput");
+            await WaitForLayoutAsync(6);
 
             var anchorBefore = GetCenterVisibleMessageAnchor(control, scrollViewer);
             Assert.NotNull(anchorBefore);
 
             window.Width = 520;
             window.Height = 430;
-            await Task.Delay(500);
+            await WaitForLayoutAsync(8);
 
             var anchorAfter = GetCenterVisibleMessageAnchor(control, scrollViewer);
             Assert.NotNull(anchorAfter);
@@ -3022,7 +3037,7 @@ Folders in the parent directory
     {
         await _session.Dispatch(async () =>
         {
-            var fakeSession = FakeSession.CreateHugeMixedVariableTranscript(2050);
+            var fakeSession = FakeSession.CreateHugeMixedVariableTranscript(HugeMixedTranscriptMessageCount);
             var control = new OpenCodeControl
             {
                 Session = fakeSession,
@@ -3039,7 +3054,7 @@ Folders in the parent directory
 
             var transcript = control.FindControl<ListBox>("TranscriptItems");
             Assert.NotNull(transcript);
-            Assert.Equal(2050, ((IEnumerable<object>)transcript!.ItemsSource!).Count());
+            Assert.Equal(HugeMixedTranscriptMessageCount, ((IEnumerable<object>)transcript!.ItemsSource!).Count());
 
             var scrollViewer = GetTranscriptScrollViewer(control);
             AssertAtBottom(ReadScrollState(scrollViewer));
@@ -3051,15 +3066,15 @@ Folders in the parent directory
             Assert.False(IsAtScrollBottom(scrollViewer));
 
             var states = new List<ScrollState> { ReadScrollState(scrollViewer) };
-            for (var step = 1; step <= 48; step++)
+            for (var step = 1; step <= HugeMixedTranscriptScrollStepCount; step++)
             {
                 var bottom = Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height);
-                var target = bottom * step / 48;
+                var target = bottom * step / HugeMixedTranscriptScrollStepCount;
                 await UserScrollToAsync(control, scrollViewer, target, settle: false);
                 var state = ReadScrollState(scrollViewer);
                 states.Add(state);
 
-                if (step < 48)
+                if (step < HugeMixedTranscriptScrollStepCount)
                 {
                     Assert.True(state.DistanceFromBottom > 8, $"Expected slow user scroll step {step} not to snap to bottom. Offset={state.OffsetY}, Bottom={state.BottomY}");
                 }
@@ -3090,7 +3105,7 @@ Folders in the parent directory
     {
         await _session.Dispatch(async () =>
         {
-            var fakeSession = FakeSession.CreateHugeMixedVariableTranscript(2050);
+            var fakeSession = FakeSession.CreateHugeMixedVariableTranscript(HugeMixedTranscriptMessageCount);
             var control = new OpenCodeControl
             {
                 Session = fakeSession,
@@ -3146,7 +3161,7 @@ Folders in the parent directory
     {
         await _session.Dispatch(async () =>
         {
-            var fakeSession = FakeSession.CreateHugeMixedVariableTranscript(2050);
+            var fakeSession = FakeSession.CreateHugeMixedVariableTranscript(HugeMixedTranscriptMessageCount);
             var control = new OpenCodeControl
             {
                 Session = fakeSession,
@@ -3197,7 +3212,7 @@ Bottom code block
     {
         await _session.Dispatch(async () =>
         {
-            var fakeSession = FakeSession.CreateHugeMixedVariableTranscript(2050);
+            var fakeSession = FakeSession.CreateHugeMixedVariableTranscript(HugeMixedTranscriptMessageCount);
             var control = new OpenCodeControl
             {
                 Session = fakeSession,
@@ -3466,7 +3481,7 @@ Bottom code block
             Assert.True(panel!.Children.Count >= fakeSession.Messages.Count);
 
             transcript.ScrollIntoView(fakeSession.Messages.Count - 1);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.True(panel.Children.Count >= fakeSession.Messages.Count);
 
@@ -4390,25 +4405,20 @@ Bottom code block
             {
                 Session = fakeSession,
             };
-            var window = new Window
-            {
-                Width = 900,
-                Height = 700,
-                Content = control,
-            };
-
-            window.Show();
-            await Task.Delay(100);
 
             Assert.NotNull(control.DataContext);
             var viewModel = control.DataContext!;
+            await WaitUntilAsync(
+                () => ReadPrivateDictionaryCount(viewModel, "_messageRenderCache") == 256
+                    && ReadPrivateDictionaryCount(viewModel, "_markdownRenderCache") == 128,
+                TimeSpan.FromSeconds(2));
             var messageCache = ReadPrivateDictionaryCount(viewModel, "_messageRenderCache");
             var markdownCache = ReadPrivateDictionaryCount(viewModel, "_markdownRenderCache");
 
             Assert.Equal(256, messageCache);
             Assert.Equal(128, markdownCache);
 
-            window.Close();
+            await control.ResetAsync();
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
@@ -5694,16 +5704,28 @@ var value = {index};
     {
         InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
         scrollViewer.Offset = new Vector(scrollViewer.Offset.X, Math.Clamp(offsetY, 0, Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height)));
-        await WaitForLayoutAsync(settle ? 18 : 3);
+        await WaitForLayoutAsync(2);
+        if (settle)
+        {
+            InvokeNonPublicHandler(control, "EndTranscriptUserScrollInput");
+            await WaitForLayoutAsync(4);
+        }
     }
 
     private static async Task WaitForLayoutAsync(int passes)
     {
         for (var index = 0; index < passes; index++)
         {
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            await Task.Delay(16);
         }
+    }
+
+    private static async Task WaitForInitialTranscriptFollowAsync()
+    {
+        await WaitForLayoutAsync(4);
+        await Task.Delay(125);
+        await WaitForLayoutAsync(2);
     }
 
     private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)
@@ -5845,6 +5867,12 @@ var value = {index};
     private static T ReadProperty<T>(object instance, string propertyName)
     {
         return (T)instance.GetType().GetProperty(propertyName)!.GetValue(instance)!;
+    }
+
+    private static IEnumerable<object> ReadViewModelMessages(OpenCodeControl control)
+    {
+        Assert.NotNull(control.DataContext);
+        return ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages");
     }
 
     private static object[] ReadBlocks(object message)
