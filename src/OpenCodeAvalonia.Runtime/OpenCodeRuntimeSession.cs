@@ -189,7 +189,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
                 var sessionInfo = await AttachSessionAsync(_configuration.ExistingSessionId!, cancellationToken).ConfigureAwait(false);
                 ApplySessionInfo(sessionInfo);
                 StartEventLoopIfNeeded();
-                await RestoreLatestAutosaveIfAvailableAsync(cancellationToken).ConfigureAwait(false);
+                await RestoreLatestAutosaveIfEnabledAsync(cancellationToken).ConfigureAwait(false);
                 await RefreshAllAsync(OpenCodeSessionChangeKind.Transcript, cancellationToken).ConfigureAwait(false);
                 return;
             }
@@ -197,12 +197,12 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             if (_configuration.CreateSessionOnStart)
             {
                 await EnsureActiveSessionAsync(cancellationToken).ConfigureAwait(false);
-                await RestoreLatestAutosaveIfAvailableAsync(cancellationToken).ConfigureAwait(false);
+                await RestoreLatestAutosaveIfEnabledAsync(cancellationToken).ConfigureAwait(false);
                 await RefreshAllAsync(OpenCodeSessionChangeKind.Transcript, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
-            await RestoreLatestAutosaveIfAvailableAsync(cancellationToken).ConfigureAwait(false);
+            await RestoreLatestAutosaveIfEnabledAsync(cancellationToken).ConfigureAwait(false);
             if (!HasActiveSession)
             {
                 SetState(OpenCodeSessionState.Ready, "Runtime ready");
@@ -3371,6 +3371,13 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         await ImportSnapshotAsync(snapshot, cancellationToken).ConfigureAwait(false);
+    }
+
+    private Task RestoreLatestAutosaveIfEnabledAsync(CancellationToken cancellationToken)
+    {
+        return _configuration.RestoreLatestAutosaveOnStart
+            ? RestoreLatestAutosaveIfAvailableAsync(cancellationToken)
+            : Task.CompletedTask;
     }
 
     private async Task<OpenCodeSessionSnapshot?> TryLoadLatestAutosaveAsync(CancellationToken cancellationToken)

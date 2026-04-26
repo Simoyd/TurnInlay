@@ -1598,6 +1598,47 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task StartupCanSkipLatestAutosaveRestoreWhileKeepingPersistenceEnabled()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+
+        try
+        {
+            using (var exportServer = new FakeOpenCodeServer())
+            {
+                await using var exportSession = await exportServer.CreateSessionAsync(
+                    storageRoot: storageRoot,
+                    persistenceOptions: CreateEnabledPersistenceOptions(4));
+
+                exportServer.SetMessages(exportSession.SessionId, [exportServer.CreateAssistantMessage("msg_ready", "READY")]);
+                exportServer.PushEvent("message.updated", new
+                {
+                    sessionID = exportSession.SessionId,
+                });
+
+                await WaitUntilAsync(
+                    () => exportSession.Messages.Any(message =>
+                        message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "READY")),
+                    TimeSpan.FromSeconds(3));
+            }
+
+            using var importServer = new FakeOpenCodeServer();
+            await using var importSession = await importServer.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: CreateEnabledPersistenceOptions(4),
+                restoreLatestAutosaveOnStart: false);
+
+            Assert.Empty(importSession.Messages);
+            Assert.Equal(OpenCodeSessionState.Ready, importSession.State);
+            Assert.True(importSession.Capabilities.SupportsSlashCommands);
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task CorruptedLatestAutosaveFallsBackToOlderValidSnapshot()
     {
         var storageRoot = CreateTemporaryDirectory();
@@ -2087,7 +2128,8 @@ public sealed class OpenCodeRuntimeSessionTests
             OpenCodePersistenceOptions? persistenceOptions = null,
             string? sessionTitle = null,
             string? existingSessionId = null,
-            bool createSessionOnStart = true)
+            bool createSessionOnStart = true,
+            bool restoreLatestAutosaveOnStart = true)
         {
             var client = new HttpClient(_handler)
             {
@@ -2100,6 +2142,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 SessionTitle = sessionTitle,
                 ExistingSessionId = existingSessionId,
                 CreateSessionOnStart = createSessionOnStart,
+                RestoreLatestAutosaveOnStart = restoreLatestAutosaveOnStart,
             }, client, storageRoot, persistenceOptions);
             await session.InitializeAsync();
             if (!string.IsNullOrWhiteSpace(session.SessionId))

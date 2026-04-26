@@ -545,6 +545,81 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    public async Task ComposerExecutesNewAsControlOwnedBuiltinCommand()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var firstSession = FakeSession.CreatePowerUser();
+            var secondSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            var sessions = new Queue<IOpenCodeSession>([firstSession, secondSession]);
+            var startConfigurations = new List<OpenCodeRuntimeConfiguration>();
+            var control = new OpenCodeControl
+            {
+                RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = "C:/repo",
+                    ExistingSessionId = "ses-existing",
+                },
+                StorageRoot = "C:/storage",
+                PersistenceOptions = new OpenCodePersistenceOptions
+                {
+                    Enabled = true,
+                    AutosaveEnabled = true,
+                    MaxAutosaveSnapshots = 3,
+                },
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>((configuration, _, _, _) =>
+                {
+                    startConfigurations.Add(configuration);
+                    return Task.FromResult(sessions.Dequeue());
+                }));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var attachments = control.FindControl<ItemsControl>("ComposerAttachmentItems");
+            var suggestions = control.FindControl<ItemsControl>("ComposerSuggestionItems");
+
+            window.Show();
+            await control.StartAsync();
+            await Task.Delay(75);
+            composer!.Text = "/";
+            composer.CaretIndex = composer.Text.Length;
+            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/README.md", "text/markdown", "README.md")]);
+            await Task.Delay(75);
+
+            var rows = ((IEnumerable<object>)suggestions!.ItemsSource!).ToArray();
+            var newRow = rows.Single(row => ReadStringProperty(row, "Shortcut") == "/new");
+            Assert.Equal("ControlBuiltin", ReadStringProperty(newRow, "KindText"));
+            Assert.Contains("fresh", ReadStringProperty(newRow, "MetadataText"), StringComparison.OrdinalIgnoreCase);
+            Assert.True(attachments!.IsVisible);
+
+            composer.Text = "/new";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => startConfigurations.Count == 2, TimeSpan.FromSeconds(2));
+            await Task.Delay(75);
+
+            Assert.Equal("ses-existing", startConfigurations[0].ExistingSessionId);
+            Assert.Null(startConfigurations[1].ExistingSessionId);
+            Assert.False(startConfigurations[1].RestoreLatestAutosaveOnStart);
+            Assert.Null(control.RuntimeConfiguration!.ExistingSessionId);
+            Assert.True(control.RuntimeConfiguration.RestoreLatestAutosaveOnStart);
+            Assert.Null(control.ActiveSessionId);
+            Assert.Equal(1, firstSession.DisposeAsyncCallCount);
+            Assert.Null(firstSession.LastCommandInvocation);
+            Assert.Null(firstSession.LastRuntimeAction);
+            Assert.Equal(string.Empty, composer.Text);
+            Assert.False(attachments.IsVisible);
+
+            window.Close();
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ComposerFallsBackToPromptForUnknownDisabledOrHiddenSlashAndShellText()
     {
         await _session.Dispatch(async () =>
@@ -574,6 +649,15 @@ public sealed class OpenCodeControlTests : IDisposable
             var rows = ((IEnumerable<object>)suggestions!.ItemsSource!).ToArray();
             Assert.DoesNotContain(rows, row => ReadStringProperty(row, "Shortcut") == "/disabled");
             Assert.DoesNotContain(rows, row => ReadStringProperty(row, "Shortcut") == "/redo");
+            Assert.DoesNotContain(rows, row => ReadStringProperty(row, "Shortcut") == "/new");
+
+            composer.Text = "/new";
+            composer.CaretIndex = composer.Text.Length;
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await Task.Delay(100);
+
+            Assert.Equal("/new", fakeSession.LastSubmittedText);
+            Assert.Null(fakeSession.LastCommandInvocation);
 
             composer.Text = "/notacommand hello";
             composer.CaretIndex = composer.Text.Length;
