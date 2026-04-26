@@ -59,14 +59,14 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | Agent, command, mention, and shell-command composer affordances | may replace or provide host commands/palette integration | yes when capability exists | provides agent/command/file discovery and executes runtime-owned prompt, command, and shell requests |
 | Child-session navigation | owns routing, back stack, and session switching | raises normalized navigation requests only | provides child/fork session references when available |
 | Compaction recall | chooses whether to expose or replace recall UX | renders read-only recalled ranges when capability exists | retrieves archived ranges through a generic runtime/server seam |
-| Runtime-backed actions | owns policy-sensitive display and host policy around share/unshare | shows capability-gated action affordances only | executes compact, undo/redo, fork, share, and unshare when supported |
+| Runtime-backed actions | owns policy-sensitive display and host policy around share/unshare | shows capability-gated action affordances only, asks before first share publish, copies share URLs locally, and never auto-opens them | executes compact, undo/redo, fork, share, and unshare when supported |
 | Transcript virtualization and bounded render caches | no | yes | provides compacted or normalized transcript data |
 | Draft input and focus state | no | yes | no |
 | Runtime startup and asset resolution | may provide overrides only | initiates built-in startup in black-box mode | owns process bootstrap, transport, and interim bundled assets |
 | Run loop | host initiates through control methods and callbacks | surfaces state only | yes |
 | Built-in tool execution and activity | no host override in the supported v1 path | renders tool activity and tool results | executes built-in OpenCode tools in black-box mode |
 | Host tool override/control | deferred in v1 | no | deferred |
-| Link or file opening behavior | yes | raises requests only | sample may use OS shell |
+| Link or file opening behavior | yes | raises contextual requests only | sample may use OS shell and log context |
 | Approval policy | yes | renders approval requests | consumes host decisions |
 | Theming | host supplies theme tokens and resources | applies them | no |
 
@@ -100,6 +100,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - Those built-ins should be disableable, styleable, and replaceable by host-owned UX when needed.
 - The control should use virtualization or other bounded rendering strategies so long transcripts and compacted history remain high performance.
 - The control should request external opens instead of embedding browsers, editors, or general viewers.
+- External-open context is correlation metadata only. It does not move editor, browser, viewer, routing, or policy ownership from hosts into the reusable control.
 - Shell command execution remains runtime-owned and is surfaced as user-executed shell/tool output. The control should not become an embedded terminal emulator or a host-side shell executor.
 - Slash command discovery can include runtime commands, MCP prompts, skills, future host commands, and control-local built-ins, but host command execution remains design-only in the current phase and command-file management, MCP/skill/custom-tool configuration, provider auth, and organization policy stay outside the control boundary.
 - Subagent and child-session metadata may be displayed or exposed as host navigation requests, but the control should not own multi-session tabs, child-session routing doctrine, or app-level navigation.

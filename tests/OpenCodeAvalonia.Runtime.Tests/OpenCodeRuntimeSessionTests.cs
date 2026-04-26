@@ -1006,6 +1006,26 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeShareStatePopulatesOptionsAndReusesExistingUrl()
+    {
+        using var server = new FakeOpenCodeServer();
+        var shareUri = new Uri("https://example.com/share/existing");
+        server.SetShareUri(shareUri);
+        await using var session = await server.CreateSessionAsync();
+
+        var share = Assert.Single(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Share);
+        var unshare = Assert.Single(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Unshare);
+        Assert.Equal(shareUri, share.ShareUri);
+        Assert.Equal(shareUri, unshare.ShareUri);
+        Assert.False(unshare.IsDisabled);
+
+        var result = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Share);
+
+        Assert.Equal(shareUri, result.ShareUri);
+        Assert.Null(server.LastRuntimeActionPath);
+    }
+
+    [Fact]
     public async Task FailedSubmitSetsErrorAndRefreshesBackToServerState()
     {
         using var server = new FakeOpenCodeServer();
@@ -1684,6 +1704,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private JsonElement _compactedRangePayload;
         private string _sessionTitle = "New session - 2026-04-24T18:30:00.000Z";
         private string? _revertMessageId;
+        private Uri? _shareUri;
         private int _eventConnectionCount;
         private int _createSessionRequestCount;
         private int _permissionReplyCount;
@@ -2030,6 +2051,14 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        public void SetShareUri(Uri? shareUri)
+        {
+            lock (_sync)
+            {
+                _shareUri = shareUri;
+            }
+        }
+
         public void SetPermissions(string sessionId, IReadOnlyList<object> permissions)
         {
             lock (_sync)
@@ -2179,6 +2208,14 @@ public sealed class OpenCodeRuntimeSessionTests
                     jsonWriter.WritePropertyName("revert");
                     jsonWriter.WriteStartObject();
                     jsonWriter.WriteString("messageID", _revertMessageId);
+                    jsonWriter.WriteEndObject();
+                }
+
+                if (_shareUri is not null)
+                {
+                    jsonWriter.WritePropertyName("share");
+                    jsonWriter.WriteStartObject();
+                    jsonWriter.WriteString("url", _shareUri.ToString());
                     jsonWriter.WriteEndObject();
                 }
 

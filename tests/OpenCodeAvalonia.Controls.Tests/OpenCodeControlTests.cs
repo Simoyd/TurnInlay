@@ -870,6 +870,119 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    public async Task FirstShareShowsConfirmationAndCopiesReturnedUrl()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var copied = string.Empty;
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.RuntimeActionShareUri = new Uri("https://share.example/new");
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Share, "Share", RequiresHostPolicy: true)],
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            SetNonPublicField(control, "_clipboardTextSetterOverride", (Func<string, CancellationToken, Task>)((text, _) =>
+            {
+                copied = text;
+                return Task.CompletedTask;
+            }));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+            await control.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Share);
+            await Task.Delay(75);
+
+            Assert.Null(fakeSession.LastRuntimeAction);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && string.Equals(block.Text, "Publish share link?", StringComparison.Ordinal));
+
+            var confirm = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Publish and copy"));
+            Assert.NotNull(confirm);
+            confirm!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(150);
+
+            Assert.Equal(OpenCodeRuntimeActionKind.Share, fakeSession.LastRuntimeAction);
+            Assert.Equal("https://share.example/new", copied);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && string.Equals(block.Text, "Share URL copied to the clipboard.", StringComparison.Ordinal));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ExistingShareCopiesWithoutExecutingRuntimeAction()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var copied = string.Empty;
+            var shareUri = new Uri("https://share.example/existing");
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Share, "Share", RequiresHostPolicy: true) { ShareUri = shareUri }],
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            SetNonPublicField(control, "_clipboardTextSetterOverride", (Func<string, CancellationToken, Task>)((text, _) =>
+            {
+                copied = text;
+                return Task.CompletedTask;
+            }));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+            await control.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Share);
+            await Task.Delay(75);
+
+            Assert.Null(fakeSession.LastRuntimeAction);
+            Assert.Equal("https://share.example/existing", copied);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && Equals(button.Content, "Publish and copy"));
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && string.Equals(block.Text, "Existing share URL copied to the clipboard.", StringComparison.Ordinal));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ShareClipboardFailureKeepsUrlVisibleWithoutFailingRuntimeAction()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.RuntimeActionShareUri = new Uri("https://share.example/failure");
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Share, "Share", RequiresHostPolicy: true)],
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            SetNonPublicField(control, "_shareConsentAccepted", true);
+            SetNonPublicField(control, "_clipboardTextSetterOverride", (Func<string, CancellationToken, Task>)((_, _) => throw new InvalidOperationException("clipboard blocked")));
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+            await control.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Share);
+            await Task.Delay(75);
+
+            Assert.Equal(OpenCodeRuntimeActionKind.Share, fakeSession.LastRuntimeAction);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text?.Contains("clipboard copy failed", StringComparison.OrdinalIgnoreCase) == true);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && string.Equals(block.Text, "https://share.example/failure", StringComparison.Ordinal));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ToolbarTitleFollowsSessionTitleUpdates()
     {
         await _session.Dispatch(async () =>
@@ -3336,6 +3449,9 @@ Bottom code block
             Assert.NotNull(raisedRequest);
             Assert.Equal(OpenCodeExternalOpenKind.Url, raisedRequest!.Kind);
             Assert.Equal("https://example.com/docs", raisedRequest.Target);
+            Assert.Equal("msg-markdown", raisedRequest.MessageId);
+            Assert.Equal("MarkdownLink", raisedRequest.SourceSurface);
+            Assert.Equal("Docs", raisedRequest.DisplayContext);
             Assert.NotNull(invoked);
             Assert.Equal("open-external", invoked!.Action);
 
@@ -3382,6 +3498,7 @@ Bottom code block
             Assert.True(raised!.HandledByHostBridge);
             Assert.Equal(1, hostBridge.ExternalOpenRequestCount);
             Assert.Equal("https://example.com/docs", hostBridge.LastExternalOpenRequest?.Target);
+            Assert.Equal("MarkdownLink", hostBridge.LastExternalOpenRequest?.SourceSurface);
 
             window.Close();
             await control.ResetAsync();
@@ -3424,6 +3541,7 @@ Bottom code block
             Assert.NotNull(raised);
             Assert.False(raised!.HandledByHostBridge);
             Assert.Equal(OpenCodeExternalOpenKind.Url, raised.Request.Kind);
+            Assert.Equal("msg-markdown", raised.Request.MessageId);
 
             window.Close();
             await control.ResetAsync();
@@ -3441,6 +3559,44 @@ Bottom code block
         var request = CreateExternalRequestForTest(target);
 
         Assert.Equal(expectedKind, request.Kind);
+        Assert.Equal("RawTarget", request.SourceSurface);
+    }
+
+    [Fact]
+    public async Task FileAndToolExternalOpenRequestsCarrySourceContext()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var filePart = new OpenCodeFileMessagePart("C:/repo/README.md", "text/markdown", "README.md");
+            var toolPart = new OpenCodeToolMessagePart("call-open", "bash", OpenCodeToolStatus.Running, "Open output", "Found file", null)
+            {
+                Details = new Dictionary<string, string> { ["path"] = "C:/repo/src/App.cs" },
+            };
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages =
+            [
+                fakeSession.Messages[0] with { Parts = [filePart, toolPart], AvailableActions = OpenCodeMessageActionAvailability.Copy },
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var requests = new List<OpenCodeExternalOpenRequest>();
+            control.ExternalOpenRequested += (_, args) => requests.Add(args.Request);
+
+            window.Show();
+            await Task.Delay(100);
+            foreach (var button in window.GetVisualDescendants().OfType<Button>().Where(button => button.IsVisible && (Equals(button.Content, "Open") || Equals(button.Content, "path"))).ToArray())
+            {
+                button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(50);
+            }
+
+            Assert.Contains(requests, request => request.SourceSurface == "FilePart" && request.MessageId == "msg-rich" && request.DisplayContext == "README.md");
+            Assert.Contains(requests, request => request.SourceSurface == "ToolDetail" && request.ToolCallId == "call-open" && request.MessageId == "msg-rich");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
     }
 
     [Fact]
@@ -3553,6 +3709,8 @@ console.log("markdown");
         public IReadOnlyList<OpenCodeFileMentionOption>? FileMentionOptions { get; set; }
 
         public OpenCodeRuntimeActionKind? LastRuntimeAction { get; private set; }
+
+        public Uri? RuntimeActionShareUri { get; set; }
 
         public OpenCodeCompactionRangeReference? LastCompactionRecallReference { get; private set; }
 
@@ -4549,6 +4707,10 @@ var value = {index};
                     SessionReference = new OpenCodeSessionReference("ses-fork", SessionId, "Forked session", null, "build", null, Messages.LastOrDefault()?.Id, null),
                 };
             }
+            else if (action == OpenCodeRuntimeActionKind.Share && RuntimeActionShareUri is not null)
+            {
+                result = result with { ShareUri = RuntimeActionShareUri };
+            }
 
             return Task.FromResult(result);
         }
@@ -4920,6 +5082,13 @@ var value = {index};
         Assert.NotNull(field);
         var value = Assert.IsAssignableFrom<System.Collections.IDictionary>(field!.GetValue(instance));
         return value.Count;
+    }
+
+    private static void SetNonPublicField(object instance, string fieldName, object? value)
+    {
+        var field = instance.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        field!.SetValue(instance, value);
     }
 
     private static bool AreSameOrAdjacentHugeMessageIds(string expected, string actual)

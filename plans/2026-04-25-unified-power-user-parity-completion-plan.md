@@ -224,7 +224,7 @@ Done when:
 - Pending questions are the active composer input and cannot be bypassed by prompt/command entry.
 
 ## Work Package 5: Share Confirmation, Current Share State, And Clipboard Copy
-Status: implementation-ready.
+Status: implemented locally in `ai/parity-share-external-sample`.
 
 Scope:
 - Add a flat optional `ShareUri` or equivalent current-share field to `OpenCodeRuntimeActionOption` while preserving existing constructor source compatibility.
@@ -255,7 +255,7 @@ Done when:
 - Share behaves like upstream interactive clients while preserving the reusable control boundary and never silently opening external URLs.
 
 ## Work Package 6: Rich External-Open Context
-Status: implementation-ready.
+Status: implemented locally in `ai/parity-share-external-sample`.
 
 Scope:
 - Add optional flat init properties to `OpenCodeExternalOpenRequest` while preserving `new OpenCodeExternalOpenRequest(kind, target, title)` construction.
@@ -281,7 +281,7 @@ Done when:
 - Hosts receive useful source context for external-open policy without raw upstream runtime objects or viewer assumptions.
 
 ## Work Package 7: Sample-Host Navigation Proof Tests
-Status: implementation-ready.
+Status: implemented locally in `ai/parity-share-external-sample`.
 
 Scope:
 - Add deterministic sample-host tests proving `SessionNavigationRequested` is handled by the host, not by control-owned tabs or routing.
@@ -519,9 +519,9 @@ Minimum focused paths by phase:
 | complete | `ai/parity-composer-correctness` | `src/OpenCodeAvalonia.Controls`, controls tests | capability/toggle-gated typed slash/shell dispatch plus passive command hint strip | targeted controls tests passed; full solution test passed on rerun | none | unsupported or disabled prefix text submits as prompt and known command args are passively guided |
 | complete | `ai/parity-composer-correctness` | controls tests | command attachment forwarding and composer transactions | targeted controls tests passed; full solution test passed | runtime route serialization was already covered by existing runtime payload tests, so no runtime code change was needed | command payloads include file parts and failed operations preserve draft/attachments |
 | complete | `ai/parity-composer-correctness` | controls XAML/viewmodel/tests | pending question composer replacement | targeted controls tests passed; full solution test passed | none | pending question is the active composer input and normal prompt entry is unavailable |
-| pending | implementation agent | core/runtime/controls/tests | share option state, confirmation, clipboard copy | core/runtime/controls tests | headless clipboard behavior may need adapter/test seam | first share asks, existing share copies, URLs never auto-open |
-| pending | implementation agent | core/controls/sample/tests | richer external-open context | core/control/sample tests | message part id may be unavailable for some surfaces | host callbacks receive source context without raw upstream objects |
-| pending | implementation agent | sample host/tests | sample-host navigation proof | sample-host tests | small internal seam may be needed | host handles navigation around one embedded control with `ExistingSessionId` |
+| done | `ai/parity-share-external-sample` | core/runtime/controls/tests | share option state, confirmation, clipboard copy | core/runtime/controls tests passed | none | first share asks, existing share copies, URLs never auto-open |
+| done | `ai/parity-share-external-sample` | core/controls/sample/tests | richer external-open context | core/control/sample tests passed | message part id remains optional and is populated only where available | host callbacks receive source context without raw upstream objects |
+| done | `ai/parity-share-external-sample` | sample host/tests | sample-host navigation proof | sample-host tests passed | none | host handles navigation around one embedded control with `ExistingSessionId` |
 | pending | implementation agent | core/runtime/controls/tests | read-only task/todo progress from upstream route/event | core/runtime/control tests | none known after upstream route/event evidence | todo progress is visible as read-only status without task editing |
 | pending | implementation agent | controls/tests | control-local `Ctrl+P` command palette | controls tests | avoid global shell scope | `Ctrl+P` opens a control-scoped palette, including with composer focus |
 | pending | implementation agent | controls/tests | prompt and shell history | controls tests | binary attachment replay intentionally excluded | normal and shell drafts can be recalled/restored safely within one session |

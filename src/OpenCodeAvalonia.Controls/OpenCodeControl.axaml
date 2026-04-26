@@ -371,6 +371,18 @@
                                 </DataTemplate>
                               </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                            <ItemsControl IsVisible="{Binding HasExternalTargets}" ItemsSource="{Binding ExternalTargets}">
+                              <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                  <WrapPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                              </ItemsControl.ItemsPanel>
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                  <Button Classes="ghost" Margin="0,0,8,0" Click="OnOpenExternalClick" CommandParameter="{Binding}" Content="{Binding DisplayName}" automation:AutomationProperties.Name="Open tool detail target" />
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                           </StackPanel>
                         </Border>
                       </Expander>
@@ -491,7 +503,7 @@
           </ItemsControl>
 
           <Border Padding="10" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16">
-            <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="10">
+            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
               <Border x:Name="ApprovalCard" Padding="12" Background="#19202A" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingApproval}">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
                   <StackPanel Spacing="5">
@@ -544,8 +556,32 @@
                 </StackPanel>
               </Border>
 
+              <Border x:Name="ShareConfirmationCard" Grid.Row="1" Padding="12" Background="#172A3A" BorderBrush="#2C5877" BorderThickness="1" CornerRadius="14" IsVisible="{Binding ShowShareConfirmation}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+                  <StackPanel Spacing="5">
+                    <TextBlock FontSize="14" FontWeight="SemiBold" Text="Publish share link?" />
+                    <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="This asks the OpenCode runtime to publish the current session and then copies the returned link. The control will not open the link." TextWrapping="Wrap" />
+                  </StackPanel>
+                  <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Classes="ghost" Margin="0,0,8,0" Click="OnShareCancelClick" Content="Cancel" IsVisible="{Binding ShowShareConfirmation}" automation:AutomationProperties.Name="Cancel share" />
+                    <Button Classes="primary" Click="OnShareConfirmClick" Content="Publish and copy" IsVisible="{Binding ShowShareConfirmation}" automation:AutomationProperties.Name="Confirm share" />
+                  </WrapPanel>
+                </Grid>
+              </Border>
+
+              <Border x:Name="ShareNoticeCard" Grid.Row="1" Padding="12" Background="#182130" BorderBrush="#314156" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasShareNotice}">
+                <StackPanel Spacing="8">
+                  <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="Share" />
+                  <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ShareNoticeText}" TextWrapping="Wrap" />
+                  <Grid IsVisible="{Binding HasShareNoticeUrl}" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding ShareNoticeUrl}" TextWrapping="Wrap" automation:AutomationProperties.Name="Share URL" />
+                    <Button Grid.Column="1" Classes="ghost" Click="OnCopyShareUrlClick" Content="Copy share" IsVisible="{Binding HasShareNoticeUrl}" automation:AutomationProperties.Name="Copy share URL" />
+                  </Grid>
+                </StackPanel>
+              </Border>
+
               <Border x:Name="ComposerSuggestionCard"
-                      Grid.Row="1"
+                      Grid.Row="2"
                       IsVisible="False"
                       Padding="8"
                       Background="#182130"
@@ -572,7 +608,7 @@
               </Border>
 
               <Border x:Name="ComposerCommandHintCard"
-                      Grid.Row="1"
+                      Grid.Row="2"
                       IsVisible="False"
                       Padding="10,8"
                       Background="#161E2A"
@@ -591,7 +627,7 @@
               </Border>
 
               <TextBox x:Name="ComposerTextBox"
-                       Grid.Row="2"
+                       Grid.Row="3"
                        AcceptsReturn="True"
                        IsVisible="{Binding HasNoPendingInteraction}"
                        MinHeight="76"
@@ -600,7 +636,7 @@
                        PlaceholderText="Ask about your code, paste files/images, or attach context"
                        automation:AutomationProperties.Name="Prompt composer" />
 
-              <Grid Grid.Row="3" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+              <Grid Grid.Row="4" ColumnDefinitions="Auto,*" ColumnSpacing="10">
                 <Button x:Name="AttachButton" Classes="ghost" Margin="0,0,0,8" Click="OnAttachClick" Content="Attach" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Attach prompt file" />
 
                 <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">

@@ -278,6 +278,8 @@ public sealed record OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind Kind,
 
     public string? DisabledReason { get; init; }
 
+    public Uri? ShareUri { get; init; }
+
     public bool IsDisabled => !string.IsNullOrWhiteSpace(DisabledReason);
 }
 
@@ -335,7 +337,20 @@ public sealed record OpenCodeQuestionResponse(
 public sealed record OpenCodeExternalOpenRequest(
     OpenCodeExternalOpenKind Kind,
     string Target,
-    string? Title = null);
+    string? Title = null)
+{
+    public string? SessionId { get; init; }
+
+    public string? MessageId { get; init; }
+
+    public string? MessagePartId { get; init; }
+
+    public string? ToolCallId { get; init; }
+
+    public string? SourceSurface { get; init; }
+
+    public string? DisplayContext { get; init; }
+}
 
 public enum OpenCodeSnapshotCheckpointKind
 {

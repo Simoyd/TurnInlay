@@ -258,7 +258,7 @@ public partial class MainWindow : Window
             AppendDebugEntry($"{kind} requested: {requestId}; hostBridge={args.HandledByHostBridge}");
         };
         ControlSurface.ExternalOpenRequested += (_, args) =>
-            AppendDebugEntry($"external open requested: {args.Request.Kind} {args.Request.Target}; hostBridge={args.HandledByHostBridge}");
+            AppendDebugEntry($"external open requested: {args.Request.Kind} {args.Request.Target}{FormatExternalOpenContext(args.Request)}; hostBridge={args.HandledByHostBridge}");
         ControlSurface.MessageInvoked += (_, args) =>
             AppendDebugEntry($"message action: {args.Action} on {args.MessageId}");
         ControlSurface.SessionNavigationRequested += async (_, args) =>
@@ -288,13 +288,13 @@ public partial class MainWindow : Window
 
         try
         {
-            await ControlSurface.ResetAsync();
+            await ResetControlForNavigationAsync();
             if (!TryConfigureControlForStart(out var errorMessage, sessionId))
             {
                 throw new InvalidOperationException(errorMessage ?? "Sample configuration is invalid.");
             }
 
-            await ControlSurface.StartAsync();
+            await StartControlForNavigationAsync();
             _activeSessionId = sessionId;
             SetSampleStatus($"Opened existing session {sessionId}.");
             AppendDebugEntry($"opened existing session: {sessionId}");
@@ -356,6 +356,32 @@ public partial class MainWindow : Window
         }
 
         Dispatcher.UIThread.Post(() => AddDebugEntry(line));
+    }
+
+    protected virtual Task ResetControlForNavigationAsync()
+    {
+        return ControlSurface.ResetAsync();
+    }
+
+    protected virtual Task StartControlForNavigationAsync()
+    {
+        return ControlSurface.StartAsync();
+    }
+
+    private static string FormatExternalOpenContext(OpenCodeExternalOpenRequest request)
+    {
+        var parts = new[]
+            {
+                string.IsNullOrWhiteSpace(request.SourceSurface) ? null : $"source={request.SourceSurface}",
+                string.IsNullOrWhiteSpace(request.SessionId) ? null : $"session={request.SessionId}",
+                string.IsNullOrWhiteSpace(request.MessageId) ? null : $"message={request.MessageId}",
+                string.IsNullOrWhiteSpace(request.ToolCallId) ? null : $"tool={request.ToolCallId}",
+                string.IsNullOrWhiteSpace(request.DisplayContext) ? null : $"context={request.DisplayContext}",
+            }
+            .Where(part => part is not null)
+            .ToArray();
+
+        return parts.Length == 0 ? string.Empty : $" ({string.Join(", ", parts)})";
     }
 
     private void AddDebugEntry(string line)
