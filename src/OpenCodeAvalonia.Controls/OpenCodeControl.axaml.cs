@@ -134,6 +134,11 @@ public partial class OpenCodeControl : UserControl
     private readonly Dictionary<string, OpenCodeFileMentionOption> _selectedFileMentions = new(StringComparer.OrdinalIgnoreCase);
     private readonly Border _composerSuggestionCard;
     private readonly ItemsControl _composerSuggestionItems;
+    private readonly Border _composerCommandHintCard;
+    private readonly TextBlock _composerCommandHintShortcut;
+    private readonly TextBlock _composerCommandHintTitle;
+    private readonly TextBlock _composerCommandHintDescription;
+    private readonly TextBlock _composerCommandHintKind;
     private OpenCodeRuntimeConfiguration? _runtimeConfiguration;
     private IOpenCodeSession? _session;
     private IOpenCodeSession? _activeSession;
@@ -216,6 +221,11 @@ public partial class OpenCodeControl : UserControl
         _variantPicker = this.FindControl<ComboBox>("VariantPicker") ?? throw new InvalidOperationException("VariantPicker was not found.");
         _composerSuggestionCard = this.FindControl<Border>("ComposerSuggestionCard") ?? throw new InvalidOperationException("ComposerSuggestionCard was not found.");
         _composerSuggestionItems = this.FindControl<ItemsControl>("ComposerSuggestionItems") ?? throw new InvalidOperationException("ComposerSuggestionItems was not found.");
+        _composerCommandHintCard = this.FindControl<Border>("ComposerCommandHintCard") ?? throw new InvalidOperationException("ComposerCommandHintCard was not found.");
+        _composerCommandHintShortcut = this.FindControl<TextBlock>("ComposerCommandHintShortcut") ?? throw new InvalidOperationException("ComposerCommandHintShortcut was not found.");
+        _composerCommandHintTitle = this.FindControl<TextBlock>("ComposerCommandHintTitle") ?? throw new InvalidOperationException("ComposerCommandHintTitle was not found.");
+        _composerCommandHintDescription = this.FindControl<TextBlock>("ComposerCommandHintDescription") ?? throw new InvalidOperationException("ComposerCommandHintDescription was not found.");
+        _composerCommandHintKind = this.FindControl<TextBlock>("ComposerCommandHintKind") ?? throw new InvalidOperationException("ComposerCommandHintKind was not found.");
         DataContext = _viewModel;
         _composerAttachmentItems.ItemsSource = _composerAttachments;
         _composerSuggestionItems.ItemsSource = _composerSuggestions;
@@ -506,6 +516,11 @@ public partial class OpenCodeControl : UserControl
         if (!AllowUserInput)
         {
             throw new InvalidOperationException("Prompt submission is not allowed while user input is disabled.");
+        }
+
+        if (activeSession.PendingQuestion is not null)
+        {
+            throw new InvalidOperationException("Prompt submission is not allowed while a question is pending.");
         }
 
         if (!OpenCodeControlSubmissionRules.CanSubmitPrompt(activeSession.State))
@@ -1753,14 +1768,14 @@ public partial class OpenCodeControl : UserControl
 
     private void ApplyPropertyState()
     {
-        _composerTextBox.IsEnabled = AllowUserInput && !_viewModel.HasPendingApproval;
+        _composerTextBox.IsEnabled = AllowUserInput && _viewModel.HasNoPendingInteraction;
         _composerTextBox.PlaceholderText = PlaceholderText;
         _headerPresenter.Content = HeaderContent;
         _footerPresenter.Content = FooterContent;
-        _attachButton.IsEnabled = AllowUserInput;
+        _attachButton.IsEnabled = AllowUserInput && _viewModel.HasNoPendingInteraction;
         _agentPicker.IsEnabled = AllowUserInput;
         _cancelButton.IsEnabled = _viewModel.CanCancel;
-        _submitButton.IsEnabled = _viewModel.CanSubmit;
+        _submitButton.IsEnabled = _viewModel.CanSubmit && _viewModel.HasNoPendingInteraction;
         _suppressSelectionEvents = true;
         try
         {
@@ -1775,6 +1790,7 @@ public partial class OpenCodeControl : UserControl
         }
 
         UpdateThinkingAnimation();
+        SyncComposerAttachmentVisibility();
         RefreshComposerSuggestions();
     }
 
@@ -1830,6 +1846,12 @@ public partial class OpenCodeControl : UserControl
 
     private async Task SubmitComposerDraftAsync()
     {
+        if (_viewModel.HasPendingApproval || _viewModel.HasPendingQuestion)
+        {
+            ClearComposerSuggestions();
+            return;
+        }
+
         var text = _composerTextBox.Text ?? string.Empty;
         var attachments = _composerAttachments
             .Select(item => item.Attachment)
@@ -1848,24 +1870,30 @@ public partial class OpenCodeControl : UserControl
     {
         if (TryParseSlashCommandInput(text, out var commandName, out var commandArguments))
         {
-            if (string.IsNullOrWhiteSpace(commandArguments) && TryGetRuntimeActionCommand(commandName, out var actionOption, out _))
+            if (string.IsNullOrWhiteSpace(commandArguments) && TryGetEnabledRuntimeActionCommand(commandName, out var actionOption, out _))
             {
                 await ExecuteRuntimeActionAsync(actionOption.Kind).ConfigureAwait(false);
                 return;
             }
 
-            var fileParts = BuildComposerMentionParts(text).OfType<OpenCodePromptFilePart>().ToArray();
-            await ExecuteCommandAsync(new OpenCodeCommandInvocation(commandName, commandArguments)
+            if (TryGetEnabledRuntimeCommand(commandName, out _))
             {
-                FileParts = fileParts,
-            }).ConfigureAwait(false);
-            return;
+                var fileParts = BuildComposerCommandFileParts(text, attachments);
+                await ExecuteCommandAsync(new OpenCodeCommandInvocation(commandName, commandArguments)
+                {
+                    FileParts = fileParts,
+                }).ConfigureAwait(false);
+                return;
+            }
         }
 
         if (TryParseShellCommandInput(text, out var shellCommand))
         {
-            await ExecuteShellCommandAsync(new OpenCodeShellCommandInvocation(shellCommand)).ConfigureAwait(false);
-            return;
+            if (_viewModel.ShowShellCommands && _activeSession is IOpenCodeShellCommandSession)
+            {
+                await ExecuteShellCommandAsync(new OpenCodeShellCommandInvocation(shellCommand)).ConfigureAwait(false);
+                return;
+            }
         }
 
         var mentionParts = BuildComposerMentionParts(text);
@@ -2269,7 +2297,7 @@ public partial class OpenCodeControl : UserControl
 
     private void RefreshComposerSuggestions()
     {
-        if (!AllowUserInput || _viewModel.HasPendingApproval)
+        if (!AllowUserInput || _viewModel.HasPendingApproval || _viewModel.HasPendingQuestion)
         {
             ClearComposerSuggestions();
             return;
@@ -2282,6 +2310,8 @@ public partial class OpenCodeControl : UserControl
             {
                 var query = token[1..];
                 var runtimeCommandSuggestions = _viewModel.AvailableCommands
+                    .Where(command => command.Source is not OpenCodeCommandSource.Host and not OpenCodeCommandSource.ControlBuiltin)
+                    .Where(command => !command.IsDisabled)
                     .Where(command => MatchesComposerQuery(command.Name, query) || MatchesComposerQuery(command.Description, query))
                     .Take(8)
                     .Select(command => ComposerSuggestionViewItem.ForCommand(command, tokenStart, tokenEnd));
@@ -2314,6 +2344,7 @@ public partial class OpenCodeControl : UserControl
         }
 
         ClearComposerSuggestions();
+        RefreshComposerCommandHint(text);
     }
 
     private void StartFileMentionSearch(string query, int tokenStart, int tokenEnd)
@@ -2412,7 +2443,7 @@ public partial class OpenCodeControl : UserControl
             .ToArray();
     }
 
-    private bool TryGetRuntimeActionCommand(string commandName, out OpenCodeRuntimeActionOption option, out RuntimeActionCommandDescriptor descriptor)
+    private bool TryGetEnabledRuntimeActionCommand(string commandName, out OpenCodeRuntimeActionOption option, out RuntimeActionCommandDescriptor descriptor)
     {
         option = null!;
         descriptor = null!;
@@ -2427,13 +2458,38 @@ public partial class OpenCodeControl : UserControl
             return false;
         }
 
-        option = FindRuntimeActionOption(descriptor.Kind) ?? throw new InvalidOperationException($"The /{descriptor.Name} command is not available for the active session.");
-        if (option.IsDisabled)
+        option = FindRuntimeActionOption(descriptor.Kind)!;
+        if (option is null || option.IsDisabled)
         {
-            throw new InvalidOperationException(option.DisabledReason ?? $"The /{descriptor.Name} command is disabled for the active session.");
+            return false;
         }
 
         return true;
+    }
+
+    private bool TryGetEnabledRuntimeCommand(string commandName, out OpenCodeCommandOption command)
+    {
+        command = null!;
+        if (!_viewModel.ShowSlashCommands || _activeSession is not IOpenCodeCommandSession)
+        {
+            return false;
+        }
+
+        command = _viewModel.AvailableCommands.FirstOrDefault(item => string.Equals(item.Name, commandName, StringComparison.OrdinalIgnoreCase))!;
+        return command is not null
+            && command.Source is not OpenCodeCommandSource.Host and not OpenCodeCommandSource.ControlBuiltin
+            && !command.IsDisabled;
+    }
+
+    private IReadOnlyList<OpenCodePromptFilePart> BuildComposerCommandFileParts(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)
+    {
+        var parts = BuildComposerMentionParts(text).OfType<OpenCodePromptFilePart>().ToList();
+        foreach (var attachment in attachments)
+        {
+            parts.Add(new OpenCodePromptFilePart(attachment.Url, attachment.MimeType, attachment.FileName));
+        }
+
+        return parts;
     }
 
     private OpenCodeRuntimeActionOption? FindRuntimeActionOption(OpenCodeRuntimeActionKind kind)
@@ -2451,6 +2507,7 @@ public partial class OpenCodeControl : UserControl
 
     private void SyncComposerSuggestions(IReadOnlyList<ComposerSuggestionViewItem> suggestions)
     {
+        HideComposerCommandHint();
         _composerSuggestions.Clear();
         _selectedComposerSuggestionIndex = suggestions.Count == 0 ? -1 : Math.Clamp(_selectedComposerSuggestionIndex, 0, suggestions.Count - 1);
         for (var index = 0; index < suggestions.Count; index++)
@@ -2467,11 +2524,47 @@ public partial class OpenCodeControl : UserControl
         _composerSuggestions.Clear();
         _selectedComposerSuggestionIndex = -1;
         SyncComposerSuggestionVisibility();
+        HideComposerCommandHint();
     }
 
     private void SyncComposerSuggestionVisibility()
     {
         _composerSuggestionCard.IsVisible = _composerSuggestions.Count > 0;
+    }
+
+    private void RefreshComposerCommandHint(string text)
+    {
+        if (_composerSuggestions.Count > 0
+            || !_viewModel.ShowSlashCommands
+            || !TryParseSlashCommandInput(text, out var commandName, out var arguments)
+            || string.IsNullOrWhiteSpace(arguments)
+            || !TryGetEnabledRuntimeCommand(commandName, out var command))
+        {
+            HideComposerCommandHint();
+            return;
+        }
+
+        var metadata = new[]
+            {
+                command.Description,
+                command.Agent is null ? null : $"agent {command.Agent}",
+                command.Model is null ? null : $"model {command.Model}",
+                command.RunsAsSubtask == true ? "runs as subtask" : null,
+                command.Hints.Count == 0 ? null : string.Join(", ", command.Hints),
+                command.KeyBinding is null ? null : command.KeyBinding,
+            }
+            .Where(value => !string.IsNullOrWhiteSpace(value));
+
+        _composerCommandHintShortcut.Text = $"/{command.Name}";
+        _composerCommandHintTitle.Text = command.Name;
+        _composerCommandHintDescription.Text = string.Join(" - ", metadata.DefaultIfEmpty("Arguments will be sent with this slash command."));
+        _composerCommandHintKind.Text = command.Source.ToString();
+        _composerCommandHintCard.IsVisible = true;
+    }
+
+    private void HideComposerCommandHint()
+    {
+        _composerCommandHintCard.IsVisible = false;
     }
 
     private ComposerSuggestionViewItem? MoveComposerSuggestionSelection(int direction)
@@ -2531,11 +2624,9 @@ public partial class OpenCodeControl : UserControl
 
         if (suggestion.RuntimeAction is not null)
         {
-            _composerTextBox.Text = string.Empty;
-            ClearComposerAttachments();
             ClearComposerSuggestions();
             _composerTextBox.Focus();
-            RunUiAction(() => ExecuteRuntimeActionAsync(suggestion.RuntimeAction.Value));
+            RunUiAction(() => ExecuteSelectedRuntimeActionTransactionAsync(suggestion.RuntimeAction.Value));
             return;
         }
 
@@ -2557,6 +2648,18 @@ public partial class OpenCodeControl : UserControl
 
         ClearComposerSuggestions();
         _composerTextBox.Focus();
+    }
+
+    private async Task ExecuteSelectedRuntimeActionTransactionAsync(OpenCodeRuntimeActionKind action)
+    {
+        await ExecuteRuntimeActionAsync(action).ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            _composerTextBox.Text = string.Empty;
+            ClearComposerAttachments();
+            ClearComposerSuggestions();
+            _composerTextBox.Focus();
+        });
     }
 
     private static bool TryGetCurrentComposerToken(string text, int caretIndex, out string token, out int tokenStart, out int tokenEnd)
@@ -2720,7 +2823,7 @@ public partial class OpenCodeControl : UserControl
         var body = trimmed[1..].TrimStart();
         var separator = body.IndexOfAny([' ', '\t', '\r', '\n']);
         commandName = separator < 0 ? body : body[..separator];
-        arguments = separator < 0 ? string.Empty : body[(separator + 1)..].Trim();
+        arguments = separator < 0 ? string.Empty : body[(separator + 1)..];
         return !string.IsNullOrWhiteSpace(commandName);
     }
 
@@ -2733,7 +2836,7 @@ public partial class OpenCodeControl : UserControl
             return false;
         }
 
-        command = trimmed[1..].Trim();
+        command = trimmed[1..].TrimStart();
         return !string.IsNullOrWhiteSpace(command);
     }
 
@@ -2894,7 +2997,7 @@ public partial class OpenCodeControl : UserControl
 
     private void SyncComposerAttachmentVisibility()
     {
-        _composerAttachmentItems.IsVisible = _composerAttachments.Count > 0;
+        _composerAttachmentItems.IsVisible = _composerAttachments.Count > 0 && _viewModel.HasNoPendingInteraction;
     }
 
     private void OnRemoveComposerAttachmentClick(object? sender, RoutedEventArgs e)
