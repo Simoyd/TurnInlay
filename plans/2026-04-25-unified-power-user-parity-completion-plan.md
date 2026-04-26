@@ -532,8 +532,8 @@ Minimum focused paths by phase:
 | done | `ai/parity-control-power-surfaces` | controls/tests/docs | prompt and shell history | `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj` passed | binary attachment replay intentionally excluded | normal and shell drafts can be recalled/restored safely within one session |
 | done | `ai/parity-control-power-surfaces` | controls/tests/docs | decision/approval review surface | `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj` passed | none | current-session pending/recent interactions are inspectable without policy changes |
 | partial | design + implementation agent | core/controls/tests/docs | message group rails plus deterministic runtime-backed work-span collapse | core/control grouping tests plus build/full test where feasible | current runtime events do not identify final-output boundaries without guessing, so collapse is intentionally blocked | message group rails and optional boundary contract landed; collapse remains disabled until runtime/upstream can provide complete boundaries |
-| pending | implementation agent | docs | docs updates for landed contracts/behavior | docs review | none known | current-state/control-contract/product-boundary/repo-map/upstream notes match implementation truth |
-| pending | implementation agent | solution | full validation | `dotnet build`; `dotnet test` | none known | all implementation passes end-to-end validation |
+| done | implementation agent | docs | docs updates for landed contracts/behavior | docs review during integrated merge | none | current-state/control-contract/product-boundary/repo-map/upstream notes match implementation truth |
+| done | implementation agent | solution | full validation | `dotnet build OpenCodeAvalonia.sln` passed; `dotnet test OpenCodeAvalonia.sln` passed with Core `9`, Runtime `51`, Controls `102`, and SampleHost `7` | none | all implementation passes end-to-end validation |
 
 ## Planning Pass Validation Notes
 - The upstream submodule was initialized inside this task worktree for read-only verification.
@@ -547,3 +547,9 @@ Minimum focused paths by phase:
 - Added the optional `OpenCodeTranscriptWorkBoundary` / `IOpenCodeTranscriptWorkBoundarySession` contract shape for deterministic future collapse.
 - Stop condition hit for runtime-backed collapse: the current runtime can observe submissions, message/part updates, `session.status`, and `session.idle`, but it cannot identify a final output message as a runtime fact without static transcript guessing. No heuristic collapse was implemented.
 - Validation passed: `dotnet build OpenCodeAvalonia.sln`, focused core contract tests, focused transcript controls tests, full controls tests, and `dotnet test OpenCodeAvalonia.sln` with Core `8`, Runtime `44`, Controls `86`, and SampleHost `6`.
+
+## Integrated Coordinator Validation Notes
+- Final integrated validation passed: `dotnet build OpenCodeAvalonia.sln` and `dotnet test OpenCodeAvalonia.sln`.
+- Latest integrated test counts: Core `9`, Runtime `51`, Controls `102`, SampleHost `7`.
+- Integration fixed one grouped-transcript binding issue so tool-detail external-open buttons keep `ToolDetail` source context instead of reusing file-part context.
+- The transcript resize test now asserts the center-visible anchor strategy used by the control implementation, allowing the same or adjacent realized message when host resize changes variable-height item boundaries.

@@ -401,7 +401,7 @@
                                 </DataTemplate>
                               </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <ItemsControl IsVisible="{Binding HasExternalTargets}" ItemsSource="{Binding ExternalTargets}">
+                            <ItemsControl IsVisible="{Binding Tool.HasExternalTargets}" ItemsSource="{Binding Tool.ExternalTargets}">
                               <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                   <WrapPanel Orientation="Horizontal" />

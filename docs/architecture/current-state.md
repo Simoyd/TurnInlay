@@ -227,7 +227,7 @@ The transfer target was repo-operating discipline and documentation structure, n
 - Adapter-strategy review complete across six additional xhigh subagent lanes covering contract, upstream seams, restore, UI scope, packaging, and integrated sequencing
 - Host-integration readiness review complete across six xhigh-style lanes covering contracts, control embedding, runtime, sample design, validation/packaging, and docs/sequencing
 - `dotnet build OpenCodeAvalonia.sln` passes
-- The latest individual lane validations passed; integrated coordinator validation is pending after all six branches are merged.
+- `dotnet test OpenCodeAvalonia.sln` passes; the latest integrated coordinator run passed Core `9`, Runtime `51`, Controls `102`, and SampleHost `7`.
 - Runtime smoke coverage now proves the supported packaged-sidecar path can start, create, stream, and cancel without relying on Bun, global `opencode`, or the repo-local upstream layout, and also proves the locked RID matrix assets are reachable.
 - Focused runtime tests now cover upstream `{ type, properties }` payload parsing, session filtering through `properties.sessionID`, `session.status` extraction from `properties.status`, unexpected SSE failure degrading to polling instead of faulting, and active-run settlement after degraded polling takeover
 - Focused runtime tests now also cover live assistant text streaming from `message.part.delta` SSE events before the full message endpoint exposes finalized text; the built-in runtime applies supported message/part/delta events to a live transcript cache and keeps full refresh as reconciliation fallback.
