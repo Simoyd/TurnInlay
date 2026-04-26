@@ -936,7 +936,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             $"{SyntheticWorkingMessagePrefix}{workId}:{spanId}",
             OpenCodeMessageRole.Assistant,
             promptCreatedAt.AddTicks(1),
-            [new OpenCodeWorkingSpanMessagePart(hiddenMessages.Select(CreateCollapsedMessage).ToArray())],
+            [new OpenCodeWorkingSpanMessagePart(hiddenMessages.ToArray())],
             new OpenCodeMessageMetadata(null, null),
             Array.Empty<OpenCodeDiagnosticItem>(),
             OpenCodeMessageActionAvailability.None);
@@ -952,29 +952,6 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             new OpenCodeMessageMetadata(null, null),
             Array.Empty<OpenCodeDiagnosticItem>(),
             OpenCodeMessageActionAvailability.None);
-    }
-
-    private static OpenCodeCollapsedTranscriptMessageViewItem CreateCollapsedMessage(OpenCodeMessage message)
-    {
-        var text = string.Join(
-            Environment.NewLine,
-            message.Parts.Select(part => part switch
-                {
-                    OpenCodeTextMessagePart textPart => textPart.Text,
-                    OpenCodeReasoningMessagePart reasoningPart => reasoningPart.Text,
-                    OpenCodeToolMessagePart toolPart => toolPart.Summary ?? toolPart.Title ?? toolPart.ToolName,
-                    OpenCodeFileMessagePart filePart => filePart.FileName ?? filePart.Target,
-                    OpenCodeChildSessionMessagePart childPart => childPart.Reference.DisplayTitle,
-                    OpenCodeCompactionMessagePart => "Compaction marker",
-                    _ => null,
-                })
-                .Where(value => !string.IsNullOrWhiteSpace(value)));
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            text = "Operational step";
-        }
-
-        return new OpenCodeCollapsedTranscriptMessageViewItem(message.Role.ToString(), text.Trim());
     }
 
     private void ApplyExpansionOverridesToMessages()
@@ -1532,7 +1509,7 @@ internal sealed class OpenCodeTranscriptBlockViewItem
     }
 }
 
-internal sealed record OpenCodeWorkingSpanMessagePart(IReadOnlyList<OpenCodeCollapsedTranscriptMessageViewItem> Messages) : OpenCodeMessagePart;
+internal sealed record OpenCodeWorkingSpanMessagePart(IReadOnlyList<OpenCodeMessage> Messages) : OpenCodeMessagePart;
 
 internal sealed record OpenCodeCompactionSummaryMessagePart(
     string SummaryPreview,
@@ -1540,8 +1517,6 @@ internal sealed record OpenCodeCompactionSummaryMessagePart(
     string? RecallMarkerId,
     string? RecallTailStartMessageId,
     string SourceMessageId) : OpenCodeMessagePart;
-
-internal sealed record OpenCodeCollapsedTranscriptMessageViewItem(string Role, string Text);
 
 internal abstract class ViewModelBase : INotifyPropertyChanged
 {
@@ -1581,7 +1556,7 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
     private bool _isExpanded;
     private bool _hasOperatorExpansionState;
 
-    public OpenCodeWorkingSpanViewItem(string expansionKey, IReadOnlyList<OpenCodeCollapsedTranscriptMessageViewItem> messages)
+    public OpenCodeWorkingSpanViewItem(string expansionKey, IReadOnlyList<OpenCodeWorkingTranscriptMessageViewItem> messages)
     {
         ExpansionKey = expansionKey;
         Messages = messages;
@@ -1591,7 +1566,7 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
 
     public string ExpansionKey { get; }
 
-    public IReadOnlyList<OpenCodeCollapsedTranscriptMessageViewItem> Messages { get; }
+    public IReadOnlyList<OpenCodeWorkingTranscriptMessageViewItem> Messages { get; }
 
     public bool HasMessages => Messages.Count > 0;
 
@@ -1615,6 +1590,44 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
     {
         _hasOperatorExpansionState = hasOperatorExpansionState;
         IsExpanded = isExpanded;
+    }
+}
+
+internal sealed class OpenCodeWorkingTranscriptMessageViewItem
+{
+    private readonly OpenCodeMessageRenderState _renderState;
+
+    private OpenCodeWorkingTranscriptMessageViewItem(string id, OpenCodeMessageRenderState renderState)
+    {
+        Id = id;
+        _renderState = renderState;
+    }
+
+    public string Id { get; }
+
+    public string Role => _renderState.Role;
+
+    public string Timestamp => _renderState.Timestamp;
+
+    public IReadOnlyList<OpenCodeTranscriptBlockViewItem> Blocks => _renderState.Blocks;
+
+    public bool ShowHeader => !string.IsNullOrWhiteSpace(Role) || !string.IsNullOrWhiteSpace(Timestamp);
+
+    public static OpenCodeWorkingTranscriptMessageViewItem Create(
+        OpenCodeMessage message,
+        OpenCodeMessageRenderOptions options,
+        Func<string, OpenCodeMarkdownParseResult> getMarkdownParseResult,
+        Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride,
+        Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride)
+    {
+        var renderState = OpenCodeMessageRenderState.Create(
+            message,
+            options,
+            OpenCodeMessageRenderState.ComputeFingerprint(message, options),
+            getMarkdownParseResult,
+            restoreToolExpansionOverride,
+            restoreTranscriptDetailExpansionOverride);
+        return new OpenCodeWorkingTranscriptMessageViewItem(message.Id, renderState);
     }
 }
 
@@ -2410,6 +2423,8 @@ internal sealed class OpenCodeTextBlockViewItem
         ? Text
         : $"{Prefix} {Text}";
 
+    public string DetailText => IsCodeBlock ? Code : DisplayText;
+
     public string LanguageLabel => string.IsNullOrWhiteSpace(Language)
         ? "code"
         : Language!;
@@ -2708,7 +2723,15 @@ internal sealed class OpenCodeMessageRenderState
         if (IsSyntheticWorkingMessage(message))
         {
             var workingPart = message.Parts.OfType<OpenCodeWorkingSpanMessagePart>().FirstOrDefault();
-            var working = new OpenCodeWorkingSpanViewItem($"v1:working|message:{message.Id}", workingPart?.Messages ?? Array.Empty<OpenCodeCollapsedTranscriptMessageViewItem>());
+            var workingMessages = workingPart?.Messages
+                .Select(hiddenMessage => OpenCodeWorkingTranscriptMessageViewItem.Create(
+                    hiddenMessage,
+                    options,
+                    getMarkdownParseResult,
+                    restoreToolExpansionOverride,
+                    restoreTranscriptDetailExpansionOverride))
+                .ToArray() ?? Array.Empty<OpenCodeWorkingTranscriptMessageViewItem>();
+            var working = new OpenCodeWorkingSpanViewItem($"v1:working|message:{message.Id}", workingMessages);
             restoreTranscriptDetailExpansionOverride(working);
             return new OpenCodeMessageRenderState(
                 fingerprint,
@@ -2971,10 +2994,9 @@ internal sealed class OpenCodeMessageRenderState
                     break;
                 case OpenCodeWorkingSpanMessagePart working:
                     hash.Add(7);
-                    foreach (var hidden in working.Messages)
+                    foreach (var hiddenMessage in working.Messages)
                     {
-                        hash.Add(hidden.Role, StringComparer.Ordinal);
-                        hash.Add(hidden.Text, StringComparer.Ordinal);
+                        hash.Add(ComputeFingerprint(hiddenMessage, options));
                     }
 
                     break;

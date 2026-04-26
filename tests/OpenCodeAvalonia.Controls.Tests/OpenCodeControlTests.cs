@@ -4025,7 +4025,11 @@ Bottom code block
                     "msg-tool",
                     OpenCodeMessageRole.Assistant,
                     DateTimeOffset.UtcNow.AddMinutes(-1),
-                    [new OpenCodeToolMessagePart("call-1", "bash", OpenCodeToolStatus.Completed, "ls", "intermediate tool output", null)],
+                    [new OpenCodeToolMessagePart("call-1", "bash", OpenCodeToolStatus.Completed, "ls", "intermediate tool output", null)
+                    {
+                        Input = "ls -la",
+                        Details = new Dictionary<string, string> { ["cwd"] = "C:\\workspace" },
+                    }],
                     new OpenCodeMessageMetadata(null, null),
                     Array.Empty<OpenCodeDiagnosticItem>(),
                     OpenCodeMessageActionAvailability.None),
@@ -4060,6 +4064,7 @@ Bottom code block
             Assert.StartsWith("oca-working:", ReadProperty<string>(messages[1], "Id"), StringComparison.Ordinal);
             Assert.Equal("msg-final", ReadProperty<string>(messages[2], "Id"));
             Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
+            var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Working");
 
             var visibleText = window.GetVisualDescendants()
                 .OfType<TextBlock>()
@@ -4070,6 +4075,19 @@ Bottom code block
             Assert.Contains("Working", visibleText);
             Assert.Contains("Final answer", visibleText);
             Assert.DoesNotContain("intermediate tool output", visibleText);
+
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = working }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var hiddenMessage = Assert.Single(ReadProperty<IEnumerable<object>>(working, "Messages"));
+            Assert.Equal("Assistant", ReadProperty<string>(hiddenMessage, "Role"));
+            var hiddenToolBlock = Assert.Single(ReadProperty<IEnumerable<object>>(hiddenMessage, "Blocks"));
+            Assert.Equal("Tool", ReadEnumName(hiddenToolBlock, "Kind"));
+            var hiddenTool = ReadProperty<object>(hiddenToolBlock, "Tool");
+            Assert.Equal("call-1", ReadProperty<string>(hiddenTool, "CallId"));
+            Assert.Equal("ls -la", ReadProperty<string>(hiddenTool, "Input"));
+            Assert.Equal("intermediate tool output", ReadProperty<string>(hiddenTool, "Output"));
+            Assert.Contains(ReadProperty<IEnumerable<object>>(hiddenTool, "Details"), detail =>
+                string.Equals(ReadProperty<string>(detail, "Label"), "Cwd", StringComparison.Ordinal)
+                && string.Equals(ReadProperty<string>(detail, "Value"), "C:\\workspace", StringComparison.Ordinal));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -4325,9 +4343,13 @@ Bottom code block
             Assert.True(ReadProperty<bool>(firstWorking, "IsExpanded"));
             Assert.True(ReadProperty<bool>(compacted, "IsExpanded"));
             Assert.True(ReadProperty<bool>(secondWorking, "IsExpanded"));
-            Assert.Contains("pre tool output", ReadProperty<IEnumerable<object>>(firstWorking, "Messages").Select(item => ReadProperty<string>(item, "Text")));
+            var firstWorkingMessage = Assert.Single(ReadProperty<IEnumerable<object>>(firstWorking, "Messages"));
+            var firstWorkingTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(firstWorkingMessage, "Blocks")), "Tool");
+            Assert.Equal("pre tool output", ReadProperty<string>(firstWorkingTool, "Output"));
             Assert.Equal("Summary preview with full details", ReadProperty<string>(compacted, "FullSummary"));
-            Assert.Contains("post tool output", ReadProperty<IEnumerable<object>>(secondWorking, "Messages").Select(item => ReadProperty<string>(item, "Text")));
+            var secondWorkingMessage = Assert.Single(ReadProperty<IEnumerable<object>>(secondWorking, "Messages"));
+            var secondWorkingTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(secondWorkingMessage, "Blocks")), "Tool");
+            Assert.Equal("post tool output", ReadProperty<string>(secondWorkingTool, "Output"));
 
             var snapshot = await control.ExportSessionSnapshotAsync();
             Assert.NotNull(snapshot.TranscriptPresentationState);
