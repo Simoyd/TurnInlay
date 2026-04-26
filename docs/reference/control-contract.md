@@ -179,6 +179,7 @@ The power-user control additions are tracked through `plans/2026-04-25-unified-p
 - Pending/running tool detail expanders open by default; completed/error details remain collapsed by default to preserve compact transcript history.
 - Prompt-to-output work-span collapse is implemented for deterministic live built-in runtime boundaries. Complete non-compaction turns project as prompt, compact `Working`, and final output only when at least one real intermediate transcript message is hidden. Plain prompt/final turns render as ordinary user and assistant groups, incomplete, unavailable, imported, historical, ambiguous, or compaction-bearing boundaries leave transcript groups uncollapsed, and the control must not collapse from static transcript shape alone.
 - Backend-aligned compaction collapse should use a compact `Compacted - <summary preview>` separator row with expandable summary detail when deterministic compaction facts are available. Synthetic compaction/continue prompts should remain hidden implementation details by default, and final assistant output or required operator decisions must stay visible.
+- `plans/2026-04-26-compaction-collapse-summary-ui-plan.md` locks that deferred compaction-collapse summary UI as its own isolated implementation unit, including expandable `Working` rows, expandable summary-backed `Compacted` rows, safe upstream/runtime metadata, and future snapshot restore behavior when deterministic facts exist.
 
 ## Current Lifecycle Rules
 - `ResetAsync()` is the explicit lifecycle boundary for an active control instance.
