@@ -122,6 +122,7 @@ Current first-wave runtime and session contract shape:
 
 Current implemented rich built-ins:
 - release-oriented dark-mode visual system owned by the reusable control, including layered charcoal surfaces, transcript rail/bracket groups with compact child surfaces, compact toolbar/status treatment, styled callout cards, blue user role labels, green assistant role labels, and a rounded command composer
+- full-control off/startup overlay owned by the reusable control: the unstarted/reset state covers and disables the underlying chrome behind an acrylic blur layer with a large power glyph, `StartAsync()` switches that overlay to an indeterminate startup indicator while the built-in runtime session is being created, and a short fade reveals the normal control once startup binds a session
 - toolbar title display that follows upstream-generated session titles by default while respecting fixed host `HeaderTitle` overrides
 - compact active-only tool activity chips in the toolbar
 - composer-contained connected provider picker plus provider-filtered model picker
@@ -187,6 +188,7 @@ The power-user control additions are tracked through `plans/2026-04-25-unified-p
 ## Current Lifecycle Rules
 - `ResetAsync()` is the explicit lifecycle boundary for an active control instance.
 - `StartAsync(...)` is valid only when `Session` is null and no active session is currently bound.
+- Before startup and after reset, the control remains visually present but operationally blocked by a full-surface control-owned overlay. During built-in `StartAsync(...)`, the same overlay remains active with startup progress until the new session is safely bound; this is presentation state only and does not add a host shell contract.
 - For new built-in conversations, `StartAsync(...)` initializes the OpenCode runtime without creating a blank upstream session unless `ExistingSessionId`, `CreateSessionOnStart`, or autosave restore requires an active session.
 - `ActiveSessionId` remains `null` during the runtime-ready/no-session state and becomes non-null after the runtime creates or attaches an upstream session.
 - Pre-session capabilities are limited to runtime-scope data such as providers/models, agents, slash command metadata, shell-command support, and file search. Session-only runtime actions, child-session navigation, compaction recall, approvals/questions, and snapshots require an active session.

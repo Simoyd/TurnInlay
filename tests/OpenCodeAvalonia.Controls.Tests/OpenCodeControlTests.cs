@@ -11,6 +11,7 @@ using System.Collections.Specialized;
 using System.Globalization;
 using System.Reflection;
 using OpenCodeAvalonia.Core;
+using ShapePath = Avalonia.Controls.Shapes.Path;
 
 namespace OpenCodeAvalonia.Controls.Tests;
 
@@ -2170,6 +2171,115 @@ Here is wide code.
     }
 
     [Fact]
+    public async Task ControlShowsOffOverlayBeforeSessionStarts()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var control = new OpenCodeControl();
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var chromeRoot = control.FindControl<Grid>("ChromeRoot");
+            var overlay = control.FindControl<Grid>("StartupOverlay");
+            var blurLayer = control.FindControl<ExperimentalAcrylicBorder>("StartupBlurLayer");
+            var powerIcon = control.FindControl<ShapePath>("StartupPowerIcon");
+            var progress = control.FindControl<ProgressBar>("StartupProgressBar");
+            var title = control.FindControl<TextBlock>("StartupOverlayTitleTextBlock");
+
+            Assert.NotNull(chromeRoot);
+            Assert.NotNull(overlay);
+            Assert.NotNull(blurLayer);
+            Assert.NotNull(powerIcon);
+            Assert.NotNull(progress);
+            Assert.NotNull(title);
+            Assert.True(overlay!.IsVisible);
+            Assert.Equal(1, overlay.Opacity);
+            Assert.True(overlay.IsHitTestVisible);
+            Assert.False(chromeRoot!.IsEnabled);
+            Assert.True(blurLayer!.IsVisible);
+            Assert.True(powerIcon!.IsVisible);
+            Assert.False(progress!.IsVisible);
+            Assert.Equal("OpenCode is off", title!.Text);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartAsyncShowsStartupOverlayUntilBuiltInSessionBinds()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var started = new TaskCompletionSource<IOpenCodeSession>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            var control = new OpenCodeControl
+            {
+                RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = "C:/repo",
+                },
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>((_, _, _, _) => started.Task));
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            var startTask = control.StartAsync();
+            await WaitUntilAsync(
+                () => control.FindControl<ProgressBar>("StartupProgressBar")?.IsVisible == true,
+                TimeSpan.FromSeconds(2));
+
+            var chromeRoot = control.FindControl<Grid>("ChromeRoot");
+            var overlay = control.FindControl<Grid>("StartupOverlay");
+            var blurLayer = control.FindControl<ExperimentalAcrylicBorder>("StartupBlurLayer");
+            var powerIcon = control.FindControl<ShapePath>("StartupPowerIcon");
+            var progress = control.FindControl<ProgressBar>("StartupProgressBar");
+            var title = control.FindControl<TextBlock>("StartupOverlayTitleTextBlock");
+
+            Assert.NotNull(chromeRoot);
+            Assert.NotNull(overlay);
+            Assert.NotNull(blurLayer);
+            Assert.NotNull(powerIcon);
+            Assert.NotNull(progress);
+            Assert.NotNull(title);
+            Assert.True(overlay!.IsVisible);
+            Assert.Equal(1, overlay.Opacity);
+            Assert.True(overlay.IsHitTestVisible);
+            Assert.False(chromeRoot!.IsEnabled);
+            Assert.True(blurLayer!.IsVisible);
+            Assert.False(powerIcon!.IsVisible);
+            Assert.True(progress!.IsVisible);
+            Assert.True(progress.IsIndeterminate);
+            Assert.Equal("Starting OpenCode", title!.Text);
+
+            started.SetResult(fakeSession);
+            await startTask;
+            await WaitUntilAsync(() => overlay.Opacity == 0 && !overlay.IsHitTestVisible, TimeSpan.FromSeconds(2));
+            Assert.True(chromeRoot.IsEnabled);
+            await WaitUntilAsync(() => !overlay.IsVisible, TimeSpan.FromSeconds(2));
+
+            window.Close();
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task StartAsyncFailsWhenPreviewSessionIsAlreadySet()
     {
         await _session.Dispatch(async () =>
@@ -2293,6 +2403,9 @@ Here is wide code.
             var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
             var status = control.FindControl<TextBlock>("StatusTextBlock");
             var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var chromeRoot = control.FindControl<Grid>("ChromeRoot");
+            var overlay = control.FindControl<Grid>("StartupOverlay");
+            var powerIcon = control.FindControl<ShapePath>("StartupPowerIcon");
 
             Assert.Equal(1, ownedSession.DisposeAsyncCallCount);
             Assert.Null(control.Session);
@@ -2301,6 +2414,9 @@ Here is wide code.
             Assert.NotNull(toolItems);
             Assert.NotNull(status);
             Assert.NotNull(composer);
+            Assert.NotNull(chromeRoot);
+            Assert.NotNull(overlay);
+            Assert.NotNull(powerIcon);
             Assert.NotNull(transcript!.ItemsSource);
             Assert.Empty((IEnumerable<object>)transcript.ItemsSource!);
             Assert.NotNull(toolItems!.ItemsSource);
@@ -2308,6 +2424,9 @@ Here is wide code.
             Assert.False(approvalCard!.IsVisible);
             Assert.Equal("Not started", status!.Text);
             Assert.Equal(string.Empty, composer!.Text);
+            Assert.True(overlay!.IsVisible);
+            Assert.True(powerIcon!.IsVisible);
+            Assert.False(chromeRoot!.IsEnabled);
 
             window.Close();
             return true;

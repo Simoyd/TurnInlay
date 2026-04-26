@@ -111,6 +111,9 @@ public partial class OpenCodeControl : UserControl
 
     private readonly OpenCodeControlViewModel _viewModel = new();
     private readonly DispatcherTimer _thinkingAnimationTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    private readonly DispatcherTimer _startupOverlayHideTimer = new() { Interval = TimeSpan.FromMilliseconds(140) };
+    private readonly Grid _chromeRoot;
+    private readonly Grid _startupOverlay;
     private readonly ListBox _transcriptItems;
     private readonly TextBox _composerTextBox;
     private readonly ItemsControl _composerAttachmentItems;
@@ -220,6 +223,8 @@ public partial class OpenCodeControl : UserControl
     public OpenCodeControl()
     {
         InitializeComponent();
+        _chromeRoot = this.FindControl<Grid>("ChromeRoot") ?? throw new InvalidOperationException("ChromeRoot was not found.");
+        _startupOverlay = this.FindControl<Grid>("StartupOverlay") ?? throw new InvalidOperationException("StartupOverlay was not found.");
         _transcriptItems = this.FindControl<ListBox>("TranscriptItems") ?? throw new InvalidOperationException("TranscriptItems was not found.");
         _composerTextBox = this.FindControl<TextBox>("ComposerTextBox") ?? throw new InvalidOperationException("ComposerTextBox was not found.");
         _composerAttachmentItems = this.FindControl<ItemsControl>("ComposerAttachmentItems") ?? throw new InvalidOperationException("ComposerAttachmentItems was not found.");
@@ -260,6 +265,7 @@ public partial class OpenCodeControl : UserControl
         _transcriptItems.AddHandler(PointerPressedEvent, OnTranscriptPointerPressed, RoutingStrategies.Tunnel);
         _transcriptItems.AddHandler(PointerReleasedEvent, OnTranscriptPointerReleased, RoutingStrategies.Tunnel);
         _thinkingAnimationTimer.Tick += OnThinkingAnimationTick;
+        _startupOverlayHideTimer.Tick += OnStartupOverlayHideTimerTick;
         AttachedToVisualTree += OnAttachedToVisualTree;
         DetachedFromVisualTree += OnDetachedFromVisualTree;
         ApplyPropertyState();
@@ -436,6 +442,8 @@ public partial class OpenCodeControl : UserControl
                 storageRoot = StorageRoot;
                 persistenceOptions = PersistenceOptions;
                 lifecycleVersion = Interlocked.Read(ref _lifecycleVersion);
+                _viewModel.SetStartupInProgress(true);
+                ApplyPropertyState();
             }).ConfigureAwait(false);
 
             session = await _startBuiltInSessionAsync(configuration!, storageRoot, persistenceOptions, cancellationToken).ConfigureAwait(false);
@@ -448,12 +456,19 @@ public partial class OpenCodeControl : UserControl
                     throw new InvalidOperationException("The control lifecycle changed while the built-in session was starting. ResetAsync() is required before binding the started session.");
                 }
 
+                _viewModel.SetStartupInProgress(false);
                 BindSession(session, ownsSession: true);
             }).ConfigureAwait(false);
             session = null;
         }
         catch
         {
+            await RunOnUiThreadAsync(() =>
+            {
+                _viewModel.SetStartupInProgress(false);
+                ApplyPropertyState();
+            }).ConfigureAwait(false);
+
             if (session is not null)
             {
                 await session.DisposeAsync().ConfigureAwait(false);
@@ -845,6 +860,7 @@ public partial class OpenCodeControl : UserControl
         _transcriptBottomLocked = true;
         _viewModel.ClearDecisionReviewRecords();
         _viewModel.ImportTranscriptPresentationState(null);
+        _viewModel.SetStartupInProgress(false);
         _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, FeatureToggles, DiagnosticsEnabled, AllowUserInput, HeaderTitle);
         ApplyPropertyState();
 
@@ -2028,6 +2044,38 @@ public partial class OpenCodeControl : UserControl
         if (_commandPaletteCard.IsVisible)
         {
             RefreshCommandPaletteItems();
+        }
+
+        ApplyStartupOverlayState();
+    }
+
+    private void ApplyStartupOverlayState()
+    {
+        if (_viewModel.ShowStartupOverlay)
+        {
+            _startupOverlayHideTimer.Stop();
+            _startupOverlay.IsVisible = true;
+            _startupOverlay.Opacity = 1;
+            _startupOverlay.IsHitTestVisible = true;
+            _chromeRoot.IsEnabled = false;
+            return;
+        }
+
+        _startupOverlay.Opacity = 0;
+        _startupOverlay.IsHitTestVisible = false;
+        _chromeRoot.IsEnabled = true;
+        if (_startupOverlay.IsVisible && !_startupOverlayHideTimer.IsEnabled)
+        {
+            _startupOverlayHideTimer.Start();
+        }
+    }
+
+    private void OnStartupOverlayHideTimerTick(object? sender, EventArgs e)
+    {
+        _startupOverlayHideTimer.Stop();
+        if (!_viewModel.ShowStartupOverlay)
+        {
+            _startupOverlay.IsVisible = false;
         }
     }
 

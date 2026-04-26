@@ -78,6 +78,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     private bool _showCompactionMarkers;
     private bool _showMessageActions;
     private bool _isThinking;
+    private bool _isStarting;
     private string _thinkingIndicatorText = "Thinking";
     private string _thinkingIndicatorDots = ".";
     private bool _showShareConfirmation;
@@ -206,7 +207,13 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     public OpenCodeSessionState State
     {
         get => _state;
-        private set => SetField(ref _state, value);
+        private set
+        {
+            if (SetField(ref _state, value))
+            {
+                RaiseStartupOverlayPropertyChanges();
+            }
+        }
     }
 
     public OpenCodeApprovalRequest? PendingApproval
@@ -379,6 +386,30 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         get => _isThinking;
         private set => SetField(ref _isThinking, value);
     }
+
+    public bool IsStarting
+    {
+        get => _isStarting;
+        private set
+        {
+            if (SetField(ref _isStarting, value))
+            {
+                RaiseStartupOverlayPropertyChanges();
+            }
+        }
+    }
+
+    public bool ShowStartupOverlay => IsStarting || State == OpenCodeSessionState.Uninitialized;
+
+    public bool ShowStartupPowerIcon => ShowStartupOverlay && !IsStarting;
+
+    public bool ShowStartupProgress => IsStarting;
+
+    public string StartupOverlayTitle => IsStarting ? "Starting OpenCode" : "OpenCode is off";
+
+    public string StartupOverlayDetail => IsStarting
+        ? "Preparing the runtime and connecting the control."
+        : "Call StartAsync() when the host is ready to bring this session online.";
 
     public string ThinkingIndicatorText
     {
@@ -693,6 +724,11 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         SyncInlineThinkingIndicator();
     }
 
+    public void SetStartupInProgress(bool isStarting)
+    {
+        IsStarting = isStarting;
+    }
+
     private void SyncThinkingIndicator(OpenCodeSessionState state, string statusText)
     {
         IsThinking = state is OpenCodeSessionState.Initializing
@@ -716,6 +752,15 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
                 ThinkingIndicatorText,
                 ThinkingIndicatorDots);
         }
+    }
+
+    private void RaiseStartupOverlayPropertyChanges()
+    {
+        OnPropertyChanged(nameof(ShowStartupOverlay));
+        OnPropertyChanged(nameof(ShowStartupPowerIcon));
+        OnPropertyChanged(nameof(ShowStartupProgress));
+        OnPropertyChanged(nameof(StartupOverlayTitle));
+        OnPropertyChanged(nameof(StartupOverlayDetail));
     }
 
     private static string ResolveThinkingIndicatorText(OpenCodeSessionState state, string statusText)

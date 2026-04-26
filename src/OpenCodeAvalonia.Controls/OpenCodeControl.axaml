@@ -269,7 +269,8 @@
   </UserControl.Styles>
 
   <Border Background="{DynamicResource OpenCodeControlBackgroundBrush}" Padding="{DynamicResource OpenCodeControlChromePadding}" ClipToBounds="True">
-    <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="{DynamicResource OpenCodeControlChromeRowSpacing}">
+    <Grid>
+      <Grid x:Name="ChromeRoot" RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="{DynamicResource OpenCodeControlChromeRowSpacing}">
       <ContentPresenter x:Name="HeaderPresenter" Grid.Row="0" />
 
       <Border Grid.Row="1" Padding="{DynamicResource OpenCodeControlToolbarPadding}" Background="{DynamicResource OpenCodeControlPanelBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16">
@@ -1000,6 +1001,88 @@
         </StackPanel>
       </Border>
 
+      </Grid>
+
+      <Grid x:Name="StartupOverlay"
+            Background="#330B0F17"
+            IsHitTestVisible="True"
+            automation:AutomationProperties.Name="OpenCode startup overlay">
+        <Grid.Transitions>
+          <Transitions>
+            <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+          </Transitions>
+        </Grid.Transitions>
+        <ExperimentalAcrylicBorder x:Name="StartupBlurLayer"
+                                   CornerRadius="18"
+                                   IsHitTestVisible="False"
+                                   automation:AutomationProperties.Name="Startup acrylic blur layer">
+          <ExperimentalAcrylicBorder.Material>
+            <media:ExperimentalAcrylicMaterial BackgroundSource="Digger"
+                                               TintColor="#151922"
+                                               TintOpacity="0.72"
+                                               MaterialOpacity="0.75"
+                                               FallbackColor="#DD151922" />
+          </ExperimentalAcrylicBorder.Material>
+        </ExperimentalAcrylicBorder>
+        <Border HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Width="340"
+                MaxWidth="520"
+                Padding="28"
+                Background="#E61B202A"
+                BorderBrush="#52617A"
+                BorderThickness="1"
+                CornerRadius="26"
+                BoxShadow="0 22 60 0 #66000000"
+                automation:AutomationProperties.Name="Startup overlay panel">
+          <StackPanel HorizontalAlignment="Center" Spacing="14">
+            <Border Width="86"
+                    Height="86"
+                    HorizontalAlignment="Center"
+                    Background="#24304A"
+                    BorderBrush="{DynamicResource OpenCodeControlAccentStrongBrush}"
+                    BorderThickness="1"
+                    CornerRadius="999">
+              <Grid>
+                <Path x:Name="StartupPowerIcon"
+                      Width="46"
+                      Height="46"
+                      Stretch="Uniform"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Stroke="{DynamicResource OpenCodeControlAccentStrongBrush}"
+                      StrokeThickness="2.5"
+                      Data="M12,2 L12,9 M7.8,4.6 A7,7 0 1 0 16.2,4.6"
+                      IsVisible="{Binding ShowStartupPowerIcon}"
+                      automation:AutomationProperties.Name="OpenCode off power icon" />
+                <ProgressBar x:Name="StartupProgressBar"
+                             Width="54"
+                             Height="54"
+                             HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             IsIndeterminate="True"
+                             IsVisible="{Binding ShowStartupProgress}"
+                             automation:AutomationProperties.Name="OpenCode startup progress" />
+              </Grid>
+            </Border>
+
+            <StackPanel Spacing="6" HorizontalAlignment="Center">
+              <TextBlock x:Name="StartupOverlayTitleTextBlock"
+                         HorizontalAlignment="Center"
+                         FontSize="22"
+                         FontWeight="SemiBold"
+                         Text="{Binding StartupOverlayTitle}" />
+              <TextBlock x:Name="StartupOverlayDetailTextBlock"
+                         HorizontalAlignment="Center"
+                         MaxWidth="280"
+                         Foreground="{DynamicResource OpenCodeControlTextMutedBrush}"
+                         Text="{Binding StartupOverlayDetail}"
+                         TextAlignment="Center"
+                         TextWrapping="Wrap" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </Grid>
     </Grid>
   </Border>
 </UserControl>
