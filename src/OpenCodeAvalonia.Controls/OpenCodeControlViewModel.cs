@@ -814,10 +814,28 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             return source;
         }
 
-        var boundaryByStart = completeBoundaries.ToDictionary(boundary => boundary.StartMessageId, StringComparer.Ordinal);
-        var hiddenMessageIds = completeBoundaries
-            .SelectMany(boundary => boundary.IntermediateMessageIds)
-            .Where(id => sourceIds.Contains(id))
+        var boundaryTerminalIds = completeBoundaries
+            .SelectMany(boundary => new[] { boundary.StartMessageId, boundary.FinalOutputMessageId })
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .ToHashSet(StringComparer.Ordinal);
+        var hiddenMessageIdsByStart = completeBoundaries
+            .Select(boundary => new
+            {
+                Boundary = boundary,
+                HiddenMessageIds = boundary.IntermediateMessageIds
+                    .Where(id => sourceIds.Contains(id) && !boundaryTerminalIds.Contains(id))
+                    .ToArray(),
+            })
+            .Where(item => item.HiddenMessageIds.Length > 0)
+            .ToArray();
+        if (hiddenMessageIdsByStart.Length == 0)
+        {
+            return source;
+        }
+
+        var boundaryByStart = hiddenMessageIdsByStart.ToDictionary(item => item.Boundary.StartMessageId, item => item.Boundary, StringComparer.Ordinal);
+        var hiddenMessageIds = hiddenMessageIdsByStart
+            .SelectMany(item => item.HiddenMessageIds)
             .ToHashSet(StringComparer.Ordinal);
         var projected = new List<OpenCodeMessage>(source.Count + completeBoundaries.Length);
         foreach (var message in source)

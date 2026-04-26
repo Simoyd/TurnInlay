@@ -1666,15 +1666,31 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         OpenCodeSessionState state)
     {
         var byId = messages.ToDictionary(message => message.Id, StringComparer.Ordinal);
+        var indexById = messages
+            .Select((message, index) => new { message.Id, Index = index })
+            .ToDictionary(item => item.Id, item => item.Index, StringComparer.Ordinal);
+        var submittedPromptIndexes = promptMessageIds
+            .Where(id => byId.TryGetValue(id, out var message) && message.Role == OpenCodeMessageRole.User)
+            .Select(id => new { Id = id, Index = indexById[id] })
+            .OrderBy(item => item.Index)
+            .ToArray();
         var boundaries = new List<OpenCodeTranscriptWorkBoundary>(promptMessageIds.Count);
         foreach (var promptMessageId in promptMessageIds)
         {
             var startExists = byId.TryGetValue(promptMessageId, out var start)
                 && start.Role == OpenCodeMessageRole.User;
-            var assistants = messages
-                .Where(message => message.Role == OpenCodeMessageRole.Assistant
-                                  && string.Equals(message.Metadata.ParentMessageId, promptMessageId, StringComparison.Ordinal))
-                .ToArray();
+            var startIndex = startExists ? indexById[promptMessageId] : -1;
+            var nextStartIndex = startExists
+                ? submittedPromptIndexes.FirstOrDefault(item => item.Index > startIndex)?.Index ?? messages.Count
+                : -1;
+            var assistants = startExists
+                ? messages
+                    .Skip(startIndex + 1)
+                    .Take(nextStartIndex - startIndex - 1)
+                    .Where(message => message.Role == OpenCodeMessageRole.Assistant
+                                      && string.Equals(message.Metadata.ParentMessageId, promptMessageId, StringComparison.Ordinal))
+                    .ToArray()
+                : Array.Empty<OpenCodeMessage>();
             var final = assistants.LastOrDefault(IsFinalAssistantOutput);
             var isComplete = startExists
                              && state == OpenCodeSessionState.Ready
