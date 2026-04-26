@@ -790,6 +790,11 @@ public interface IOpenCodeFileMentionSession
         CancellationToken cancellationToken = default);
 }
 
+public interface IOpenCodeConversationLifecycleSession
+{
+    Task StartNewConversationAsync(CancellationToken cancellationToken = default);
+}
+
 public interface IOpenCodeSessionNavigationSession
 {
     Task<IReadOnlyList<OpenCodeSessionReference>> ListChildSessionsAsync(CancellationToken cancellationToken = default);

@@ -23,7 +23,7 @@ public sealed class SampleHostTests : IDisposable
 
         await _session.Dispatch(async () =>
         {
-            var window = new MainWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false));
+            var window = new MainWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
             window.Show();
             await Task.Delay(50);
 
@@ -32,7 +32,7 @@ public sealed class SampleHostTests : IDisposable
             Assert.Same(window.HostBridge, window.ControlSurface.HostBridge);
             Assert.False(window.HostDialogRoutingEnabled);
             Assert.False(window.ControlSurface.RoutePendingRequestsToHostBridge);
-            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("sample host initialized", StringComparison.Ordinal));
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("sample host initialized; auto-start disabled", StringComparison.Ordinal));
 
             window.Close();
             return true;
@@ -47,7 +47,7 @@ public sealed class SampleHostTests : IDisposable
 
         await _session.Dispatch(() =>
         {
-            var window = new MainWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false));
+            var window = new MainWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
 
             Assert.True(window.TryConfigureControlForStart(out var errorMessage));
             Assert.Null(errorMessage);
@@ -85,7 +85,7 @@ public sealed class SampleHostTests : IDisposable
 
         await _session.Dispatch(() =>
         {
-            var window = new MainWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false));
+            var window = new MainWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
 
             Assert.False(window.HostDialogRoutingEnabled);
             Assert.True(window.TryConfigureControlForStart(out var errorMessage));
@@ -134,6 +134,45 @@ public sealed class SampleHostTests : IDisposable
     }
 
     [Fact]
+    public async Task SampleHostAutoStartsAndRestartAppliesPendingTopConfiguration()
+    {
+        using var initialWorkspace = TemporaryDirectory.Create();
+        using var restartedWorkspace = TemporaryDirectory.Create();
+        using var storage = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new StartupTestWindow(new SampleHostSettings(initialWorkspace.Path, storage.Path, AutosaveEnabled: false));
+            window.Show();
+
+            await WaitUntilAsync(() => window.StartCount == 1, TimeSpan.FromSeconds(2));
+
+            Assert.Equal(Path.GetFullPath(initialWorkspace.Path), window.ControlSurface.RuntimeConfiguration?.WorkspacePath);
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("auto-start completed", StringComparison.Ordinal));
+            Assert.True(GetTopConfigurationTextBoxes(window).All(textBox => textBox.IsEnabled));
+
+            window.WorkspacePath = restartedWorkspace.Path;
+            Assert.Equal(Path.GetFullPath(initialWorkspace.Path), window.ControlSurface.RuntimeConfiguration?.WorkspacePath);
+
+            var restartButton = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => Equals(button.Content, "Restart"));
+            Assert.NotNull(restartButton);
+            Assert.True(restartButton!.IsEnabled);
+
+            restartButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+            await WaitUntilAsync(() => window.StartCount == 2, TimeSpan.FromSeconds(2));
+
+            Assert.Equal(1, window.ResetCount);
+            Assert.Equal(Path.GetFullPath(restartedWorkspace.Path), window.ControlSurface.RuntimeConfiguration?.WorkspacePath);
+            Assert.True(GetTopConfigurationTextBoxes(window).All(textBox => textBox.IsEnabled));
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("control restart completed", StringComparison.Ordinal));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task HostOwnedNavigationUsesExistingSessionResetRestartAndSingleControl()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -141,7 +180,7 @@ public sealed class SampleHostTests : IDisposable
 
         await _session.Dispatch(async () =>
         {
-            var window = new NavigationTestWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false));
+            var window = new NavigationTestWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
             window.Show();
             await Task.Delay(50);
             SetNonPublicField(window, "_activeSessionId", "ses-parent");
@@ -202,6 +241,7 @@ public sealed class SampleHostTests : IDisposable
 
         Assert.Equal(@"C:\Users\operator\source\repos\chat", settings.WorkspacePath);
         Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), settings.PreferredModel);
+        Assert.True(settings.AutoStartEnabled);
     }
 
     private sealed class TemporaryDirectory : IDisposable
@@ -252,12 +292,44 @@ public sealed class SampleHostTests : IDisposable
         }
     }
 
+    private sealed class StartupTestWindow : MainWindow
+    {
+        public StartupTestWindow(SampleHostSettings settings)
+            : base(settings)
+        {
+        }
+
+        public int ResetCount { get; private set; }
+
+        public int StartCount { get; private set; }
+
+        protected override Task ResetControlAsync()
+        {
+            ResetCount++;
+            return Task.CompletedTask;
+        }
+
+        protected override Task StartControlAsync()
+        {
+            StartCount++;
+            return Task.CompletedTask;
+        }
+    }
+
     private static void InvokeSessionNavigationRequested(OpenCodeControl control, OpenCodeSessionNavigationRequest request)
     {
         var field = typeof(OpenCodeControl).GetField("SessionNavigationRequested", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
         Assert.NotNull(field);
         var handler = Assert.IsAssignableFrom<EventHandler<OpenCodeControl.OpenCodeSessionNavigationRequestedEventArgs>>(field!.GetValue(control));
         handler.Invoke(control, new OpenCodeControl.OpenCodeSessionNavigationRequestedEventArgs(request));
+    }
+
+    private static IReadOnlyList<TextBox> GetTopConfigurationTextBoxes(MainWindow window)
+    {
+        return window.GetVisualDescendants()
+            .OfType<TextBox>()
+            .Where(textBox => textBox.Name is "WorkspacePathBox" or "StorageRootBox")
+            .ToArray();
     }
 
     private static void SetNonPublicField(object instance, string fieldName, object? value)

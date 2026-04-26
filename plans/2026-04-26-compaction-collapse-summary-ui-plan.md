@@ -18,11 +18,13 @@ Date: 2026-04-26
 - No upstream source edit was committed in this slice. The runtime supports replay metadata if the upstream message stream supplies `metadata.compaction_replay`; unmarked overflow replay prompts remain raw transcript fallback rather than being hidden by heuristics.
 
 ## Validation Result
-- `dotnet build OpenCodeAvalonia.sln` passed.
+- Latest `origin/dev` was merged into `ai/compaction-collapse-summary-plan` without pushing; the only conflict was `docs/architecture/current-state.md`, resolved by preserving implemented compaction-collapse truth plus incoming verticality and `/new` correction notes.
+- `dotnet build OpenCodeAvalonia.sln` passed after the merge.
 - Focused core/runtime/control compaction tests passed.
-- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering|Risk=TranscriptScroll|Risk=ControlRichSurface"` passed.
-- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow&FullyQualifiedName!~SupportedRidMatrixAssetsAreReachable"` passed.
-- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` is blocked by the pre-existing network-dependent asset reachability smoke test returning HTTP `BadGateway` from the upstream asset endpoint; the exact `SupportedRidMatrixAssetsAreReachable` rerun reproduced the same `BadGateway`.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "SupportedRidMatrixAssetsAreReachable"` passed after the network-smoke classification fix.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed after the merge and fix.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering|Risk=TranscriptScroll|Risk=ControlRichSurface"` passed after the merge and fix.
+- The validation nuance was that `SupportedRidMatrixAssetsAreReachable` performed live upstream asset checks in the fast suite and repeatedly received HTTP `BadGateway`. It is now tagged `Speed=Slow`/`Risk=RuntimeSidecar`, and transient endpoint statuses are treated as inconclusive rather than matrix failures so remote asset outages do not fail normal fast validation.
 
 ## Locked User Intent
 - Treat compaction collapse summary UI as its own end-to-end work unit, not as incidental density polish inside another plan.

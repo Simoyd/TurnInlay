@@ -10,6 +10,8 @@ public sealed record SampleHostSettings(string WorkspacePath, string StorageRoot
 
     public OpenCodeModelSelection? PreferredModel { get; init; } = DefaultPreferredModel;
 
+    public bool AutoStartEnabled { get; init; } = true;
+
     public static SampleHostSettings CreateDefault()
     {
         return new SampleHostSettings(

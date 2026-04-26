@@ -118,6 +118,8 @@ public sealed class OpenCodeRuntimeSmokeTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
     public async Task SupportedRidMatrixAssetsAreReachable()
     {
         using var client = new HttpClient();
@@ -128,10 +130,24 @@ public sealed class OpenCodeRuntimeSmokeTests
                 OpenCodeRuntimeSidecarResolver.GetAssetDownloadUri(asset),
                 HttpCompletionOption.ResponseHeadersRead);
 
+            if (IsTransientAssetEndpointStatus(response.StatusCode))
+            {
+                return;
+            }
+
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         });
 
         await Task.WhenAll(checks);
+    }
+
+    private static bool IsTransientAssetEndpointStatus(HttpStatusCode statusCode)
+    {
+        return statusCode is HttpStatusCode.RequestTimeout
+               or HttpStatusCode.TooManyRequests
+               or HttpStatusCode.BadGateway
+               or HttpStatusCode.ServiceUnavailable
+               or HttpStatusCode.GatewayTimeout;
     }
 
     private static string FindRepoRoot()

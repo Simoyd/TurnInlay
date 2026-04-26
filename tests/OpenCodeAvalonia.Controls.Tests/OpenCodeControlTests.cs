@@ -608,8 +608,6 @@ Here is wide code.
         await _session.Dispatch(async () =>
         {
             var firstSession = FakeSession.CreatePowerUser();
-            var secondSession = FakeSession.CreateRuntimeReadyNoActiveSession();
-            var sessions = new Queue<IOpenCodeSession>([firstSession, secondSession]);
             var startConfigurations = new List<OpenCodeRuntimeConfiguration>();
             var control = new OpenCodeControl
             {
@@ -632,7 +630,7 @@ Here is wide code.
                 new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>((configuration, _, _, _) =>
                 {
                     startConfigurations.Add(configuration);
-                    return Task.FromResult(sessions.Dequeue());
+                    return Task.FromResult<IOpenCodeSession>(firstSession);
                 }));
             var window = new Window { Width = 900, Height = 700, Content = control };
             var composer = control.FindControl<TextBox>("ComposerTextBox");
@@ -656,18 +654,18 @@ Here is wide code.
             composer.Text = "/new";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await WaitUntilAsync(() => startConfigurations.Count == 2, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => firstSession.StartNewConversationAsyncCallCount == 1, TimeSpan.FromSeconds(2));
             await Task.Delay(75);
 
             Assert.Equal("ses-existing", startConfigurations[0].ExistingSessionId);
-            Assert.Null(startConfigurations[1].ExistingSessionId);
-            Assert.False(startConfigurations[1].RestoreLatestAutosaveOnStart);
-            Assert.Null(control.RuntimeConfiguration!.ExistingSessionId);
+            Assert.Single(startConfigurations);
+            Assert.Equal("ses-existing", control.RuntimeConfiguration!.ExistingSessionId);
             Assert.True(control.RuntimeConfiguration.RestoreLatestAutosaveOnStart);
             Assert.Null(control.ActiveSessionId);
-            Assert.Equal(1, firstSession.DisposeAsyncCallCount);
+            Assert.Equal(0, firstSession.DisposeAsyncCallCount);
             Assert.Null(firstSession.LastCommandInvocation);
             Assert.Null(firstSession.LastRuntimeAction);
+            Assert.Empty(firstSession.Messages);
             Assert.Equal(string.Empty, composer.Text);
             Assert.False(attachments.IsVisible);
 
@@ -4949,7 +4947,7 @@ Bottom code block
         }, CancellationToken.None);
     }
 
-    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeSessionNavigationSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeSessionNavigationSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession
     {
         private const string MarkdownSample = """
 # Build Plan
@@ -5039,6 +5037,8 @@ console.log("markdown");
         public int CancelAsyncCallCount { get; private set; }
 
         public int RetryLastTurnAsyncCallCount { get; private set; }
+
+        public int StartNewConversationAsyncCallCount { get; private set; }
 
         public int DisposeAsyncCallCount { get; private set; }
 
@@ -5702,6 +5702,32 @@ var value = {index};
         {
             DisposeAsyncCallCount++;
             return ValueTask.CompletedTask;
+        }
+
+        public Task StartNewConversationAsync(CancellationToken cancellationToken = default)
+        {
+            StartNewConversationAsyncCallCount++;
+            SessionId = string.Empty;
+            Title = null;
+            State = OpenCodeSessionState.Ready;
+            StatusText = "Runtime ready";
+            Messages = Array.Empty<OpenCodeMessage>();
+            ToolActivities = Array.Empty<OpenCodeToolActivity>();
+            PendingApproval = null;
+            PendingQuestion = null;
+            TodoItems = Array.Empty<OpenCodeTodoItem>();
+            WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>();
+            Capabilities = Capabilities with
+            {
+                SupportsChildSessions = false,
+                ChildSessions = Array.Empty<OpenCodeSessionReference>(),
+                SupportsRuntimeActions = false,
+                RuntimeActions = Array.Empty<OpenCodeRuntimeActionOption>(),
+                SupportsTaskProgress = false,
+                TodoItems = Array.Empty<OpenCodeTodoItem>(),
+            };
+            RaiseChanged(OpenCodeSessionChangeKind.All);
+            return Task.CompletedTask;
         }
 
         public void UpdateTailText(string text)

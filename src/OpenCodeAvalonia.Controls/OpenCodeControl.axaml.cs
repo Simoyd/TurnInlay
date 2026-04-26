@@ -693,49 +693,18 @@ public partial class OpenCodeControl : UserControl
 
     private async Task StartNewConversationAsync(CancellationToken cancellationToken)
     {
-        OpenCodeRuntimeConfiguration originalConfiguration = null!;
-        OpenCodeRuntimeConfiguration restartConfiguration = null!;
-        string draftText = string.Empty;
-        OpenCodePromptAttachment[] attachments = [];
-
+        IOpenCodeConversationLifecycleSession lifecycleSession = null!;
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (!CanExecuteNewConversationCommand())
             {
-                throw new InvalidOperationException("/new is available only for a ready control-owned built-in session.");
+                throw new InvalidOperationException("/new is available only for a ready control-owned session that supports new conversations.");
             }
 
-            originalConfiguration = RuntimeConfiguration!;
-            restartConfiguration = originalConfiguration with
-            {
-                ExistingSessionId = null,
-                RestoreLatestAutosaveOnStart = false,
-            };
-            draftText = _composerTextBox.Text ?? string.Empty;
-            attachments = _composerAttachments.Select(item => item.Attachment).ToArray();
+            lifecycleSession = (IOpenCodeConversationLifecycleSession)_activeSession!;
         });
 
-        try
-        {
-            await ResetAsync(cancellationToken).ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(() => RuntimeConfiguration = restartConfiguration);
-            await StartAsync(cancellationToken).ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(() => RuntimeConfiguration = originalConfiguration with { ExistingSessionId = null });
-        }
-        catch
-        {
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                RuntimeConfiguration = originalConfiguration;
-                _composerTextBox.Text = draftText;
-                ClearComposerAttachments();
-                AddComposerAttachments(attachments);
-                _composerTextBox.CaretIndex = draftText.Length;
-                _composerTextBox.SelectionStart = _composerTextBox.CaretIndex;
-                _composerTextBox.SelectionEnd = _composerTextBox.CaretIndex;
-            });
-            throw;
-        }
+        await lifecycleSession.StartNewConversationAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task CopyShareUriAsync(Uri shareUri, string successMessage, CancellationToken cancellationToken)
@@ -3093,7 +3062,7 @@ public partial class OpenCodeControl : UserControl
                && AllowUserInput
                && _viewModel.HasNoPendingInteraction
                && _ownsSession
-               && _activeSession is not null
+               && _activeSession is IOpenCodeConversationLifecycleSession
                && RuntimeConfiguration is not null
                && _activeSession.State is OpenCodeSessionState.Ready or OpenCodeSessionState.Faulted;
     }
