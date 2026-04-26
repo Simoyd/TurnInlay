@@ -4032,7 +4032,7 @@ Bottom code block
                     }],
                     new OpenCodeMessageMetadata(null, null),
                     Array.Empty<OpenCodeDiagnosticItem>(),
-                    OpenCodeMessageActionAvailability.None),
+                    OpenCodeMessageActionAvailability.Copy),
                 new OpenCodeMessage(
                     "msg-final",
                     OpenCodeMessageRole.Assistant,
@@ -4077,8 +4077,22 @@ Bottom code block
             Assert.DoesNotContain("intermediate tool output", visibleText);
 
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = working }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Border>(), border =>
+                border.IsVisible
+                && AutomationProperties.GetName(border) == "Working transcript detail region");
             var hiddenMessage = Assert.Single(ReadProperty<IEnumerable<object>>(working, "Messages"));
             Assert.Equal("Assistant", ReadProperty<string>(hiddenMessage, "Role"));
+            Assert.Single(window.GetVisualDescendants()
+                .OfType<Grid>()
+                .Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, hiddenMessage)));
+            Assert.Single(window.GetVisualDescendants()
+                .OfType<Border>()
+                .Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, hiddenMessage)));
+            Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button =>
+                button.IsVisible
+                && ReferenceEquals(button.DataContext, hiddenMessage)
+                && AutomationProperties.GetName(button) == "Copy message");
             var hiddenToolBlock = Assert.Single(ReadProperty<IEnumerable<object>>(hiddenMessage, "Blocks"));
             Assert.Equal("Tool", ReadEnumName(hiddenToolBlock, "Kind"));
             var hiddenTool = ReadProperty<object>(hiddenToolBlock, "Tool");
@@ -4088,6 +4102,11 @@ Bottom code block
             Assert.Contains(ReadProperty<IEnumerable<object>>(hiddenTool, "Details"), detail =>
                 string.Equals(ReadProperty<string>(detail, "Label"), "Cwd", StringComparison.Ordinal)
                 && string.Equals(ReadProperty<string>(detail, "Value"), "C:\\workspace", StringComparison.Ordinal));
+            InvokeNonPublicHandler(control, "OnToolDetailToggleClick", new Button { CommandParameter = hiddenTool }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button =>
+                button.IsVisible
+                && AutomationProperties.GetName(button) == "Copy tool output");
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -4339,14 +4358,31 @@ Bottom code block
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = firstWorking }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = secondWorking }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
 
             Assert.True(ReadProperty<bool>(firstWorking, "IsExpanded"));
             Assert.True(ReadProperty<bool>(compacted, "IsExpanded"));
             Assert.True(ReadProperty<bool>(secondWorking, "IsExpanded"));
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Border>(), border =>
+                border.IsVisible
+                && (AutomationProperties.GetName(border) == "Working transcript detail region"
+                    || AutomationProperties.GetName(border) == "Compaction summary detail region"));
             var firstWorkingMessage = Assert.Single(ReadProperty<IEnumerable<object>>(firstWorking, "Messages"));
             var firstWorkingTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(firstWorkingMessage, "Blocks")), "Tool");
             Assert.Equal("pre tool output", ReadProperty<string>(firstWorkingTool, "Output"));
             Assert.Equal("Summary preview with full details", ReadProperty<string>(compacted, "FullSummary"));
+            var compactedMessages = ReadProperty<IEnumerable<object>>(compacted, "Messages").ToArray();
+            Assert.Equal(3, compactedMessages.Length);
+            Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-compact", StringComparison.Ordinal));
+            var summaryMessage = Assert.Single(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
+            Assert.Equal("Assistant", ReadProperty<string>(summaryMessage, "Role"));
+            Assert.Single(window.GetVisualDescendants()
+                .OfType<Grid>()
+                .Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, summaryMessage)));
+            Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button =>
+                button.IsVisible
+                && ReferenceEquals(button.DataContext, summaryMessage)
+                && AutomationProperties.GetName(button) == "Copy message");
             var secondWorkingMessage = Assert.Single(ReadProperty<IEnumerable<object>>(secondWorking, "Messages"));
             var secondWorkingTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(secondWorkingMessage, "Blocks")), "Tool");
             Assert.Equal("post tool output", ReadProperty<string>(secondWorkingTool, "Output"));
