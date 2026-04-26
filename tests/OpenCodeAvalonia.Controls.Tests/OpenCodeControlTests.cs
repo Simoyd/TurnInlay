@@ -236,12 +236,181 @@ Here is wide code.
             diagnosticsButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitForLayoutAsync(2);
 
-            Assert.NotNull(diagnosticsButton.Flyout);
+            var flyout = FlyoutBase.GetAttachedFlyout(diagnosticsButton);
+            Assert.NotNull(flyout);
+            Assert.True(flyout!.IsOpen);
+            Assert.Same(diagnosticsButton, flyout.Target);
+            Assert.Single(ReadProperty<IEnumerable<object>>(diagnosticsButton.DataContext!, "DiagnosticItems"));
 
             window.Close();
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptDiagnosticsFlyoutOpensFromHoverFocusAndClickPaths()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var diagnosticsButton = Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => button.IsVisible && button.Name == "DiagnosticsFooterButton"));
+            var flyout = FlyoutBase.GetAttachedFlyout(diagnosticsButton);
+            Assert.NotNull(flyout);
+            Assert.False(flyout!.IsOpen);
+
+            InvokeNonPublicHandler(control, "OnDiagnosticsFlyoutOpenRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerEnteredEvent));
+            await WaitForLayoutAsync(2);
+            Assert.True(flyout.IsOpen);
+            Assert.Same(diagnosticsButton, flyout.Target);
+
+            flyout.Hide();
+            await WaitForLayoutAsync(2);
+            InvokeNonPublicHandler(control, "OnDiagnosticsFlyoutOpenRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.GotFocusEvent));
+            await WaitForLayoutAsync(2);
+            Assert.True(flyout.IsOpen);
+            Assert.Same(diagnosticsButton, flyout.Target);
+
+            flyout.Hide();
+            await WaitForLayoutAsync(2);
+            diagnosticsButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(2);
+            Assert.True(flyout.IsOpen);
+            Assert.Same(diagnosticsButton, flyout.Target);
+            Assert.Single(ReadProperty<IEnumerable<object>>(diagnosticsButton.DataContext!, "DiagnosticItems"));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task VerticalitySpacingResourcesAreAppliedToRepresentativeSurfaces()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            Assert.Equal(new Thickness(8, 7), ReadResource<Thickness>(control, "OpenCodeControlCommandRowPadding"));
+            Assert.Equal(new Thickness(0, 0, 6, 6), ReadResource<Thickness>(control, "OpenCodeControlComposerControlMargin"));
+            Assert.Equal(new Thickness(0, 0, 0, 3), ReadResource<Thickness>(control, "OpenCodeControlDiagnosticsItemMargin"));
+            Assert.Equal(8, ReadResource<double>(control, "OpenCodeControlToolbarInlineGap"));
+
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlErrorCardPadding"), control.FindControl<Border>("ErrorCard")!.Padding);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerCardPadding"), control.FindControl<Border>("CommandPaletteCard")!.Padding);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSuggestionPadding"), control.FindControl<Border>("ComposerSuggestionCard")!.Padding);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlDiagnosticsIndicatorPadding"), control.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "DiagnosticsFooterButton").Padding);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerControlMargin"), control.FindControl<ComboBox>("ProviderPicker")!.Margin);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task ControlLayoutKeepsFooterAndComposerContainedAtDesktopAndNarrowWidths()
+    {
+        await _session.Dispatch(async () =>
+        {
+            await AssertLayoutAsync(900, 700);
+            await AssertLayoutAsync(420, 760);
+            return true;
+        }, CancellationToken.None);
+
+        static async Task AssertLayoutAsync(double width, double height)
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = width,
+                Height = height,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var transcriptGroup = Assert.Single(window.GetVisualDescendants()
+                .OfType<Grid>()
+                .Where(grid => grid.Name == "TranscriptMessageGroup"));
+            var footer = Assert.Single(window.GetVisualDescendants()
+                .OfType<Grid>()
+                .Where(grid => grid.IsVisible && grid.Name == "MessageFooterRow"));
+            var diagnosticsButton = Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => button.IsVisible && button.Name == "DiagnosticsFooterButton"));
+            var actionCluster = Assert.Single(window.GetVisualDescendants()
+                .OfType<StackPanel>()
+                .Where(panel => panel.IsVisible && panel.Name == "MessageActionCluster"));
+
+            var groupBounds = GetBoundsRelativeTo(transcriptGroup, control);
+            var footerBounds = GetBoundsRelativeTo(footer, control);
+            var diagnosticsBounds = GetBoundsRelativeTo(diagnosticsButton, control);
+            var actionBounds = GetBoundsRelativeTo(actionCluster, control);
+
+            AssertContainedInControl(groupBounds, control, "transcript group");
+            AssertContainedInControl(footerBounds, control, "message footer");
+            AssertContainedInControl(diagnosticsBounds, control, "diagnostics button");
+            AssertContainedInControl(actionBounds, control, "message actions");
+            Assert.True(diagnosticsBounds.Left <= actionBounds.Left, "Diagnostics should remain in the footer-left zone while actions stay to the right.");
+            Assert.True(actionBounds.Right <= groupBounds.Right + 1, "Message actions should not escape the transcript group width.");
+
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var attachButton = control.FindControl<Button>("AttachButton");
+            var submitButton = control.FindControl<Button>("SubmitButton");
+            var commandButton = control.FindControl<Button>("CommandPaletteButton");
+            Assert.NotNull(composer);
+            Assert.NotNull(attachButton);
+            Assert.NotNull(submitButton);
+            Assert.NotNull(commandButton);
+            AssertContainedInControl(GetBoundsRelativeTo(composer!, control), control, "composer text box");
+            AssertContainedInControl(GetBoundsRelativeTo(attachButton!, control), control, "attach button");
+            AssertContainedInControl(GetBoundsRelativeTo(submitButton!, control), control, "submit button");
+            AssertContainedInControl(GetBoundsRelativeTo(commandButton!, control), control, "command palette button");
+
+            Assert.DoesNotContain(
+                window.GetVisualDescendants().OfType<TextBlock>(),
+                block => block.IsVisible && string.Equals(block.Text, "Tokens Total", StringComparison.Ordinal));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+        }
     }
 
     [Fact]
@@ -4335,7 +4504,7 @@ Bottom code block
                 },
             ];
             var control = new OpenCodeControl { Session = fakeSession };
-            var window = new Window { Width = 900, Height = 700, Content = control };
+            var window = new Window { Width = 420, Height = 760, Content = control };
 
             window.Show();
             await Task.Delay(100);
@@ -4386,6 +4555,9 @@ Bottom code block
             var secondWorkingMessage = Assert.Single(ReadProperty<IEnumerable<object>>(secondWorking, "Messages"));
             var secondWorkingTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(secondWorkingMessage, "Blocks")), "Tool");
             Assert.Equal("post tool output", ReadProperty<string>(secondWorkingTool, "Output"));
+            Assert.All(
+                window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageGroup"),
+                group => AssertHorizontallyContainedInControl(GetBoundsRelativeTo(group, control), control, "expanded transcript message group"));
 
             var snapshot = await control.ExportSessionSnapshotAsync();
             Assert.NotNull(snapshot.TranscriptPresentationState);
@@ -6494,6 +6666,33 @@ var value = {index};
         var method = target.GetType().GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
         method!.Invoke(target, arguments);
+    }
+
+    private static T ReadResource<T>(OpenCodeControl control, string key)
+    {
+        Assert.True(control.Resources.TryGetResource(key, null, out var value), $"Missing resource '{key}'.");
+        return Assert.IsType<T>(value);
+    }
+
+    private static Rect GetBoundsRelativeTo(Control child, Visual ancestor)
+    {
+        var point = child.TranslatePoint(new Point(0, 0), ancestor);
+        Assert.NotNull(point);
+        return new Rect(point!.Value, child.Bounds.Size);
+    }
+
+    private static void AssertContainedInControl(Rect bounds, Control control, string label)
+    {
+        Assert.True(bounds.Left >= -1, $"{label} should not start left of the control.");
+        Assert.True(bounds.Top >= -1, $"{label} should not start above the control.");
+        Assert.True(bounds.Right <= control.Bounds.Width + 1, $"{label} should not extend beyond the control width.");
+        Assert.True(bounds.Bottom <= control.Bounds.Height + 1, $"{label} should not extend beyond the control height.");
+    }
+
+    private static void AssertHorizontallyContainedInControl(Rect bounds, Control control, string label)
+    {
+        Assert.True(bounds.Left >= -1, $"{label} should not start left of the control.");
+        Assert.True(bounds.Right <= control.Bounds.Width + 1, $"{label} should not extend beyond the control width.");
     }
 
     private static void AddComposerAttachmentsForTest(OpenCodeControl control, IReadOnlyList<OpenCodePromptAttachment> attachments)

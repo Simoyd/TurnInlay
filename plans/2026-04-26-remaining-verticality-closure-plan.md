@@ -3,12 +3,12 @@
 Date: 2026-04-26
 
 ## Status
-- Status: planned, implementation not started.
+- Status: implementation complete; final validation recorded below.
 - Owner: current OpenCodeAvalonia task thread.
-- Branch: `ai/verticality-gap-plan`.
-- Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-verticality-gap-plan`.
+- Branch: `ai/verticality-minimization-closure`.
+- Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-verticality-minimization-closure`.
 - Deliverable: close the verified remaining verticality/minimization gaps after the verticality design lock, expanded `Working` original-detail correction, working/compaction original-UI restoration, and test-timeout update.
-- Verification target for future implementation: focused controls tests for diagnostics and layout/resource assertions, `dotnet build OpenCodeAvalonia.sln`, `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`, and touched slow controls risk groups with the timeout budgets from `docs/playbooks/test-selection.md`.
+- Verification: focused controls tests for diagnostics, resource, layout, and working/compaction disclosure assertions passed; full build, fast suite, and touched slow controls risk groups are recorded below.
 
 ## Investigation Summary
 - The original verticality implementation commit is `967a398 Implement verticality design lock`.
@@ -56,7 +56,11 @@ Date: 2026-04-26
 ## Implementation Packages
 
 ### Package 1: Diagnostics Flyout Wiring And Proof
-Status: pending.
+Status: complete.
+
+Result:
+- `DiagnosticsFooterButton` now uses `FlyoutBase.AttachedFlyout`, and the shared hover/focus/click handler opens that attached flyout path so pointer, keyboard, and touch access all target the same diagnostics disclosure.
+- Tests assert the flyout opens from hover/focus handler paths and from click, that `IsOpen` is true, that `Target` is the diagnostics button, and that bound diagnostic item content is available without restoring transcript chip rows.
 
 Scope:
 - Fix `OnDiagnosticsFlyoutOpenRequested` so hover, focus, and click open the actual `Button.Flyout` for `DiagnosticsFooterButton`, or move the XAML to a real `FlyoutBase.AttachedFlyout` if that is cleaner.
@@ -71,7 +75,12 @@ Validation:
 - Keep the toggle-disabled test for diagnostics and message actions.
 
 ### Package 2: Broad Spacing Resource Sweep
-Status: pending.
+Status: complete.
+
+Result:
+- Remaining avoidable spacing literals across touched toolbar, transcript, diagnostics, detail, error, command palette, composer, approval/question/share, decision review, suggestion, attachment, and footer helper surfaces were promoted to structural `OpenCodeControl...` resources.
+- The remaining literal spacing/size values are limited to the accepted allowlist: transcript rail/bracket geometry, zero spacing, and semantic composer text-box height constraints.
+- Tests assert representative resource values exist and are applied to key surfaces.
 
 Scope:
 - Add structural resource keys for remaining touched spacing values in base control styles, toolbar/chips, transcript rows, top-level tool details, diagnostics flyout internals, error card, command palette, composer cards, attachment chips, approval/question/share cards, suggestion/hint cards, decision review, and footer helper rows.
@@ -86,7 +95,11 @@ Validation:
 - Run build and focused controls tests after the resource sweep.
 
 ### Package 3: Working And Compaction Disclosure Regression Guardrails
-Status: pending.
+Status: complete.
+
+Result:
+- Expanded `Working` and `Compacted - <summary preview>` rows continue to bind original hidden messages through `#TranscriptItems.ItemTemplate`; no high-level bordered detail bubble, mini-template, or summary-only expansion UI was reintroduced.
+- Existing regression tests were preserved and strengthened with narrow-width normal-message containment assertions for expanded disclosure content.
 
 Scope:
 - Preserve the `50ec595` restoration while doing spacing work: expanded `Working` and `Compacted` rows must keep using the normal transcript item template.
@@ -102,7 +115,11 @@ Validation:
 - Rerun tests that cover compaction-bearing working rows and snapshot presentation-state preservation.
 
 ### Package 4: Automated Layout Assertions
-Status: pending.
+Status: complete.
+
+Result:
+- Added semantic headless desktop and narrow assertions for footer two-zone layout, diagnostics-left/action-right placement, command/composer containment, and absence of diagnostic chip rows in the closed transcript.
+- Expanded working/compaction normal-message projections are also covered at narrow width without adding screenshot artifacts or product responsive modes.
 
 Scope:
 - Add headless layout assertions for desktop and narrow host widths instead of storing screenshots.
@@ -115,7 +132,11 @@ Validation:
 - Include the relevant slow controls risk groups when layout or scroll behavior is materially touched.
 
 ### Package 5: Docs And Status Reconciliation
-Status: pending.
+Status: complete.
+
+Result:
+- Updated `AGENTS.md`, `docs/reference/control-contract.md`, and `docs/architecture/current-state.md` to reflect implemented diagnostics flyout behavior, broad structural spacing-resource truth, preserved working/compaction disclosure UI, and automated layout assertions.
+- `docs/architecture/repo-map.md` did not need an update because no project or path layout changed.
 
 Scope:
 - Update `docs/reference/control-contract.md` after implementation so diagnostics reveal behavior, spacing resource posture, and working/compaction disclosure guardrails match actual code.
@@ -125,7 +146,7 @@ Scope:
 
 Validation:
 - Docs no longer overclaim behavior before tests prove it.
-- Repo wayfinding points to this plan as the active closure authority until implementation lands.
+- Repo wayfinding points to this plan as the completed closure record.
 
 ## Test Matrix
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "TranscriptDiagnosticsUseFooterFlyoutIndicator"`.
@@ -135,6 +156,13 @@ Validation:
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` with at least `600000ms` timeout.
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering|Risk=TranscriptScroll|Risk=ControlRichSurface"` with at least `1800000ms` timeout if layout, transcript, or expanded detail templates change.
 - Rerun every failed test by exact name after fixes.
+
+## Validation Results
+- `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --filter "TranscriptDiagnosticsUseFooterFlyoutIndicator|TranscriptDiagnosticsFlyoutOpensFromHoverFocusAndClickPaths|VerticalitySpacingResourcesAreAppliedToRepresentativeSurfaces|ControlLayoutKeepsFooterAndComposerContainedAtDesktopAndNarrowWidths|TranscriptCollapsesCompletedRuntimeWorkBoundaryToWorkingRow|TranscriptProjectsCompactionBoundaryAsExpandableWorkingAndSummaryRows"`: passed.
+- `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~VerticalitySpacingResourcesAreAppliedToRepresentativeSurfaces"`: passed after the only focused failure, which found the diagnostics indicator padding was still overridden by the generic ghost-button style before the dedicated `diagnosticsIndicator` style was added.
+- `dotnet build OpenCodeAvalonia.sln`: passed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed.
+- `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering|Risk=TranscriptScroll|Risk=ControlRichSurface"`: passed with `1800000ms` timeout budget.
 
 ## Done When
 - Diagnostics hover, focus, and click access open the real diagnostics flyout path and are covered by automated tests.
@@ -146,5 +174,5 @@ Validation:
 - Current-state, contract, repo-map, and this plan match implemented truth.
 
 ## Confidence State
-- Implementation confidence is 100 percent under the updated scope: broad token sweep, automated assertions, diagnostics flyout behavior/proof, and preservation of the newly landed working/compaction original-message UI restoration.
-- No open user questions remain before implementation.
+- Implementation confidence is 100 percent for the completed scope: broad token sweep, automated assertions, diagnostics flyout behavior/proof, and preservation of the newly landed working/compaction original-message UI restoration.
+- No open user questions or known blockers remain.
