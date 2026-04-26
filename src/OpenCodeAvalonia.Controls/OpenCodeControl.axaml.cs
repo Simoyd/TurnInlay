@@ -1541,7 +1541,7 @@ public partial class OpenCodeControl : UserControl
                 return;
             }
 
-            RestoreTranscriptViewportAnchorIfNeeded();
+            RestoreTranscriptViewportAnchorIfNeeded(captureAfterRestore: pass >= 2);
             if (pass < 2 && !_transcriptBottomLocked && !_transcriptUserScrollActive)
             {
                 QueueTranscriptAnchorRestore(generation, pass + 1);
@@ -1552,7 +1552,7 @@ public partial class OpenCodeControl : UserControl
         }, DispatcherPriority.Background);
     }
 
-    private void RestoreTranscriptViewportAnchorIfNeeded()
+    private void RestoreTranscriptViewportAnchorIfNeeded(bool captureAfterRestore)
     {
         if (_transcriptBottomLocked || _transcriptUserScrollActive || _transcriptViewportAnchor is null)
         {
@@ -1589,7 +1589,10 @@ public partial class OpenCodeControl : UserControl
             }
         }
 
-        CaptureTranscriptViewportAnchor(scrollViewer);
+        if (captureAfterRestore)
+        {
+            CaptureTranscriptViewportAnchor(scrollViewer);
+        }
     }
 
     private TranscriptViewportAnchor? FindFirstVisibleTranscriptAnchor(ScrollViewer scrollViewer)
@@ -2254,6 +2257,26 @@ public partial class OpenCodeControl : UserControl
         });
     }
 
+    private void OnCopyToolFieldClick(object? sender, RoutedEventArgs e)
+    {
+        RunUiAction(async () =>
+        {
+            if (sender is not Button button
+                || button.CommandParameter is not OpenCodeToolCopyTargetViewItem target
+                || !target.CanCopy)
+            {
+                return;
+            }
+
+            await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(target.MessageId, target.Action)).ConfigureAwait(false);
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null)
+            {
+                await clipboard.SetTextAsync(target.Text).ConfigureAwait(false);
+            }
+        });
+    }
+
     private void OnOpenExternalClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         RunUiAction(async () =>
@@ -2459,7 +2482,8 @@ public partial class OpenCodeControl : UserControl
         _commandPaletteItems.Clear();
         _commandPaletteItems.Add(CommandPaletteItemViewItem.ForControlAction(CommandPaletteActionKind.FocusComposer, "Focus composer", "Move keyboard focus to the prompt composer.", "Ctrl+P"));
         _commandPaletteItems.Add(CommandPaletteItemViewItem.ForControlAction(CommandPaletteActionKind.Cancel, "Stop current run", _viewModel.CanCancel ? "Cancel the active runtime operation." : "No cancellable run is active.", "Control", _viewModel.CanCancel));
-        _commandPaletteItems.Add(CommandPaletteItemViewItem.ForControlAction(CommandPaletteActionKind.Retry, "Retry last turn", _activeSession is null ? "No active session is bound." : "Retry the previous user turn.", "Control", _activeSession is not null));
+        var canRetry = _activeSession is not null && _viewModel.Messages.Any(message => message.CanRetry);
+        _commandPaletteItems.Add(CommandPaletteItemViewItem.ForControlAction(CommandPaletteActionKind.Retry, "Retry last turn", canRetry ? "Retry the previous user turn." : "No retryable turn is available.", "Control", canRetry));
 
         if (_viewModel.ShowRuntimeActions)
         {
@@ -2650,6 +2674,19 @@ public partial class OpenCodeControl : UserControl
 
     private PromptHistoryEntry? CreatePromptHistoryEntry(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)
     {
+        if (TryParseSlashCommandInput(text, out var commandName, out var commandArguments))
+        {
+            if (string.IsNullOrWhiteSpace(commandArguments) && TryGetEnabledRuntimeActionCommand(commandName, out _, out _))
+            {
+                return null;
+            }
+
+            if (TryGetEnabledRuntimeCommand(commandName, out _))
+            {
+                return null;
+            }
+        }
+
         if (TryParseShellCommandInput(text, out var shellCommand))
         {
             return new PromptHistoryEntry($"!{shellCommand}");
@@ -3943,7 +3980,7 @@ public sealed class MessageActionVisibilityConverter : Avalonia.Data.Converters.
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         return value is OpenCodeMessageViewItem message
-            && (message.CanCopy || message.CanRetry || message.CanOpenExternal);
+            && (message.CanRetry || message.CanOpenExternal);
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
@@ -3990,7 +4027,7 @@ public sealed class MessageHorizontalAlignmentConverter : Avalonia.Data.Converte
 
     internal static bool IsToolRole(object? value)
     {
-        return value is string role && string.Equals(role, OpenCodeMessageViewItem.ToolDisplayRole, StringComparison.OrdinalIgnoreCase);
+        return value is string role && string.Equals(role, "Tool", StringComparison.OrdinalIgnoreCase);
     }
 }
 

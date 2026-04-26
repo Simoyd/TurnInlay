@@ -122,6 +122,7 @@ public sealed class SampleHostTests : IDisposable
         {
             SourceSurface = "MarkdownLink",
             MessageId = "msg-1",
+            MessagePartId = "msg-1:text:0",
         };
 
         await bridge.OpenExternalAsync(externalRequest);
@@ -129,6 +130,7 @@ public sealed class SampleHostTests : IDisposable
         Assert.Equal(externalRequest, opened);
         Assert.Contains(log, entry => entry.Contains("bridge external open", StringComparison.Ordinal));
         Assert.Contains(log, entry => entry.Contains("source=MarkdownLink", StringComparison.Ordinal));
+        Assert.Contains(log, entry => entry.Contains("part=msg-1:text:0", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -162,6 +164,13 @@ public sealed class SampleHostTests : IDisposable
             var backButton = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => Equals(button.Content, "Back"));
             Assert.NotNull(backButton);
             Assert.True(backButton!.IsEnabled);
+            backButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+            await WaitUntilAsync(() => window.StartNavigationCount == 2, TimeSpan.FromSeconds(2));
+            Assert.Equal(2, window.ResetNavigationCount);
+            Assert.Equal("ses-parent", window.ControlSurface.RuntimeConfiguration?.ExistingSessionId);
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("opened existing session: ses-parent", StringComparison.Ordinal));
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.Text?.Contains("back stack 0", StringComparison.Ordinal) == true);
 
             window.Close();
             return true;

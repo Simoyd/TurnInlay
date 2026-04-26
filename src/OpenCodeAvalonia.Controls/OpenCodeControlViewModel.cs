@@ -1285,8 +1285,6 @@ internal sealed class OpenCodeTranscriptBlockViewItem
 
 internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 {
-    internal const string ToolDisplayRole = "Tool";
-
     private int _renderFingerprint;
     private string _role = string.Empty;
     private string _timestamp = string.Empty;
@@ -1369,8 +1367,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 
     public bool CanOpenExternal => PrimaryExternalTarget is not null;
 
-    public bool CanHostInlineThinkingIndicator => string.Equals(Role, nameof(OpenCodeMessageRole.Assistant), StringComparison.OrdinalIgnoreCase)
-        || string.Equals(Role, ToolDisplayRole, StringComparison.OrdinalIgnoreCase);
+    public bool CanHostInlineThinkingIndicator => string.Equals(Role, nameof(OpenCodeMessageRole.Assistant), StringComparison.OrdinalIgnoreCase);
 
     public void Apply(OpenCodeMessageRenderState renderState)
     {
@@ -1507,12 +1504,18 @@ internal sealed record OpenCodeExternalTargetViewItem(
     string? ToolCallId = null,
     string? MessagePartId = null);
 
+internal sealed record OpenCodeToolCopyTargetViewItem(string MessageId, string Action, string Text)
+{
+    public bool CanCopy => !string.IsNullOrWhiteSpace(Text);
+}
+
 internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
 {
     private bool _isExpanded;
     private bool _hasOperatorExpansionState;
 
     public OpenCodeToolDetailViewItem(
+        string messageId,
         string expansionKey,
         string callId,
         string toolName,
@@ -1527,6 +1530,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
         IReadOnlyList<OpenCodeExternalTargetViewItem> externalTargets,
         bool isExpandedByDefault)
     {
+        MessageId = messageId;
         ExpansionKey = expansionKey;
         CallId = callId;
         ToolName = toolName;
@@ -1539,11 +1543,16 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
         PatchProgress = patchProgress;
         Details = details;
         ExternalTargets = externalTargets;
+        InputCopyTarget = CreateCopyTarget(messageId, "copy-tool-input", input);
+        OutputCopyTarget = CreateCopyTarget(messageId, "copy-tool-output", output);
+        ErrorCopyTarget = CreateCopyTarget(messageId, "copy-tool-error", errorText);
         IsExpandedByDefault = isExpandedByDefault;
         _isExpanded = isExpandedByDefault;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    public string MessageId { get; }
 
     public string ExpansionKey { get; }
 
@@ -1568,6 +1577,12 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
     public IReadOnlyList<OpenCodeDiagnosticViewItem> Details { get; }
 
     public IReadOnlyList<OpenCodeExternalTargetViewItem> ExternalTargets { get; }
+
+    public OpenCodeToolCopyTargetViewItem? InputCopyTarget { get; }
+
+    public OpenCodeToolCopyTargetViewItem? OutputCopyTarget { get; }
+
+    public OpenCodeToolCopyTargetViewItem? ErrorCopyTarget { get; }
 
     public bool IsExpandedByDefault { get; }
 
@@ -1594,6 +1609,12 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
 
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorText);
 
+    public bool CanCopyInput => InputCopyTarget?.CanCopy == true;
+
+    public bool CanCopyOutput => OutputCopyTarget?.CanCopy == true;
+
+    public bool CanCopyError => ErrorCopyTarget?.CanCopy == true;
+
     public bool HasPatchProgress => PatchProgress is not null;
 
     public bool HasDetails => Details.Count > 0;
@@ -1610,6 +1631,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
             : $"{toolName} - {part.Title} - {statusText}");
 
         return new OpenCodeToolDetailViewItem(
+            messageId,
             CreateExpansionKey(part, messageId, toolPartOrdinal, toolName),
             part.CallId,
             toolName,
@@ -1623,6 +1645,13 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
             part.Details.Select(detail => OpenCodeDiagnosticViewItem.Create(new OpenCodeDiagnosticItem(detail.Key, detail.Value))).ToArray(),
             CreateToolExternalTargets(part, messageId),
             part.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running);
+    }
+
+    private static OpenCodeToolCopyTargetViewItem? CreateCopyTarget(string messageId, string action, string? text)
+    {
+        return string.IsNullOrWhiteSpace(text)
+            ? null
+            : new OpenCodeToolCopyTargetViewItem(messageId, action, text);
     }
 
     private static IReadOnlyList<OpenCodeExternalTargetViewItem> CreateToolExternalTargets(OpenCodeToolMessagePart part, string messageId)
@@ -2399,15 +2428,13 @@ internal sealed class OpenCodeMessageRenderState
         int childSessionCount,
         int fileCount)
     {
-        return role == OpenCodeMessageRole.Assistant
-               && toolCount > 0
-               && textBlockCount == 0
-               && reasoningCount == 0
-               && compactionCount == 0
-               && childSessionCount == 0
-               && fileCount == 0
-            ? OpenCodeMessageViewItem.ToolDisplayRole
-            : role.ToString();
+        _ = textBlockCount;
+        _ = reasoningCount;
+        _ = toolCount;
+        _ = compactionCount;
+        _ = childSessionCount;
+        _ = fileCount;
+        return role.ToString();
     }
 
     public static int ComputeFingerprint(OpenCodeMessage message, OpenCodeMessageRenderOptions options)

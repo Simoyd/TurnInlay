@@ -1,12 +1,12 @@
 # 2026-04-25 Unified Parity Gap Remediation Plan
 
 ## Status
-- Status: current gap-remediation implementation plan after the six-lane post-merge audit.
-- Branch: `ai/parity-gap-audit-plan`.
-- Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-parity-gap-audit-plan`.
+- Status: completed local gap-remediation implementation record after the six-lane post-merge audit.
+- Branch: `ai/unified-parity-gap-remediation`.
+- Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-unified-parity-gap-remediation`.
 - Trigger: user reported that major parts of the just-implemented plan appeared missing, specifically the requested transcript group rail/bracket replacing message bubbles.
 - Audit method: six read-only xhigh lane reviews against `plans/2026-04-25-unified-power-user-parity-completion-plan.md`, source plans, current code, tests, and docs.
-- Deliverable for this pass: a dependency-ordered implementation plan for verified gaps only; do not re-implement already-proven completed behavior.
+- Deliverable for this pass: verified gap closure only; do not re-implement already-proven completed behavior.
 
 ## Source Inputs
 - `AGENTS.md`
@@ -20,18 +20,27 @@
 - `plans/2026-04-25-confirmed-gap-closure-plan.md`
 - current code and tests under `src/`, `samples/`, and `tests/`
 
-## Executive Finding
+## Audit Finding
 The unified parity implementation did land substantial behavior across runtime actions, composer dispatch, share/external-open, task progress, command palette/history/review, and transcript block projection. It did not fully implement the transcript visual rail/bracket requirement from the source transcript plan.
 
-The most important correction is that WP12's landed work should be treated as ordered child-block projection inside the existing transcript bubble, not as completion of the requested left-rail/bracket visual redesign. The current XAML still renders a role-aligned outer message bubble/card with background, border, corner radius, and padding. The source plan explicitly required the rail to replace the big message bubble.
+The most important pre-remediation correction was that WP12's landed work should be treated as ordered child-block projection inside the existing transcript bubble, not as completion of the requested left-rail/bracket visual redesign. The audited XAML still rendered a role-aligned outer message bubble/card with background, border, corner radius, and padding. The source plan explicitly required the rail to replace the big message bubble.
 
 Runtime-backed prompt-to-output work-span collapse remains intentionally blocked because the runtime still cannot identify final-output boundaries without guessing. This remains a stop condition, not a missed implementation task, unless a deterministic runtime/upstream source is added first.
 
-## Gap Severity
+## Implementation Result
+- WP1 replaced the outer transcript bubble/card with a left rail/bracket group while keeping one normalized `OpenCodeMessage` per top-level transcript item and compact child blocks as the visible content surfaces.
+- WP2 removed the fabricated tool-only top-level display role; tool identity and scoped copy actions now live in tool child blocks.
+- WP3 preserved the no-heuristic work-span-collapse blocker and added tests for incomplete boundaries plus pending approval/question visibility under grouping.
+- WP4 added focused runtime/composer proof coverage for redo, fresh share, command file parts, snapshot import runtime-action gating, argument-bearing runtime-action fallback, disabled command filtering, and pending-question transitions.
+- WP5 added share/no-auto-open, external-open `MessagePartId` logging, sample-host Back navigation, and task-progress payload/no-editing proof coverage.
+- WP6 intentionally keeps the command palette scoped to current-control actions and capability-backed runtime actions; retry is gated by real retryable turns, runtime slash commands are skipped from prompt history, and decision-review outcome coverage is expanded.
+- Runtime-backed work-span collapse remains disabled until deterministic final-output boundaries are available from runtime/upstream facts.
+
+## Pre-Remediation Gap Severity
 
 ### P0: User-Visible Missing Plan Requirement
-- Transcript group rail/bracket visual redesign is not implemented.
-- The current implementation keeps the large outer message bubble and places child blocks inside it.
+- Transcript group rail/bracket visual redesign was not implemented before this remediation pass.
+- The audited implementation kept the large outer message bubble and placed child blocks inside it.
 - Existing tests verify view-model child-block order, not the requested visual rail/bracket or absence of the old bubble/card treatment.
 
 ### P1: Behavior Scope Gaps Or Incorrect Semantics
@@ -57,7 +66,7 @@ Runtime-backed prompt-to-output work-span collapse remains intentionally blocked
 - Older source plans retain pending checklist rows for work now implemented or superseded.
 - `current-state.md` overstates WP12 by calling the landed transcript pass a group rail instead of child-block projection inside the old bubble.
 - Some current-state wording still frames selected follow-up items as not yet implemented even when later bullets say they landed.
-- Task progress docs use mixed `session.todo` versus `GET /session/{sessionID}/todo` wording.
+- Task progress docs used mixed `session.todo` versus `GET /session/{sessionID}/todo` wording.
 
 ## Non-Goals
 - Do not collapse work spans using transcript heuristics.
@@ -67,7 +76,7 @@ Runtime-backed prompt-to-output work-span collapse remains intentionally blocked
 - Do not initialize or update upstream OpenCode unless a later implementation task needs direct upstream source verification.
 
 ## Work Package 1: Transcript Rail/Bracket Visual Correction
-Status: implementation-ready.
+Status: completed.
 
 Scope:
 - Replace the top-level transcript item bubble/card with an actual left rail/bracket group layout.
@@ -97,7 +106,7 @@ Done when:
 - The visible transcript no longer looks like one big message bubble wrapping all content; the root is a rail/bracket group and child blocks carry the visible content surfaces.
 
 ## Work Package 2: Transcript Role And Block Action Cleanup
-Status: implementation-ready.
+Status: completed.
 
 Scope:
 - Remove the fabricated top-level `Tool` display role for tool-only assistant messages, unless a renewed design decision explicitly keeps it.
@@ -121,7 +130,7 @@ Done when:
 - Tool identity lives in tool child blocks and copy actions are scoped to unambiguous child content.
 
 ## Work Package 3: Transcript Work-Span Boundary Safety
-Status: blocker-preserving test hardening.
+Status: completed blocker-preserving test hardening.
 
 Scope:
 - Keep runtime-backed work-span collapse disabled until deterministic final-output boundaries exist.
@@ -144,7 +153,7 @@ Done when:
 - The blocked collapse state is enforced by tests, not only by absence of implementation.
 
 ## Work Package 4: Runtime And Composer Proof Gaps
-Status: implementation-ready tests plus minimal fixes if tests expose defects.
+Status: completed tests plus minimal fixes.
 
 Scope:
 - Add runtime test for `OpenCodeRuntimeActionKind.Redo` sending `POST /session/{id}/unrevert`.
@@ -168,7 +177,7 @@ Done when:
 - The already-implemented runtime/composer parity semantics are backed by direct regression tests.
 
 ## Work Package 5: Share, External-Open, Sample Navigation, And Task Progress Proof Gaps
-Status: implementation-ready tests plus small docs/logging fixes.
+Status: completed tests plus small docs/logging fixes.
 
 Scope:
 - Add share cancel test proving cancel does not execute the runtime action and shows the cancellation notice.
@@ -198,7 +207,7 @@ Done when:
 - Share/external-open/sample/task-progress behaviors have direct tests for the edge cases identified by the audit.
 
 ## Work Package 6: Command Palette, History, Decision Review, And Docs Alignment
-Status: decision-needed for palette scope, then implementation-ready.
+Status: completed with deliberately narrow palette scope.
 
 Scope:
 - Decide whether WP9 still requires command-palette rows for child-session navigation, compaction recall, and clear-target copy/open actions.
@@ -251,42 +260,49 @@ dotnet build OpenCodeAvalonia.sln
 dotnet test OpenCodeAvalonia.sln
 ```
 
+## Validation Completed
+- `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj` passed: 112 tests.
+- `dotnet test tests\OpenCodeAvalonia.Runtime.Tests\OpenCodeAvalonia.Runtime.Tests.csproj` passed: 59 tests.
+- `dotnet test tests\OpenCodeAvalonia.Core.Tests\OpenCodeAvalonia.Core.Tests.csproj` passed: 9 tests.
+- `dotnet test tests\OpenCodeAvalonia.SampleHost.Tests\OpenCodeAvalonia.SampleHost.Tests.csproj` passed: 7 tests.
+- `dotnet build OpenCodeAvalonia.sln` passed with 0 warnings and 0 errors.
+- `dotnet test OpenCodeAvalonia.sln` passed: Core 9, Runtime 59, Controls 112, SampleHost 7.
+
 ## Checklist
 
 | status | owner | file scope | deliverable | verification | blocker | done-when |
 | --- | --- | --- | --- | --- | --- | --- |
-| pending | transcript implementation agent | controls XAML/viewmodel/tests/docs | replace outer transcript bubble with actual rail/bracket group layout | controls transcript visual-tree and behavior tests | none | root group is a rail/bracket and child blocks carry visible surfaces |
-| pending | transcript implementation agent | controls viewmodel/XAML/tests | remove fabricated tool group role and add scoped tool copy actions | controls tests | design decision if keeping `Tool` display role | tool identity/copy actions live at child-block level |
-| pending | transcript implementation agent | core/controls tests | enforce no heuristic work-span collapse | core/control tests | deterministic final-output boundary still unavailable | incomplete/absent boundaries never collapse static transcript history |
-| pending | runtime/composer implementation agent | runtime/control tests | add direct proof tests for redo, fresh share, command file parts, slash action args, disabled suggestions, pending-question transition | runtime/control focused tests | none | existing semantics are covered by direct regression tests |
-| pending | share/sample/task implementation agent | sample/control/runtime tests/docs | add share cancel/no-auto-open, sample back nav, task progress payload/no-editing tests, MessagePartId/logging decision | focused runtime/control/sample tests | MessagePartId support depends on stable part ids | edge behavior is proven and docs match actual support |
-| pending | power-surface implementation agent | controls/tests/docs | resolve palette scope, retry gating, history scope/boundaries, decision-review proof gaps | controls focused tests | palette navigation/recall/copy/open scope decision | command palette/history/review behavior matches documented scope |
-| pending | coordinator | docs/plans | reconcile stale current-state/control-contract/plan status language | docs review plus full validation | none | docs distinguish implemented projection from missing visual rail and blocked collapse |
+| completed | transcript implementation agent | controls XAML/viewmodel/tests/docs | replace outer transcript bubble with actual rail/bracket group layout | controls transcript visual-tree and behavior tests | none | root group is a rail/bracket and child blocks carry visible surfaces |
+| completed | transcript implementation agent | controls viewmodel/XAML/tests | remove fabricated tool group role and add scoped tool copy actions | controls tests | none | tool identity/copy actions live at child-block level |
+| completed | transcript implementation agent | core/controls tests | enforce no heuristic work-span collapse | core/control tests | deterministic final-output boundary still unavailable | incomplete/absent boundaries never collapse static transcript history |
+| completed | runtime/composer implementation agent | runtime/control tests | add direct proof tests for redo, fresh share, command file parts, slash action args, disabled suggestions, pending-question transition | runtime/control focused tests | none | existing semantics are covered by direct regression tests |
+| completed | share/sample/task implementation agent | sample/control/runtime tests/docs | add share cancel/no-auto-open, sample back nav, task progress payload/no-editing tests, MessagePartId/logging decision | focused runtime/control/sample tests | none | edge behavior is proven and docs match actual support |
+| completed | power-surface implementation agent | controls/tests/docs | resolve palette scope, retry gating, history scope/boundaries, decision-review proof gaps | controls focused tests | none | command palette/history/review behavior matches documented scope |
+| completed | coordinator | docs/plans | reconcile stale current-state/control-contract/plan status language | docs review plus full validation | none | docs describe implemented rail/bracket projection and blocked collapse |
 
 ## Audit Notes By Lane
 
 ### Runtime Foundations
-- Implementation is mostly complete.
-- Add missing proof for redo route, fresh share route, and restored snapshot messages in visible-message gating.
+- Implementation and proof coverage are complete for this remediation pass.
+- Added direct proof for redo route, fresh share route, and restored snapshot messages in visible-message gating.
 
 ### Composer Correctness
-- Implementation is mostly complete.
-- Add missing proof for runtime command `FileParts` serialization, argument-bearing runtime-action slash fallback, disabled command suggestion filtering, and question-arrival transition state.
+- Implementation and proof coverage are complete for this remediation pass.
+- Added direct proof for runtime command `FileParts` serialization, argument-bearing runtime-action slash fallback, disabled command suggestion filtering, and question-arrival transition state.
 
 ### Share, External Context, Sample Proof
-- Implementation is mostly complete.
-- Add missing proof for share cancel, no auto-open, sample Back navigation, and `MessagePartId` behavior/logging.
+- Implementation and proof coverage are complete for this remediation pass.
+- Added proof for share cancel, no auto-open, sample Back navigation, and `MessagePartId` behavior/logging.
 
 ### Read-Only Task Progress
-- Implementation is mostly complete and appears route/event-backed and read-only.
-- Add missing proof for empty state, alternate payload shapes, other-session event ignore, failed/cancelled display, and stronger no-editing UI assertions.
+- Implementation and proof coverage are complete for this remediation pass.
+- Added proof for empty state, alternate payload shapes, other-session event ignore, failed/cancelled display, and stronger no-editing UI assertions.
 
 ### Control Power Surfaces
-- Implementation is partial if the full WP9 palette scope remains required.
-- Decide palette scope, fix retry/history semantics, and add missing tests.
+- The remediation intentionally keeps the palette scope narrow: current-control rows plus capability-backed runtime actions, not global host command management.
+- Retry/history semantics were tightened and missing tests were added.
 
 ### Transcript And Work Spans
-- Ordered child-block projection landed.
-- Visual rail/bracket replacement did not land.
-- Tool role/copy behavior diverges from source plan.
+- Ordered child-block projection and visual rail/bracket replacement are now both implemented.
+- Tool-only assistant messages keep the assistant group role while tool identity/copy affordances live inside tool child blocks.
 - Work-span collapse remains blocked by deterministic-boundary absence and should stay blocked until a real source exists.

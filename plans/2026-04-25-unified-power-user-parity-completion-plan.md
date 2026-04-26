@@ -43,7 +43,7 @@ Those plans remain source inputs and evidence. This plan is the execution author
 - `Ctrl+P` opens the control-local command palette even when the composer `TextBox` has focus.
 - Passive slash-command argument guidance should render as a separate non-clickable composer hint strip/card, not as a selectable suggestion row.
 - Prompt history should include normal prompt and shell-mode drafts in the first implementation, while staying session-local and non-persisted unless a later storage decision says otherwise.
-- Read-only task/todo progress should be implemented from upstream `session.todo` and `todo.updated` metadata instead of remaining research-only.
+- Read-only task/todo progress should be implemented from upstream `GET /session/{sessionID}/todo` and `todo.updated` metadata instead of remaining research-only.
 - Richer external-open context should be included through flat optional properties on `OpenCodeExternalOpenRequest`, preserving the existing constructor shape.
 - Share behavior should be control-owned confirmation/copy UX: add current share URI state to runtime-action options, ask before first publish, reuse/copy an existing URL, copy successful share URLs to clipboard, and never auto-open the URL.
 
@@ -72,7 +72,7 @@ Those plans remain source inputs and evidence. This plan is the execution author
 ## Unified Authority And De-Duplication
 - `confirmed-gap-closure` and `cli-ui-residual-parity` both include typed dispatch gating, runtime-action draft preservation, and sample-host navigation proof. These become one implementation path in Work Packages 1, 2, 3, and 7 below.
 - `cli-ui-residual-parity` adds slash fallback, command hints, command attachment forwarding, pending question composer replacement, share confirmation/copy, and sample-host navigation tests. These are distributed into Work Packages 2 through 7.
-- `selected-power-user-follow-up` adds `Ctrl+P`, prompt history, decision/approval review, prompt-to-output work-span collapse, read-only task progress, and richer external-open context. These become Work Packages 8 through 12, with task progress promoted from research-first to implementation based on upstream `session.todo` and `todo.updated` evidence.
+- `selected-power-user-follow-up` adds `Ctrl+P`, prompt history, decision/approval review, prompt-to-output work-span collapse, read-only task progress, and richer external-open context. These become Work Packages 8 through 12, with task progress promoted from research-first to implementation based on upstream `GET /session/{sessionID}/todo` and `todo.updated` evidence.
 - `transcript-message-group-layout` is folded into Work Package 12 with work-span collapse so there is one transcript projection refactor, not two competing row models.
 - The old plans should not be edited as if they are live task trackers during execution. When implementation lands, update this plan plus durable docs; older plans can remain source records.
 
@@ -142,7 +142,7 @@ Done when:
 - Runtime action disabled state and undo target selection match upstream visible-message behavior.
 
 ## Work Package 2: Slash, Shell, Command Hint, And Typed Dispatch Correctness
-Status: implementation-ready.
+Status: completed in `ai/parity-composer-correctness`.
 
 Scope:
 - Change typed slash dispatch so only known enabled runtime commands call `IOpenCodeCommandSession.ExecuteCommandAsync`.
@@ -171,7 +171,7 @@ Done when:
 - Suggestions and typed submit agree on what is executable, and slash-looking text is never converted into unsupported-command errors when the capability/toggle state does not expose that affordance.
 
 ## Work Package 3: Command Attachment Forwarding And Composer Transactions
-Status: implementation-ready.
+Status: completed in `ai/parity-composer-correctness`.
 
 Scope:
 - Forward selected `@file` mention parts plus current composer attachment chips into `OpenCodeCommandInvocation.FileParts` for known runtime slash commands.
@@ -199,7 +199,7 @@ Done when:
 - Operators cannot lose draft/attachment state because a composer operation failed, and runtime command payloads carry the same file-part context as prompt submissions where upstream supports it.
 
 ## Work Package 4: Pending Question Composer Replacement
-Status: implementation-ready.
+Status: completed in `ai/parity-composer-correctness`.
 
 Scope:
 - Move/project pending question UI into the composer input surface so questions replace normal prompt entry like approvals do.
@@ -405,7 +405,7 @@ Done when:
 - Operators can review recent current-session decisions without changing policy, persistence, or host-bridge behavior.
 
 ## Work Package 12: Unified Transcript Message Groups And Runtime-Backed Work-Span Collapse
-Status: design-then-implementation epic.
+Status: rail/bracket group layout implemented through `ai/unified-parity-gap-remediation`; work-span collapse remains blocked pending deterministic runtime boundaries.
 
 Scope:
 - Replace the current large all-purpose message bubble with a rail/group projection where one normalized `OpenCodeMessage` remains one transcript message group.
@@ -497,7 +497,7 @@ Dependency notes:
 
 ## Stop Conditions
 - Stop and replan if deterministic work-span boundaries cannot be produced from current runtime events without guessing final output.
-- Stop and replan if task progress would require scraping assistant prose rather than using `session.todo`, `todo.updated`, or a stable compatible metadata shape.
+- Stop and replan if task progress would require scraping assistant prose rather than using `GET /session/{sessionID}/todo`, `todo.updated`, or a stable compatible metadata shape.
 - Stop and replan if command palette scope starts pulling in host/global shell commands, provider/auth/MCP/configuration UI, tabs, file tree, terminal, editor, browser, or routing doctrine.
 - Stop and replan if share behavior requires organization policy decisions beyond first-share confirmation and local clipboard copy.
 - Stop and replan before any upstream source edit; follow the upstream two-workspace policy and keep any upstream seam generic.
@@ -537,7 +537,7 @@ Minimum focused paths by phase:
 
 ## Planning Pass Validation Notes
 - The upstream submodule was initialized inside this task worktree for read-only verification.
-- Upstream `use-session-commands.tsx`, `prompt-input/submit.ts`, `prompt-input/history.ts`, `session.status`, `session.todo`, `todo.updated`, and todo dock files were inspected for behavior evidence.
+- Upstream `use-session-commands.tsx`, `prompt-input/submit.ts`, `prompt-input/history.ts`, `session.status`, `GET /session/{sessionID}/todo`, `todo.updated`, and todo dock files were inspected for behavior evidence.
 - Current Core/Runtime/Controls/SampleHost code and tests were inspected for likely seams and validation coverage.
 - No product code was changed during this planning pass.
 

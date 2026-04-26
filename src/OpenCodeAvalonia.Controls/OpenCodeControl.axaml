@@ -232,19 +232,22 @@
         </ListBox.ItemsPanel>
         <ListBox.ItemTemplate>
           <DataTemplate>
-            <Border Margin="0,2,0,18"
-                    MaxWidth="{Binding Role, Converter={x:Static controls:MessageMaxWidthConverter.Instance}}"
-                    HorizontalAlignment="{Binding Role, Converter={x:Static controls:MessageHorizontalAlignmentConverter.Instance}}"
-                    Background="{Binding Role, Converter={x:Static controls:MessageBubbleBackgroundConverter.Instance}}"
-                    BorderBrush="{Binding Role, Converter={x:Static controls:MessageBubbleBorderBrushConverter.Instance}}"
-                    BorderThickness="1"
-                    CornerRadius="18"
-                    Padding="16,14">
-              <StackPanel Spacing="10">
+            <Grid x:Name="TranscriptMessageGroup"
+                  Margin="0,2,0,18"
+                  MaxWidth="{Binding Role, Converter={x:Static controls:MessageMaxWidthConverter.Instance}}"
+                  HorizontalAlignment="{Binding Role, Converter={x:Static controls:MessageHorizontalAlignmentConverter.Instance}}"
+                  ColumnDefinitions="14,*"
+                  ColumnSpacing="10"
+                  automation:AutomationProperties.Name="Transcript message group">
+              <Grid x:Name="TranscriptMessageBracket" RowDefinitions="Auto,*,Auto" Margin="0,6,0,6" IsHitTestVisible="False">
+                <Border Width="8" Height="2" HorizontalAlignment="Right" Background="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" CornerRadius="999" />
+                <Border x:Name="TranscriptMessageRail" Grid.Row="1" Width="2" MinHeight="24" HorizontalAlignment="Right" Background="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" CornerRadius="999" automation:AutomationProperties.Name="Transcript message rail" />
+                <Border Grid.Row="2" Width="8" Height="2" HorizontalAlignment="Right" Background="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" CornerRadius="999" />
+              </Grid>
+              <StackPanel Grid.Column="1" Spacing="10">
                 <DockPanel>
                   <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                    <Border Width="3" Height="14" Background="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" CornerRadius="999" />
-                    <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" Text="{Binding Role}" />
+                    <TextBlock FontSize="12" FontWeight="SemiBold" Opacity="0.86" Foreground="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" Text="{Binding Role}" />
                   </StackPanel>
                   <TextBlock HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Timestamp}" />
                 </DockPanel>
@@ -374,19 +377,28 @@
                               </Border>
                             </StackPanel>
                             <StackPanel IsVisible="{Binding Tool.HasInput}" Spacing="4">
-                              <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Input" />
+                              <DockPanel>
+                                <TextBlock DockPanel.Dock="Left" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Input" />
+                                <Button Classes="ghost" DockPanel.Dock="Right" Click="OnCopyToolFieldClick" CommandParameter="{Binding Tool.InputCopyTarget}" Content="Copy input" IsVisible="{Binding Tool.CanCopyInput}" automation:AutomationProperties.Name="Copy tool input" />
+                              </DockPanel>
                               <Border Padding="10" Background="#17202A" BorderBrush="#2A3442" BorderThickness="1" CornerRadius="8">
                                 <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.Input}" TextWrapping="Wrap" />
                               </Border>
                             </StackPanel>
                             <StackPanel IsVisible="{Binding Tool.HasOutput}" Spacing="4">
-                              <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Output" />
+                              <DockPanel>
+                                <TextBlock DockPanel.Dock="Left" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Output" />
+                                <Button Classes="ghost" DockPanel.Dock="Right" Click="OnCopyToolFieldClick" CommandParameter="{Binding Tool.OutputCopyTarget}" Content="Copy output" IsVisible="{Binding Tool.CanCopyOutput}" automation:AutomationProperties.Name="Copy tool output" />
+                              </DockPanel>
                               <Border Padding="10" Background="#17202A" BorderBrush="#2A3442" BorderThickness="1" CornerRadius="8">
                                 <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.Output}" TextWrapping="Wrap" />
                               </Border>
                             </StackPanel>
                             <StackPanel IsVisible="{Binding Tool.HasError}" Spacing="4">
-                              <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="#FFB7C8" Text="Error" />
+                              <DockPanel>
+                                <TextBlock DockPanel.Dock="Left" FontSize="12" FontWeight="SemiBold" Foreground="#FFB7C8" Text="Error" />
+                                <Button Classes="ghost" DockPanel.Dock="Right" Click="OnCopyToolFieldClick" CommandParameter="{Binding Tool.ErrorCopyTarget}" Content="Copy error" IsVisible="{Binding Tool.CanCopyError}" automation:AutomationProperties.Name="Copy tool error" />
+                              </DockPanel>
                               <Border Padding="10" Background="#2A1821" BorderBrush="#7A3448" BorderThickness="1" CornerRadius="8">
                                 <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="#FFB7C8" Text="{Binding Tool.ErrorText}" TextWrapping="Wrap" />
                               </Border>
@@ -476,7 +488,7 @@
                   <Button Classes="ghost" Click="OnOpenExternalClick" CommandParameter="{Binding PrimaryExternalTarget}" Content="Open" IsVisible="{Binding CanOpenExternal}" automation:AutomationProperties.Name="Open message target" />
                 </StackPanel>
               </StackPanel>
-            </Border>
+            </Grid>
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>

@@ -184,6 +184,36 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeKeepsTaskProgressCapabilityForEmptyTodoRouteResponse()
+    {
+        using var server = new FakeOpenCodeServer();
+
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.True(session.Capabilities.SupportsTaskProgress);
+        Assert.Empty(session.TodoItems);
+        Assert.Empty(session.Capabilities.TodoItems);
+    }
+
+    [Theory]
+    [InlineData("todo")]
+    [InlineData("items")]
+    public async Task RuntimeParsesAlternateTodoPayloadShapes(string propertyName)
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetTodoPayload(server.SessionId, propertyName == "todo"
+            ? new { todo = new[] { new { content = "Review rail layout", status = "active", priority = "urgent" } } }
+            : new { items = new[] { new { content = "Review rail layout", status = "active", priority = "urgent" } } });
+
+        await using var session = await server.CreateSessionAsync();
+
+        var item = Assert.Single(session.TodoItems);
+        Assert.Equal("Review rail layout", item.Content);
+        Assert.Equal(OpenCodeTodoStatus.InProgress, item.Status);
+        Assert.Equal(OpenCodeTodoPriority.High, item.Priority);
+    }
+
+    [Fact]
     public async Task RuntimeAppliesTodoUpdatedEventsAsTaskProgressChanges()
     {
         using var server = new FakeOpenCodeServer();
@@ -210,6 +240,25 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal("blocked", session.TodoItems[1].RawStatus);
         Assert.Equal(OpenCodeTodoPriority.Unknown, session.TodoItems[1].Priority);
         Assert.Equal("later", session.TodoItems[1].RawPriority);
+    }
+
+    [Fact]
+    public async Task RuntimeIgnoresTodoUpdatedEventsForOtherSessions()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetTodos(server.SessionId, [new { content = "Keep current todo", status = "pending", priority = "low" }]);
+        await using var session = await server.CreateSessionAsync();
+
+        server.PushEvent("todo.updated", new
+        {
+            sessionID = "ses-other",
+            todos = new[] { new { content = "Wrong session todo", status = "completed", priority = "high" } },
+        });
+        await Task.Delay(300);
+
+        var item = Assert.Single(session.TodoItems);
+        Assert.Equal("Keep current todo", item.Content);
+        Assert.Equal(OpenCodeTodoStatus.Pending, item.Status);
     }
 
     [Fact]
@@ -891,6 +940,36 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeCommandFilePartsSerializeToCommandPartsPayload()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await ((IOpenCodeCommandSession)session).ExecuteCommandAsync(new OpenCodeCommandInvocation("review", "branch")
+        {
+            FileParts =
+            [
+                new OpenCodePromptFilePart("file:///repo/src/App.cs", "text/plain", "App.cs")
+                {
+                    SourcePath = "/repo/src/App.cs",
+                    SourceText = "@src/App.cs",
+                },
+                new OpenCodePromptFilePart("data:image/png;base64,AAA", "image/png", "clipboard.png"),
+            ],
+        });
+
+        Assert.NotNull(server.LastCommandBodyJson);
+        using var command = JsonDocument.Parse(server.LastCommandBodyJson!);
+        var parts = command.RootElement.GetProperty("parts").EnumerateArray().ToArray();
+        Assert.Equal(2, parts.Length);
+        Assert.Equal("file", parts[0].GetProperty("type").GetString());
+        Assert.Equal("file:///repo/src/App.cs", parts[0].GetProperty("url").GetString());
+        Assert.Equal("/repo/src/App.cs", parts[0].GetProperty("source").GetProperty("path").GetString());
+        Assert.Equal("data:image/png;base64,AAA", parts[1].GetProperty("url").GetString());
+        Assert.Equal("clipboard.png", parts[1].GetProperty("filename").GetString());
+    }
+
+    [Fact]
     public async Task RuntimeAttachesExistingSessionWithoutCreatingNewSession()
     {
         using var server = new FakeOpenCodeServer();
@@ -1084,6 +1163,19 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeRedoPostsUnrevertRoute()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetRevertMessageId("msg-003");
+        await using var session = await server.CreateSessionAsync();
+
+        await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Redo);
+
+        Assert.Equal($"/session/{session.SessionId}/unrevert", server.LastRuntimeActionPath);
+        Assert.Equal("POST", server.LastRuntimeActionMethod);
+    }
+
+    [Fact]
     public async Task RuntimeShareStatePopulatesOptionsAndReusesExistingUrl()
     {
         using var server = new FakeOpenCodeServer();
@@ -1101,6 +1193,84 @@ public sealed class OpenCodeRuntimeSessionTests
 
         Assert.Equal(shareUri, result.ShareUri);
         Assert.Null(server.LastRuntimeActionPath);
+    }
+
+    [Fact]
+    public async Task RuntimeFreshSharePostsShareRouteAndParsesReturnedUrl()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        var result = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Share);
+
+        Assert.Equal($"/session/{session.SessionId}/share", server.LastRuntimeActionPath);
+        Assert.Equal("POST", server.LastRuntimeActionMethod);
+        Assert.Equal(new Uri("https://example.com/share/ses"), result.ShareUri);
+    }
+
+    [Fact]
+    public async Task ImportedSnapshotMessagesParticipateInRuntimeActionVisibilityAndUndoTargeting()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetRevertMessageId("msg-003");
+        await using var session = await server.CreateSessionAsync();
+        var snapshot = new OpenCodeSessionSnapshot(
+            OpenCodeSessionSnapshot.CurrentSchemaVersion,
+            "snapshot-session",
+            DateTimeOffset.UtcNow,
+            Path.GetTempPath(),
+            OpenCodeSessionState.Ready,
+            OpenCodeSessionState.Ready,
+            "Ready",
+            null,
+            [
+                new OpenCodeMessage(
+                    "msg-001",
+                    OpenCodeMessageRole.User,
+                    DateTimeOffset.UtcNow.AddMinutes(-3),
+                    [new OpenCodeTextMessagePart("visible restored prompt")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-002",
+                    OpenCodeMessageRole.Assistant,
+                    DateTimeOffset.UtcNow.AddMinutes(-2),
+                    [new OpenCodeTextMessagePart("visible restored answer")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-003",
+                    OpenCodeMessageRole.User,
+                    DateTimeOffset.UtcNow.AddMinutes(-1),
+                    [new OpenCodeTextMessagePart("reverted restored prompt")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ],
+            Array.Empty<OpenCodeToolActivity>(),
+            OpenCodeSessionCapabilities.Empty,
+            null,
+            null,
+            null,
+            null,
+            null,
+            Array.Empty<OpenCodeSnapshotCheckpointReference>(),
+            Array.Empty<OpenCodeSnapshotNotice>());
+
+        await ((IOpenCodeSnapshotSession)session).ImportSnapshotAsync(snapshot);
+
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Compact && !action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Undo && !action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Redo && !action.IsDisabled);
+
+        await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Undo);
+
+        Assert.Equal($"/session/{session.SessionId}/revert", server.LastRuntimeActionPath);
+        Assert.NotNull(server.LastRuntimeActionBodyJson);
+        using var undo = JsonDocument.Parse(server.LastRuntimeActionBodyJson!);
+        Assert.Equal("msg-001", undo.RootElement.GetProperty("messageID").GetString());
     }
 
     [Fact]
@@ -2161,6 +2331,14 @@ public sealed class OpenCodeRuntimeSessionTests
             lock (_sync)
             {
                 _todosBySession[sessionId] = SerializeToElement(todos);
+            }
+        }
+
+        public void SetTodoPayload(string sessionId, object payload)
+        {
+            lock (_sync)
+            {
+                _todosBySession[sessionId] = SerializeToElement(payload);
             }
         }
 

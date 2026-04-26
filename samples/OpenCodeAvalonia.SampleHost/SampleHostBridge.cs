@@ -67,6 +67,7 @@ public sealed class SampleHostBridge : IOpenCodeHostBridge
                 string.IsNullOrWhiteSpace(request.SourceSurface) ? null : $"source={request.SourceSurface}",
                 string.IsNullOrWhiteSpace(request.SessionId) ? null : $"session={request.SessionId}",
                 string.IsNullOrWhiteSpace(request.MessageId) ? null : $"message={request.MessageId}",
+                string.IsNullOrWhiteSpace(request.MessagePartId) ? null : $"part={request.MessagePartId}",
                 string.IsNullOrWhiteSpace(request.ToolCallId) ? null : $"tool={request.ToolCallId}",
                 string.IsNullOrWhiteSpace(request.DisplayContext) ? null : $"context={request.DisplayContext}",
             }
