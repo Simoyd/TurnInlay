@@ -148,6 +148,84 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeLoadsReadOnlyTodoItemsOnInitialRefresh()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetTodos(server.SessionId,
+        [
+            new { content = "Inspect current contracts", status = "in_progress", priority = "high" },
+            new { content = "Update docs", status = "completed", priority = "medium" },
+            new { content = "Skip stale path", status = "cancelled", priority = "low" },
+        ]);
+
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.True(session.Capabilities.SupportsTaskProgress);
+        Assert.Collection(
+            session.TodoItems,
+            item =>
+            {
+                Assert.Equal("Inspect current contracts", item.Content);
+                Assert.Equal(OpenCodeTodoStatus.InProgress, item.Status);
+                Assert.Equal(OpenCodeTodoPriority.High, item.Priority);
+            },
+            item =>
+            {
+                Assert.Equal("Update docs", item.Content);
+                Assert.Equal(OpenCodeTodoStatus.Completed, item.Status);
+                Assert.Equal(OpenCodeTodoPriority.Medium, item.Priority);
+            },
+            item =>
+            {
+                Assert.Equal("Skip stale path", item.Content);
+                Assert.Equal(OpenCodeTodoStatus.Cancelled, item.Status);
+                Assert.Equal(OpenCodeTodoPriority.Low, item.Priority);
+            });
+    }
+
+    [Fact]
+    public async Task RuntimeAppliesTodoUpdatedEventsAsTaskProgressChanges()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        server.PushEvent("todo.updated", new
+        {
+            sessionID = session.SessionId,
+            todos = new object[]
+            {
+                new { content = "Run focused tests", status = "failed", priority = "urgent" },
+                new { content = "Unknown future status", status = "blocked", priority = "later" },
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.TodoItems.Count == 2,
+            TimeSpan.FromSeconds(3));
+
+        Assert.True(session.Capabilities.SupportsTaskProgress);
+        Assert.Equal(OpenCodeTodoStatus.Failed, session.TodoItems[0].Status);
+        Assert.Equal(OpenCodeTodoPriority.High, session.TodoItems[0].Priority);
+        Assert.Equal(OpenCodeTodoStatus.Unknown, session.TodoItems[1].Status);
+        Assert.Equal("blocked", session.TodoItems[1].RawStatus);
+        Assert.Equal(OpenCodeTodoPriority.Unknown, session.TodoItems[1].Priority);
+        Assert.Equal("later", session.TodoItems[1].RawPriority);
+    }
+
+    [Fact]
+    public async Task RuntimeDisablesTaskProgressWhenTodoRouteIsUnsupported()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.DisableTodoRoute();
+
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.False(session.Capabilities.SupportsTaskProgress);
+        Assert.Empty(session.TodoItems);
+        Assert.Empty(session.Capabilities.TodoItems);
+    }
+
+    [Fact]
     public async Task AssistantTextWithoutExplicitFormatDefaultsToMarkdown()
     {
         using var server = new FakeOpenCodeServer();
@@ -1695,6 +1773,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private readonly Dictionary<string, JsonElement> _statusBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonElement> _permissionsBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonElement> _questionsBySession = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, JsonElement> _todosBySession = new(StringComparer.Ordinal);
         private readonly List<SseStream> _eventStreams = [];
         private readonly FakeOpenCodeHttpHandler _handler;
         private JsonElement _providerPayload;
@@ -1711,6 +1790,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private int _questionReplyCount;
         private int _failNextPrompt;
         private int _failNextPermissionReply;
+        private bool _todoRouteSupported = true;
 
         public FakeOpenCodeServer()
         {
@@ -1719,6 +1799,7 @@ public sealed class OpenCodeRuntimeSessionTests
             SetMessages(SessionId, []);
             SetPermissions(SessionId, []);
             SetQuestions(SessionId, []);
+            SetTodos(SessionId, []);
             SetProviderPayload(new { all = Array.Empty<object>() });
             SetAgentsPayload(new object[]
             {
@@ -2075,6 +2156,22 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        public void SetTodos(string sessionId, IReadOnlyList<object> todos)
+        {
+            lock (_sync)
+            {
+                _todosBySession[sessionId] = SerializeToElement(todos);
+            }
+        }
+
+        public void DisableTodoRoute()
+        {
+            lock (_sync)
+            {
+                _todoRouteSupported = false;
+            }
+        }
+
         public void SetProviderPayload(object payload)
         {
             lock (_sync)
@@ -2246,6 +2343,16 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        private JsonElement GetTodos(string sessionId)
+        {
+            lock (_sync)
+            {
+                return _todosBySession.TryGetValue(sessionId, out var todos)
+                    ? todos.Clone()
+                    : SerializeToElement(Array.Empty<object>());
+            }
+        }
+
         private HttpResponseMessage Handle(HttpRequestMessage request)
         {
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
@@ -2330,6 +2437,22 @@ public sealed class OpenCodeRuntimeSessionTests
             if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}/message")
             {
                 return JsonResponse(GetMessages(SessionId));
+            }
+
+            if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}/todo")
+            {
+                lock (_sync)
+                {
+                    if (!_todoRouteSupported)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.NotFound)
+                        {
+                            Content = new StringContent(path),
+                        };
+                    }
+                }
+
+                return JsonResponse(GetTodos(SessionId));
             }
 
             if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}/children")

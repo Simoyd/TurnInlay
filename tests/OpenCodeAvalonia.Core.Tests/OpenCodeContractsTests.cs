@@ -109,6 +109,33 @@ public sealed class OpenCodeContractsTests
     }
 
     [Fact]
+    public void TodoProgressContractsCarryReadOnlyContentStatusAndPriority()
+    {
+        var todo = new OpenCodeTodoItem("Run tests", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)
+        {
+            RawStatus = "in_progress",
+            RawPriority = "high",
+        };
+        var capabilities = new OpenCodeSessionCapabilities
+        {
+            SupportsTaskProgress = true,
+            TodoItems = [todo],
+        };
+
+        var json = JsonSerializer.Serialize(capabilities);
+        var restored = JsonSerializer.Deserialize<OpenCodeSessionCapabilities>(json);
+
+        Assert.NotNull(restored);
+        Assert.True(restored!.SupportsTaskProgress);
+        var restoredTodo = Assert.Single(restored.TodoItems);
+        Assert.Equal("Run tests", restoredTodo.Content);
+        Assert.Equal(OpenCodeTodoStatus.InProgress, restoredTodo.Status);
+        Assert.Equal(OpenCodeTodoPriority.High, restoredTodo.Priority);
+        Assert.Equal("in_progress", restoredTodo.RawStatus);
+        Assert.Equal("high", restoredTodo.RawPriority);
+    }
+
+    [Fact]
     public void SessionSnapshotRoundTripsThroughJsonWithTypedMessageParts()
     {
         var snapshot = new OpenCodeSessionSnapshot(

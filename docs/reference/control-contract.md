@@ -28,7 +28,7 @@ Current public control inputs on `OpenCodeControl`:
 - `HeaderContent`
 - `FooterContent`
 - `DiagnosticsEnabled`
-- `FeatureToggles` for built-in agent picker, model picker, variant picker, slash commands, agent mentions, file mentions, shell commands, child sessions, runtime actions, markdown, reasoning, compaction markers, compaction recall, diagnostics, and message-action visibility
+- `FeatureToggles` for built-in agent picker, model picker, variant picker, slash commands, agent mentions, file mentions, shell commands, child sessions, runtime actions, read-only task progress, markdown, reasoning, compaction markers, compaction recall, diagnostics, and message-action visibility
 
 Current public control methods:
 - `StartAsync(...)`
@@ -102,7 +102,9 @@ Current first-wave runtime and session contract shape:
 - `OpenCodeSessionCapabilities.AvailableModels` now contains connected-provider models from upstream `/provider.connected` when that field is present, excludes deprecated upstream model rows, and carries provider display names through `OpenCodeModelOption.ProviderName` without exposing raw upstream provider objects.
 - `OpenCodeModelOption.ContextWindowTokens` carries optional selected-model context-window metadata when the runtime can parse it from provider model data; the control uses it only to calculate a context-size percentage when token diagnostics are also available.
 - `OpenCodeSessionCapabilities` now carries additive composer power-user metadata when available: `SupportsAgentSelection`, `SupportsAgentMentions`, `SupportsFileMentions`, `SupportsSlashCommands`, `SupportsShellCommands`, `AvailableAgents`, `CurrentAgent`, and `AvailableCommands`.
-- `OpenCodeSessionCapabilities` now also carries `SupportsChildSessions`, `ChildSessions`, `SupportsCompactionRecall`, `SupportsRuntimeActions`, and `RuntimeActions` for optional navigation, recall, and runtime action affordances.
+- `OpenCodeSessionCapabilities` now also carries `SupportsChildSessions`, `ChildSessions`, `SupportsCompactionRecall`, `SupportsRuntimeActions`, `RuntimeActions`, `SupportsTaskProgress`, and `TodoItems` for optional navigation, recall, runtime action, and read-only task-progress affordances.
+- `OpenCodeTodoItem` is a normalized read-only task-progress model over upstream todo metadata with `Content`, `Status`, and `Priority`; unknown status/priority values preserve raw strings for display without inventing local task semantics.
+- `IOpenCodeTaskProgressSession` is an optional session extension for sessions that expose current read-only todo/task progress. The built-in runtime implements it from upstream `GET /session/{sessionID}/todo` and `todo.updated` events; unsupported routes disable the capability and keep the control surface hidden.
 - when no preferred model is supplied, the built-in runtime uses the upstream `/provider.default` model for the first connected provider that exposes one, then falls back to the first connected model.
 - Hosts can set a startup model from outside the control by assigning `OpenCodeControl.RuntimeConfiguration.PreferredModel` before `StartAsync(...)`; the sample host now demonstrates this by defaulting its built-in startup path to `openai/gpt-5.5 (low)`.
 - Hosts can set a startup session title from outside the control by assigning `OpenCodeControl.RuntimeConfiguration.SessionTitle` before `StartAsync(...)`, or can set `OpenCodeControl.HeaderTitle` when the toolbar title is layout-owned and should remain pinned even if upstream later generates a session title.
@@ -121,6 +123,7 @@ Current implemented rich built-ins:
 - composer-contained variant picker
 - composer-contained primary agent picker (`build`, `plan`, and custom primary agents), plus `@`, `/`, and `!` composer affordances for file/subagent mentions, runtime slash commands, control built-in session actions, and user-executed one-shot shell commands, with the suggestion card above the draft text box inside the darker input surface
 - composer-contained approval actions, send and stop actions, plus compact context-size text below the input surface, derived from the latest `tokens.total` diagnostic and shown with a percentage when selected-model context-window metadata exists
+- compact read-only task-progress chips in the status area when the active session advertises `SupportsTaskProgress`; the control does not edit, reorder, assign, complete, or scrape tasks
 - explicit markdown-formatted text rendering with safe text fallback for raw/unsupported HTML-like content
 - fenced code-block copy and lightweight syntax highlighting
 - collapsible reasoning section rendered before assistant output so visible transcript chronology follows reasoning then response
@@ -136,7 +139,7 @@ Current implemented rich built-ins:
 - first sample-host readiness hooks: automation names on composer, submit/cancel, approval/question actions, model/variant selectors, and major transcript actions, plus resource-key brushes for the main status/transcript/tool/approval/question/error surfaces
 - composer-contained approvals: pending approval requests replace normal prompt entry with allow-once, always-allow, and reject actions inside the composer/input surface so approval is the active operator input rather than a separate modal or warning band
 
-Near-term planned power-user control additions are now tracked in `plans/2026-04-25-power-user-control-roadmap-plan.md` and the unified parity completion plan. Richer external-open context metadata is now implemented; the remaining intended shape includes command palette, OpenCode CLI-aligned prompt history, a decision/approval review affordance near `Attach`, read-only todo/task display, and deterministic work-span transcript collapse.
+Near-term planned power-user control additions are now tracked in `plans/2026-04-25-power-user-control-roadmap-plan.md` and the unified parity completion plan. Richer external-open context metadata and read-only todo/task display through upstream todo metadata are now implemented; the remaining intended shape includes command palette, OpenCode CLI-aligned prompt history, a decision/approval review affordance near `Attach`, and deterministic work-span transcript collapse.
 
 ## Current Transcript Rendering Rules
 - Transcript items are reused by stable message id instead of clearing and rebuilding the full transcript collection on normal session refreshes.

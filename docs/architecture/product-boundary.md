@@ -60,6 +60,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | Child-session navigation | owns routing, back stack, and session switching | raises normalized navigation requests only | provides child/fork session references when available |
 | Compaction recall | chooses whether to expose or replace recall UX | renders read-only recalled ranges when capability exists | retrieves archived ranges through a generic runtime/server seam |
 | Runtime-backed actions | owns policy-sensitive display and host policy around share/unshare | shows capability-gated action affordances only, asks before first share publish, copies share URLs locally, and never auto-opens them | executes compact, undo/redo, fork, share, and unshare when supported |
+| Read-only task progress | owns any real task-management workflow, persistence, assignment, or policy | renders compact read-only progress only when capability/toggle enabled | supplies upstream todo content/status/priority from stable route/event metadata |
 | Transcript virtualization and bounded render caches | no | yes | provides compacted or normalized transcript data |
 | Draft input and focus state | no | yes | no |
 | Runtime startup and asset resolution | may provide overrides only | initiates built-in startup in black-box mode | owns process bootstrap, transport, and interim bundled assets |
@@ -96,6 +97,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - The control should support OpenCode expert composer affordances when the session exposes them: primary agent selection for build/plan/custom agents, `@` file or subagent mention insertion, `/` command completion/execution, and `!` one-shot user shell command submission. These are part of the reusable single-session operator surface, not a new canonical ADE shell.
 - The built-in runtime/control path should match upstream interactive-client lifecycle at the runtime seam: new conversations may be runtime-ready before an upstream session exists, and the first prompt, runtime slash command, or one-shot shell command creates the upstream session through the route-backed adapter. Session-only actions stay hidden or disabled until an active session and required prior messages exist.
 - The selected follow-up power-user work may add a control-local `Ctrl+P` command palette, prompt-to-output work-span collapse, prompt history, decision/approval review affordances, read-only task progress, and richer external-open context, but those remain single-session operator surfaces behind optional capabilities and host-owned policy/navigation. Work-span collapse is presentation over visible transcript content; compaction should remain visible as a `Compacted` separator outside collapsed `Working` spans, and this should not be treated as compaction recall or as a reason to hide final output or required operator decisions.
+- Read-only task progress is implemented only as a compact single-session visibility surface over upstream todo content/status/priority metadata. It is not a task manager and must not add editing, reordering, assigning, completing, persistence, or assistant-prose scraping semantics.
 - The first visible control pass should be phased: baseline transcript, composer, status, approval, and tool surfaces first, then thin rich surfaces such as model selection, reasoning, compaction markers, diagnostics, and message actions, then markdown and performance polish.
 - Those built-ins should be disableable, styleable, and replaceable by host-owned UX when needed.
 - The control should use virtualization or other bounded rendering strategies so long transcripts and compacted history remain high performance.
@@ -135,6 +137,7 @@ See `docs/reference/control-contract.md` for the contract direction.
 - embedding an interactive terminal for `!` shell commands
 - owning command, MCP, skill, custom tool, provider, or share-policy configuration UI
 - exposing raw runtime bundle paths, Bun or Node layout details, or CLI launch assumptions as part of the public control contract
+- turning upstream todo/task visibility into a project-management or task-editing product surface
 - forcing a storage model, auth model, or workspace model on host apps
 - coupling the control to one provider, one runtime transport, or one host shell
 

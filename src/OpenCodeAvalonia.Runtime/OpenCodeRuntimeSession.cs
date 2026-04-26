@@ -18,7 +18,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     IOpenCodeFileMentionSession,
     IOpenCodeSessionNavigationSession,
     IOpenCodeCompactionRecallSession,
-    IOpenCodeRuntimeActionSession
+    IOpenCodeRuntimeActionSession,
+    IOpenCodeTaskProgressSession
 {
     private static readonly Regex DefaultSessionTitlePattern = new(
         "^(New session|Child session) - \\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
@@ -68,6 +69,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private string? _lastAutosaveFingerprint;
     private Uri? _shareUri;
     private string? _revertMessageId;
+    private bool _todoRouteUnsupported;
     private int _pendingStreamingDeltaCharacters;
     private DateTimeOffset _lastStreamingDeltaNotificationUtc = DateTimeOffset.MinValue;
 
@@ -108,6 +110,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         StatusText = "Not started";
         Messages = Array.Empty<OpenCodeMessage>();
         ToolActivities = Array.Empty<OpenCodeToolActivity>();
+        TodoItems = Array.Empty<OpenCodeTodoItem>();
         Capabilities = OpenCodeSessionCapabilities.Empty;
     }
 
@@ -129,6 +132,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     public IReadOnlyList<OpenCodeMessage> Messages { get; private set; }
 
     public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private set; }
+
+    public IReadOnlyList<OpenCodeTodoItem> TodoItems { get; private set; }
 
     public OpenCodeApprovalRequest? PendingApproval { get; private set; }
 
@@ -1267,6 +1272,15 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
                 QueueRefresh(OpenCodeSessionChangeKind.Transcript);
                 return;
+            case "todo.updated":
+                if (TryApplyTodoUpdated(properties))
+                {
+                    NotifyChanged(OpenCodeSessionChangeKind.TaskProgress | OpenCodeSessionChangeKind.Capabilities);
+                    return;
+                }
+
+                QueueRefresh(OpenCodeSessionChangeKind.TaskProgress | OpenCodeSessionChangeKind.Capabilities);
+                return;
             case "session.created":
             case "session.deleted":
             case "session.diff":
@@ -1789,12 +1803,14 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             var statusTask = LoadSessionStatusAsync(cancellationToken);
             var approvalTask = LoadPendingApprovalAsync(cancellationToken);
             var questionTask = LoadPendingQuestionAsync(cancellationToken);
+            var todoTask = LoadTodoItemsAsync(cancellationToken);
 
-            await Task.WhenAll(sessionInfoTask, messagesTask, statusTask, approvalTask, questionTask).ConfigureAwait(false);
+            await Task.WhenAll(sessionInfoTask, messagesTask, statusTask, approvalTask, questionTask, todoTask).ConfigureAwait(false);
 
             var changedKind = kind
                 | OpenCodeSessionChangeKind.State
                 | OpenCodeSessionChangeKind.ToolActivity
+                | OpenCodeSessionChangeKind.TaskProgress
                 | OpenCodeSessionChangeKind.Capabilities;
             var sessionInfo = sessionInfoTask.Result;
             _shareUri = sessionInfo.ShareUri;
@@ -1809,6 +1825,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             _livePartIdsByMessageId = messageSnapshot.PartIdsByMessageId;
             _livePendingApproval = approvalTask.Result;
             _livePendingQuestion = questionTask.Result;
+            TodoItems = todoTask.Result;
             RebuildCombinedState();
             ApplyStatus(statusTask.Result);
             UpdateCapabilitiesFromMessages(Messages);
@@ -2016,6 +2033,124 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         return status;
     }
 
+    private async Task<IReadOnlyList<OpenCodeTodoItem>> LoadTodoItemsAsync(CancellationToken cancellationToken)
+    {
+        if (_todoRouteUnsupported)
+        {
+            return Array.Empty<OpenCodeTodoItem>();
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/session/{SessionId}/todo");
+        using var response = await _httpClient!.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            _todoRouteUnsupported = true;
+            return Array.Empty<OpenCodeTodoItem>();
+        }
+
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return ParseTodoItems(document.RootElement);
+    }
+
+    private bool TryApplyTodoUpdated(JsonElement properties)
+    {
+        if (TryGetTodoPayload(properties, out var payload))
+        {
+            TodoItems = ParseTodoItems(payload);
+            Capabilities = Capabilities with
+            {
+                SupportsTaskProgress = HasActiveSession && !_todoRouteUnsupported,
+                TodoItems = TodoItems,
+            };
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryGetTodoPayload(JsonElement properties, out JsonElement payload)
+    {
+        if (properties.TryGetProperty("todo", out payload)
+            || properties.TryGetProperty("todos", out payload)
+            || properties.TryGetProperty("items", out payload))
+        {
+            return true;
+        }
+
+        payload = default;
+        return false;
+    }
+
+    private static IReadOnlyList<OpenCodeTodoItem> ParseTodoItems(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Object && TryGetTodoPayload(element, out var nested))
+        {
+            element = nested;
+        }
+
+        if (element.ValueKind != JsonValueKind.Array)
+        {
+            return Array.Empty<OpenCodeTodoItem>();
+        }
+
+        return element.EnumerateArray()
+            .Where(static item => item.ValueKind == JsonValueKind.Object)
+            .Select(ParseTodoItem)
+            .Where(static item => !string.IsNullOrWhiteSpace(item.Content))
+            .ToReadOnly();
+    }
+
+    private static OpenCodeTodoItem ParseTodoItem(JsonElement item)
+    {
+        var rawStatus = GetOptionalString(item, "status");
+        var rawPriority = GetOptionalString(item, "priority");
+        return new OpenCodeTodoItem(
+            GetOptionalString(item, "content") ?? string.Empty,
+            ParseTodoStatus(rawStatus),
+            ParseTodoPriority(rawPriority))
+        {
+            RawStatus = rawStatus,
+            RawPriority = rawPriority,
+        };
+    }
+
+    private static OpenCodeTodoStatus ParseTodoStatus(string? status)
+    {
+        return NormalizeToken(status) switch
+        {
+            "pending" or "todo" or "open" => OpenCodeTodoStatus.Pending,
+            "inprogress" or "running" or "active" or "doing" => OpenCodeTodoStatus.InProgress,
+            "completed" or "complete" or "done" => OpenCodeTodoStatus.Completed,
+            "cancelled" or "canceled" or "skipped" => OpenCodeTodoStatus.Cancelled,
+            "failed" or "error" => OpenCodeTodoStatus.Failed,
+            _ => OpenCodeTodoStatus.Unknown,
+        };
+    }
+
+    private static OpenCodeTodoPriority ParseTodoPriority(string? priority)
+    {
+        return NormalizeToken(priority) switch
+        {
+            "low" => OpenCodeTodoPriority.Low,
+            "medium" or "normal" => OpenCodeTodoPriority.Medium,
+            "high" or "urgent" => OpenCodeTodoPriority.High,
+            _ => OpenCodeTodoPriority.Unknown,
+        };
+    }
+
+    private static string NormalizeToken(string? value)
+    {
+        return string.IsNullOrWhiteSpace(value)
+            ? string.Empty
+            : value.Trim()
+                .Replace("-", string.Empty, StringComparison.Ordinal)
+                .Replace("_", string.Empty, StringComparison.Ordinal)
+                .Replace(" ", string.Empty, StringComparison.Ordinal)
+                .ToLowerInvariant();
+    }
+
     private async Task<OpenCodeApprovalRequest?> LoadPendingApprovalAsync(CancellationToken cancellationToken)
     {
         using var document = await SendAndReadDocumentAsync(HttpMethod.Get, "/permission", null, cancellationToken).ConfigureAwait(false);
@@ -2182,6 +2317,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsShellCommands = true,
             SupportsChildSessions = HasActiveSession,
             SupportsRuntimeActions = HasActiveSession,
+            SupportsTaskProgress = HasActiveSession && !_todoRouteUnsupported,
             AvailableModels = new ReadOnlyCollection<OpenCodeModelOption>(models),
             CurrentModel = selected is null ? null : new OpenCodeModelSelection(selected.ProviderId, selected.ModelId, _preferredVariant),
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
@@ -2190,6 +2326,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             CurrentAgent = ResolveCurrentAgent(agents),
             AvailableCommands = new ReadOnlyCollection<OpenCodeCommandOption>(commands.ToList()),
             RuntimeActions = HasActiveSession ? CreateRuntimeActionOptions(Messages) : Array.Empty<OpenCodeRuntimeActionOption>(),
+            TodoItems = HasActiveSession ? TodoItems : Array.Empty<OpenCodeTodoItem>(),
         };
 
         return ApplySessionScopedCapabilities(loadedCapabilities);
@@ -2206,6 +2343,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
                 SupportsCompactionRecall = false,
                 SupportsRuntimeActions = false,
                 RuntimeActions = Array.Empty<OpenCodeRuntimeActionOption>(),
+                SupportsTaskProgress = false,
+                TodoItems = Array.Empty<OpenCodeTodoItem>(),
             };
         }
 
@@ -2214,6 +2353,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsChildSessions = true,
             SupportsRuntimeActions = true,
             RuntimeActions = CreateRuntimeActionOptions(Messages),
+            SupportsTaskProgress = !_todoRouteUnsupported,
+            TodoItems = TodoItems,
         };
     }
 
@@ -2706,6 +2847,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsVariantSelection = selected?.Variants.Count > 0,
             SupportsRuntimeActions = HasActiveSession,
             RuntimeActions = HasActiveSession ? CreateRuntimeActionOptions(messages) : Array.Empty<OpenCodeRuntimeActionOption>(),
+            SupportsTaskProgress = HasActiveSession && !_todoRouteUnsupported,
+            TodoItems = HasActiveSession ? TodoItems : Array.Empty<OpenCodeTodoItem>(),
         };
 
         Capabilities = ApplySessionScopedCapabilities(Capabilities);
