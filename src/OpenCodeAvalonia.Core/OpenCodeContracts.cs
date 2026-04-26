@@ -11,6 +11,8 @@ public sealed record OpenCodeRuntimeConfiguration
 
     public bool CreateSessionOnStart { get; init; }
 
+    public bool RestoreLatestAutosaveOnStart { get; init; } = true;
+
     public string? SessionTitle { get; init; }
 
     public Uri? ServerEndpoint { get; init; }

@@ -108,6 +108,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-25-unified-parity-gap-remediation-plan.md` | Post-implementation six-lane gap audit and completed remediation record for verified misses in the unified parity pass, including transcript rail/bracket visual correction |
 | `plans/2026-04-25-current-slow-test-optimization-plan.md` | One-time current-suite slow-test timing analysis and optimization record for the tests over `1s` in the 2026-04-25 snapshot |
 | `plans/2026-04-26-tight-transcript-tools-and-density-plan.md` | Active work unit for dense transcript guardrails, tool-detail row/bubble redesign, deterministic work-span collapse, backend-aligned compaction separator UX, and whole-control density exploration |
+| `plans/2026-04-26-new-slash-command-plan.md` | Focused execution plan for the control-local `/new` slash command and fresh black-box session restart behavior |
 | `plans/2026-04-23-merge-dev-worktree-cleanup-policy-plan.md` | Merge-to-`origin/dev` root-sync and task-worktree cleanup policy execution record |
 | `plans/2026-04-24-push-it-workflow-clarification-plan.md` | Bare `push it` means merge-to-`origin/dev`, not task-branch push, workflow clarification record |
 | `plans/2026-04-24-upstream-opencode-update-workspace-policy-plan.md` | Upstream OpenCode update workspace and parent-commit policy execution record |
