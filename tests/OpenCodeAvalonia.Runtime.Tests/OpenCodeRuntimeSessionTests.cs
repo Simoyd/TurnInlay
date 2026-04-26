@@ -90,6 +90,26 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeMessageActionsExposeRetryOnlyOnLatestVisibleUserMessage()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-001", "first prompt"),
+            server.CreateAssistantMessage("msg-002", "first answer"),
+            server.CreateUserMessage("msg-003", "latest prompt"),
+            server.CreateAssistantMessage("msg-004", "latest answer"),
+        ]);
+
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.False(session.Messages[0].AvailableActions.HasFlag(OpenCodeMessageActionAvailability.Retry));
+        Assert.False(session.Messages[1].AvailableActions.HasFlag(OpenCodeMessageActionAvailability.Retry));
+        Assert.True(session.Messages[2].AvailableActions.HasFlag(OpenCodeMessageActionAvailability.Retry));
+        Assert.False(session.Messages[3].AvailableActions.HasFlag(OpenCodeMessageActionAvailability.Retry));
+    }
+
+    [Fact]
     public async Task NewConversationStartupInitializesRuntimeWithoutCreatingBlankSession()
     {
         using var server = new FakeOpenCodeServer();

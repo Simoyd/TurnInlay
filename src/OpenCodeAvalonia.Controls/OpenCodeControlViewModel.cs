@@ -1363,7 +1363,8 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 
     public bool CanCopy => Actions.HasFlag(OpenCodeMessageActionAvailability.Copy);
 
-    public bool CanRetry => Actions.HasFlag(OpenCodeMessageActionAvailability.Retry);
+    public bool CanRetry => string.Equals(Role, nameof(OpenCodeMessageRole.User), StringComparison.OrdinalIgnoreCase)
+        && Actions.HasFlag(OpenCodeMessageActionAvailability.Retry);
 
     public bool CanOpenExternal => PrimaryExternalTarget is not null;
 

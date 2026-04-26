@@ -1085,7 +1085,9 @@ public sealed class OpenCodeControlTests : IDisposable
             alwaysWindow.Show();
             await Task.Delay(75);
             alwaysControl.FindControl<Button>("ApprovalAlwaysButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitUntilAsync(() => alwaysSession.LastApprovalDecision is not null, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => ((IEnumerable<object>)alwaysControl.FindControl<ItemsControl>("DecisionReviewItems")!.ItemsSource!)
+                .Any(row => ReadStringProperty(row, "Status") == "Always allowed" && ReadStringProperty(row, "Kind") == "Approval"), TimeSpan.FromSeconds(2));
 
             var alwaysRows = ((IEnumerable<object>)alwaysControl.FindControl<ItemsControl>("DecisionReviewItems")!.ItemsSource!).ToArray();
             Assert.Contains(alwaysRows, row => ReadStringProperty(row, "Status") == "Always allowed" && ReadStringProperty(row, "Kind") == "Approval");
@@ -1099,7 +1101,9 @@ public sealed class OpenCodeControlTests : IDisposable
             rejectWindow.Show();
             await Task.Delay(75);
             rejectControl.FindControl<Button>("ApprovalRejectButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitUntilAsync(() => rejectSession.LastApprovalDecision is not null, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => ((IEnumerable<object>)rejectControl.FindControl<ItemsControl>("DecisionReviewItems")!.ItemsSource!)
+                .Any(row => ReadStringProperty(row, "Status") == "Rejected" && ReadStringProperty(row, "Kind") == "Approval"), TimeSpan.FromSeconds(2));
 
             var rejectRows = ((IEnumerable<object>)rejectControl.FindControl<ItemsControl>("DecisionReviewItems")!.ItemsSource!).ToArray();
             Assert.Contains(rejectRows, row => ReadStringProperty(row, "Status") == "Rejected" && ReadStringProperty(row, "Kind") == "Approval");
@@ -1120,6 +1124,8 @@ public sealed class OpenCodeControlTests : IDisposable
             await hostBridge.WaitForApprovalRequestAsync();
             hostBridge.CompleteApproval(new OpenCodeApprovalDecision("approval-bridge", OpenCodeApprovalReply.Once));
             await WaitUntilAsync(() => bridgeSession.LastApprovalDecision is not null, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => ((IEnumerable<object>)bridgeControl.FindControl<ItemsControl>("DecisionReviewItems")!.ItemsSource!)
+                .Any(row => ReadStringProperty(row, "Status") == "Allowed once" && ReadStringProperty(row, "Kind") == "Approval"), TimeSpan.FromSeconds(2));
 
             var bridgeRows = ((IEnumerable<object>)bridgeControl.FindControl<ItemsControl>("DecisionReviewItems")!.ItemsSource!).ToArray();
             Assert.Contains(bridgeRows, row => ReadStringProperty(row, "Status") == "Allowed once" && ReadStringProperty(row, "Kind") == "Approval");
@@ -1689,7 +1695,7 @@ public sealed class OpenCodeControlTests : IDisposable
                 .SingleOrDefault(block => block.Name == "InlineThinkingIndicatorDotsBlock" && block.IsVisible);
             var copyButton = window.GetVisualDescendants()
                 .OfType<Button>()
-                .SingleOrDefault(button => button.IsVisible && Equals(button.Content, "Copy text"));
+                .SingleOrDefault(button => button.IsVisible && Equals(button.Content, "Copy"));
             var retryButton = window.GetVisualDescendants()
                 .OfType<Button>()
                 .SingleOrDefault(button => button.IsVisible && Equals(button.Content, "Retry"));
@@ -1698,7 +1704,7 @@ public sealed class OpenCodeControlTests : IDisposable
             Assert.NotNull(indicatorText);
             Assert.NotNull(indicatorDots);
             Assert.NotNull(copyButton);
-            Assert.NotNull(retryButton);
+            Assert.Null(retryButton);
             Assert.True(indicator!.IsVisible);
             Assert.Equal("Running tools", indicatorText!.Text);
             Assert.NotNull(indicator.DataContext);
@@ -1708,10 +1714,10 @@ public sealed class OpenCodeControlTests : IDisposable
                 border => border.Name == "ThinkingIndicatorCard" && border.IsVisible);
 
             var indicatorPoint = indicator.TranslatePoint(new Point(0, 0), window);
-            var retryPoint = retryButton!.TranslatePoint(new Point(0, 0), window);
+            var copyPoint = copyButton!.TranslatePoint(new Point(0, 0), window);
             Assert.NotNull(indicatorPoint);
-            Assert.NotNull(retryPoint);
-            Assert.True(indicatorPoint.Value.Y < retryPoint!.Value.Y);
+            Assert.NotNull(copyPoint);
+            Assert.True(indicatorPoint.Value.Y < copyPoint!.Value.Y);
 
             var initialDots = indicatorDots!.Text;
             for (var attempt = 0; attempt < 10 && string.Equals(indicatorDots.Text, initialDots, StringComparison.Ordinal); attempt++)
@@ -2472,13 +2478,55 @@ public sealed class OpenCodeControlTests : IDisposable
                 .FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Retry"));
 
             Assert.NotNull(retryButton);
+            Assert.Equal("User", ReadStringProperty(retryButton!.DataContext!, "Role"));
 
-            retryButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            retryButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(75);
 
             Assert.Single(errors);
             Assert.Equal("Retry failed for test.", errors[0]);
             Assert.Equal(1, fakeSession.RetryLastTurnAsyncCallCount);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptMessageActionsPutRetryOnUserMessageAndCopyAtBottom()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var retryButtons = window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => button.IsVisible && Equals(button.Content, "Retry"))
+                .ToArray();
+            var copyButtons = window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => button.IsVisible && Equals(button.Content, "Copy"))
+                .ToArray();
+
+            Assert.Single(retryButtons);
+            Assert.Equal("User", ReadStringProperty(retryButtons[0].DataContext!, "Role"));
+            Assert.Equal(["User", "Assistant"], copyButtons.Select(button => ReadStringProperty(button.DataContext!, "Role")).ToArray());
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && Equals(button.Content, "Copy text"));
 
             window.Close();
             await control.ResetAsync();
@@ -3700,7 +3748,7 @@ Bottom code block
                     },
                     new OpenCodeMessageMetadata(null, null),
                     [new OpenCodeDiagnosticItem("tokens.total", "9")],
-                    OpenCodeMessageActionAvailability.Copy | OpenCodeMessageActionAvailability.Retry),
+                    OpenCodeMessageActionAvailability.Copy),
             ];
             fakeSession.Capabilities = fakeSession.Capabilities with
             {
@@ -3720,7 +3768,8 @@ Bottom code block
             Assert.Equal("first" + Environment.NewLine + "second", ReadProperty<string>(transcriptBlocks[0], "TextForCopy"));
             Assert.Equal("after tool", ReadProperty<string>(transcriptBlocks[2], "TextForCopy"));
             Assert.True(ReadBoolProperty(message, "HasDiagnostics"));
-            Assert.True(ReadBoolProperty(message, "CanRetry"));
+            Assert.True(ReadBoolProperty(message, "CanCopy"));
+            Assert.False(ReadBoolProperty(message, "CanRetry"));
 
             await fakeSession.DisposeAsync();
             return true;
@@ -4573,7 +4622,7 @@ console.log("markdown");
                         [new OpenCodeTextMessagePart("Inspect the repo")],
                         new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
                         Array.Empty<OpenCodeDiagnosticItem>(),
-                        OpenCodeMessageActionAvailability.Copy),
+                        OpenCodeMessageActionAvailability.Copy | OpenCodeMessageActionAvailability.Retry),
                     new OpenCodeMessage(
                         "msg-assistant",
                         OpenCodeMessageRole.Assistant,
@@ -4581,7 +4630,7 @@ console.log("markdown");
                         [new OpenCodeTextMessagePart("I need approval before editing files.")],
                         new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
                         Array.Empty<OpenCodeDiagnosticItem>(),
-                        OpenCodeMessageActionAvailability.Copy | OpenCodeMessageActionAvailability.Retry),
+                        OpenCodeMessageActionAvailability.Copy),
                 ],
                 ToolActivities =
                 [
@@ -4639,7 +4688,7 @@ console.log("markdown");
                         ],
                         new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast", "balanced"), "build"),
                         [new OpenCodeDiagnosticItem("tokens.total", "4100")],
-                        OpenCodeMessageActionAvailability.Copy | OpenCodeMessageActionAvailability.Retry),
+                        OpenCodeMessageActionAvailability.Copy),
                 ],
                 Capabilities = new OpenCodeSessionCapabilities
                 {
@@ -5024,7 +5073,7 @@ console.log("markdown");
                             new("tokens.total", "42"),
                             new("finish", "stop"),
                         },
-                        OpenCodeMessageActionAvailability.Copy | OpenCodeMessageActionAvailability.Retry | OpenCodeMessageActionAvailability.OpenExternal),
+                        OpenCodeMessageActionAvailability.Copy | OpenCodeMessageActionAvailability.OpenExternal),
                 ],
                 Capabilities = new OpenCodeSessionCapabilities
                 {
@@ -5583,7 +5632,7 @@ var value = {index};
             OpenCodeTextFormat format = OpenCodeTextFormat.PlainText,
             IReadOnlyList<OpenCodeMessagePart>? additionalParts = null,
             IReadOnlyList<OpenCodeDiagnosticItem>? diagnostics = null,
-            OpenCodeMessageActionAvailability actions = OpenCodeMessageActionAvailability.Copy | OpenCodeMessageActionAvailability.Retry)
+            OpenCodeMessageActionAvailability? actions = null)
         {
             var parts = new List<OpenCodeMessagePart>
             {
@@ -5600,6 +5649,9 @@ var value = {index};
                 parts.AddRange(additionalParts);
             }
 
+            var resolvedActions = actions ?? (OpenCodeMessageActionAvailability.Copy
+                | (role == OpenCodeMessageRole.User ? OpenCodeMessageActionAvailability.Retry : OpenCodeMessageActionAvailability.None));
+
             return new OpenCodeMessage(
                 id,
                 role,
@@ -5607,7 +5659,7 @@ var value = {index};
                 parts,
                 new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
                 diagnostics ?? Array.Empty<OpenCodeDiagnosticItem>(),
-                actions);
+                resolvedActions);
         }
     }
 

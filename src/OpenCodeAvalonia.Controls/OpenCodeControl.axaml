@@ -258,7 +258,6 @@
                       <StackPanel Spacing="8">
                         <Border IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=Text}" Padding="12" Background="#1A202A" BorderBrush="#2A3442" BorderThickness="1" CornerRadius="12">
                           <StackPanel Spacing="8">
-                            <Button Classes="ghost" HorizontalAlignment="Right" Click="OnCopyTextBlockClick" CommandParameter="{Binding}" Content="Copy text" IsVisible="{Binding CanCopyText}" automation:AutomationProperties.Name="Copy transcript text block" />
                             <ItemsControl ItemsSource="{Binding TextBlocks}">
                               <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -485,6 +484,7 @@
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="{Binding Role, Converter={x:Static controls:MessageActionAlignmentConverter.Instance}}" IsVisible="{Binding ., Converter={x:Static controls:MessageActionVisibilityConverter.Instance}}" Spacing="6">
                   <Button Classes="ghost" Click="OnRetryMessageClick" CommandParameter="{Binding Id}" Content="Retry" IsVisible="{Binding CanRetry}" automation:AutomationProperties.Name="Retry message" />
+                  <Button Classes="ghost" Click="OnCopyMessageClick" CommandParameter="{Binding Id}" Content="Copy" IsVisible="{Binding CanCopy}" automation:AutomationProperties.Name="Copy message" />
                   <Button Classes="ghost" Click="OnOpenExternalClick" CommandParameter="{Binding PrimaryExternalTarget}" Content="Open" IsVisible="{Binding CanOpenExternal}" automation:AutomationProperties.Name="Open message target" />
                 </StackPanel>
               </StackPanel>

@@ -3980,7 +3980,7 @@ public sealed class MessageActionVisibilityConverter : Avalonia.Data.Converters.
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         return value is OpenCodeMessageViewItem message
-            && (message.CanRetry || message.CanOpenExternal);
+            && (message.CanCopy || message.CanRetry || message.CanOpenExternal);
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)

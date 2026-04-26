@@ -67,7 +67,7 @@ Current event behavior notes:
 - Public `OpenCodeControl` events are raised on `Dispatcher.UIThread`, so Avalonia host subscribers can update UI directly from those callbacks.
 - `ApprovalRequested` is edge-triggered for both pending approvals and pending questions; refreshes of the same pending request id do not re-raise the event.
 - When `HostBridge` is set, it remains the handler for external opens. Approval and question routing to `HostBridge` is opt-in through `RoutePendingRequestsToHostBridge`; otherwise public events plus built-in inline UI remain the host interaction path. Event args expose `HandledByHostBridge` where relevant.
-- `MessageInvoked` now covers retry, text/code/tool-field copy, and open-external actions raised by the built-in transcript surfaces.
+- `MessageInvoked` now covers latest-user-turn retry, message/code/tool-field copy, and open-external actions raised by the built-in transcript surfaces.
 - `SubmitPromptAsync(string text)` rejects non-empty prompts when `AllowUserInput` is false, when a question is pending, and unless the active session state is `Ready`; the built-in submit button and keyboard submit path use the same gate.
 - `SubmitPromptAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)` allows attachment-only submissions, but requires the active session to implement `IOpenCodePromptSubmissionSession` when attachments are present.
 - `SubmitPromptAsync(OpenCodePromptSubmission submission)` uses the same input/state gate. Plain text-only submissions still fall back to `IOpenCodeSession.SubmitAsync(string)`, while attachments or structured `Parts` require `IOpenCodePromptSubmissionSession`.
@@ -137,7 +137,7 @@ Current implemented rich built-ins:
 - tool-only upstream assistant messages remain assistant transcript groups with tool child blocks carrying tool identity/styling, and pending/running tool detail expanders open by default so live tool output remains visibly separate from assistant text
 - compaction markers
 - structured diagnostics chips
-- scoped text/code/tool-field copy, retry, and open-external actions with contextual source metadata for markdown links, file parts, message-level open targets, and tool-detail targets when available
+- scoped message/code/tool-field copy, latest-user-turn retry, and open-external actions with contextual source metadata for markdown links, file parts, message-level open targets, and tool-detail targets when available
 - file or URL external open requests
 - pasted, picked, or drag/dropped file/folder prompt attachments plus clipboard-bitmap prompt attachments with lightweight composer chips
 - first sample-host readiness hooks: automation names on composer, submit/cancel, approval/question actions, model/variant selectors, and major transcript actions, plus resource-key brushes for the main status/transcript/tool/approval/question/error surfaces
@@ -152,7 +152,7 @@ The power-user control additions are tracked through `plans/2026-04-25-unified-p
 - Transcript items are reused by stable message id instead of clearing and rebuilding the full transcript collection on normal session refreshes.
 - One normalized `OpenCodeMessage` remains one top-level transcript rail/bracket group. The group root is not a large role-colored bubble/card; the control projects ordered child blocks inside the rail rather than flattening message parts into separate transcript rows or regrouping multiple messages together.
 - Child blocks preserve normalized message part order. Adjacent compatible text or markdown parts are coalesced only while no non-text part intervenes; tools, files, compaction markers, child-session references, and reasoning split text into separate visible blocks.
-- Unambiguous copy actions live on child blocks such as text/markdown runs, fenced code blocks, and tool input/output/error fields. Diagnostics, token/cost metadata, external-open affordances, and retry remain message-group footer concerns where their scope is message-level.
+- Message-level text copy, latest-user-turn retry, diagnostics, token/cost metadata, and external-open affordances live in the message-group footer. Fenced code blocks and tool input/output/error fields keep their own scoped copy buttons where the copied content is narrower than the whole message.
 - Flags-based `OpenCodeSessionChangeKind` values now drive selective control/view-model sync so transcript, state, approval/question, tool-activity, and capability lanes do not all rebuild together by default while still allowing coalesced multi-lane notifications.
 - The transcript surface currently uses a measured `ListBox`/`StackPanel` path with bounded per-message render caches plus bounded markdown parse/render caches because the previous variable-height virtualization direction caused disruptive scrollbar extent jumps in large mixed transcripts.
 - When `SupportsMarkdown` and the `ShowMarkdown` toggle are both enabled, markdown-formatted text is rendered as structured headings, paragraphs, quote/list markers, horizontal rules, fenced code blocks, and external-open affordances rather than as a separate browser/document surface.

@@ -2858,10 +2858,35 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         Messages = _restoredMessagePrefix.Count == 0 && _liveMessages.Count == 0
             ? Array.Empty<OpenCodeMessage>()
-            : new ReadOnlyCollection<OpenCodeMessage>(_restoredMessagePrefix.Concat(_liveMessages).ToList());
+            : NormalizeRetryMessageActions(new ReadOnlyCollection<OpenCodeMessage>(_restoredMessagePrefix.Concat(_liveMessages).ToList()));
         PendingApproval = _restoredPendingApproval ?? _livePendingApproval;
         PendingQuestion = _restoredPendingQuestion ?? _livePendingQuestion;
         ToolActivities = ExtractToolActivities(Messages);
+    }
+
+    private IReadOnlyList<OpenCodeMessage> NormalizeRetryMessageActions(IReadOnlyList<OpenCodeMessage> messages)
+    {
+        var retryMessageId = messages
+            .LastOrDefault(message => message.Role == OpenCodeMessageRole.User && IsBeforeRevertBoundary(message.Id))
+            ?.Id;
+        var normalized = new List<OpenCodeMessage>(messages.Count);
+        var changed = false;
+
+        foreach (var message in messages)
+        {
+            var actions = message.AvailableActions & ~OpenCodeMessageActionAvailability.Retry;
+            if (retryMessageId is not null
+                && message.Role == OpenCodeMessageRole.User
+                && string.Equals(message.Id, retryMessageId, StringComparison.Ordinal))
+            {
+                actions |= OpenCodeMessageActionAvailability.Retry;
+            }
+
+            changed |= actions != message.AvailableActions;
+            normalized.Add(actions == message.AvailableActions ? message : message with { AvailableActions = actions });
+        }
+
+        return changed ? normalized.ToReadOnly() : messages;
     }
 
     private void ResetRestoredState()
@@ -3457,7 +3482,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             actions |= OpenCodeMessageActionAvailability.OpenExternal;
         }
 
-        if (role == OpenCodeMessageRole.Assistant)
+        if (role == OpenCodeMessageRole.User)
         {
             actions |= OpenCodeMessageActionAvailability.Retry;
         }
