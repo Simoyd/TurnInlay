@@ -47,6 +47,7 @@ Date: 2026-04-26
 - Diagnostics currently render as compact diagnostic chips when diagnostics are present and both runtime capability and `ShowDiagnostics` allow them. The next preferred design is to move that debug information behind a compact footer-left indicator with instant hover/focus/click reveal.
 - Share is not a message footer action and does not live inside a message bubble. It is a session-level runtime action available through `/share` composer command handling or the control command palette (`Ctrl+P` or the `Commands` button) when the active runtime advertises the action. Running it asks for confirmation before first publish, then calls the runtime share endpoint and copies the returned URL; if a share URL already exists, running share copies the existing URL without republishing.
 - Runtime actions such as compact, undo, redo, fork, share, and unshare should remain command-palette/slash-command actions unless a later design explicitly promotes one into visible chrome.
+- `Open` and `Share` nuance is intentionally deferred to later targeted cleanup/testing. The next verticality implementation should use best judgment to avoid making either more prominent or risky; do not block copy/retry icon work or diagnostics disclosure on fully redesigning open/share behavior.
 
 ## Explicit Non-Goals
 - No host-facing density mode API as part of the current direction.
@@ -54,6 +55,7 @@ Date: 2026-04-26
 - No hover-only access to core message actions.
 - No icon-only composer, approval, question, send, stop, provider, model, variant, share, command-palette, or history controls without a separate decision.
 - No conversion of share, runtime actions, tool-field copy buttons, code-block copy buttons, or external-open affordances into the initial message-footer icon scope unless implementation review finds a very narrow obvious case. Diagnostics are allowed as a footer-left debug disclosure, not as a right-side action icon.
+- No visible promotion of share into transcript, composer chrome, or message footer surfaces before a later share-focused review.
 - No breakpoint-driven composer mode system.
 - No markdown/code line-height squeeze for visual density unless a future targeted test/review proves it is safe.
 - No shell/editor/browser/file-viewer expansion while doing verticality work.
