@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -67,6 +68,63 @@ public sealed class OpenCodeControlTests : IDisposable
             Assert.Equal("bash", ReadProperty<string>(toolChip, "ToolName"));
             Assert.Equal("Running", ReadProperty<string>(toolChip, "StatusText"));
             Assert.Equal("Waiting for approval", status!.Text);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task ControlScrollSurfacesReserveScrollbarGutters()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscriptWithMarkdownTail(20);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 520,
+                Height = 420,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var transcript = control.FindControl<ListBox>("TranscriptItems");
+            Assert.NotNull(transcript);
+            var transcriptScrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+            Assert.NotNull(transcriptScrollViewer);
+            Assert.False(transcriptScrollViewer!.AllowAutoHide);
+            Assert.Equal(ScrollBarVisibility.Disabled, transcriptScrollViewer.HorizontalScrollBarVisibility);
+            Assert.Equal(ScrollBarVisibility.Auto, transcriptScrollViewer.VerticalScrollBarVisibility);
+
+            var code = string.Join("\n", Enumerable.Range(0, 6).Select(index => $"const veryLongValueName{index} = \"{new string('x', 140)}\";"));
+            fakeSession.UpdateTailMarkdownText($"""
+Here is wide code.
+
+```typescript
+{code}
+```
+""");
+            await WaitUntilAsync(
+                () => control.GetVisualDescendants()
+                    .OfType<ScrollViewer>()
+                    .Any(viewer => viewer.HorizontalScrollBarVisibility == ScrollBarVisibility.Auto
+                        && viewer.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled),
+                TimeSpan.FromSeconds(2));
+
+            var codeScrollViewer = control.GetVisualDescendants()
+                .OfType<ScrollViewer>()
+                .FirstOrDefault(viewer => viewer.HorizontalScrollBarVisibility == ScrollBarVisibility.Auto
+                    && viewer.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled);
+            Assert.NotNull(codeScrollViewer);
+            Assert.False(codeScrollViewer!.AllowAutoHide);
 
             window.Close();
             await fakeSession.DisposeAsync();

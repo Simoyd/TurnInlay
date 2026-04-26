@@ -103,6 +103,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The control now keeps bounded per-message transcript render caches plus bounded markdown parse/render caches so repeated tail updates do not rebuild older rich render state unnecessarily.
 - Markdown rendering now stays text-adjacent and safe: markdown-formatted text is rendered into structured headings, paragraph, quote/list, horizontal-rule, and code blocks; fenced code blocks support copy plus syntax highlighting; raw HTML-like content remains text rather than live rendered content. Inline emphasis/code/strike markers are simplified to text for now rather than rendered as styled spans.
 - Markdown transcript text and fenced code-block token text now use explicit line metrics to avoid Avalonia text under-measurement and vertical clipping in the reusable control.
+- Scrollbars inside `OpenCodeControl` now reserve professional non-overlapping gutters for transcript and fenced-code scroll surfaces: the transcript opts out of Fluent overlay auto-hide while keeping horizontal scrolling disabled, and fenced code blocks reserve a horizontal scrollbar row below the code content so thumbs do not cover timestamps, bubbles, or the final code line.
 - Host-facing approval/question event churn is now edge-triggered by pending request identity instead of re-raising on every refresh of the same pending request.
 - Contract/lifecycle hardening for work piece 1 is now landed: `OpenCodeControl` exposes `ResetAsync()`, active-session replacement now requires explicit reset, control-owned sessions are disposed only through explicit ownership rules, and stale approval/question host-bridge completions are session-bound.
 - The advanced host-provided session path remains present through `Session`, but is now explicitly contained as a preview/deferred path rather than silently replaceable.
@@ -145,6 +146,7 @@ This note is the shortest durable answer to "what is true right now?"
 - The focused execution record for upstream session-title/header synchronization lives in `plans/2026-04-24-header-title-sync-plan.md`.
 - The focused execution record for transcript code-block bottom clipping lives in `plans/2026-04-24-code-block-bottom-clipping-fix-plan.md`.
 - The focused execution record for transcript markdown/code `TextBlock` clipping lives in `plans/2026-04-24-transcript-textblock-clipping-fix-plan.md`.
+- The focused execution record for professional non-overlapping control scrollbars lives in `plans/2026-04-26-control-scrollbar-polish-plan.md`.
 - The focused execution record for remote `dev` authority and root fast-forward policy lives in `plans/2026-04-23-remote-dev-and-root-fast-forward-policy-plan.md`.
 - The focused execution record for merge-to-`origin/dev` task-worktree cleanup policy lives in `plans/2026-04-23-merge-dev-worktree-cleanup-policy-plan.md`.
 - The focused execution record for the bare `push it` workflow clarification lives in `plans/2026-04-24-push-it-workflow-clarification-plan.md`.

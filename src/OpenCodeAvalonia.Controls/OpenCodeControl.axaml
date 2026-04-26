@@ -5,6 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:automation="using:Avalonia.Automation"
     xmlns:media="using:Avalonia.Media"
+    xmlns:sys="clr-namespace:System;assembly=System.Runtime"
     xmlns:controls="clr-namespace:OpenCodeAvalonia.Controls">
   <UserControl.Resources>
     <media:SolidColorBrush x:Key="OpenCodeControlBackgroundBrush" Color="#151922" />
@@ -30,6 +31,18 @@
     <media:SolidColorBrush x:Key="OpenCodeControlErrorBackgroundBrush" Color="#321B24" />
     <media:SolidColorBrush x:Key="OpenCodeControlErrorStrokeBrush" Color="#7A3448" />
     <media:SolidColorBrush x:Key="OpenCodeControlCodeBackgroundBrush" Color="#111821" />
+    <sys:Double x:Key="ScrollBarSize">14</sys:Double>
+    <media:SolidColorBrush x:Key="ScrollBarBackground" Color="#10151E" />
+    <media:SolidColorBrush x:Key="ScrollBarBackgroundPointerOver" Color="#151B25" />
+    <media:SolidColorBrush x:Key="ScrollBarTrackFill" Color="#141A24" />
+    <media:SolidColorBrush x:Key="ScrollBarTrackFillPointerOver" Color="#192231" />
+    <media:SolidColorBrush x:Key="ScrollBarTrackStroke" Color="#222B38" />
+    <media:SolidColorBrush x:Key="ScrollBarTrackStrokePointerOver" Color="#2C3748" />
+    <media:SolidColorBrush x:Key="ScrollBarPanningThumbBackground" Color="#566274" />
+    <media:SolidColorBrush x:Key="ScrollBarThumbBackgroundColor" Color="#657287" />
+    <media:SolidColorBrush x:Key="ScrollBarThumbFillPointerOver" Color="#7A8AA4" />
+    <media:SolidColorBrush x:Key="ScrollBarThumbFillPressed" Color="#8CA0BF" />
+    <media:SolidColorBrush x:Key="ScrollViewerScrollBarsSeparatorBackground" Color="#202835" />
   </UserControl.Resources>
 
   <UserControl.Styles>
@@ -129,6 +142,14 @@
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="FontSize" Value="15" />
       <Setter Property="Padding" Value="4,2" />
+    </Style>
+    <Style Selector="ScrollBar:vertical">
+      <Setter Property="Width" Value="{DynamicResource ScrollBarSize}" />
+      <Setter Property="Margin" Value="2,0,0,0" />
+    </Style>
+    <Style Selector="ScrollBar:horizontal">
+      <Setter Property="Height" Value="{DynamicResource ScrollBarSize}" />
+      <Setter Property="Margin" Value="0,2,0,0" />
     </Style>
     <Style Selector="ListBox#TranscriptItems">
       <Setter Property="Background" Value="Transparent" />
@@ -237,7 +258,9 @@
       <ListBox x:Name="TranscriptItems"
                Grid.Row="2"
                ItemsSource="{Binding Messages}"
-               ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+               ScrollViewer.VerticalScrollBarVisibility="Auto"
+               ScrollViewer.AllowAutoHide="False">
         <ListBox.ItemsPanel>
           <ItemsPanelTemplate>
             <StackPanel />
@@ -294,7 +317,7 @@
                                             <Button Classes="ghost" DockPanel.Dock="Right" Click="OnCopyCodeBlockClick" CommandParameter="{Binding}" Content="Copy code" IsVisible="{Binding CanCopyCode}" automation:AutomationProperties.Name="Copy code block" />
                                           </DockPanel>
                                         </Border>
-                                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Padding="12">
+                                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" AllowAutoHide="False" Padding="12">
                                           <ItemsControl ItemsSource="{Binding CodeLines}">
                                             <ItemsControl.ItemTemplate>
                                               <DataTemplate>
