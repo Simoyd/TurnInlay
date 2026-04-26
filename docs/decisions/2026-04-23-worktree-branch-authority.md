@@ -3,7 +3,7 @@
 Date: 2026-04-23
 
 ## Decision
-Normal write work uses one assigned exclusive task worktree per agent thread, and that thread keeps using the same task worktree until the user asks to merge, end, or explicitly switch. Task worktrees for this repo must be created under `C:\Users\operator\source\repos\worktrees`.
+Normal write work uses one assigned exclusive task worktree per agent thread, and that thread keeps using the same task worktree until the user asks to merge, end, or explicitly switch. Task worktrees for this repo must be created under `C:\Users\operator\source\repos\worktrees`, and directory checks for task-worktree creation must target that exact worktree parent rather than the parent repository container.
 
 If the user wants another independent workspace, they will open a new context. That new context creates its own task worktree from `dev`; it does not share, borrow, or reuse another thread's task worktree.
 
@@ -28,6 +28,8 @@ Using one exclusive worktree per thread avoids fragmented state, accidental move
 
 Using one canonical parent directory makes task sandboxes predictable for OpenCode permissions, operator cleanup, and cross-agent wayfinding while keeping the protected root checkout separate.
 
+Explicitly avoiding parent-container permission checks prevents avoidable prompts and keeps agents scoped to the documented worktree parent they actually need for task-worktree creation.
+
 Treating the branch as the authority keeps durable work in Git instead of leaving it only in a local worktree directory.
 
 Explicit root-checkout path handling avoids accidental permission prompts or operations against the parent repository container when closing a task branch after a successful remote `dev` update.
@@ -35,6 +37,7 @@ Explicit root-checkout path handling avoids accidental permission prompts or ope
 ## Rules
 - Do not create a second task worktree in the same thread because scope changes, a follow-up request arrives, or documentation needs updating.
 - Create task worktrees for this repo under `C:\Users\operator\source\repos\worktrees`.
+- For worktree creation, verify only `C:\Users\operator\source\repos\worktrees`; do not request, read, list, or otherwise probe `C:\Users\operator\source\repos` merely to create or verify a task worktree.
 - Do not share, borrow, or reuse another thread's task worktree for write work.
 - Do not create a new independent workspace inside an existing thread; separate workspace ownership requires a separate user-created context with its own worktree.
 - Do not treat an initialized `upstream/opencode` submodule checkout inside the assigned task worktree as a second OpenCodeAvalonia task worktree; it is the upstream workspace for that same coordinated task.

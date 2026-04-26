@@ -468,6 +468,28 @@ Done when:
 
 This order prioritizes correctness and data-loss prevention before new power surfaces, and defers the highest-risk transcript row-model work until composer/runtime contracts are stable.
 
+## Six-Agent Execution Split
+This split is the current dispatch structure for the full implementation pass. It is vertical by behavior seam and dependency order, not strictly file-disjoint, because the remaining power-user work intentionally converges on the composer, runtime/action contracts, and transcript projection.
+
+Each agent owns an exclusive task worktree under `C:\Users\operator\source\repos\worktrees`, branches from fetched `origin/dev`, validates its focused slice, updates docs for landed public behavior, and commits locally without pushing. Agents must verify only the exact worktree parent `C:\Users\operator\source\repos\worktrees` when creating task worktrees; they must not request, read, list, or probe `C:\Users\operator\source\repos` merely to create or verify a task worktree.
+
+| Agent | Branch | Worktree | Owned work packages | Primary file scope | Validation target | Integration order |
+| --- | --- | --- | --- | --- | --- | --- |
+| Runtime foundations | `ai/parity-runtime-foundations` | `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-parity-runtime-foundations` | WP1 | `src/OpenCodeAvalonia.Runtime`, runtime tests, docs | runtime tests plus build if feasible | 1 |
+| Composer correctness | `ai/parity-composer-correctness` | `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-parity-composer-correctness` | WP2, WP3, WP4 | `src/OpenCodeAvalonia.Controls`, controls tests, docs | controls tests plus build if feasible | 2 |
+| Share, external context, sample proof | `ai/parity-share-external-sample` | `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-parity-share-external-sample` | WP5, WP6, WP7 | core/runtime/control/sample host, related tests, docs | core/runtime/control/sample-host focused tests plus build if feasible | 3 |
+| Read-only task progress | `ai/parity-task-progress` | `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-parity-task-progress` | WP8 | core/runtime/control, related tests, docs | core/runtime/control focused tests plus build if feasible | 4 |
+| Control power surfaces | `ai/parity-control-power-surfaces` | `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-parity-control-power-surfaces` | WP9, WP10, WP11 | `src/OpenCodeAvalonia.Controls`, controls tests, docs | controls tests plus build if feasible | 5 |
+| Transcript and work spans | `ai/parity-transcript-workspans` | `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-parity-transcript-workspans` | WP12 | core/runtime/control transcript projection, tests, docs | core/runtime/control transcript tests plus full build/test if feasible | 6 |
+
+Dependency notes:
+- Composer correctness should close data-loss and typed-dispatch behavior before command palette and history are integrated.
+- Share and external context can proceed independently but will likely conflict with composer changes in `OpenCodeControl.axaml.cs`; integration should preserve the transaction semantics from the composer branch.
+- Task progress should remain read-only and capability-gated; it must not depend on transcript work-span collapse or invent local task semantics.
+- Control power surfaces should avoid host/global shell commands and should not rework composer transaction logic that belongs to the composer correctness branch.
+- Transcript and work spans should be integrated last because it may replace the transcript projection model and will need to absorb message-action, external-open-context, task-progress, and decision-surface changes.
+- After all six local branches are available, the coordinator should merge or rebase them into one finalized task branch in the integration order above, resolve conflicts inside the coordinator task worktree, run `dotnet build OpenCodeAvalonia.sln` and `dotnet test OpenCodeAvalonia.sln`, update this checklist and durable docs, then commit the integrated result locally unless merge-to-`origin/dev` is explicitly authorized.
+
 ## Stop Conditions
 - Stop and replan if deterministic work-span boundaries cannot be produced from current runtime events without guessing final output.
 - Stop and replan if task progress would require scraping assistant prose rather than using `session.todo`, `todo.updated`, or a stable compatible metadata shape.
