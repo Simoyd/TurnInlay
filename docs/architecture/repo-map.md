@@ -18,6 +18,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `docs/playbooks/` | Codex workflow, dispatch, and operating playbooks |
 | `docs/reference/` | Contract-level reference docs |
 | `plans/` | Dated execution plans for nontrivial work |
+| `scripts/` | Small repo-local helper scripts, including measured test execution |
 | `src/` | Product code |
 | `samples/` | Reference starter code and runnable smoke/debug samples |
 | `tests/` | Automated verification |
@@ -54,7 +55,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `docs/reference/website-content-and-seo-handoff.md` | Durable website content, SEO, and AI-readable knowledge-transfer brief for a future frontend implementation |
 | `docs/playbooks/agent-dispatch-prompt-standard.md` | Standard for Codex and sub-agent prompts |
 | `docs/playbooks/codex-workflow.md` | Repo workflow guidance for Codex in the current bootstrap stage |
-| `docs/playbooks/test-selection.md` | Gated test-selection workflow for the measured slow tests, including fast-suite, failed-test rerun, and risk-targeted slow-test commands |
+| `docs/playbooks/test-selection.md` | Gated test-selection workflow for the measured slow tests, including fast-suite, failed-test rerun, risk-targeted slow-test commands, measured timing snapshots, and timeout-budget guidance |
 | `docs/decisions/2026-04-22-repo-bootstrap-and-control-first-boundary.md` | Decision record for the current repo baseline |
 | `docs/decisions/2026-04-22-control-first-ade-framework-foundation-positioning.md` | Decision record for the control-first ADE framework foundation positioning update |
 | `docs/decisions/2026-04-22-black-box-control-modes-runtime-packaging-and-stable-resume.md` | Decision record for integration modes, runtime packaging boundary, and restore posture |
@@ -112,6 +113,8 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-26-control-scrollbar-polish-plan.md` | Focused execution record for non-overlapping professional transcript and code-block scrollbar behavior inside the reusable control |
 | `plans/2026-04-26-transcript-collapse-output-regression-plan.md` | Regression plan for restoring later assistant output visibility and suppressing empty `Working` rows when no transcript content is actually collapsed |
 | `plans/2026-04-26-compaction-collapse-summary-ui-plan.md` | Implementation record for deterministic compaction-bearing collapse, expandable `Working` rows, expandable `Compacted - <summary preview>` rows, safe replay-metadata fallback, and snapshot preservation |
+| `plans/2026-04-26-working-block-original-detail-plan.md` | Implementation record for preserving original hidden transcript messages and nested tool details inside expanded deterministic `Working` rows |
+| `plans/2026-04-26-test-timeout-and-timing-plan.md` | Implementation record for measured test timings, wide timeout-budget guidance, and the measured `dotnet test` wrapper |
 | `plans/2026-04-26-new-slash-command-plan.md` | Focused execution plan for the control-local `/new` slash command and fresh black-box session restart behavior |
 | `plans/2026-04-26-sample-host-auto-start-restart-plan.md` | Focused execution record for sample-host auto-start, editable pending top configuration, and Restart as the reset/apply/start boundary |
 | `plans/2026-04-23-merge-dev-worktree-cleanup-policy-plan.md` | Merge-to-`origin/dev` root-sync and task-worktree cleanup policy execution record |
