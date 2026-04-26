@@ -13,6 +13,7 @@ public partial class MainWindow : Window
     private const int MaxDebugEntries = 300;
 
     private readonly ObservableCollection<string> _debugEntries = new();
+    private readonly bool _autoStartEnabled;
     private readonly OpenCodeModelSelection? _startupModel;
     private readonly TextBox _workspacePathBox;
     private readonly TextBox _storageRootBox;
@@ -35,6 +36,7 @@ public partial class MainWindow : Window
     public MainWindow(SampleHostSettings settings)
     {
         InitializeComponent();
+        _autoStartEnabled = settings.AutoStartEnabled;
         _startupModel = settings.PreferredModel;
 
         ControlSurface = this.FindControl<OpenCodeControl>("OpenCodeSurface") ?? throw new InvalidOperationException("OpenCodeSurface was not found.");
@@ -62,7 +64,8 @@ public partial class MainWindow : Window
         _backButton.IsEnabled = false;
 
         WireControlEvents();
-        AppendDebugEntry("sample host initialized; no runtime started yet");
+        Opened += OnOpened;
+        AppendDebugEntry(_autoStartEnabled ? "sample host initialized; auto-start pending" : "sample host initialized; auto-start disabled");
     }
 
     public OpenCodeControl ControlSurface { get; }
@@ -97,6 +100,18 @@ public partial class MainWindow : Window
 
     public bool TryConfigureControlForStart(out string? errorMessage, string? existingSessionId = null)
     {
+        if (!TryCreatePendingConfiguration(out var pendingConfiguration, out errorMessage, existingSessionId))
+        {
+            return false;
+        }
+
+        ApplyPendingConfiguration(pendingConfiguration!);
+        return true;
+    }
+
+    private bool TryCreatePendingConfiguration(out PendingControlConfiguration? pendingConfiguration, out string? errorMessage, string? existingSessionId = null)
+    {
+        pendingConfiguration = null;
         errorMessage = null;
 
         string workspacePath;
@@ -116,16 +131,17 @@ public partial class MainWindow : Window
             return false;
         }
 
-        ControlSurface.RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+        var runtimeConfiguration = new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = workspacePath,
             ExistingSessionId = string.IsNullOrWhiteSpace(existingSessionId) ? null : existingSessionId.Trim(),
             PreferredModel = _startupModel,
         };
 
+        string? storageRoot = null;
+        var persistenceOptions = OpenCodePersistenceOptions.Disabled;
         if (AutosaveEnabled)
         {
-            string storageRoot;
             try
             {
                 storageRoot = NormalizePath(StorageRoot);
@@ -137,29 +153,50 @@ public partial class MainWindow : Window
                 return false;
             }
 
-            ControlSurface.StorageRoot = storageRoot;
-            ControlSurface.PersistenceOptions = new OpenCodePersistenceOptions
+            persistenceOptions = new OpenCodePersistenceOptions
             {
                 Enabled = true,
                 AutosaveEnabled = true,
                 MaxAutosaveSnapshots = 1,
             };
         }
-        else
-        {
-            ControlSurface.StorageRoot = null;
-            ControlSurface.PersistenceOptions = OpenCodePersistenceOptions.Disabled;
-        }
 
-        ControlSurface.HostBridge = HostBridge;
-        ControlSurface.RoutePendingRequestsToHostBridge = HostDialogRoutingEnabled;
-        WorkspacePath = workspacePath;
+        pendingConfiguration = new PendingControlConfiguration(
+            runtimeConfiguration,
+            storageRoot,
+            persistenceOptions,
+            HostDialogRoutingEnabled);
         return true;
     }
 
-    private async void OnStartClick(object? sender, RoutedEventArgs e)
+    private void ApplyPendingConfiguration(PendingControlConfiguration pendingConfiguration)
     {
-        if (!TryConfigureControlForStart(out var errorMessage))
+        ControlSurface.RuntimeConfiguration = pendingConfiguration.RuntimeConfiguration;
+        ControlSurface.StorageRoot = pendingConfiguration.StorageRoot;
+        ControlSurface.PersistenceOptions = pendingConfiguration.PersistenceOptions;
+        ControlSurface.HostBridge = HostBridge;
+        ControlSurface.RoutePendingRequestsToHostBridge = pendingConfiguration.RoutePendingRequestsToHostBridge;
+        WorkspacePath = pendingConfiguration.RuntimeConfiguration.WorkspacePath;
+        if (!string.IsNullOrWhiteSpace(pendingConfiguration.StorageRoot))
+        {
+            StorageRoot = pendingConfiguration.StorageRoot;
+        }
+    }
+
+    private async void OnOpened(object? sender, EventArgs e)
+    {
+        Opened -= OnOpened;
+        if (!_autoStartEnabled)
+        {
+            return;
+        }
+
+        await StartFromPendingConfigurationAsync("Auto-starting built-in runtime path...", "auto-start");
+    }
+
+    private async void OnRestartClick(object? sender, RoutedEventArgs e)
+    {
+        if (!TryCreatePendingConfiguration(out var pendingConfiguration, out var errorMessage))
         {
             SetSampleStatus(errorMessage ?? "Sample configuration is invalid.");
             AppendDebugEntry(errorMessage ?? "sample configuration rejected");
@@ -169,16 +206,22 @@ public partial class MainWindow : Window
         SetConfigurationEnabled(false);
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
-        SetSampleStatus("Initializing built-in runtime path...");
-        AppendDebugEntry($"initializing control for workspace '{ControlSurface.RuntimeConfiguration?.WorkspacePath}' with model '{ControlSurface.RuntimeConfiguration?.PreferredModel}'");
+        SetSampleStatus("Restarting control with pending sample configuration...");
+        AppendDebugEntry($"restart requested for workspace '{pendingConfiguration!.RuntimeConfiguration.WorkspacePath}' with model '{pendingConfiguration.RuntimeConfiguration.PreferredModel}'");
 
         try
         {
-            await ControlSurface.StartAsync();
+            await ResetControlAsync();
+            _activeSessionId = null;
+            _navigationBackStack.Clear();
+            ApplyPendingConfiguration(pendingConfiguration);
+            await StartControlAsync();
             _activeSessionId = ControlSurface.ActiveSessionId;
             UpdateNavigationStatus();
-            SetSampleStatus("Control initialized. The first prompt, slash command, or shell command creates the OpenCode session.");
-            AppendDebugEntry(_activeSessionId is null ? "control runtime initialization completed without an active session" : $"control start attached active session: {_activeSessionId}");
+            SetSampleStatus("Control restarted. The first prompt, slash command, or shell command creates the OpenCode session if needed.");
+            AppendDebugEntry(_activeSessionId is null ? "control restart completed without an active session" : $"control restart attached active session: {_activeSessionId}");
+            SetConfigurationEnabled(true);
+            _startButton.IsEnabled = true;
             _resetButton.IsEnabled = true;
         }
         catch (Exception ex)
@@ -193,23 +236,27 @@ public partial class MainWindow : Window
 
     private async void OnResetClick(object? sender, RoutedEventArgs e)
     {
+        SetConfigurationEnabled(false);
+        _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
         SetSampleStatus("Resetting control...");
         AppendDebugEntry("reset requested by sample host");
 
         try
         {
-            await ControlSurface.ResetAsync();
+            await ResetControlAsync();
             _activeSessionId = null;
             _navigationBackStack.Clear();
             UpdateNavigationStatus();
             SetConfigurationEnabled(true);
             _startButton.IsEnabled = true;
-            SetSampleStatus("Reset complete. Adjust sample settings and start again.");
+            SetSampleStatus("Reset complete. Adjust sample settings and use Restart to start again.");
             AppendDebugEntry("control reset completed");
         }
         catch (Exception ex)
         {
+            SetConfigurationEnabled(true);
+            _startButton.IsEnabled = true;
             _resetButton.IsEnabled = true;
             SetSampleStatus($"Reset failed: {ex.Message}");
             AppendDebugEntry($"reset failed: {ex.Message}");
@@ -306,6 +353,7 @@ public partial class MainWindow : Window
         }
         finally
         {
+            SetConfigurationEnabled(true);
             _resetButton.IsEnabled = true;
             UpdateNavigationStatus();
         }
@@ -317,7 +365,7 @@ public partial class MainWindow : Window
         _storageRootBox.IsEnabled = enabled;
         _autosaveCheckBox.IsEnabled = enabled;
         _hostDialogRoutingCheckBox.IsEnabled = enabled;
-        _backButton.IsEnabled = !enabled && _navigationBackStack.Count > 0;
+        _backButton.IsEnabled = enabled && _activeSessionId is not null && _navigationBackStack.Count > 0;
     }
 
     private void UpdateNavigationStatus()
@@ -360,12 +408,59 @@ public partial class MainWindow : Window
 
     protected virtual Task ResetControlForNavigationAsync()
     {
-        return ControlSurface.ResetAsync();
+        return ResetControlAsync();
     }
 
     protected virtual Task StartControlForNavigationAsync()
     {
+        return StartControlAsync();
+    }
+
+    protected virtual Task ResetControlAsync()
+    {
+        return ControlSurface.ResetAsync();
+    }
+
+    protected virtual Task StartControlAsync()
+    {
         return ControlSurface.StartAsync();
+    }
+
+    private async Task StartFromPendingConfigurationAsync(string statusMessage, string logPrefix, string? existingSessionId = null)
+    {
+        if (!TryCreatePendingConfiguration(out var pendingConfiguration, out var errorMessage, existingSessionId))
+        {
+            SetSampleStatus(errorMessage ?? "Sample configuration is invalid.");
+            AppendDebugEntry(errorMessage ?? $"{logPrefix} configuration rejected");
+            return;
+        }
+
+        SetConfigurationEnabled(false);
+        _startButton.IsEnabled = false;
+        _resetButton.IsEnabled = false;
+        SetSampleStatus(statusMessage);
+        AppendDebugEntry($"{logPrefix} initializing control for workspace '{pendingConfiguration!.RuntimeConfiguration.WorkspacePath}' with model '{pendingConfiguration.RuntimeConfiguration.PreferredModel}'");
+
+        try
+        {
+            ApplyPendingConfiguration(pendingConfiguration);
+            await StartControlAsync();
+            _activeSessionId = ControlSurface.ActiveSessionId;
+            UpdateNavigationStatus();
+            SetSampleStatus("Control initialized. The first prompt, slash command, or shell command creates the OpenCode session.");
+            AppendDebugEntry(_activeSessionId is null ? $"{logPrefix} completed without an active session" : $"{logPrefix} attached active session: {_activeSessionId}");
+            SetConfigurationEnabled(true);
+            _startButton.IsEnabled = true;
+            _resetButton.IsEnabled = true;
+        }
+        catch (Exception ex)
+        {
+            SetConfigurationEnabled(true);
+            _startButton.IsEnabled = true;
+            _resetButton.IsEnabled = true;
+            SetSampleStatus($"Start failed: {ex.Message}");
+            AppendDebugEntry($"{logPrefix} failed: {ex.Message}");
+        }
     }
 
     private static string FormatExternalOpenContext(OpenCodeExternalOpenRequest request)
@@ -411,4 +506,10 @@ public partial class MainWindow : Window
         text = text.ReplaceLineEndings(" ").Trim();
         return text.Length <= 120 ? text : text[..117] + "...";
     }
+
+    private sealed record PendingControlConfiguration(
+        OpenCodeRuntimeConfiguration RuntimeConfiguration,
+        string? StorageRoot,
+        OpenCodePersistenceOptions PersistenceOptions,
+        bool RoutePendingRequestsToHostBridge);
 }

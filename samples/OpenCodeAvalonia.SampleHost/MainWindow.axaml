@@ -21,7 +21,7 @@
           <TextBox x:Name="StorageRootBox" Grid.Row="0" Grid.Column="3" PlaceholderText="Sample-owned storage root" />
           <CheckBox x:Name="AutosaveCheckBox" Grid.Row="0" Grid.Column="4" VerticalAlignment="Center" Content="Autosave" />
           <CheckBox x:Name="HostDialogRoutingCheckBox" Grid.Row="0" Grid.Column="5" VerticalAlignment="Center" Content="Host approval dialogs" />
-          <Button x:Name="StartButton" Grid.Row="0" Grid.Column="6" MinWidth="72" Click="OnStartClick" Content="Start" />
+          <Button x:Name="StartButton" Grid.Row="0" Grid.Column="6" MinWidth="72" Click="OnRestartClick" Content="Restart" />
           <Button x:Name="ResetButton" Grid.Row="0" Grid.Column="7" MinWidth="72" Click="OnResetClick" Content="Reset" />
           <Button x:Name="BackButton" Grid.Row="0" Grid.Column="8" MinWidth="72" Click="OnBackClick" Content="Back" />
           <TextBlock x:Name="SampleStatusText" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="9" Opacity="0.85" Text="Idle" TextWrapping="Wrap" />
