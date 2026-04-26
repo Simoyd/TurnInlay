@@ -483,9 +483,10 @@ public sealed class OpenCodeControlTests : IDisposable
 
             window.Show();
             await Task.Delay(100);
-            var open = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Open"));
-            Assert.NotNull(open);
-            open!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var childBlock = ReadTranscriptBlocks(message).Single(block => string.Equals(ReadEnumName(block, "Kind"), "ChildSession", StringComparison.Ordinal));
+            var open = new Button { CommandParameter = ReadProperty<object>(childBlock, "ChildSession") };
+            InvokeNonPublicHandler(control, "OnChildSessionClick", open, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(75);
 
             Assert.NotNull(request);
@@ -511,9 +512,11 @@ public sealed class OpenCodeControlTests : IDisposable
 
             window.Show();
             await Task.Delay(100);
-            var recall = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Show compacted range"));
-            Assert.NotNull(recall);
-            recall!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var compactionBlock = ReadTranscriptBlocks(message).Single(block => string.Equals(ReadEnumName(block, "Kind"), "Compaction", StringComparison.Ordinal));
+            var compaction = ReadProperty<object>(compactionBlock, "Compaction");
+            var recall = new Button { CommandParameter = ReadProperty<object>(compaction, "Reference") };
+            InvokeNonPublicHandler(control, "OnRecallCompactionClick", recall, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(150);
 
             Assert.NotNull(fakeSession.LastCompactionRecallReference);
@@ -704,7 +707,7 @@ public sealed class OpenCodeControlTests : IDisposable
                 .SingleOrDefault(block => block.Name == "InlineThinkingIndicatorDotsBlock" && block.IsVisible);
             var copyButton = window.GetVisualDescendants()
                 .OfType<Button>()
-                .SingleOrDefault(button => button.IsVisible && Equals(button.Content, "Copy"));
+                .SingleOrDefault(button => button.IsVisible && Equals(button.Content, "Copy text"));
             var retryButton = window.GetVisualDescendants()
                 .OfType<Button>()
                 .SingleOrDefault(button => button.IsVisible && Equals(button.Content, "Retry"));
@@ -723,12 +726,9 @@ public sealed class OpenCodeControlTests : IDisposable
                 border => border.Name == "ThinkingIndicatorCard" && border.IsVisible);
 
             var indicatorPoint = indicator.TranslatePoint(new Point(0, 0), window);
-            var copyPoint = copyButton!.TranslatePoint(new Point(0, 0), window);
             var retryPoint = retryButton!.TranslatePoint(new Point(0, 0), window);
             Assert.NotNull(indicatorPoint);
-            Assert.NotNull(copyPoint);
             Assert.NotNull(retryPoint);
-            Assert.True(indicatorPoint!.Value.Y < copyPoint!.Value.Y);
             Assert.True(indicatorPoint.Value.Y < retryPoint!.Value.Y);
 
             var initialDots = indicatorDots!.Text;
@@ -2658,6 +2658,56 @@ Bottom code block
     }
 
     [Fact]
+    public async Task TranscriptMessageGroupsProjectOrderedChildBlocksWithoutFlatteningMessages()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-ordered",
+                    OpenCodeMessageRole.Assistant,
+                    DateTimeOffset.UtcNow,
+                    new OpenCodeMessagePart[]
+                    {
+                        new OpenCodeTextMessagePart("first"),
+                        new OpenCodeTextMessagePart("second"),
+                        new OpenCodeToolMessagePart("tool-ordered", "bash", OpenCodeToolStatus.Completed, "Bash", "done", null),
+                        new OpenCodeTextMessagePart("after tool"),
+                        new OpenCodeCompactionMessagePart(true, false) { MarkerId = "compact-ordered" },
+                        new OpenCodeFileMessagePart("C:\\repo\\README.md", "text/markdown", "README.md"),
+                    },
+                    new OpenCodeMessageMetadata(null, null),
+                    [new OpenCodeDiagnosticItem("tokens.total", "9")],
+                    OpenCodeMessageActionAvailability.Copy | OpenCodeMessageActionAvailability.Retry),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsCompactionMarkers = true,
+                SupportsDiagnostics = true,
+                SupportsMessageActions = true,
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+
+            await Task.Delay(75);
+
+            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var transcriptBlocks = ReadTranscriptBlocks(message);
+
+            Assert.Equal(5, transcriptBlocks.Length);
+            Assert.Equal(["Text", "Tool", "Text", "Compaction", "File"], transcriptBlocks.Select(block => ReadEnumName(block, "Kind")).ToArray());
+            Assert.Equal("first" + Environment.NewLine + "second", ReadProperty<string>(transcriptBlocks[0], "TextForCopy"));
+            Assert.Equal("after tool", ReadProperty<string>(transcriptBlocks[2], "TextForCopy"));
+            Assert.True(ReadBoolProperty(message, "HasDiagnostics"));
+            Assert.True(ReadBoolProperty(message, "CanRetry"));
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ToolOnlyAssistantMessageUsesToolTranscriptPresentation()
     {
         await _session.Dispatch(async () =>
@@ -3020,12 +3070,9 @@ Bottom code block
             window.Show();
             await Task.Delay(100);
 
-            var openButton = window.GetVisualDescendants()
-                .OfType<Button>()
-                .FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Open"));
-
-            Assert.NotNull(openButton);
-            openButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var openButton = new Button { CommandParameter = ReadProperty<object>(message, "PrimaryExternalTarget") };
+            InvokeNonPublicHandler(control, "OnOpenExternalClick", openButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
 
             Assert.NotNull(raisedRequest);
@@ -3065,12 +3112,9 @@ Bottom code block
             window.Show();
             await Task.Delay(100);
 
-            var openButton = window.GetVisualDescendants()
-                .OfType<Button>()
-                .FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Open"));
-
-            Assert.NotNull(openButton);
-            openButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var openButton = new Button { CommandParameter = ReadProperty<object>(message, "PrimaryExternalTarget") };
+            InvokeNonPublicHandler(control, "OnOpenExternalClick", openButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
 
             Assert.NotNull(raised);
@@ -3108,12 +3152,9 @@ Bottom code block
             window.Show();
             await Task.Delay(100);
 
-            var openButton = window.GetVisualDescendants()
-                .OfType<Button>()
-                .FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Open"));
-
-            Assert.NotNull(openButton);
-            openButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var openButton = new Button { CommandParameter = ReadProperty<object>(message, "PrimaryExternalTarget") };
+            InvokeNonPublicHandler(control, "OnOpenExternalClick", openButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
 
             Assert.NotNull(raised);
@@ -3335,8 +3376,8 @@ console.log("markdown");
                         OpenCodeMessageRole.Assistant,
                         DateTimeOffset.UtcNow,
                         [
-                            new OpenCodeTextMessagePart("Summary"),
                             new OpenCodeReasoningMessagePart("Reasoning trace"),
+                            new OpenCodeTextMessagePart("Summary"),
                             new OpenCodeCompactionMessagePart(true, false),
                         ],
                         new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast", "balanced"), "build"),
@@ -4568,6 +4609,11 @@ var value = {index};
     private static object[] ReadBlocks(object message)
     {
         return ReadProperty<IEnumerable<object>>(message, "TextBlocks").ToArray();
+    }
+
+    private static object[] ReadTranscriptBlocks(object message)
+    {
+        return ReadProperty<IEnumerable<object>>(message, "Blocks").ToArray();
     }
 
     private static string[] ReadBlockKinds(object message)

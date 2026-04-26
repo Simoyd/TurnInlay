@@ -95,6 +95,28 @@ public sealed class OpenCodeContractsTests
     }
 
     [Fact]
+    public void TranscriptWorkBoundaryRequiresCompletedRuntimeBackedFinalOutput()
+    {
+        var incomplete = new OpenCodeTranscriptWorkBoundary(
+            "work-1",
+            "msg-user",
+            ["msg-tool"],
+            [],
+            null,
+            OpenCodeTranscriptWorkBoundaryStatus.Incomplete);
+        var complete = incomplete with
+        {
+            FinalOutputMessageId = "msg-final",
+            Status = OpenCodeTranscriptWorkBoundaryStatus.Complete,
+        };
+
+        Assert.False(incomplete.IsComplete);
+        Assert.True(complete.IsComplete);
+        Assert.Equal("msg-user", complete.StartMessageId);
+        Assert.Equal("msg-tool", Assert.Single(complete.IntermediateMessageIds));
+    }
+
+    [Fact]
     public void SessionSnapshotRoundTripsThroughJsonWithTypedMessageParts()
     {
         var snapshot = new OpenCodeSessionSnapshot(

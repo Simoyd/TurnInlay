@@ -1002,6 +1002,107 @@ internal sealed record OpenCodeToolActivityChipViewItem(string ToolName, string 
     }
 }
 
+internal enum OpenCodeTranscriptBlockKind
+{
+    Text,
+    Reasoning,
+    Tool,
+    Compaction,
+    ChildSession,
+    File,
+}
+
+internal sealed class OpenCodeTranscriptBlockViewItem
+{
+    private OpenCodeTranscriptBlockViewItem(
+        string key,
+        string messageId,
+        OpenCodeTranscriptBlockKind kind,
+        IReadOnlyList<OpenCodeTextBlockViewItem> textBlocks,
+        string? textForCopy,
+        string? reasoningText,
+        OpenCodeToolDetailViewItem? tool,
+        OpenCodeCompactionMarkerViewItem? compaction,
+        OpenCodeSessionReference? childSession,
+        OpenCodeExternalTargetViewItem? file)
+    {
+        Key = key;
+        MessageId = messageId;
+        Kind = kind;
+        TextBlocks = textBlocks;
+        TextForCopy = textForCopy;
+        ReasoningText = reasoningText;
+        Tool = tool;
+        Compaction = compaction;
+        ChildSession = childSession;
+        File = file;
+    }
+
+    public string Key { get; }
+
+    public string MessageId { get; }
+
+    public OpenCodeTranscriptBlockKind Kind { get; }
+
+    public IReadOnlyList<OpenCodeTextBlockViewItem> TextBlocks { get; }
+
+    public string? TextForCopy { get; }
+
+    public string? ReasoningText { get; }
+
+    public OpenCodeToolDetailViewItem? Tool { get; }
+
+    public OpenCodeCompactionMarkerViewItem? Compaction { get; }
+
+    public OpenCodeSessionReference? ChildSession { get; }
+
+    public OpenCodeExternalTargetViewItem? File { get; }
+
+    public bool IsText => Kind == OpenCodeTranscriptBlockKind.Text;
+
+    public bool IsReasoning => Kind == OpenCodeTranscriptBlockKind.Reasoning;
+
+    public bool IsTool => Kind == OpenCodeTranscriptBlockKind.Tool;
+
+    public bool IsCompaction => Kind == OpenCodeTranscriptBlockKind.Compaction;
+
+    public bool IsChildSession => Kind == OpenCodeTranscriptBlockKind.ChildSession;
+
+    public bool IsFile => Kind == OpenCodeTranscriptBlockKind.File;
+
+    public bool CanCopyText => IsText && !string.IsNullOrWhiteSpace(TextForCopy);
+
+    public static OpenCodeTranscriptBlockViewItem CreateText(string messageId, int ordinal, IReadOnlyList<OpenCodeTextBlockViewItem> textBlocks, string text)
+    {
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:text:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.Text, textBlocks, text, null, null, null, null, null);
+    }
+
+    public static OpenCodeTranscriptBlockViewItem CreateReasoning(string messageId, int ordinal, string text)
+    {
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:reasoning:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.Reasoning, Array.Empty<OpenCodeTextBlockViewItem>(), null, text, null, null, null, null);
+    }
+
+    public static OpenCodeTranscriptBlockViewItem CreateTool(string messageId, OpenCodeToolDetailViewItem tool)
+    {
+        return new OpenCodeTranscriptBlockViewItem(tool.ExpansionKey, messageId, OpenCodeTranscriptBlockKind.Tool, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, tool, null, null, null);
+    }
+
+    public static OpenCodeTranscriptBlockViewItem CreateCompaction(string messageId, int ordinal, OpenCodeCompactionMarkerViewItem compaction)
+    {
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:compaction:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.Compaction, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, compaction, null, null);
+    }
+
+    public static OpenCodeTranscriptBlockViewItem CreateChildSession(string messageId, OpenCodeSessionReference childSession)
+    {
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:child:{childSession.SessionId}", messageId, OpenCodeTranscriptBlockKind.ChildSession, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, childSession, null);
+    }
+
+    public static OpenCodeTranscriptBlockViewItem CreateFile(string messageId, int ordinal, OpenCodeExternalTargetViewItem file)
+    {
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:file:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.File, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, file);
+    }
+}
+
 internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 {
     internal const string ToolDisplayRole = "Tool";
@@ -1011,6 +1112,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     private string _timestamp = string.Empty;
     private IReadOnlyList<string> _textSegments = Array.Empty<string>();
     private IReadOnlyList<OpenCodeTextBlockViewItem> _textBlocks = Array.Empty<OpenCodeTextBlockViewItem>();
+    private IReadOnlyList<OpenCodeTranscriptBlockViewItem> _blocks = Array.Empty<OpenCodeTranscriptBlockViewItem>();
     private IReadOnlyList<string> _reasoningSegments = Array.Empty<string>();
     private IReadOnlyList<OpenCodeToolDetailViewItem> _toolSegments = Array.Empty<OpenCodeToolDetailViewItem>();
     private IReadOnlyList<OpenCodeCompactionMarkerViewItem> _compactionSegments = Array.Empty<OpenCodeCompactionMarkerViewItem>();
@@ -1040,6 +1142,8 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     public IReadOnlyList<string> TextSegments => _textSegments;
 
     public IReadOnlyList<OpenCodeTextBlockViewItem> TextBlocks => _textBlocks;
+
+    public IReadOnlyList<OpenCodeTranscriptBlockViewItem> Blocks => _blocks;
 
     public IReadOnlyList<string> ReasoningSegments => _reasoningSegments;
 
@@ -1100,6 +1204,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         _timestamp = renderState.Timestamp;
         _textSegments = renderState.TextSegments;
         _textBlocks = renderState.TextBlocks;
+        _blocks = renderState.Blocks;
         _reasoningSegments = renderState.ReasoningSegments;
         _toolSegments = MergeToolExpansionState(_toolSegments, renderState.ToolSegments);
         _compactionSegments = renderState.CompactionSegments;
@@ -1114,6 +1219,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(Timestamp));
         OnPropertyChanged(nameof(TextSegments));
         OnPropertyChanged(nameof(TextBlocks));
+        OnPropertyChanged(nameof(Blocks));
         OnPropertyChanged(nameof(ReasoningSegments));
         OnPropertyChanged(nameof(ToolSegments));
         OnPropertyChanged(nameof(CompactionSegments));
@@ -1849,6 +1955,7 @@ internal sealed class OpenCodeMessageRenderState
         string timestamp,
         IReadOnlyList<string> textSegments,
         IReadOnlyList<OpenCodeTextBlockViewItem> textBlocks,
+        IReadOnlyList<OpenCodeTranscriptBlockViewItem> blocks,
         IReadOnlyList<string> reasoningSegments,
         IReadOnlyList<OpenCodeToolDetailViewItem> toolSegments,
         IReadOnlyList<OpenCodeCompactionMarkerViewItem> compactionSegments,
@@ -1864,6 +1971,7 @@ internal sealed class OpenCodeMessageRenderState
         Timestamp = timestamp;
         TextSegments = textSegments;
         TextBlocks = textBlocks;
+        Blocks = blocks;
         ReasoningSegments = reasoningSegments;
         ToolSegments = toolSegments;
         CompactionSegments = compactionSegments;
@@ -1884,6 +1992,8 @@ internal sealed class OpenCodeMessageRenderState
     public IReadOnlyList<string> TextSegments { get; }
 
     public IReadOnlyList<OpenCodeTextBlockViewItem> TextBlocks { get; }
+
+    public IReadOnlyList<OpenCodeTranscriptBlockViewItem> Blocks { get; }
 
     public IReadOnlyList<string> ReasoningSegments { get; }
 
@@ -1910,64 +2020,102 @@ internal sealed class OpenCodeMessageRenderState
         Func<string, OpenCodeMarkdownParseResult> getMarkdownParseResult,
         Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride)
     {
-        var textParts = message.Parts
+        var textSegments = message.Parts
             .OfType<OpenCodeTextMessagePart>()
-            .Where(static part => !string.IsNullOrWhiteSpace(part.Text))
-            .ToArray();
-
-        var textSegments = textParts
             .Select(part => part.Text)
+            .Where(static text => !string.IsNullOrWhiteSpace(text))
             .ToArray();
-
         var textBlocks = new List<OpenCodeTextBlockViewItem>();
-        foreach (var textPart in textParts)
+        var reasoningSegments = new List<string>();
+        var toolSegments = new List<OpenCodeToolDetailViewItem>();
+        var compactionSegments = new List<OpenCodeCompactionMarkerViewItem>();
+        var childSessions = new List<OpenCodeSessionReference>();
+        var files = new List<OpenCodeExternalTargetViewItem>();
+        var blocks = new List<OpenCodeTranscriptBlockViewItem>();
+        var pendingTextParts = new List<OpenCodeTextMessagePart>();
+        var textBlockOrdinal = 0;
+        var reasoningOrdinal = 0;
+        var toolOrdinal = 0;
+        var compactionOrdinal = 0;
+        var fileOrdinal = 0;
+
+        void FlushPendingTextParts()
         {
-            if (options.ShowMarkdown && textPart.Format == OpenCodeTextFormat.Markdown)
+            if (pendingTextParts.Count == 0)
             {
-                textBlocks.AddRange(getMarkdownParseResult(textPart.Text).Bind(message.Id));
-                continue;
+                return;
             }
 
-            textBlocks.Add(OpenCodeTextBlockViewItem.CreateParagraph(message.Id, textPart.Text));
+            var formattedAsMarkdown = options.ShowMarkdown && pendingTextParts.Any(part => part.Format == OpenCodeTextFormat.Markdown);
+            var text = string.Join(Environment.NewLine, pendingTextParts.Select(part => part.Text).Where(static value => !string.IsNullOrWhiteSpace(value)));
+            pendingTextParts.Clear();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return;
+            }
+
+            var rendered = formattedAsMarkdown
+                ? getMarkdownParseResult(text).Bind(message.Id)
+                : [OpenCodeTextBlockViewItem.CreateParagraph(message.Id, text)];
+            textBlocks.AddRange(rendered);
+            blocks.Add(OpenCodeTranscriptBlockViewItem.CreateText(message.Id, textBlockOrdinal++, rendered, text));
         }
 
-        var reasoningSegments = options.ShowReasoning
-            ? message.Parts
-                .OfType<OpenCodeReasoningMessagePart>()
-                .Select(part => part.Text)
-                .Where(static text => !string.IsNullOrWhiteSpace(text))
-                .ToArray()
-            : Array.Empty<string>();
+        foreach (var part in message.Parts)
+        {
+            switch (part)
+            {
+                case OpenCodeTextMessagePart textPart when !string.IsNullOrWhiteSpace(textPart.Text):
+                    if (pendingTextParts.Count > 0 && pendingTextParts[^1].Format != textPart.Format)
+                    {
+                        FlushPendingTextParts();
+                    }
 
-        var toolSegments = message.Parts
-            .OfType<OpenCodeToolMessagePart>()
-            .Select((part, index) => OpenCodeToolDetailViewItem.Create(part, message.Id, index))
-            .ToArray();
-        foreach (var toolSegment in toolSegments)
+                    pendingTextParts.Add(textPart);
+                    break;
+                case OpenCodeReasoningMessagePart reasoningPart when options.ShowReasoning && !string.IsNullOrWhiteSpace(reasoningPart.Text):
+                    FlushPendingTextParts();
+                    reasoningSegments.Add(reasoningPart.Text);
+                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateReasoning(message.Id, reasoningOrdinal++, reasoningPart.Text));
+                    break;
+                case OpenCodeToolMessagePart toolPart:
+                    FlushPendingTextParts();
+                    var tool = OpenCodeToolDetailViewItem.Create(toolPart, message.Id, toolOrdinal++);
+                    restoreToolExpansionOverride(tool);
+                    toolSegments.Add(tool);
+                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateTool(message.Id, tool));
+                    break;
+                case OpenCodeCompactionMessagePart compactionPart when options.ShowCompactionMarkers:
+                    FlushPendingTextParts();
+                    var compaction = CreateCompactionMarker(message.Id, compactionPart, compactionOrdinal++, options.ShowCompactionRecall);
+                    compactionSegments.Add(compaction);
+                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateCompaction(message.Id, compactionOrdinal - 1, compaction));
+                    break;
+                case OpenCodeChildSessionMessagePart childPart:
+                    FlushPendingTextParts();
+                    childSessions.Add(childPart.Reference);
+                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateChildSession(message.Id, childPart.Reference));
+                    break;
+                case OpenCodeFileMessagePart filePart:
+                    FlushPendingTextParts();
+                    var file = new OpenCodeExternalTargetViewItem(
+                        message.Id,
+                        filePart.Target,
+                        string.IsNullOrWhiteSpace(filePart.FileName) ? filePart.Target : filePart.FileName,
+                        OpenCodeExternalOpenKind.File);
+                    files.Add(file);
+                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateFile(message.Id, fileOrdinal++, file));
+                    break;
+            }
+        }
+
+        FlushPendingTextParts();
+
+        var toolSegmentArray = toolSegments.ToArray();
+        foreach (var toolSegment in toolSegmentArray)
         {
             restoreToolExpansionOverride(toolSegment);
         }
-
-        var compactionSegments = options.ShowCompactionMarkers
-            ? message.Parts
-                .OfType<OpenCodeCompactionMessagePart>()
-                .Select((part, index) => CreateCompactionMarker(message.Id, part, index, options.ShowCompactionRecall))
-                .ToArray()
-            : Array.Empty<OpenCodeCompactionMarkerViewItem>();
-
-        var childSessions = message.Parts
-            .OfType<OpenCodeChildSessionMessagePart>()
-            .Select(part => part.Reference)
-            .ToArray();
-
-        var files = message.Parts
-            .OfType<OpenCodeFileMessagePart>()
-            .Select(part => new OpenCodeExternalTargetViewItem(
-                message.Id,
-                part.Target,
-                string.IsNullOrWhiteSpace(part.FileName) ? part.Target : part.FileName,
-                OpenCodeExternalOpenKind.File))
-            .ToArray();
 
         var diagnosticItems = options.ShowDiagnostics
             ? message.Diagnostics.Select(OpenCodeDiagnosticViewItem.Create).ToArray()
@@ -1977,15 +2125,16 @@ internal sealed class OpenCodeMessageRenderState
 
         return new OpenCodeMessageRenderState(
             fingerprint,
-            ResolveDisplayRole(message.Role, textBlocks.Count, reasoningSegments.Length, toolSegments.Length, compactionSegments.Length, childSessions.Length, files.Length),
+            ResolveDisplayRole(message.Role, textBlocks.Count, reasoningSegments.Count, toolSegments.Count, compactionSegments.Count, childSessions.Count, files.Count),
             message.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture),
             textSegments,
             textBlocks.ToArray(),
-            reasoningSegments,
-            toolSegments,
-            compactionSegments,
-            childSessions,
-            files,
+            blocks.ToArray(),
+            reasoningSegments.ToArray(),
+            toolSegmentArray,
+            compactionSegments.ToArray(),
+            childSessions.ToArray(),
+            files.ToArray(),
             diagnosticItems,
             options.ShowMessageActions ? message.AvailableActions : OpenCodeMessageActionAvailability.None,
             string.Join(Environment.NewLine, textSegments.Concat(reasoningSegments)),
