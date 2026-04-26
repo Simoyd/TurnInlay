@@ -3,79 +3,189 @@
 Date: 2026-04-26
 
 ## Status
-- Status: planning lock, not implemented in this slice
-- Owner: current OpenCodeAvalonia task thread
-- Branch: `ai/verticality-decisions`
-- Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-verticality-decisions`
-- Deliverable: durable verticality decisions after the tight transcript density investigation, with implementation-ready follow-up scope and explicit non-goals
-- Verification: docs-only planning update; no product validation required until implementation work starts
+- Status: refreshed implementation lock after the tight transcript density and compaction summary work; no product implementation is included in this slice.
+- Owner: current OpenCodeAvalonia task thread.
+- Branch: `ai/verticality-plan-update-20260426`.
+- Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-verticality-plan-update-20260426`.
+- Deliverable: implementation-ready whole-control verticality scope with recent transcript/compaction work reconciled, user decisions recorded, and remaining ambiguity closed.
+- Verification: docs-only planning update by diff review; no product validation required until implementation work starts.
 
-## Context
-- The tight transcript/tool density pass implemented low-risk compact transcript work and recorded several broader verticality ideas as investigated but not approved.
-- The follow-up direction rejects modes and hidden affordances in favor of one compact, usable default control experience.
-- The only expected variable density behavior should come from collapsible transcript content inside the main scrollable area, especially work spans, tools, compaction markers, and future message-group collapse surfaces.
-- The control should remain minimal, beautiful, and modern without becoming a terminal transcript or requiring a host shell to make it usable.
+## Rebaseline Summary
+- The tight transcript/tool density pass is landed: collapsed tools are dense one-line rows, expanded tools use tight group-box-style detail bubbles, and deterministic live non-compaction work boundaries project as prompt, expandable `Working`, and final output.
+- The compaction summary UI pass is landed: deterministic compaction-bearing turns project as prompt, optional expandable `Working`, expandable `Compacted - <summary preview>`, optional expandable `Working`, and final output, with raw fallback for incomplete facts and snapshot preservation for deterministic collapse facts.
+- The next verticality implementation must preserve the landed collapse model. Work-span collapse, compaction summary rows, and expandable `Working` rows are no longer speculative future work; they are existing transcript primitives that spacing and footer work must not regress.
+- The remaining avoidable verticality is now mostly from whole-control hard-coded spacing, message footer word buttons, always-visible diagnostic chips, root/toolbar/composer chrome, and a dead or unused public `CompactMode` property that conflicts with the declined density-mode direction.
+- The implementation target is one compact, usable default control experience, not a terminal transcript and not a host shell redesign.
+
+## User Decisions From Rebaseline
+- Diagnostics should move from always-visible chips to a compact footer flyout affordance.
+- The first implementation should be a whole-control verticality pass, not only transcript/footer cleanup.
+- This repo is still pre-alpha; there is no external compatibility requirement to preserve dead public API. If `CompactMode` is not needed, delete it instead of keeping an inert or mode-implying surface.
+- Footer placement is delegated to implementation judgment with consistency as the hard rule. The selected implementation direction is a two-zone footer row: diagnostics on the footer-left, and shared message-level actions on the footer-right for all message roles where layout allows.
+- If visual review shows a bottom-right assistant action cluster creates poor ergonomics in the current wide assistant group, the fallback must still keep actions that apply to both user and assistant messages visually consistent across roles rather than preserving accidental role-specific drift.
 
 ## Locked Decisions
-- Global density modes are declined. Do not add compact/comfortable mode switches as a product feature unless a future user decision reopens this.
+- Global density modes remain declined. Do not add compact/comfortable mode switches or behavior variants unless a future explicit decision reopens this.
 - The default control presentation should be compact by design. Compactness is the baseline, not an opt-in mode.
-- Whole-control spacing tokenization is accepted as a useful underlying implementation direction. It should support the default compact presentation, not expose a mode system by default.
-- Broad typography work is allowed only as a compatibility-safe refinement. The implementation should use common system-compatible UI typography and avoid custom or exotic fonts that make the control unreliable across machines.
-- Hover-reveal action footers are declined. Important message actions should remain discoverable and keyboard/touch accessible rather than hidden until hover.
-- Icon-only treatment is approved only for narrow message footer actions such as copy and retry, with accessible names/tooltips and consistent bottom-right placement. Other icon-only conversions need explicit review before implementation.
-- Diagnostics may move from always-visible chips into a progressive debug affordance because they are secondary/debug information, not core message actions. The preferred shape is a left-side message-footer diagnostic indicator that reveals diagnostic details immediately on hover and also supports focus/click for keyboard and touch access.
-- Responsive composer modes are declined. Do not add alternate composer modes or breakpoint-driven product behavior as a default feature.
+- Whole-control spacing tokenization is approved for implementation, but only to support one compact default presentation. It must not become a public mode system.
+- The existing `CompactMode` property should be removed in the implementation slice after confirming it has no in-repo consumers and no active behavior. Update docs and tests with that removal.
+- Broad typography work is allowed only as a compatibility-safe refinement. Use common system-compatible UI typography, avoid font downloads or required branded fonts, and preserve host theme override paths.
+- Hover-reveal action footers remain declined. Core message actions must stay discoverable and keyboard/touch accessible.
+- Icon-only treatment is approved only for narrow message footer actions such as copy and latest-user-turn retry, with accessible names, tooltips, focus visuals, automation identities, and consistent footer placement.
+- Diagnostics may move behind a progressive debug affordance because they are secondary/debug information, not core message actions. The approved shape is a footer-left diagnostics indicator with immediate hover reveal and focus/click access through a flyout.
+- Responsive composer modes remain declined. The whole-control pass may tighten and wrap existing composer chrome, but must not add alternate composer modes or breakpoint-driven product behavior.
 - Aggressive markdown/code line-height tightening remains declined. Preserve explicit line metrics and avoid changes that risk clipping markdown, fenced code, or syntax-highlighted token text.
-- Typography must remain theme-compatible and dynamic. Spacing tokenization may provide sane compact defaults, but it must not lock typography into fixed metrics that prevent advanced theming or host-side style overrides later.
-- Icon vocabulary can be implementation-owned for the first pass. Use simple, recognizable, repo-owned vector icons and allow later visual adjustment without changing the contract.
+- Typography must remain theme-compatible and dynamic. Spacing tokens may provide sane compact defaults, but they must not lock text metrics in a way that prevents future theme overrides.
+- Icon vocabulary can be implementation-owned for the first pass. Use simple repo-owned vector/path icons and allow later visual adjustment without changing contracts.
+- Share and runtime actions remain slash-command/command-palette actions unless a later targeted design promotes one into visible chrome.
 
-## Implementation-Ready Follow-Up
-- Add or consolidate compact spacing resource keys for touched control surfaces, starting with transcript group gaps, child-block margins, message footer spacing, tool row rhythm, compaction separator rhythm, composer padding, and local chrome gutters.
-- Keep the tokenization incremental: migrate surfaces as they are touched, and avoid a broad style rewrite that changes behavior without visible review.
-- Align message footer actions to the bottom-right consistently across user and assistant message groups where the rail/group layout allows it.
-- Convert approved message footer actions such as copy and latest-user-turn retry from word buttons to compact icon buttons while preserving accessible names, tooltips, focus visuals, and automation identities.
-- Replace always-visible diagnostic chips with a compact footer-left diagnostic indicator/popover when diagnostics are present. The popover should appear without a delayed hover timer, should not be required for normal operation, and must have a non-hover path.
-- Use vector/path icons or a repo-owned icon approach rather than relying on fragile icon fonts. The visual choice can be made by implementation review as long as it stays simple and recognizable.
-- Refine typography only through common system/default font usage, consistent type scale resources, readable metadata hierarchy, and safe line metrics. Do not introduce a branded font dependency or font download, and do not couple text sizes to spacing tokens in a way that makes future theme overrides brittle.
+## Current Surface Inventory
+- Root/control chrome currently uses hard-coded outer padding, grid row spacing, toolbar panel padding, toolbar status pills, task-progress chips, and composer surface padding in `OpenCodeControl.axaml`.
+- Transcript groups currently use one normalized message as one rail/bracket group, with hard-coded group margins, rail/content column spacing, child-block spacing, text-block padding, and detail-bubble padding.
+- Tool, `Working`, and `Compacted` rows already follow the desired compact row model. The next pass should resource and tune their spacing, not redesign their deterministic collapse behavior.
+- Markdown and fenced code use explicit line metrics to avoid Avalonia under-measurement and clipping. The implementation may centralize these values as resources, but should not squeeze them for density in this slice.
+- Diagnostics currently render as wrap-panel chips between message content and message actions. They take vertical space even though diagnostics are secondary/debug information.
+- Message footer actions currently render as word buttons: `Retry`, `Copy`, and conditional footer-level `Open`. `Retry` appears only for user messages whose available actions include retry. `Copy` can appear for user and assistant messages. Footer `Open` appears only when the renderer can resolve exactly one primary external target for the whole message.
+- Code-block copy buttons, tool-field copy buttons, inline markdown/file open buttons, compaction recall, child-session open, `/share`, `/unshare`, and other runtime actions are separate surfaces and are outside the initial footer-icon conversion scope.
+- `CompactMode` currently exists as a public property but has no active implementation usage in the control code. That makes it misleading under the locked no-density-mode direction.
+
+## Implementation Scope
+- Do one whole-control verticality pass across root chrome, toolbar/status/task-progress chrome, transcript groups, transcript child blocks, message footers, diagnostics, compact rows, detail bubbles, and composer chrome.
+- Keep the pass verticality-focused. Do not turn it into a new visual redesign, new shell layout, embedded editor/browser/viewer work, runtime behavior work, or transcript collapse rewrite.
+- Add spacing and sizing resource keys for touched surfaces. Prefer structural names such as transcript group margin, transcript content gap, detail row padding, detail bubble padding, message footer gap, composer padding, toolbar padding, chip padding, and chrome gutter. Avoid mode-named resources such as compact/comfortable unless a later decision explicitly adds modes.
+- Replace hard-coded spacing opportunistically where touched by the whole-control pass, while preserving readability, hit testing, and current accessibility behavior.
+- Remove `CompactMode` if implementation confirms it remains unused and behaviorless. This requires removing the public property, updating current docs, and ensuring tests/sample code do not reference it.
+- Rework the message footer into a two-zone row: a footer-left diagnostics indicator/flyout when diagnostics are present and enabled, and a footer-right message action cluster for visible message-level actions.
+- Convert approved footer actions `Copy` and latest-user-turn `Retry` from word buttons to compact icon buttons. Keep accessible names, tooltips, focus visuals, automation names, and existing event routing.
+- Keep footer-level `Open` visible as a text action in the same right-side cluster for now. Do not make open more prominent, do not convert all external-open affordances to icons, and do not redesign external-open routing in this slice.
+- Implement the diagnostics footer flyout as debug disclosure, not normal content. It should reveal immediately on pointer hover and support focus/click access for keyboard and touch. The default transcript should not spend vertical rows on diagnostics when the flyout is closed.
+- Resource and tune root/toolbar/composer vertical spacing as part of the same pass, but preserve the existing conceptual composer layout, pending approval/question replacement behavior, command palette/suggestion surfaces, provider/model/agent controls, send/stop controls, and context-size line.
+- Keep root and composer hit targets usable. Density should come from reducing empty padding, excessive gaps, and redundant borders rather than shrinking controls below practical pointer/keyboard use.
 - Preserve markdown/code safety as a hard constraint: any typography or spacing change touching markdown/code blocks must prove that text is not vertically clipped and that fenced-code scrollbars still reserve readable space.
 
-## Current Action Inventory
-- Message footer actions currently include `Retry`, `Copy`, and conditional `Open` buttons when `OpenCodeFeatureToggles.ShowMessageActions` is enabled.
-- `Retry` appears only for user messages whose `AvailableActions` include retry. It is not an assistant-message action today.
-- `Copy` appears when the message exposes copy availability. Code blocks and tool input/output/error fields also have narrower scoped copy buttons separate from the whole-message footer.
-- `Open` footer behavior is separate from inline link/file open buttons. Inline markdown links or file targets can render as visible buttons inside the message content, and multiple content-level open buttons can appear when the message has multiple links. The footer `Open` button appears only when the renderer can resolve exactly one primary external target for the whole message.
-- Diagnostics currently render as compact diagnostic chips when diagnostics are present and both runtime capability and `ShowDiagnostics` allow them. The next preferred design is to move that debug information behind a compact footer-left indicator with instant hover/focus/click reveal.
-- Share is not a message footer action and does not live inside a message bubble. It is a session-level runtime action available through `/share` composer command handling or the control command palette (`Ctrl+P` or the `Commands` button) when the active runtime advertises the action. Running it asks for confirmation before first publish, then calls the runtime share endpoint and copies the returned URL; if a share URL already exists, running share copies the existing URL without republishing.
-- Runtime actions such as compact, undo, redo, fork, share, and unshare should remain command-palette/slash-command actions unless a later design explicitly promotes one into visible chrome.
-- `Open` and `Share` nuance is intentionally deferred to later targeted cleanup/testing. The next verticality implementation should use best judgment to avoid making either more prominent or risky; do not block copy/retry icon work or diagnostics disclosure on fully redesigning open/share behavior.
-
 ## Explicit Non-Goals
-- No host-facing density mode API as part of the current direction.
+- No host-facing density mode API.
 - No compact/comfortable toggle in the reusable control or sample host.
+- No retention or implementation of `CompactMode` unless implementation discovers a real needed use that is not a density mode.
 - No hover-only access to core message actions.
-- No icon-only composer, approval, question, send, stop, provider, model, variant, share, command-palette, or history controls without a separate decision.
-- No conversion of share, runtime actions, tool-field copy buttons, code-block copy buttons, or external-open affordances into the initial message-footer icon scope unless implementation review finds a very narrow obvious case. Diagnostics are allowed as a footer-left debug disclosure, not as a right-side action icon.
+- No icon-only composer, approval, question, send, stop, provider, model, variant, share, command-palette, history, external-open, code-block copy, or tool-field copy controls in this slice.
 - No visible promotion of share into transcript, composer chrome, or message footer surfaces before a later share-focused review.
 - No breakpoint-driven composer mode system.
 - No markdown/code line-height squeeze for visual density unless a future targeted test/review proves it is safe.
+- No static transcript-shape collapse heuristics, no changes to deterministic work-boundary contracts, and no hiding of ambiguous transcript content.
 - No shell/editor/browser/file-viewer expansion while doing verticality work.
 
-## Feedback And Decision Surface
-- The main unresolved design choice is icon vocabulary, not whether message footer icons should exist. A safe default is vector icons for copy and retry with tooltips and accessible names; explicit user input is only needed if a specific visual style is desired. The initial implementation can choose the icons and leave visual tuning for later.
-- Typography does not need a subjective font decision unless a branded appearance is desired. The safer default is system-native UI fonts for prose and a conventional monospace fallback stack for code, with sizes and weights tuned through resources.
-- Spacing tokenization is worthwhile because it makes compactness maintainable, but it should not be allowed to become a mode architecture. Name tokens around control structure and role, not around user-selectable density states.
-- Spacing tokens should be independent from type tokens. Compact spacing can assume the default type scale, but the control must still survive larger/smaller themed fonts without clipping or hard overlap.
-- Declining responsive modes means narrow-width behavior still needs basic robustness, but not alternate product modes. The implementation should wrap, compress, or overflow gracefully rather than switching the composer into a different conceptual layout.
-- Declining hover-reveal footers does not prevent subtle hover/focus styling. It only prevents hiding important actions until hover.
-- The diagnostics hover/focus popover is not a reversal of the hover-footer decision because diagnostics are non-essential debug metadata. It still needs keyboard/touch access so it does not become mouse-only information.
-- The remaining high-value verticality work is mostly inside the scrollable transcript: more reliable collapse facts, better collapsed rows, compact message footers, and spacing resources that prevent future regressions.
+## Implementation Packages
+
+### Package 1: Whole-Control Spacing Resources
+Status: ready.
+
+Scope:
+- Add resource keys for the touched root, toolbar, status/chip, transcript, row/detail, footer, diagnostics, markdown/code container, and composer spacing values.
+- Replace hard-coded values in `OpenCodeControl.axaml` where the pass intentionally changes or stabilizes spacing.
+- Keep resources independent from typography resources so future theme overrides can change fonts without hard overlap or clipping.
+- Prefer reducing empty vertical gaps and redundant wrapper padding before changing line metrics.
+
+Validation:
+- Focused control tests compile and existing transcript rendering tests still pass.
+- Manual or screenshot review should check desktop and narrow host widths for cramped or lopsided horizontal/vertical balance.
+
+### Package 2: Remove Dead Density API
+Status: ready.
+
+Scope:
+- Confirm `CompactMode` has no in-repo behavioral use or sample/test dependency.
+- Remove the public property and backing field from `OpenCodeControl` if still unused.
+- Update `docs/reference/control-contract.md` and any other current-truth docs that list `CompactMode` as a current input.
+- Do not replace it with another density property.
+
+Validation:
+- Build proves no in-repo callers remain.
+- Docs no longer imply a supported density-mode surface.
+
+### Package 3: Message Footer Actions
+Status: ready.
+
+Scope:
+- Replace the footer action `StackPanel` with a layout that supports footer-left diagnostics and footer-right actions.
+- Align the action cluster to the bottom-right for all roles where feasible so shared actions behave consistently across user and assistant messages.
+- Convert message-level `Copy` and latest-user-turn `Retry` to compact icon buttons using repo-owned vector/path icons.
+- Preserve existing click handlers, command parameters, `MessageInvoked` behavior, retry routing, copy routing, and feature-toggle gating.
+- Keep footer-level `Open` text-based and scoped to the existing primary-target rule.
+
+Validation:
+- Tests assert retry remains only on retryable user messages, copy remains available where the message exposes it, and the old `Copy text` behavior does not reappear.
+- Tests assert accessible/automation names for icon-only copy/retry buttons.
+- If visual-tree tests can reasonably inspect placement, assert action cluster alignment is consistent across user and assistant messages.
+
+### Package 4: Diagnostics Footer Flyout
+Status: ready.
+
+Scope:
+- Replace always-visible diagnostic chips with a compact footer-left diagnostics indicator when diagnostics are present and capability/toggle/settings allow them.
+- The indicator should expose count or concise debug label text, not a large chip collection.
+- Show details in a flyout that opens immediately on pointer hover and also opens through focus/click for keyboard and touch.
+- Keep diagnostics as secondary information; normal operation must not depend on reading the flyout.
+
+Validation:
+- Tests assert diagnostics are hidden when capability/toggle/settings disable them.
+- Tests assert a visible diagnostics indicator replaces visible diagnostic chip content when diagnostics are enabled.
+- Tests assert the details remain reachable through non-hover interaction if the test framework can drive the flyout path.
+
+### Package 5: Composer, Toolbar, And Chrome Tightening
+Status: ready.
+
+Scope:
+- Tighten root padding, row spacing, toolbar padding, status/task/chip padding, composer outer padding, suggestion/palette card padding, attachment chip rhythm, and context-size spacing through resources.
+- Preserve existing control behavior for pending approvals/questions, command palette, composer suggestions, runtime slash commands, shell commands, provider/model/variant/agent selectors, attachments, send/stop, and context-size display.
+- Keep active tool chips active-only and compact. Do not move verbose completed/error tool details into toolbar chrome.
+- Keep the composer recognizably rounded and modern; do not collapse it into a terminal prompt line.
+
+Validation:
+- Existing composer, command palette, approval/question, attachment, and selector tests should pass.
+- Manual or screenshot review should verify the control still reads as a modern reusable control at desktop and narrow widths.
+
+### Package 6: Markdown/Code Safety And Typography Resourcing
+Status: ready.
+
+Scope:
+- Keep the current system-compatible font-family direction. Do not add a required custom font dependency.
+- Centralize type/line metric values only where it improves maintainability.
+- Do not reduce markdown paragraph, heading, label, or code token line heights unless a targeted clipping review proves safety.
+- Preserve fenced-code scrollbar gutter behavior.
+
+Validation:
+- Run focused markdown/code rendering tests and relevant `Risk=TranscriptRendering` controls tests if markdown/code resources change.
+- Inspect representative paragraphs, headings, lists, quotes, and fenced code blocks for clipping and scrollbar overlap.
+
+### Package 7: Docs And Validation
+Status: ready.
+
+Scope:
+- Update `docs/reference/control-contract.md` if `CompactMode` is removed or any current input/action wording changes.
+- Update `docs/architecture/current-state.md` after implementation to record the final verticality truth.
+- Keep this plan as the implementation record by marking packages complete and recording validation results.
+
+Validation:
+- Run `dotnet build OpenCodeAvalonia.sln`.
+- Run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
+- Run relevant slow controls risk groups when touched: `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, and `Risk=ControlRichSurface`.
+- Rerun any tests that fail during the session by exact test name after fixes.
 
 ## Acceptance Criteria For Future Implementation
 - The default control remains compact without exposing a density selector.
-- Collapsible transcript spaces remain the primary way vertical footprint varies.
-- Message footer copy/retry actions are compact icon buttons, bottom-right aligned where feasible, and accessible by keyboard and assistive tooling.
-- Message diagnostics, when enabled and present, are discoverable through a compact footer-left indicator with immediate reveal and non-hover access instead of always taking vertical space as chips.
-- Spacing resource keys exist for the touched compact surfaces and reduce hard-coded spacing drift.
+- `CompactMode` is removed if it remains unused and behaviorless, and docs no longer list it as a supported current input.
+- Whole-control spacing resources exist for touched root, toolbar, transcript, footer, diagnostic, detail, and composer surfaces.
+- Collapsible transcript spaces remain the primary content-level way vertical footprint varies.
+- Existing deterministic non-compaction and compaction-bearing work-span projection behavior is preserved.
+- Message footer `Copy` and latest-user-turn `Retry` actions are compact icon buttons, bottom-right aligned consistently across roles where feasible, and accessible by keyboard and assistive tooling.
+- Footer-level `Open` stays text-based, scoped, and not more prominent than before.
+- Message diagnostics, when enabled and present, are discoverable through a compact footer-left flyout indicator with immediate hover reveal and non-hover access instead of always taking vertical chip rows.
 - Typography remains system-compatible, theme-overridable, and does not depend on unavailable custom fonts.
-- Markdown and code text do not clip after any typography or spacing changes.
-- Tests or focused visual assertions cover any changed action accessibility, footer placement behavior, and markdown/code line metrics where feasible.
+- Markdown and code text do not clip after spacing or typography resource changes.
+- Root, toolbar, transcript, and composer chrome are visibly tighter without becoming cramped, lopsided, or terminal-only.
+
+## Confidence State
+- Implementation confidence is 100 percent for the next verticality slice under the decisions above.
+- No open user questions remain before implementation.
+- Implementation should still use normal engineering judgment and visual review for exact pixel values, icon paths, and flyout mechanics, but those are execution details rather than product-direction blockers.
