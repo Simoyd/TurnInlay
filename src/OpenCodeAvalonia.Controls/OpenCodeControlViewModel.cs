@@ -912,7 +912,12 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             projected.Add(CreateWorkingSpanMessage(boundary.WorkId, "pre", preCompaction, promptCreatedAt));
         }
 
-        projected.Add(CreateCompactionSummaryMessage(boundary.WorkId, compaction, promptCreatedAt));
+        var compactedMessages = GetMessagesById(
+            new[] { compaction.CompactionMessageId, compaction.SummaryMessageId }
+                .Concat(compaction.SyntheticPromptMessageIds)
+                .Concat(compaction.ReplayPromptMessageIds),
+            sourceById);
+        projected.Add(CreateCompactionSummaryMessage(boundary.WorkId, compaction, compactedMessages, promptCreatedAt));
 
         var postCompaction = GetMessagesById(compaction.PostCompactionMessageIds, sourceById);
         if (postCompaction.Count > 0)
@@ -942,13 +947,17 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             OpenCodeMessageActionAvailability.None);
     }
 
-    private static OpenCodeMessage CreateCompactionSummaryMessage(string workId, OpenCodeTranscriptCompactionCollapse compaction, DateTimeOffset promptCreatedAt)
+    private static OpenCodeMessage CreateCompactionSummaryMessage(
+        string workId,
+        OpenCodeTranscriptCompactionCollapse compaction,
+        IReadOnlyList<OpenCodeMessage> compactedMessages,
+        DateTimeOffset promptCreatedAt)
     {
         return new OpenCodeMessage(
             $"oca-compacted:{workId}",
             OpenCodeMessageRole.Assistant,
             promptCreatedAt.AddTicks(2),
-            [new OpenCodeCompactionSummaryMessagePart(compaction.SummaryPreview, compaction.FullSummary, compaction.RecallMarkerId, compaction.RecallTailStartMessageId, compaction.CompactionMessageId)],
+            [new OpenCodeCompactionSummaryMessagePart(compaction.SummaryPreview, compaction.FullSummary, compaction.RecallMarkerId, compaction.RecallTailStartMessageId, compaction.CompactionMessageId, compactedMessages.ToArray())],
             new OpenCodeMessageMetadata(null, null),
             Array.Empty<OpenCodeDiagnosticItem>(),
             OpenCodeMessageActionAvailability.None);
@@ -1516,7 +1525,8 @@ internal sealed record OpenCodeCompactionSummaryMessagePart(
     string FullSummary,
     string? RecallMarkerId,
     string? RecallTailStartMessageId,
-    string SourceMessageId) : OpenCodeMessagePart;
+    string SourceMessageId,
+    IReadOnlyList<OpenCodeMessage> Messages) : OpenCodeMessagePart;
 
 internal abstract class ViewModelBase : INotifyPropertyChanged
 {
@@ -1556,7 +1566,7 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
     private bool _isExpanded;
     private bool _hasOperatorExpansionState;
 
-    public OpenCodeWorkingSpanViewItem(string expansionKey, IReadOnlyList<OpenCodeWorkingTranscriptMessageViewItem> messages)
+    public OpenCodeWorkingSpanViewItem(string expansionKey, IReadOnlyList<OpenCodeMessageViewItem> messages)
     {
         ExpansionKey = expansionKey;
         Messages = messages;
@@ -1566,7 +1576,7 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
 
     public string ExpansionKey { get; }
 
-    public IReadOnlyList<OpenCodeWorkingTranscriptMessageViewItem> Messages { get; }
+    public IReadOnlyList<OpenCodeMessageViewItem> Messages { get; }
 
     public bool HasMessages => Messages.Count > 0;
 
@@ -1593,55 +1603,23 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
     }
 }
 
-internal sealed class OpenCodeWorkingTranscriptMessageViewItem
-{
-    private readonly OpenCodeMessageRenderState _renderState;
-
-    private OpenCodeWorkingTranscriptMessageViewItem(string id, OpenCodeMessageRenderState renderState)
-    {
-        Id = id;
-        _renderState = renderState;
-    }
-
-    public string Id { get; }
-
-    public string Role => _renderState.Role;
-
-    public string Timestamp => _renderState.Timestamp;
-
-    public IReadOnlyList<OpenCodeTranscriptBlockViewItem> Blocks => _renderState.Blocks;
-
-    public bool ShowHeader => !string.IsNullOrWhiteSpace(Role) || !string.IsNullOrWhiteSpace(Timestamp);
-
-    public static OpenCodeWorkingTranscriptMessageViewItem Create(
-        OpenCodeMessage message,
-        OpenCodeMessageRenderOptions options,
-        Func<string, OpenCodeMarkdownParseResult> getMarkdownParseResult,
-        Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride,
-        Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride)
-    {
-        var renderState = OpenCodeMessageRenderState.Create(
-            message,
-            options,
-            OpenCodeMessageRenderState.ComputeFingerprint(message, options),
-            getMarkdownParseResult,
-            restoreToolExpansionOverride,
-            restoreTranscriptDetailExpansionOverride);
-        return new OpenCodeWorkingTranscriptMessageViewItem(message.Id, renderState);
-    }
-}
-
 internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCodeExpandableTranscriptDetail
 {
     private bool _isExpanded;
     private bool _hasOperatorExpansionState;
 
-    public OpenCodeCompactionSummaryViewItem(string expansionKey, string summaryPreview, string fullSummary, OpenCodeCompactionRangeReference? reference)
+    public OpenCodeCompactionSummaryViewItem(
+        string expansionKey,
+        string summaryPreview,
+        string fullSummary,
+        OpenCodeCompactionRangeReference? reference,
+        IReadOnlyList<OpenCodeMessageViewItem> messages)
     {
         ExpansionKey = expansionKey;
         SummaryPreview = summaryPreview;
         FullSummary = fullSummary;
         Reference = reference;
+        Messages = messages;
     }
 
     public string ExpansionKey { get; }
@@ -1651,6 +1629,10 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
     public string FullSummary { get; }
 
     public OpenCodeCompactionRangeReference? Reference { get; }
+
+    public IReadOnlyList<OpenCodeMessageViewItem> Messages { get; }
+
+    public bool HasMessages => Messages.Count > 0;
 
     public bool CanRecall => Reference is not null;
 
@@ -2724,13 +2706,13 @@ internal sealed class OpenCodeMessageRenderState
         {
             var workingPart = message.Parts.OfType<OpenCodeWorkingSpanMessagePart>().FirstOrDefault();
             var workingMessages = workingPart?.Messages
-                .Select(hiddenMessage => OpenCodeWorkingTranscriptMessageViewItem.Create(
+                .Select(hiddenMessage => CreateNestedMessageViewItem(
                     hiddenMessage,
                     options,
                     getMarkdownParseResult,
                     restoreToolExpansionOverride,
                     restoreTranscriptDetailExpansionOverride))
-                .ToArray() ?? Array.Empty<OpenCodeWorkingTranscriptMessageViewItem>();
+                .ToArray() ?? Array.Empty<OpenCodeMessageViewItem>();
             var working = new OpenCodeWorkingSpanViewItem($"v1:working|message:{message.Id}", workingMessages);
             restoreTranscriptDetailExpansionOverride(working);
             return new OpenCodeMessageRenderState(
@@ -2761,7 +2743,15 @@ internal sealed class OpenCodeMessageRenderState
             var reference = markerId is null
                 ? null
                 : new OpenCodeCompactionRangeReference(markerId, summaryPart.RecallTailStartMessageId, summaryPart.SourceMessageId);
-            var summary = new OpenCodeCompactionSummaryViewItem($"v1:compaction-summary|message:{message.Id}", summaryPart.SummaryPreview, summaryPart.FullSummary, reference);
+            var compactedMessages = summaryPart.Messages
+                .Select(compactedMessage => CreateNestedMessageViewItem(
+                    compactedMessage,
+                    options,
+                    getMarkdownParseResult,
+                    restoreToolExpansionOverride,
+                    restoreTranscriptDetailExpansionOverride))
+                .ToArray();
+            var summary = new OpenCodeCompactionSummaryViewItem($"v1:compaction-summary|message:{message.Id}", summaryPart.SummaryPreview, summaryPart.FullSummary, reference, compactedMessages);
             restoreTranscriptDetailExpansionOverride(summary);
             return new OpenCodeMessageRenderState(
                 fingerprint,
@@ -2902,6 +2892,25 @@ internal sealed class OpenCodeMessageRenderState
             primaryExternalTarget);
     }
 
+    private static OpenCodeMessageViewItem CreateNestedMessageViewItem(
+        OpenCodeMessage message,
+        OpenCodeMessageRenderOptions options,
+        Func<string, OpenCodeMarkdownParseResult> getMarkdownParseResult,
+        Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride,
+        Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride)
+    {
+        var renderState = Create(
+            message,
+            options,
+            ComputeFingerprint(message, options),
+            getMarkdownParseResult,
+            restoreToolExpansionOverride,
+            restoreTranscriptDetailExpansionOverride);
+        var viewItem = new OpenCodeMessageViewItem(message.Id);
+        viewItem.Apply(renderState);
+        return viewItem;
+    }
+
     private static string ResolveDisplayRole(
         OpenCodeMessageRole role,
         int textBlockCount,
@@ -3007,6 +3016,11 @@ internal sealed class OpenCodeMessageRenderState
                     hash.Add(summary.RecallMarkerId, StringComparer.Ordinal);
                     hash.Add(summary.RecallTailStartMessageId, StringComparer.Ordinal);
                     hash.Add(summary.SourceMessageId, StringComparer.Ordinal);
+                    foreach (var compactedMessage in summary.Messages)
+                    {
+                        hash.Add(ComputeFingerprint(compactedMessage, options));
+                    }
+
                     break;
             }
         }
