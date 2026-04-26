@@ -402,6 +402,24 @@ public sealed record OpenCodeTranscriptDetailExpansionState(
     bool IsExpanded,
     DateTimeOffset UpdatedAtUtc);
 
+public enum OpenCodeTranscriptWorkBoundaryStatus
+{
+    Incomplete,
+    Complete,
+}
+
+public sealed record OpenCodeTranscriptWorkBoundary(
+    string WorkId,
+    string StartMessageId,
+    IReadOnlyList<string> IntermediateMessageIds,
+    IReadOnlyList<string> CompactionBoundaryMessageIds,
+    string? FinalOutputMessageId,
+    OpenCodeTranscriptWorkBoundaryStatus Status)
+{
+    public bool IsComplete => Status == OpenCodeTranscriptWorkBoundaryStatus.Complete
+                              && !string.IsNullOrWhiteSpace(FinalOutputMessageId);
+}
+
 public sealed record OpenCodeSessionSnapshot(
     int SchemaVersion,
     string SessionId,
@@ -737,6 +755,11 @@ public interface IOpenCodeRuntimeActionSession
 public interface IOpenCodeTaskProgressSession
 {
     IReadOnlyList<OpenCodeTodoItem> TodoItems { get; }
+}
+
+public interface IOpenCodeTranscriptWorkBoundarySession
+{
+    IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; }
 }
 
 public interface IOpenCodeSnapshotSession

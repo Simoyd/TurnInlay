@@ -993,7 +993,13 @@ public partial class OpenCodeControl : UserControl
         }
 
         var isOperatorInteraction = ReferenceEquals(_pendingTranscriptDetailExpanderInteraction, expander);
-        if (isOperatorInteraction && expander.DataContext is OpenCodeToolDetailViewItem toolDetail)
+        var toolDetail = expander.DataContext switch
+        {
+            OpenCodeToolDetailViewItem detail => detail,
+            OpenCodeTranscriptBlockViewItem { Tool: { } detail } => detail,
+            _ => null,
+        };
+        if (isOperatorInteraction && toolDetail is not null)
         {
             _viewModel.SetToolDetailExpansion(toolDetail, expander.IsExpanded);
         }
@@ -2224,6 +2230,26 @@ public partial class OpenCodeControl : UserControl
             if (clipboard is not null)
             {
                 await clipboard.SetTextAsync(block.Code).ConfigureAwait(false);
+            }
+        });
+    }
+
+    private void OnCopyTextBlockClick(object? sender, RoutedEventArgs e)
+    {
+        RunUiAction(async () =>
+        {
+            if (sender is not Button button
+                || button.CommandParameter is not OpenCodeTranscriptBlockViewItem block
+                || !block.CanCopyText)
+            {
+                return;
+            }
+
+            await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(block.MessageId, "copy-text")).ConfigureAwait(false);
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null)
+            {
+                await clipboard.SetTextAsync(block.TextForCopy).ConfigureAwait(false);
             }
         });
     }
@@ -3918,6 +3944,23 @@ public sealed class MessageActionVisibilityConverter : Avalonia.Data.Converters.
     {
         return value is OpenCodeMessageViewItem message
             && (message.CanCopy || message.CanRetry || message.CanOpenExternal);
+    }
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        throw new NotSupportedException();
+    }
+}
+
+public sealed class TranscriptBlockKindVisibilityConverter : Avalonia.Data.Converters.IValueConverter
+{
+    public static TranscriptBlockKindVisibilityConverter Instance { get; } = new();
+
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        return value is not null
+               && parameter is not null
+               && string.Equals(value.ToString(), parameter.ToString(), StringComparison.OrdinalIgnoreCase);
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)

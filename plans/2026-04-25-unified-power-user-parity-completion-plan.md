@@ -531,7 +531,7 @@ Minimum focused paths by phase:
 | done | `ai/parity-control-power-surfaces` | controls/tests/docs | control-local `Ctrl+P` command palette | `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj` passed | none | `Ctrl+P` and the accessible fallback open a control-scoped palette, including with composer focus |
 | done | `ai/parity-control-power-surfaces` | controls/tests/docs | prompt and shell history | `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj` passed | binary attachment replay intentionally excluded | normal and shell drafts can be recalled/restored safely within one session |
 | done | `ai/parity-control-power-surfaces` | controls/tests/docs | decision/approval review surface | `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj` passed | none | current-session pending/recent interactions are inspectable without policy changes |
-| pending | design + implementation agent | core/runtime/controls/tests | message group rails plus deterministic runtime-backed work-span collapse | core/runtime/control scroll/grouping tests plus full validation | deterministic boundary contract must prove no final-output guessing | transcript shows ordered child blocks and collapses only complete runtime-backed work spans |
+| partial | design + implementation agent | core/controls/tests/docs | message group rails plus deterministic runtime-backed work-span collapse | core/control grouping tests plus build/full test where feasible | current runtime events do not identify final-output boundaries without guessing, so collapse is intentionally blocked | message group rails and optional boundary contract landed; collapse remains disabled until runtime/upstream can provide complete boundaries |
 | pending | implementation agent | docs | docs updates for landed contracts/behavior | docs review | none known | current-state/control-contract/product-boundary/repo-map/upstream notes match implementation truth |
 | pending | implementation agent | solution | full validation | `dotnet build`; `dotnet test` | none known | all implementation passes end-to-end validation |
 
@@ -540,3 +540,10 @@ Minimum focused paths by phase:
 - Upstream `use-session-commands.tsx`, `prompt-input/submit.ts`, `prompt-input/history.ts`, `session.status`, `session.todo`, `todo.updated`, and todo dock files were inspected for behavior evidence.
 - Current Core/Runtime/Controls/SampleHost code and tests were inspected for likely seams and validation coverage.
 - No product code was changed during this planning pass.
+
+## WP12 Implementation Notes
+- Branch/worktree: `ai/parity-transcript-workspans` in `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-parity-transcript-workspans`.
+- Implemented safe message-group work: one normalized `OpenCodeMessage` remains one top-level group, ordered child blocks preserve actual part order, adjacent text/markdown coalesces only before a non-text part intervenes, text/code copy actions are block-local, and diagnostics/retry stay at the group footer.
+- Added the optional `OpenCodeTranscriptWorkBoundary` / `IOpenCodeTranscriptWorkBoundarySession` contract shape for deterministic future collapse.
+- Stop condition hit for runtime-backed collapse: the current runtime can observe submissions, message/part updates, `session.status`, and `session.idle`, but it cannot identify a final output message as a runtime fact without static transcript guessing. No heuristic collapse was implemented.
+- Validation passed: `dotnet build OpenCodeAvalonia.sln`, focused core contract tests, focused transcript controls tests, full controls tests, and `dotnet test OpenCodeAvalonia.sln` with Core `8`, Runtime `44`, Controls `86`, and SampleHost `6`.

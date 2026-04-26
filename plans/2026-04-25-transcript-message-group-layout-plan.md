@@ -3,12 +3,19 @@
 Date: 2026-04-25
 
 ## Status
-- Status: planning artifact only
+- Status: message-group layout implemented in WP12; runtime-backed work-span collapse remains blocked on deterministic boundary data
 - Owner: current OpenCodeAvalonia task thread
 - Branch: `ai/transcript-message-groups`
 - Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-transcript-message-groups`
 - Deliverable: durable UX and implementation target for a future transcript presentation refactor
 - Verification: docs review plus git cleanliness for this planning commit
+
+## WP12 Implementation Addendum
+- The control now projects one normalized `OpenCodeMessage` into one transcript group rail with ordered child blocks for text/markdown, reasoning, tools, compaction markers, child-session references, and files.
+- Adjacent text/markdown parts coalesce into one child block only while no non-text part intervenes.
+- Text and code copy actions are block-local; diagnostics and retry remain message-footer surfaces.
+- Tool expansion identity, default expansion rules, snapshot export/import, and message-level scroll anchoring remain message/tool-key based.
+- Prompt-to-output work-span collapse was not implemented because current runtime events cannot identify deterministic final-output boundaries without guessing.
 
 ## Goal
 Keep the normalized OpenCode message boundary intact while changing the visible transcript from one large all-purpose message bubble into one compact message group rail with ordered child bubbles for the meaningful parts inside that message.

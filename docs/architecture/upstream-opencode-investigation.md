@@ -171,11 +171,13 @@ Concrete evidence:
 - Current command preview duplication is intentionally avoided: OpenCodeAvalonia lists upstream command metadata and executes selected runtime commands through `/session/{id}/command`, but does not clone upstream template expansion, placeholder resolution, MCP prompt rendering, skill loading, or subtask execution semantics.
 - Current tool display logic primarily consumes upstream tool part `state.title`, `output`, `error`, `metadata`, and input fields. The only notable local tool-specific presentation is derived `apply_patch` progress, which remains a temporary visibility helper until upstream exposes generic tool display descriptors.
 - Current read-only task progress uses stable upstream todo metadata only: initial state comes from `GET /session/{sessionID}/todo`, live updates come from `todo.updated`, and the normalized contract is limited to content, status, and priority.
+- Current OpenCodeAvalonia runtime events do not expose a durable turn/final-output boundary that identifies the user start message, intermediate work messages, compaction boundary messages, and final answer as one complete runtime fact. Work-span collapse therefore needs either persisted runtime-reconstructed boundaries from live submissions when all facts can be observed, or a future upstream-generic turn-boundary seam; it must not use upstream app/TUI presentation heuristics.
 
 Implication:
 - Future parity slices should include a parity-intake gate that names the upstream source of truth, the normalized OpenCodeAvalonia contract, the capability/feature toggle, the app/TUI code that must not be copied, and the tests that prove delegation rather than duplication.
 - If a behavior only exists in upstream UI code and materially reduces duplication, prefer a small generic route or SDK seam such as composer draft-to-parts, command resolution preview, session-scoped filtered events, session control snapshots, tool display descriptors, or archived compaction range retrieval.
 - Todo/task progress is route/event-backed and should remain read-only in OpenCodeAvalonia unless upstream exposes a broader generic task-management contract and this repo makes a separate product-boundary decision.
+- For prompt-to-output collapse, prefer a generic session turn/work-boundary route or event if live event reconstruction remains insufficient; do not port app/TUI transcript grouping code into the Avalonia control.
 - Lazy session startup reduces the need for a pre-session readiness upstream seam in the near term, but a runtime-scope capability snapshot would still reduce client-side capability bootstrapping order if upstream adds one later.
 
 ## Branch Findings
