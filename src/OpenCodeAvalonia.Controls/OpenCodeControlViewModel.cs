@@ -1747,6 +1747,10 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 
     public bool HasDiagnostics => DiagnosticItems.Count > 0;
 
+    public string DiagnosticsLabel => DiagnosticItems.Count == 1
+        ? "Debug 1"
+        : $"Debug {DiagnosticItems.Count.ToString(CultureInfo.InvariantCulture)}";
+
     public bool CanCopy => Actions.HasFlag(OpenCodeMessageActionAvailability.Copy);
 
     public bool CanRetry => string.Equals(Role, nameof(OpenCodeMessageRole.User), StringComparison.OrdinalIgnoreCase)
@@ -1802,6 +1806,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasChildSessions));
         OnPropertyChanged(nameof(HasFiles));
         OnPropertyChanged(nameof(HasDiagnostics));
+        OnPropertyChanged(nameof(DiagnosticsLabel));
         OnPropertyChanged(nameof(CanCopy));
         OnPropertyChanged(nameof(CanRetry));
         OnPropertyChanged(nameof(CanOpenExternal));

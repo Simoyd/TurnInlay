@@ -23,7 +23,6 @@ Current public control inputs on `OpenCodeControl`:
 - `RoutePendingRequestsToHostBridge`, defaulting false, for hosts that explicitly want `HostBridge` to own pending approval/question decisions instead of the built-in composer-contained UI
 - `AllowUserInput`
 - `PlaceholderText`
-- `CompactMode`
 - `HeaderTitle`, an optional fixed toolbar title; when set, it overrides session-provided/generated title display and is passed to the built-in runtime session creation path so upstream OpenCode's title agent does not replace it
 - `HeaderContent`
 - `FooterContent`
@@ -138,8 +137,8 @@ Current implemented rich built-ins:
 - derived `apply_patch` progress details inside the existing tool-detail surface, showing patch phase, affected files, and addition/deletion counts from streamed tool input while the patch is pending or running; this is visibility-only and does not create host-side tool mediation
 - tool-only upstream assistant messages remain assistant transcript groups with tool child blocks carrying tool identity/styling, and pending/running tool detail expanders open by default so live tool output remains visibly separate from assistant text
 - compaction markers plus deterministic expandable compaction-summary rows when runtime-backed collapse facts are complete
-- structured diagnostics chips
-- scoped message/code/tool-field copy, latest-user-turn retry, and open-external actions with contextual source metadata for markdown links, file parts, message-level open targets, and tool-detail targets when available
+- structured diagnostics behind a compact footer-left debug flyout indicator so diagnostics stay discoverable without occupying transcript rows during normal reading
+- scoped message/code/tool-field copy, latest-user-turn retry, and open-external actions with contextual source metadata for markdown links, file parts, message-level open targets, and tool-detail targets when available; message-level copy and latest-user-turn retry use compact icon buttons with accessible names/tooltips while message-level open remains text-based
 - file or URL external open requests
 - pasted, picked, or drag/dropped file/folder prompt attachments plus clipboard-bitmap prompt attachments with lightweight composer chips
 - first sample-host readiness hooks: automation names on composer, submit/cancel, approval/question actions, model/variant selectors, and major transcript actions, plus resource-key brushes for the main status/transcript/tool/approval/question/error surfaces
@@ -153,8 +152,8 @@ The power-user control additions are tracked through `plans/2026-04-25-unified-p
 ## Current Transcript Rendering Rules
 - Transcript items are reused by stable message id instead of clearing and rebuilding the full transcript collection on normal session refreshes.
 - Transcript visual density is a core control guardrail. Future transcript work should think in lines of text: collapsed operational affordances should be compact rows, bubble padding and inter-block gaps should stay close to one quarter to one half line where readable, and horizontal spacing should be tightened in proportion so dense vertical rhythm does not look lopsided.
-- The control uses one compact default presentation rather than host/user-facing density modes. Future spacing tokenization should maintain that compact default and should not introduce mode behavior unless a later decision explicitly reopens it. Spacing resources must remain compatible with themed typography rather than hard-locking text metrics.
-- Message-level footer actions should stay discoverable rather than hover-only. Compact icon buttons are approved for narrow footer actions such as copy and latest-user-turn retry when they keep accessible names, tooltips, focus visuals, and consistent bottom-right placement where feasible. Diagnostics may use a footer-left debug disclosure with immediate hover/focus/click reveal because they are secondary metadata rather than core actions. Share/runtime actions, code-block/tool-field copy actions, and external-open affordances are not part of the initial footer-icon scope unless a later decision narrows them in.
+- The control uses one compact default presentation rather than host/user-facing density modes. `CompactMode` has been removed, and spacing resources maintain the compact default without introducing mode behavior. Spacing resources remain compatible with themed typography rather than hard-locking text metrics.
+- Message-level footer actions stay discoverable rather than hover-only. The footer is split into footer-left diagnostics disclosure and footer-right message actions; copy and latest-user-turn retry are compact icon buttons with accessible names, tooltips, focus visuals, and consistent right-side placement where feasible. Diagnostics use a footer-left debug disclosure with immediate hover/focus/click reveal because they are secondary metadata rather than core actions. Share/runtime actions, code-block/tool-field copy actions, and external-open affordances are not part of the initial footer-icon scope unless a later decision narrows them in.
 - Open/share behavior remains outside the current verticality slice. The first compact-footer pass should not make share more visible, should not redesign external-open routing, and should leave deeper open/share polish for later targeted cleanup and manual review.
 - One normalized `OpenCodeMessage` remains one top-level transcript rail/bracket group. The group root is not a large role-colored bubble/card; the control projects ordered child blocks inside the rail rather than flattening message parts into separate transcript rows or regrouping multiple messages together.
 - Child blocks preserve normalized message part order. Adjacent compatible text or markdown parts are coalesced only while no non-text part intervenes; tools, files, compaction markers, child-session references, and reasoning split text into separate visible blocks.
@@ -282,7 +281,6 @@ The sections below remain useful as forward contract direction, but the snapshot
 - `RoutePendingRequestsToHostBridge`: optional boolean for hosts that explicitly want pending approval/question decisions routed out of the built-in UI
 - `AllowUserInput`: enables or disables prompt entry
 - `PlaceholderText`: prompt placeholder text
-- `CompactMode`: denser layout for smaller host surfaces
 - `HeaderTitle`: optional fixed toolbar title override
 - `HeaderContent`: optional host-supplied content above the transcript
 - `FooterContent`: optional host-supplied content below the composer
@@ -474,7 +472,7 @@ It should not render:
 - The control should be able to evict rich render artifacts for older or compacted content without losing host-owned persistence.
 
 ## Built-In Surfaces And Host Overrides
-- Built-ins such as model selector, markdown renderer, reasoning display, compaction marker UI, diagnostics chips, and message actions should exist in the control.
+- Built-ins such as model selector, markdown renderer, reasoning display, compaction marker UI, diagnostics flyout disclosure, and message actions should exist in the control.
 - Each built-in should be individually disableable.
 - Hosts should be able to replace those built-ins with external UI while still driving the same underlying session methods and signals.
 - Styling should use normal Avalonia theming primitives rather than requiring hosts to fork the control template just to restyle common surfaces.

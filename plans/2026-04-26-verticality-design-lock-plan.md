@@ -3,12 +3,21 @@
 Date: 2026-04-26
 
 ## Status
-- Status: refreshed implementation lock after the tight transcript density and compaction summary work; no product implementation is included in this slice.
+- Status: implementation complete for the whole-control verticality pass.
 - Owner: current OpenCodeAvalonia task thread.
-- Branch: `ai/verticality-plan-update-20260426`.
-- Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-verticality-plan-update-20260426`.
-- Deliverable: implementation-ready whole-control verticality scope with recent transcript/compaction work reconciled, user decisions recorded, and remaining ambiguity closed.
-- Verification: docs-only planning update by diff review; no product validation required until implementation work starts.
+- Branch: `ai/verticality-design-lock`.
+- Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-verticality-design-lock`.
+- Deliverable: compact-default whole-control verticality pass across root chrome, toolbar/task chips, transcript groups/details, message footers, diagnostics, composer chrome, docs, and tests.
+- Verification: `dotnet build OpenCodeAvalonia.sln` passed; focused footer/control tests passed; final required fast and slow risk-suite validation recorded below.
+
+## Implementation Record
+- Whole-control spacing resources now cover touched root chrome, toolbar/status/task chips, transcript group/block/detail spacing, message footer/diagnostics spacing, composer cards/chips/rows, and markdown/code line metrics without adding a public density mode.
+- `CompactMode` was confirmed unused outside the inert public property/docs references and was removed without replacement.
+- Message footer layout is now two-zone: footer-left diagnostics disclosure when diagnostics exist, and footer-right message action cluster for retry/copy/open where available.
+- Message-level `Copy` and latest-user-turn `Retry` are icon buttons with automation names, tooltips, inherited focus visuals, and the original click/event routing.
+- Footer-level `Open` remains a text action in the same right-side action cluster.
+- Diagnostics no longer render as always-visible chip rows; they are represented by a compact `Debug <count>` footer indicator with hover/focus/click flyout access to the details.
+- Composer, command palette, suggestion, approval/question, decision-review, share, attachment, toolbar, task-progress, transcript detail, markdown, and code surfaces were tightened through resources while preserving existing behavior and explicit markdown/code line metrics.
 
 ## Rebaseline Summary
 - The tight transcript/tool density pass is landed: collapsed tools are dense one-line rows, expanded tools use tight group-box-style detail bubbles, and deterministic live non-compaction work boundaries project as prompt, expandable `Working`, and final output.
@@ -47,7 +56,7 @@ Date: 2026-04-26
 - Diagnostics currently render as wrap-panel chips between message content and message actions. They take vertical space even though diagnostics are secondary/debug information.
 - Message footer actions currently render as word buttons: `Retry`, `Copy`, and conditional footer-level `Open`. `Retry` appears only for user messages whose available actions include retry. `Copy` can appear for user and assistant messages. Footer `Open` appears only when the renderer can resolve exactly one primary external target for the whole message.
 - Code-block copy buttons, tool-field copy buttons, inline markdown/file open buttons, compaction recall, child-session open, `/share`, `/unshare`, and other runtime actions are separate surfaces and are outside the initial footer-icon conversion scope.
-- `CompactMode` currently exists as a public property but has no active implementation usage in the control code. That makes it misleading under the locked no-density-mode direction.
+- `CompactMode` previously existed as a public property with no active implementation usage and was removed in this implementation slice under the locked no-density-mode direction.
 
 ## Implementation Scope
 - Do one whole-control verticality pass across root chrome, toolbar/status/task-progress chrome, transcript groups, transcript child blocks, message footers, diagnostics, compact rows, detail bubbles, and composer chrome.
@@ -78,7 +87,7 @@ Date: 2026-04-26
 ## Implementation Packages
 
 ### Package 1: Whole-Control Spacing Resources
-Status: ready.
+Status: complete.
 
 Scope:
 - Add resource keys for the touched root, toolbar, status/chip, transcript, row/detail, footer, diagnostics, markdown/code container, and composer spacing values.
@@ -91,7 +100,7 @@ Validation:
 - Manual or screenshot review should check desktop and narrow host widths for cramped or lopsided horizontal/vertical balance.
 
 ### Package 2: Remove Dead Density API
-Status: ready.
+Status: complete.
 
 Scope:
 - Confirm `CompactMode` has no in-repo behavioral use or sample/test dependency.
@@ -104,7 +113,7 @@ Validation:
 - Docs no longer imply a supported density-mode surface.
 
 ### Package 3: Message Footer Actions
-Status: ready.
+Status: complete.
 
 Scope:
 - Replace the footer action `StackPanel` with a layout that supports footer-left diagnostics and footer-right actions.
@@ -119,7 +128,7 @@ Validation:
 - If visual-tree tests can reasonably inspect placement, assert action cluster alignment is consistent across user and assistant messages.
 
 ### Package 4: Diagnostics Footer Flyout
-Status: ready.
+Status: complete.
 
 Scope:
 - Replace always-visible diagnostic chips with a compact footer-left diagnostics indicator when diagnostics are present and capability/toggle/settings allow them.
@@ -133,7 +142,7 @@ Validation:
 - Tests assert the details remain reachable through non-hover interaction if the test framework can drive the flyout path.
 
 ### Package 5: Composer, Toolbar, And Chrome Tightening
-Status: ready.
+Status: complete.
 
 Scope:
 - Tighten root padding, row spacing, toolbar padding, status/task/chip padding, composer outer padding, suggestion/palette card padding, attachment chip rhythm, and context-size spacing through resources.
@@ -146,7 +155,7 @@ Validation:
 - Manual or screenshot review should verify the control still reads as a modern reusable control at desktop and narrow widths.
 
 ### Package 6: Markdown/Code Safety And Typography Resourcing
-Status: ready.
+Status: complete.
 
 Scope:
 - Keep the current system-compatible font-family direction. Do not add a required custom font dependency.
@@ -159,7 +168,7 @@ Validation:
 - Inspect representative paragraphs, headings, lists, quotes, and fenced code blocks for clipping and scrollbar overlap.
 
 ### Package 7: Docs And Validation
-Status: ready.
+Status: complete after final validation.
 
 Scope:
 - Update `docs/reference/control-contract.md` if `CompactMode` is removed or any current input/action wording changes.
@@ -184,6 +193,13 @@ Validation:
 - Typography remains system-compatible, theme-overridable, and does not depend on unavailable custom fonts.
 - Markdown and code text do not clip after spacing or typography resource changes.
 - Root, toolbar, transcript, and composer chrome are visibly tighter without becoming cramped, lopsided, or terminal-only.
+
+## Validation Results
+- `dotnet build OpenCodeAvalonia.sln`: passed.
+- Focused control footer/flyout tests: passed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering|Risk=TranscriptScroll|Risk=ControlRichSurface"`: passed.
+- During validation, `Risk=TranscriptScroll` initially reported a teardown `NullReferenceException` after `TranscriptAutoFollowSurvivesBurstyTailResizeUpdates`; exact rerun of that failed test passed, a full rerun of `Risk=TranscriptScroll` passed, and the final combined touched-risk command passed.
 
 ## Confidence State
 - Implementation confidence is 100 percent for the next verticality slice under the decisions above.

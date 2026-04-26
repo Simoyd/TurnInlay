@@ -77,12 +77,6 @@ public partial class OpenCodeControl : UserControl
             control => control.PlaceholderText,
             (control, value) => control.PlaceholderText = value);
 
-    public static readonly DirectProperty<OpenCodeControl, bool> CompactModeProperty =
-        AvaloniaProperty.RegisterDirect<OpenCodeControl, bool>(
-            nameof(CompactMode),
-            control => control.CompactMode,
-            (control, value) => control.CompactMode = value);
-
     public static readonly DirectProperty<OpenCodeControl, string?> HeaderTitleProperty =
         AvaloniaProperty.RegisterDirect<OpenCodeControl, string?>(
             nameof(HeaderTitle),
@@ -152,7 +146,6 @@ public partial class OpenCodeControl : UserControl
     private OpenCodePersistenceOptions _persistenceOptions = OpenCodePersistenceOptions.Disabled;
     private bool _allowUserInput = true;
     private string? _placeholderText = "Ask about your code, paste files/images, or attach context";
-    private bool _compactMode;
     private string? _headerTitle;
     private object? _headerContent;
     private object? _footerContent;
@@ -364,12 +357,6 @@ public partial class OpenCodeControl : UserControl
             SetAndRaise(PlaceholderTextProperty, ref _placeholderText, value);
             ApplyPropertyState();
         }
-    }
-
-    public bool CompactMode
-    {
-        get => _compactMode;
-        set => SetAndRaise(CompactModeProperty, ref _compactMode, value);
     }
 
     public string? HeaderTitle
@@ -1084,6 +1071,14 @@ public partial class OpenCodeControl : UserControl
         _viewModel.SetToolDetailExpansion(detail, !detail.IsExpanded);
         QueueTranscriptDetailAnchorRestore(control, _transcriptDetailAnchorGeneration, 0);
         _pendingTranscriptDetailExpanderInteraction = null;
+    }
+
+    private void OnDiagnosticsFlyoutOpenRequested(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control control)
+        {
+            FlyoutBase.ShowAttachedFlyout(control);
+        }
     }
 
     private void OnTranscriptDetailExpanderExpansionChanged(object? sender, RoutedEventArgs e)
@@ -4229,6 +4224,22 @@ public sealed class MessageActionVisibilityConverter : Avalonia.Data.Converters.
     {
         return value is OpenCodeMessageViewItem message
             && (message.CanCopy || message.CanRetry || message.CanOpenExternal);
+    }
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        throw new NotSupportedException();
+    }
+}
+
+public sealed class MessageFooterVisibilityConverter : Avalonia.Data.Converters.IValueConverter
+{
+    public static MessageFooterVisibilityConverter Instance { get; } = new();
+
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        return value is OpenCodeMessageViewItem message
+            && (message.HasDiagnostics || message.CanCopy || message.CanRetry || message.CanOpenExternal);
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)

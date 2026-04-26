@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -190,7 +191,52 @@ Here is wide code.
             Assert.False(ReadBoolProperty(richMessage, "HasReasoning"));
             Assert.False(ReadBoolProperty(richMessage, "HasCompactionMarkers"));
             Assert.False(ReadBoolProperty(richMessage, "HasDiagnostics"));
-            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => Equals(button.Content, "Copy") && button.IsVisible);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && AutomationProperties.GetName(button) == "Copy message");
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && button.Name == "DiagnosticsFooterButton");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptDiagnosticsUseFooterFlyoutIndicator()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var diagnosticsButton = window.GetVisualDescendants()
+                .OfType<Button>()
+                .SingleOrDefault(button => button.IsVisible && button.Name == "DiagnosticsFooterButton");
+
+            Assert.NotNull(diagnosticsButton);
+            Assert.Equal("Show message diagnostics", AutomationProperties.GetName(diagnosticsButton!));
+            Assert.Contains(
+                window.GetVisualDescendants().OfType<TextBlock>(),
+                block => block.IsVisible && string.Equals(block.Text, "Debug 1", StringComparison.Ordinal));
+            Assert.DoesNotContain(
+                window.GetVisualDescendants().OfType<TextBlock>(),
+                block => block.IsVisible && string.Equals(block.Text, "Tokens Total", StringComparison.Ordinal));
+
+            diagnosticsButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(2);
+
+            Assert.NotNull(diagnosticsButton.Flyout);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -1835,10 +1881,10 @@ Here is wide code.
                 .SingleOrDefault(block => block.Name == "InlineThinkingIndicatorDotsBlock" && block.IsVisible);
             var copyButton = window.GetVisualDescendants()
                 .OfType<Button>()
-                .SingleOrDefault(button => button.IsVisible && Equals(button.Content, "Copy"));
+                .SingleOrDefault(button => button.IsVisible && AutomationProperties.GetName(button) == "Copy message");
             var retryButton = window.GetVisualDescendants()
                 .OfType<Button>()
-                .SingleOrDefault(button => button.IsVisible && Equals(button.Content, "Retry"));
+                .SingleOrDefault(button => button.IsVisible && AutomationProperties.GetName(button) == "Retry message");
 
             Assert.NotNull(indicator);
             Assert.NotNull(indicatorText);
@@ -2615,7 +2661,7 @@ Here is wide code.
 
             var retryButton = window.GetVisualDescendants()
                 .OfType<Button>()
-                .FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Retry"));
+                .FirstOrDefault(button => button.IsVisible && AutomationProperties.GetName(button) == "Retry message");
 
             Assert.NotNull(retryButton);
             Assert.Equal("User", ReadStringProperty(retryButton!.DataContext!, "Role"));
@@ -2656,16 +2702,22 @@ Here is wide code.
 
             var retryButtons = window.GetVisualDescendants()
                 .OfType<Button>()
-                .Where(button => button.IsVisible && Equals(button.Content, "Retry"))
+                .Where(button => button.IsVisible && AutomationProperties.GetName(button) == "Retry message")
                 .ToArray();
             var copyButtons = window.GetVisualDescendants()
                 .OfType<Button>()
-                .Where(button => button.IsVisible && Equals(button.Content, "Copy"))
+                .Where(button => button.IsVisible && AutomationProperties.GetName(button) == "Copy message")
+                .ToArray();
+            var actionClusters = window.GetVisualDescendants()
+                .OfType<StackPanel>()
+                .Where(panel => panel.IsVisible && panel.Name == "MessageActionCluster")
                 .ToArray();
 
             Assert.Single(retryButtons);
             Assert.Equal("User", ReadStringProperty(retryButtons[0].DataContext!, "Role"));
             Assert.Equal(["User", "Assistant"], copyButtons.Select(button => ReadStringProperty(button.DataContext!, "Role")).ToArray());
+            Assert.All(copyButtons.Concat(retryButtons), button => Assert.IsNotType<string>(button.Content));
+            Assert.All(actionClusters, cluster => Assert.Equal(Avalonia.Layout.HorizontalAlignment.Right, cluster.HorizontalAlignment));
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && Equals(button.Content, "Copy text"));
 
             window.Close();
