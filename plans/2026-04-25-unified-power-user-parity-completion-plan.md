@@ -121,7 +121,7 @@ The existing host bridge/event path remains the only execution path. The control
 - No broad upstream source rewrite or Avalonia-specific upstream seam.
 
 ## Work Package 1: Revert-Aware Runtime Action Gating
-Status: implementation-ready.
+Status: completed in `ai/parity-runtime-foundations`.
 
 Scope:
 - Add a runtime helper in `OpenCodeRuntimeSession` that returns visible user messages before `_revertMessageId`, excluding the revert message itself to match upstream `m.id < revert` behavior.
@@ -515,7 +515,7 @@ Minimum focused paths by phase:
 
 | status | owner | file scope | deliverable | verification | blocker | done-when |
 | --- | --- | --- | --- | --- | --- | --- |
-| pending | implementation agent | `src/OpenCodeAvalonia.Runtime`, runtime tests | revert-aware runtime action gating | runtime tests plus full build/test | none known | compact/undo/fork disabled state and undo target match upstream visible-message behavior |
+| done | Runtime foundations lane | `src/OpenCodeAvalonia.Runtime`, runtime tests | revert-aware runtime action gating | runtime tests, full build, and full test passed | none | compact/undo/fork disabled state and undo target match upstream visible-message behavior |
 | pending | implementation agent | `src/OpenCodeAvalonia.Controls`, controls tests | capability/toggle-gated typed slash/shell dispatch plus passive command hint strip | controls tests | none known | unsupported or disabled prefix text submits as prompt and known command args are passively guided |
 | pending | implementation agent | controls/runtime tests | command attachment forwarding and composer transactions | controls/runtime tests | attachment test seam may need internal helper | command payloads include file parts and failed operations preserve draft/attachments |
 | pending | implementation agent | controls XAML/viewmodel/tests | pending question composer replacement | controls tests | none known | pending question is the active composer input and normal prompt entry is unavailable |
