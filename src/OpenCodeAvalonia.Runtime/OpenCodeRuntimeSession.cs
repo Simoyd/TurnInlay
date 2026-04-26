@@ -16,6 +16,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     IOpenCodeCommandSession,
     IOpenCodeShellCommandSession,
     IOpenCodeFileMentionSession,
+    IOpenCodeConversationLifecycleSession,
     IOpenCodeSessionNavigationSession,
     IOpenCodeCompactionRecallSession,
     IOpenCodeRuntimeActionSession,
@@ -226,6 +227,40 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     public Task SubmitAsync(string text, CancellationToken cancellationToken = default)
     {
         return SubmitAsync(new OpenCodePromptSubmission(text, Array.Empty<OpenCodePromptAttachment>()), cancellationToken);
+    }
+
+    public async Task StartNewConversationAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        EnsureRuntimeInitialized();
+
+        await _sessionLifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (State is OpenCodeSessionState.Running
+                or OpenCodeSessionState.WaitingForApproval
+                or OpenCodeSessionState.WaitingForTool
+                or OpenCodeSessionState.Cancelling
+                || _upstreamBusy)
+            {
+                throw new InvalidOperationException("A new conversation can be started only when the current OpenCode session is idle.");
+            }
+
+            await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                ClearQueuedRefresh();
+                ClearActiveSessionState();
+            }
+            finally
+            {
+                _refreshLock.Release();
+            }
+        }
+        finally
+        {
+            _sessionLifecycleLock.Release();
+        }
     }
 
     public async Task SubmitAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default)
@@ -1969,12 +2004,28 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         return State is OpenCodeSessionState.Running or OpenCodeSessionState.Cancelling or OpenCodeSessionState.WaitingForTool;
     }
 
+    private void ClearQueuedRefresh()
+    {
+        lock (_refreshSync)
+        {
+            _queuedRefreshKind = OpenCodeSessionChangeKind.None;
+            _refreshQueued = 0;
+        }
+    }
+
     private async Task RefreshAllAsync(OpenCodeSessionChangeKind kind, CancellationToken cancellationToken)
     {
         await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            EnsureInitialized();
+            EnsureRuntimeInitialized();
+            if (!HasActiveSession)
+            {
+                SetState(OpenCodeSessionState.Ready, "Runtime ready");
+                NotifyChanged(kind | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Capabilities);
+                return;
+            }
+
             var sessionInfoTask = LoadSessionInfoAsync(cancellationToken);
             var messagesTask = LoadMessagesAsync(cancellationToken);
             var statusTask = LoadSessionStatusAsync(cancellationToken);
@@ -3040,6 +3091,33 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         PendingApproval = _restoredPendingApproval ?? _livePendingApproval;
         PendingQuestion = _restoredPendingQuestion ?? _livePendingQuestion;
         ToolActivities = ExtractToolActivities(Messages);
+    }
+
+    private void ClearActiveSessionState()
+    {
+        SessionId = string.Empty;
+        Title = null;
+        LastError = null;
+        _shareUri = null;
+        _revertMessageId = null;
+        _upstreamBusy = false;
+        _retryAttempt = null;
+        _retryMessage = null;
+        _liveMessages = Array.Empty<OpenCodeMessage>();
+        _livePartIdsByMessageId = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        _livePendingApproval = null;
+        _livePendingQuestion = null;
+        _restoredPendingApproval = null;
+        _restoredPendingQuestion = null;
+        _restoredMessagePrefix.Clear();
+        _lastRecoverableSnapshot = null;
+        _lastAutosaveFingerprint = null;
+        TodoItems = Array.Empty<OpenCodeTodoItem>();
+        ClearWorkBoundaries();
+        RebuildCombinedState();
+        Capabilities = ApplySessionScopedCapabilities(Capabilities);
+        SetState(OpenCodeSessionState.Ready, "Runtime ready");
+        NotifyChanged(OpenCodeSessionChangeKind.All);
     }
 
     private IReadOnlyList<OpenCodeMessage> NormalizeRetryMessageActions(IReadOnlyList<OpenCodeMessage> messages)

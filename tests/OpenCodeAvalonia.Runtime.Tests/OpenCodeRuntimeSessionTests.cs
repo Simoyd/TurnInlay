@@ -154,6 +154,42 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task NewConversationClearsActiveStateWithoutCreatingSessionUntilNextSubmit()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-before-new-user", "before new"),
+            server.CreateAssistantMessage("msg-before-new-assistant", "old answer"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.Equal(1, server.CreateSessionRequestCount);
+        Assert.NotEmpty(session.Messages);
+        Assert.True(session.Capabilities.SupportsRuntimeActions);
+
+        await ((IOpenCodeConversationLifecycleSession)session).StartNewConversationAsync();
+
+        Assert.Equal(string.Empty, session.SessionId);
+        Assert.Equal(1, server.CreateSessionRequestCount);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        Assert.Equal("Runtime ready", session.StatusText);
+        Assert.Empty(session.Messages);
+        Assert.Empty(session.ToolActivities);
+        Assert.Empty(session.WorkBoundaries);
+        Assert.False(session.Capabilities.SupportsRuntimeActions);
+        Assert.Empty(session.Capabilities.RuntimeActions);
+
+        await session.SubmitAsync("after new");
+
+        Assert.Equal(server.SessionId, session.SessionId);
+        Assert.Equal(2, server.CreateSessionRequestCount);
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        Assert.Equal("after new", prompt.RootElement.GetProperty("parts")[0].GetProperty("text").GetString());
+    }
+
+    [Fact]
     public async Task RuntimeExposesCompletedPromptWorkBoundaryAfterFinalAssistantFinishAndIdle()
     {
         using var server = new FakeOpenCodeServer();
