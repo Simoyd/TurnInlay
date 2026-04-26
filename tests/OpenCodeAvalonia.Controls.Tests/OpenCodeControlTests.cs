@@ -4028,6 +4028,146 @@ Bottom code block
     }
 
     [Fact]
+    public async Task TranscriptDoesNotShowWorkingRowWhenBoundaryHidesNoMessages()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-start",
+                    OpenCodeMessageRole.User,
+                    DateTimeOffset.UtcNow.AddMinutes(-1),
+                    [new OpenCodeTextMessagePart("Start work")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-final",
+                    OpenCodeMessageRole.Assistant,
+                    DateTimeOffset.UtcNow,
+                    [new OpenCodeTextMessagePart("Final answer")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ];
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary(
+                    "work-1",
+                    "msg-start",
+                    Array.Empty<string>(),
+                    Array.Empty<string>(),
+                    "msg-final",
+                    OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            Assert.Equal(2, messages.Length);
+            Assert.Equal("msg-start", ReadProperty<string>(messages[0], "Id"));
+            Assert.Equal("msg-final", ReadProperty<string>(messages[1], "Id"));
+
+            var visibleText = window.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => block.IsVisible)
+                .Select(block => block.Text)
+                .ToArray();
+            Assert.Contains("Start work", visibleText);
+            Assert.Contains("Final answer", visibleText);
+            Assert.DoesNotContain("Working", visibleText);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptKeepsLaterFinalOutputVisibleWhenBoundaryIntermediateIdsAreBroad()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-first-start",
+                    OpenCodeMessageRole.User,
+                    DateTimeOffset.UtcNow.AddMinutes(-3),
+                    [new OpenCodeTextMessagePart("First prompt")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-first-final",
+                    OpenCodeMessageRole.Assistant,
+                    DateTimeOffset.UtcNow.AddMinutes(-2),
+                    [new OpenCodeTextMessagePart("First answer")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-second-start",
+                    OpenCodeMessageRole.User,
+                    DateTimeOffset.UtcNow.AddMinutes(-1),
+                    [new OpenCodeTextMessagePart("Second prompt")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-second-final",
+                    OpenCodeMessageRole.Assistant,
+                    DateTimeOffset.UtcNow,
+                    [new OpenCodeTextMessagePart("Second answer")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ];
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary(
+                    "work-1",
+                    "msg-first-start",
+                    ["msg-second-final"],
+                    Array.Empty<string>(),
+                    "msg-first-final",
+                    OpenCodeTranscriptWorkBoundaryStatus.Complete),
+                new OpenCodeTranscriptWorkBoundary(
+                    "work-2",
+                    "msg-second-start",
+                    Array.Empty<string>(),
+                    Array.Empty<string>(),
+                    "msg-second-final",
+                    OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var visibleText = window.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => block.IsVisible)
+                .Select(block => block.Text)
+                .ToArray();
+            Assert.Contains("First answer", visibleText);
+            Assert.Contains("Second answer", visibleText);
+            Assert.DoesNotContain("Working", visibleText);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TranscriptDoesNotCollapseStaticHistoryWhenWorkBoundariesAreIncomplete()
     {
         await _session.Dispatch(async () =>

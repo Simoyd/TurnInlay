@@ -179,6 +179,58 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeWorkBoundaryDoesNotCaptureAssistantOutputAfterNextSubmittedPrompt()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await session.SubmitAsync("first prompt");
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var firstPrompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var firstPromptMessageId = firstPrompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(firstPromptMessageId));
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage(firstPromptMessageId!, "first prompt"),
+            server.CreateAssistantMessage("msg-first-answer", "first answer", firstPromptMessageId, "stop"),
+        ]);
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("session.idle", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Ready
+                  && session.WorkBoundaries.Count == 1
+                  && session.WorkBoundaries[0].IsComplete,
+            TimeSpan.FromSeconds(3));
+
+        await session.SubmitAsync("second prompt");
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var secondPrompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var secondPromptMessageId = secondPrompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(secondPromptMessageId));
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage(firstPromptMessageId!, "first prompt"),
+            server.CreateAssistantMessage("msg-first-answer", "first answer", firstPromptMessageId, "stop"),
+            server.CreateUserMessage(secondPromptMessageId!, "second prompt"),
+            server.CreateAssistantMessage("msg-second-answer", "second answer", firstPromptMessageId, "stop"),
+        ]);
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("session.idle", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Ready && session.WorkBoundaries.Count == 2,
+            TimeSpan.FromSeconds(3));
+
+        var firstBoundary = Assert.Single(session.WorkBoundaries, boundary => boundary.StartMessageId == firstPromptMessageId);
+        Assert.Equal("msg-first-answer", firstBoundary.FinalOutputMessageId);
+        Assert.DoesNotContain("msg-second-answer", firstBoundary.IntermediateMessageIds);
+        Assert.Contains(session.Messages, message => message.Id == "msg-second-answer");
+    }
+
+    [Fact]
     public async Task RuntimeCommandAndShellCreateSessionOnDemand()
     {
         using (var commandServer = new FakeOpenCodeServer())
