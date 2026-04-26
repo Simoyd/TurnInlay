@@ -788,6 +788,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         _preferredModel = snapshot.PreferredModel;
         _preferredVariant = snapshot.PreferredVariant ?? snapshot.PreferredModel?.Variant;
         _preferredAgent = snapshot.PreferredAgent;
+        WorkBoundaries = snapshot.WorkBoundaries;
         UpdateTitle(snapshot.Title);
         LastError = snapshot.LastError;
 
@@ -798,6 +799,10 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
         RebuildCombinedState();
         UpdateCapabilitiesFromMessages(Messages);
+        if (snapshot.WorkBoundaries.Count == 0)
+        {
+            WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>();
+        }
         SetState(snapshot.RestoredState, snapshot.StatusText);
         await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
 
@@ -1748,6 +1753,24 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
                 .Where(message => message.Parts.OfType<OpenCodeCompactionMessagePart>().Any())
                 .Select(message => message.Id)
                 .ToArray();
+            var segment = startExists
+                ? messages
+                    .Skip(startIndex + 1)
+                    .Take(nextStartIndex - startIndex - 1)
+                    .ToArray()
+                : Array.Empty<OpenCodeMessage>();
+            var compactionCollapse = TryBuildCompactionCollapse(promptMessageId, segment, state, out var collapseFinalId)
+                ? collapseFinalId is not null ? TryCreateCompactionCollapse(promptMessageId, segment, collapseFinalId, out var collapse) ? collapse : null : null
+                : null;
+            if (compactionCollapse is not null)
+            {
+                final = byId.GetValueOrDefault(collapseFinalId!);
+                isComplete = true;
+                intermediate = compactionCollapse.PreCompactionMessageIds
+                    .Concat(compactionCollapse.PostCompactionMessageIds)
+                    .ToArray();
+                compactionBoundaries = [compactionCollapse.CompactionMessageId];
+            }
 
             boundaries.Add(new OpenCodeTranscriptWorkBoundary(
                 $"work:{promptMessageId}",
@@ -1755,10 +1778,183 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
                 intermediate,
                 compactionBoundaries,
                 isComplete ? final!.Id : null,
-                isComplete ? OpenCodeTranscriptWorkBoundaryStatus.Complete : OpenCodeTranscriptWorkBoundaryStatus.Incomplete));
+                isComplete ? OpenCodeTranscriptWorkBoundaryStatus.Complete : OpenCodeTranscriptWorkBoundaryStatus.Incomplete)
+            {
+                CompactionCollapse = compactionCollapse,
+            });
         }
 
         return boundaries.ToReadOnly();
+    }
+
+    private static bool TryBuildCompactionCollapse(
+        string promptMessageId,
+        IReadOnlyList<OpenCodeMessage> segment,
+        OpenCodeSessionState state,
+        out string? finalOutputMessageId)
+    {
+        finalOutputMessageId = null;
+        if (state != OpenCodeSessionState.Ready || segment.Count == 0)
+        {
+            return false;
+        }
+
+        return TryCreateCompactionCollapse(promptMessageId, segment, null, out var collapse)
+               && collapse.IsComplete
+               && TryFindCompactionFinalOutput(promptMessageId, segment, collapse, out finalOutputMessageId);
+    }
+
+    private static bool TryCreateCompactionCollapse(
+        string promptMessageId,
+        IReadOnlyList<OpenCodeMessage> segment,
+        string? finalOutputMessageId,
+        out OpenCodeTranscriptCompactionCollapse collapse)
+    {
+        collapse = default!;
+        var compactionItems = segment
+            .Select((message, index) => new { Message = message, Index = index, Part = message.Parts.OfType<OpenCodeCompactionMessagePart>().FirstOrDefault() })
+            .Where(item => item.Part is not null)
+            .ToArray();
+        if (compactionItems.Length != 1)
+        {
+            return false;
+        }
+
+        var compaction = compactionItems[0];
+        var summaryItems = segment
+            .Select((message, index) => new { Message = message, Index = index })
+            .Where(item => item.Message.Role == OpenCodeMessageRole.Assistant
+                           && item.Message.Metadata.IsSummaryMessage
+                           && string.Equals(item.Message.Metadata.ParentMessageId, compaction.Message.Id, StringComparison.Ordinal))
+            .ToArray();
+        if (summaryItems.Length != 1)
+        {
+            return false;
+        }
+
+        var summary = summaryItems[0];
+        var fullSummary = ExtractMessageText(summary.Message);
+        if (string.IsNullOrWhiteSpace(fullSummary))
+        {
+            return false;
+        }
+
+        var syntheticPromptIds = segment
+            .Where(message => message.Role == OpenCodeMessageRole.User && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.IsSynthetic && part.IsCompactionContinue))
+            .Select(message => message.Id)
+            .ToArray();
+        var replayPromptIds = segment
+            .Where(message => message.Role == OpenCodeMessageRole.User && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.IsCompactionReplay))
+            .Select(message => message.Id)
+            .ToArray();
+        if (syntheticPromptIds.Length + replayPromptIds.Length == 0)
+        {
+            return false;
+        }
+
+        if (compaction.Part!.IsOverflow && replayPromptIds.Length == 0)
+        {
+            return false;
+        }
+
+        var finalIndex = finalOutputMessageId is null
+            ? -1
+            : segment.Select((message, index) => new { message.Id, Index = index }).FirstOrDefault(item => string.Equals(item.Id, finalOutputMessageId, StringComparison.Ordinal))?.Index ?? -1;
+        var hiddenAfterEnd = finalIndex >= 0 ? finalIndex : segment.Count;
+        var representedIds = new HashSet<string>(StringComparer.Ordinal)
+        {
+            compaction.Message.Id,
+            summary.Message.Id,
+        };
+        representedIds.UnionWith(syntheticPromptIds);
+        representedIds.UnionWith(replayPromptIds);
+
+        var preCompaction = segment
+            .Take(compaction.Index)
+            .Where(message => IsCollapsibleOperationalMessage(message, promptMessageId) && !representedIds.Contains(message.Id))
+            .Select(message => message.Id)
+            .ToArray();
+        var postCompaction = segment
+            .Skip(summary.Index + 1)
+            .Take(Math.Max(0, hiddenAfterEnd - summary.Index - 1))
+            .Where(message => !representedIds.Contains(message.Id) && IsCollapsibleOperationalMessage(message, promptMessageId, syntheticPromptIds, replayPromptIds))
+            .Select(message => message.Id)
+            .ToArray();
+
+        var preview = CreateSummaryPreview(fullSummary);
+        collapse = new OpenCodeTranscriptCompactionCollapse(
+            compaction.Message.Id,
+            summary.Message.Id,
+            preview,
+            fullSummary.Trim(),
+            preCompaction,
+            postCompaction,
+            syntheticPromptIds,
+            replayPromptIds,
+            compaction.Part.MarkerId,
+            compaction.Part.TailStartMessageId);
+        return collapse.IsComplete;
+    }
+
+    private static bool TryFindCompactionFinalOutput(
+        string promptMessageId,
+        IReadOnlyList<OpenCodeMessage> segment,
+        OpenCodeTranscriptCompactionCollapse collapse,
+        out string? finalOutputMessageId)
+    {
+        finalOutputMessageId = null;
+        var allowedParents = new HashSet<string>(StringComparer.Ordinal) { promptMessageId };
+        allowedParents.UnionWith(collapse.SyntheticPromptMessageIds);
+        allowedParents.UnionWith(collapse.ReplayPromptMessageIds);
+        var representedIds = new HashSet<string>(collapse.PreCompactionMessageIds, StringComparer.Ordinal);
+        representedIds.UnionWith(collapse.PostCompactionMessageIds);
+        representedIds.Add(collapse.CompactionMessageId);
+        representedIds.Add(collapse.SummaryMessageId);
+        representedIds.UnionWith(collapse.SyntheticPromptMessageIds);
+        representedIds.UnionWith(collapse.ReplayPromptMessageIds);
+
+        var final = segment.LastOrDefault(message => message.Role == OpenCodeMessageRole.Assistant
+                                                     && !representedIds.Contains(message.Id)
+                                                     && allowedParents.Contains(message.Metadata.ParentMessageId ?? string.Empty)
+                                                     && IsFinalAssistantOutput(message));
+        finalOutputMessageId = final?.Id;
+        return final is not null;
+    }
+
+    private static bool IsCollapsibleOperationalMessage(OpenCodeMessage message, string promptMessageId, params IReadOnlyList<string>[] continuationParents)
+    {
+        if (message.Role != OpenCodeMessageRole.Assistant)
+        {
+            return false;
+        }
+
+        var parentId = message.Metadata.ParentMessageId;
+        if (string.Equals(parentId, promptMessageId, StringComparison.Ordinal))
+        {
+            return !IsFinalAssistantOutput(message);
+        }
+
+        return continuationParents.Any(parents => parents.Contains(parentId ?? string.Empty, StringComparer.Ordinal))
+               && !IsFinalAssistantOutput(message);
+    }
+
+    private static string ExtractMessageText(OpenCodeMessage message)
+    {
+        return string.Join(
+            Environment.NewLine,
+            message.Parts.Select(part => part switch
+                {
+                    OpenCodeTextMessagePart text => text.Text,
+                    OpenCodeReasoningMessagePart reasoning => reasoning.Text,
+                    _ => null,
+                })
+                .Where(text => !string.IsNullOrWhiteSpace(text)));
+    }
+
+    private static string CreateSummaryPreview(string summary)
+    {
+        var normalized = string.Join(" ", summary.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return normalized.Length <= 80 ? normalized : string.Concat(normalized.AsSpan(0, 77), "...");
     }
 
     private static bool IsFinalAssistantOutput(OpenCodeMessage message)
@@ -3301,7 +3497,10 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             pendingQuestion,
             BuildCheckpointReferences(Messages),
             restoreNotices,
-            Title);
+            Title)
+        {
+            WorkBoundaries = WorkBoundaries,
+        };
     }
 
     private static bool IsApprovalRestorable(OpenCodeApprovalRequest request)
@@ -3682,6 +3881,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 ParentMessageId = GetOptionalString(info, "parentID") ?? GetOptionalString(info, "parentId"),
                 FinishReason = finishReason,
+                IsSummaryMessage = GetOptionalBoolean(info, "summary") ?? false,
             },
             new ReadOnlyCollection<OpenCodeDiagnosticItem>(diagnostics),
             actions);
@@ -3703,7 +3903,11 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             case "text":
                 messagePart = new OpenCodeTextMessagePart(
                     GetOptionalString(part, "text") ?? string.Empty,
-                    ParseTextFormat(part, defaultTextFormat));
+                    ParseTextFormat(part, defaultTextFormat))
+                {
+                    IsSynthetic = GetOptionalBoolean(part, "synthetic") ?? false,
+                    Metadata = ParseTextPartMetadata(part),
+                };
                 return true;
             case "reasoning":
                 messagePart = new OpenCodeReasoningMessagePart(
@@ -3774,6 +3978,47 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         return defaultFormat;
+    }
+
+    private static IReadOnlyDictionary<string, string> ParseTextPartMetadata(JsonElement part)
+    {
+        if (!part.TryGetProperty("metadata", out var metadata) || metadata.ValueKind != JsonValueKind.Object)
+        {
+            return new Dictionary<string, string>();
+        }
+
+        var safeMetadata = new Dictionary<string, string>(StringComparer.Ordinal);
+        AddSafeMetadataValue(metadata, safeMetadata, "compaction_continue");
+        AddSafeMetadataValue(metadata, safeMetadata, "compaction_replay");
+        AddSafeMetadataValue(metadata, safeMetadata, "compaction_replay_source_message_id");
+        AddSafeMetadataValue(metadata, safeMetadata, "source_message_id");
+        return safeMetadata;
+    }
+
+    private static void AddSafeMetadataValue(JsonElement metadata, IDictionary<string, string> target, string key)
+    {
+        if (!metadata.TryGetProperty(key, out var value))
+        {
+            return;
+        }
+
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.True:
+                target[key] = "true";
+                break;
+            case JsonValueKind.False:
+                target[key] = "false";
+                break;
+            case JsonValueKind.String:
+                var text = value.GetString();
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    target[key] = text;
+                }
+
+                break;
+        }
     }
 
     private static OpenCodeToolMessagePart ParseToolPart(JsonElement part)

@@ -158,6 +158,56 @@ public sealed class OpenCodeContractsTests
     }
 
     [Fact]
+    public void TranscriptCompactionCollapseFactsRoundTripThroughJson()
+    {
+        var boundary = new OpenCodeTranscriptWorkBoundary(
+            "work-1",
+            "msg-user",
+            ["msg-pre", "msg-post"],
+            ["msg-compact"],
+            "msg-final",
+            OpenCodeTranscriptWorkBoundaryStatus.Complete)
+        {
+            CompactionCollapse = new OpenCodeTranscriptCompactionCollapse(
+                "msg-compact",
+                "msg-summary",
+                "summary preview",
+                "summary preview with full details",
+                ["msg-pre"],
+                ["msg-post"],
+                ["msg-continue"],
+                [],
+                "marker-1",
+                "tail-1"),
+        };
+        var message = new OpenCodeMessage(
+            "msg-continue",
+            OpenCodeMessageRole.User,
+            DateTimeOffset.UtcNow,
+            [new OpenCodeTextMessagePart("continue")
+            {
+                IsSynthetic = true,
+                Metadata = new Dictionary<string, string> { ["compaction_continue"] = "true" },
+            }],
+            new OpenCodeMessageMetadata(null, null) { IsSummaryMessage = true },
+            Array.Empty<OpenCodeDiagnosticItem>(),
+            OpenCodeMessageActionAvailability.None);
+
+        var json = JsonSerializer.Serialize(new { boundary, message });
+        var restored = JsonSerializer.Deserialize<JsonElement>(json);
+        var restoredBoundary = restored.GetProperty("boundary").Deserialize<OpenCodeTranscriptWorkBoundary>();
+        var restoredMessage = restored.GetProperty("message").Deserialize<OpenCodeMessage>();
+
+        Assert.NotNull(restoredBoundary?.CompactionCollapse);
+        Assert.True(restoredBoundary!.CompactionCollapse!.IsComplete);
+        Assert.Equal("summary preview", restoredBoundary.CompactionCollapse.SummaryPreview);
+        var restoredText = Assert.IsType<OpenCodeTextMessagePart>(Assert.Single(restoredMessage!.Parts));
+        Assert.True(restoredText.IsSynthetic);
+        Assert.True(restoredText.IsCompactionContinue);
+        Assert.True(restoredMessage.Metadata.IsSummaryMessage);
+    }
+
+    [Fact]
     public void SessionSnapshotRoundTripsThroughJsonWithTypedMessageParts()
     {
         var snapshot = new OpenCodeSessionSnapshot(

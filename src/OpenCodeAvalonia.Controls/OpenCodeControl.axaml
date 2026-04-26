@@ -292,11 +292,53 @@
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                          <StackPanel Spacing="4">
-                         <Border IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=Working}" Padding="6,2" Background="Transparent" CornerRadius="6">
-                           <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Working.DisplayText}" />
-                         </Border>
+                          <StackPanel IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=Working}" Spacing="2">
+                            <Button Classes="toolDetailToggle"
+                                    CommandParameter="{Binding Working}"
+                                    Click="OnTranscriptDetailToggleClick"
+                                    PointerPressed="OnTranscriptDetailTogglePointerPressed"
+                                    KeyDown="OnTranscriptDetailToggleKeyDown"
+                                    automation:AutomationProperties.Name="Working transcript details">
+                              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Working.ToggleGlyph}" />
+                                <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Working.DisplayText}" />
+                              </Grid>
+                            </Button>
+                            <Border IsVisible="{Binding Working.IsExpanded}" Padding="8" Background="#1E2A38" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="8" automation:AutomationProperties.Name="Working transcript detail region">
+                              <ItemsControl ItemsSource="{Binding Working.Messages}">
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate>
+                                    <Grid Margin="0,0,0,4" ColumnDefinitions="82,*" ColumnSpacing="8">
+                                      <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Role}" />
+                                      <TextBlock Grid.Column="1" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Text}" TextWrapping="Wrap" />
+                                    </Grid>
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                            </Border>
+                          </StackPanel>
 
-                         <Border IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=Text}" Padding="10" Background="#1A202A" BorderBrush="#26303D" BorderThickness="1" CornerRadius="10">
+                          <StackPanel IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=CompactionSummary}" Spacing="2">
+                            <Button Classes="toolDetailToggle"
+                                    CommandParameter="{Binding CompactionSummary}"
+                                    Click="OnTranscriptDetailToggleClick"
+                                    PointerPressed="OnTranscriptDetailTogglePointerPressed"
+                                    KeyDown="OnTranscriptDetailToggleKeyDown"
+                                    automation:AutomationProperties.Name="Compaction summary details">
+                              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6" DataContext="{Binding CompactionSummary}">
+                                <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ToggleGlyph}" />
+                                <TextBlock Grid.Column="1" FontStyle="Italic" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" />
+                              </Grid>
+                            </Button>
+                            <Border IsVisible="{Binding CompactionSummary.IsExpanded}" Padding="8" Background="#1E2A38" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="8" automation:AutomationProperties.Name="Compaction summary detail region">
+                              <StackPanel Spacing="6" DataContext="{Binding CompactionSummary}">
+                                <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding FullSummary}" TextWrapping="Wrap" />
+                                <Button Classes="ghost" HorizontalAlignment="Left" IsVisible="{Binding CanRecall}" CommandParameter="{Binding Reference}" Click="OnRecallCompactionClick" Content="Show compacted range" automation:AutomationProperties.Name="Show compacted transcript range" />
+                              </StackPanel>
+                            </Border>
+                          </StackPanel>
+
+                          <Border IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=Text}" Padding="10" Background="#1A202A" BorderBrush="#26303D" BorderThickness="1" CornerRadius="10">
                            <StackPanel Spacing="6">
                             <ItemsControl ItemsSource="{Binding TextBlocks}">
                               <ItemsControl.ItemTemplate>

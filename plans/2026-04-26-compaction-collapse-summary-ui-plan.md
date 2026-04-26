@@ -3,12 +3,26 @@
 Date: 2026-04-26
 
 ## Status
-- Status: planned and locked as an isolated implementation unit; awaiting implementation.
+- Status: implemented locally on `ai/compaction-collapse-summary-plan`; deterministic non-overflow compaction collapse now lands through normalized runtime facts, expandable `Working` rows, expandable `Compacted - <summary preview>` rows, snapshot facts, docs, and tests.
 - Owner: current OpenCodeAvalonia task thread.
 - Branch: `ai/compaction-collapse-summary-plan`.
 - Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-compaction-collapse-summary-plan`.
 - Deliverable: deterministic compaction-bearing transcript collapse with expandable `Working` rows, expandable `Compacted - <summary preview>` rows, safe upstream/runtime metadata, snapshot preservation, docs, and tests.
 - Validation target: focused core/runtime/control tests, `dotnet build OpenCodeAvalonia.sln`, `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`, and relevant slow risk groups from `docs/playbooks/test-selection.md`.
+
+## Implementation Result
+- Core now exposes `OpenCodeTranscriptCompactionCollapse`, summary-message metadata, text-part synthetic/compaction metadata, and snapshot-preserved work-boundary facts without exposing raw upstream JSON.
+- Runtime now parses upstream assistant `summary`, text-part `synthetic`, `metadata.compaction_continue`, and `metadata.compaction_replay` facts. It builds compaction-bearing work boundaries only when the compaction marker, summary message, continuation/replay prompt metadata, hidden spans, and final output are deterministic inside the submitted prompt segment.
+- The control now projects complete compaction boundaries as prompt, optional expandable `Working`, expandable `Compacted - <summary preview>`, optional expandable `Working`, and final output. Missing or ambiguous facts, disabled compaction markers, or incomplete boundaries preserve raw transcript visibility.
+- `Working` and compaction-summary expansion state uses the existing transcript presentation-state snapshot channel with stable namespaced keys.
+- No upstream source edit was committed in this slice. The runtime supports replay metadata if the upstream message stream supplies `metadata.compaction_replay`; unmarked overflow replay prompts remain raw transcript fallback rather than being hidden by heuristics.
+
+## Validation Result
+- `dotnet build OpenCodeAvalonia.sln` passed.
+- Focused core/runtime/control compaction tests passed.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering|Risk=TranscriptScroll|Risk=ControlRichSurface"` passed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow&FullyQualifiedName!~SupportedRidMatrixAssetsAreReachable"` passed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` is blocked by the pre-existing network-dependent asset reachability smoke test returning HTTP `BadGateway` from the upstream asset endpoint; the exact `SupportedRidMatrixAssetsAreReachable` rerun reproduced the same `BadGateway`.
 
 ## Locked User Intent
 - Treat compaction collapse summary UI as its own end-to-end work unit, not as incidental density polish inside another plan.
@@ -53,7 +67,7 @@ Date: 2026-04-26
 ## Implementation Plan
 
 ### Work Package 1: Upstream Metadata Seam
-Status: planned.
+Status: partially closed by normalized replay-metadata support; no upstream source edit was required for the implemented deterministic non-overflow path, and unmarked overflow replay remains safe raw fallback.
 
 Scope:
 - Inspect the overflow replay path during implementation with tests against the current upstream source.
@@ -67,7 +81,7 @@ Validation:
 - Parent merge/push later must verify any new upstream commit is reachable from the configured submodule remote before publishing the parent gitlink.
 
 ### Work Package 2: Core Contract Model
-Status: planned.
+Status: implemented.
 
 Scope:
 - Extend normalized metadata so `OpenCodeMessageMetadata` can expose whether an assistant message is an upstream summary message.
@@ -80,7 +94,7 @@ Validation:
 - Core tests cover serialization for summary metadata, synthetic text metadata, compaction-collapse facts, preview/full-summary fields, hidden-message ids, and v1 snapshot fallback if schema changes.
 
 ### Work Package 3: Runtime Boundary Builder
-Status: planned.
+Status: implemented for deterministic metadata-bearing compaction turns; unmarked overflow replay remains raw fallback.
 
 Scope:
 - Parse upstream assistant `summary` into normalized metadata.
@@ -97,7 +111,7 @@ Validation:
 - Runtime negative tests cover missing summary, ambiguous compaction marker, missing final output, non-ready state, later prompt crossing, unsupported metadata, and restored/imported content lacking deterministic facts.
 
 ### Work Package 4: Snapshot Preservation
-Status: planned.
+Status: implemented.
 
 Scope:
 - Persist enough deterministic collapse facts for old/restored sessions to reopen the same compaction summary layout after export/import or autosave restore.
@@ -110,7 +124,7 @@ Validation:
 - Backward-compatibility tests prove v1 snapshots import as raw transcript with clear notices or safe defaults.
 
 ### Work Package 5: Control Projection And View Models
-Status: planned.
+Status: implemented.
 
 Scope:
 - Replace the current compaction-exclusion in `ProjectMessagesForWorkBoundaries` with a deterministic compaction-aware projection path.
@@ -131,7 +145,7 @@ Validation:
 - Control tests assert later assistant output cannot be swallowed by earlier compaction metadata.
 
 ### Work Package 6: XAML And Interaction Polish
-Status: planned.
+Status: implemented.
 
 Scope:
 - Render `Working` and `Compacted` as compact full-width row toggles with keyboard and pointer support.
@@ -146,7 +160,7 @@ Validation:
 - `Risk=TranscriptScroll` slow tests run if expansion height or anchor logic changes.
 
 ### Work Package 7: Docs And Status Reconciliation
-Status: planned.
+Status: implemented.
 
 Scope:
 - Update `docs/reference/control-contract.md` from deferred language to implemented behavior after code lands.

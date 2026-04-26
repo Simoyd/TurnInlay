@@ -1063,6 +1063,41 @@ public partial class OpenCodeControl : UserControl
         }
     }
 
+    private void OnTranscriptDetailTogglePointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Control control)
+        {
+            BeginTranscriptDetailInteraction(control);
+        }
+    }
+
+    private void OnTranscriptDetailToggleKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (sender is Control control && e.Key is Key.Enter or Key.Space)
+        {
+            BeginTranscriptDetailInteraction(control);
+        }
+    }
+
+    private void OnTranscriptDetailToggleClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { CommandParameter: IOpenCodeExpandableTranscriptDetail detail } button)
+        {
+            return;
+        }
+
+        Control control = button;
+        var isOperatorInteraction = ReferenceEquals(_pendingTranscriptDetailExpanderInteraction, control);
+        if (!isOperatorInteraction)
+        {
+            BeginTranscriptDetailInteraction(control);
+        }
+
+        _viewModel.SetTranscriptDetailExpansion(detail, !detail.IsExpanded);
+        QueueTranscriptDetailAnchorRestore(control, _transcriptDetailAnchorGeneration, 0);
+        _pendingTranscriptDetailExpanderInteraction = null;
+    }
+
     private void OnToolDetailToggleClick(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button { CommandParameter: OpenCodeToolDetailViewItem detail } button)

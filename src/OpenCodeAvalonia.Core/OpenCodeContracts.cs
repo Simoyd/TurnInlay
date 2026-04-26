@@ -418,8 +418,28 @@ public sealed record OpenCodeTranscriptWorkBoundary(
     string? FinalOutputMessageId,
     OpenCodeTranscriptWorkBoundaryStatus Status)
 {
+    public OpenCodeTranscriptCompactionCollapse? CompactionCollapse { get; init; }
+
     public bool IsComplete => Status == OpenCodeTranscriptWorkBoundaryStatus.Complete
                               && !string.IsNullOrWhiteSpace(FinalOutputMessageId);
+}
+
+public sealed record OpenCodeTranscriptCompactionCollapse(
+    string CompactionMessageId,
+    string SummaryMessageId,
+    string SummaryPreview,
+    string FullSummary,
+    IReadOnlyList<string> PreCompactionMessageIds,
+    IReadOnlyList<string> PostCompactionMessageIds,
+    IReadOnlyList<string> SyntheticPromptMessageIds,
+    IReadOnlyList<string> ReplayPromptMessageIds,
+    string? RecallMarkerId,
+    string? RecallTailStartMessageId)
+{
+    public bool IsComplete => !string.IsNullOrWhiteSpace(CompactionMessageId)
+                              && !string.IsNullOrWhiteSpace(SummaryMessageId)
+                              && !string.IsNullOrWhiteSpace(FullSummary)
+                              && !string.IsNullOrWhiteSpace(SummaryPreview);
 }
 
 public sealed record OpenCodeSessionSnapshot(
@@ -446,6 +466,8 @@ public sealed record OpenCodeSessionSnapshot(
     public const int CurrentSchemaVersion = 1;
 
     public OpenCodeTranscriptPresentationState? TranscriptPresentationState { get; init; }
+
+    public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; init; } = Array.Empty<OpenCodeTranscriptWorkBoundary>();
 }
 
 public sealed record OpenCodeSessionCapabilities
@@ -512,6 +534,8 @@ public sealed record OpenCodeMessageMetadata(OpenCodeModelSelection? Model, stri
     public string? ParentMessageId { get; init; }
 
     public string? FinishReason { get; init; }
+
+    public bool IsSummaryMessage { get; init; }
 }
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
@@ -523,7 +547,33 @@ public sealed record OpenCodeMessageMetadata(OpenCodeModelSelection? Model, stri
 [JsonDerivedType(typeof(OpenCodeChildSessionMessagePart), "child-session")]
 public abstract record OpenCodeMessagePart;
 
-public sealed record OpenCodeTextMessagePart(string Text, OpenCodeTextFormat Format = OpenCodeTextFormat.PlainText) : OpenCodeMessagePart;
+public sealed record OpenCodeTextMessagePart(string Text, OpenCodeTextFormat Format = OpenCodeTextFormat.PlainText) : OpenCodeMessagePart
+{
+    public bool IsSynthetic { get; init; }
+
+    public IReadOnlyDictionary<string, string> Metadata { get; init; } = new Dictionary<string, string>();
+
+    public bool IsCompactionContinue => HasMetadataFlag("compaction_continue");
+
+    public bool IsCompactionReplay => HasMetadataFlag("compaction_replay");
+
+    public string? CompactionReplaySourceMessageId => TryGetMetadataValue("compaction_replay_source_message_id")
+                                                       ?? TryGetMetadataValue("source_message_id");
+
+    private bool HasMetadataFlag(string key)
+    {
+        return Metadata.TryGetValue(key, out var value)
+               && (string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)
+                   || string.Equals(value, "1", StringComparison.Ordinal));
+    }
+
+    private string? TryGetMetadataValue(string key)
+    {
+        return Metadata.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value)
+            ? value
+            : null;
+    }
+}
 
 public sealed record OpenCodeReasoningMessagePart(string Text, OpenCodeTextFormat Format = OpenCodeTextFormat.PlainText) : OpenCodeMessagePart;
 

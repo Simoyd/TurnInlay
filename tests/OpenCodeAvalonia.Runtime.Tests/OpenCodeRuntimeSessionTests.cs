@@ -190,6 +190,52 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeBuildsCompactionSummaryWorkBoundaryFromDeterministicMetadata()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await session.SubmitAsync("inspect compacted work");
+
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage(promptMessageId!, "inspect compacted work"),
+            server.CreateAssistantMessage("msg-pre", "calling tool", promptMessageId, "tool-calls"),
+            server.CreateCompactionMessage("msg-compact", markerId: "marker-1", tailStartId: "tail-1"),
+            server.CreateSummaryMessage("msg-summary", "summary preview with full details", "msg-compact"),
+            server.CreateSyntheticContinueMessage("msg-continue"),
+            server.CreateAssistantMessage("msg-post", "checking result", "msg-continue", "tool-calls"),
+            server.CreateAssistantMessage("msg-final", "done after compaction", "msg-continue", "stop"),
+        ]);
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("session.idle", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => session.WorkBoundaries.Count == 1 && session.WorkBoundaries[0].CompactionCollapse is not null,
+            TimeSpan.FromSeconds(3));
+
+        var boundary = Assert.Single(session.WorkBoundaries);
+        Assert.True(boundary.IsComplete);
+        Assert.Equal("msg-final", boundary.FinalOutputMessageId);
+        Assert.NotNull(boundary.CompactionCollapse);
+        var compaction = boundary.CompactionCollapse!;
+        Assert.Equal("msg-compact", compaction.CompactionMessageId);
+        Assert.Equal("msg-summary", compaction.SummaryMessageId);
+        Assert.Equal("summary preview with full details", compaction.FullSummary);
+        Assert.Equal(["msg-pre"], compaction.PreCompactionMessageIds);
+        Assert.Equal(["msg-post"], compaction.PostCompactionMessageIds);
+        Assert.Equal(["msg-continue"], compaction.SyntheticPromptMessageIds);
+        Assert.Equal("marker-1", compaction.RecallMarkerId);
+        Assert.True(session.Messages.Single(message => message.Id == "msg-summary").Metadata.IsSummaryMessage);
+        Assert.True(session.Messages.Single(message => message.Id == "msg-continue").Parts.OfType<OpenCodeTextMessagePart>().Single().IsCompactionContinue);
+    }
+
+    [Fact]
     public async Task RuntimeWorkBoundaryDoesNotCaptureAssistantOutputAfterNextSubmittedPrompt()
     {
         using var server = new FakeOpenCodeServer();
@@ -1640,6 +1686,9 @@ public sealed class OpenCodeRuntimeSessionTests
                     () => exportSession.Messages.Any(message =>
                         message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "READY")),
                     TimeSpan.FromSeconds(3));
+                await WaitUntilAsync(
+                    () => GetSnapshotFiles(storageRoot).Length > 0,
+                    TimeSpan.FromSeconds(3));
             }
 
             using var importServer = new FakeOpenCodeServer();
@@ -2267,6 +2316,90 @@ public sealed class OpenCodeRuntimeSessionTests
                     {
                         type = "text",
                         text,
+                    },
+                },
+            };
+        }
+
+        public object CreateCompactionMessage(string id, string? markerId = null, string? tailStartId = null, bool overflow = false)
+        {
+            return new
+            {
+                info = new
+                {
+                    id,
+                    role = "user",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        id = markerId,
+                        type = "compaction",
+                        auto = true,
+                        overflow,
+                        tail_start_id = tailStartId,
+                    },
+                },
+            };
+        }
+
+        public object CreateSummaryMessage(string id, string text, string parentId)
+        {
+            return new
+            {
+                info = new
+                {
+                    id,
+                    role = "assistant",
+                    parentID = parentId,
+                    summary = true,
+                    finish = "stop",
+                    agent = "assistant",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "text",
+                        text,
+                    },
+                },
+            };
+        }
+
+        public object CreateSyntheticContinueMessage(string id)
+        {
+            return new
+            {
+                info = new
+                {
+                    id,
+                    role = "user",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "text",
+                        text = "continue",
+                        synthetic = true,
+                        metadata = new
+                        {
+                            compaction_continue = true,
+                        },
                     },
                 },
             };
