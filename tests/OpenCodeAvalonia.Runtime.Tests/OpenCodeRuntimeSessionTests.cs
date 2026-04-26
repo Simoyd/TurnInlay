@@ -138,7 +138,44 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal(1, server.CreateSessionRequestCount);
         Assert.NotNull(server.LastPromptBodyJson);
         using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        Assert.StartsWith("msg_", prompt.RootElement.GetProperty("messageID").GetString(), StringComparison.Ordinal);
         Assert.Equal("hello from lazy session", prompt.RootElement.GetProperty("parts")[0].GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task RuntimeExposesCompletedPromptWorkBoundaryAfterFinalAssistantFinishAndIdle()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await session.SubmitAsync("inspect work boundary");
+
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+        var incomplete = Assert.Single(session.WorkBoundaries);
+        Assert.Equal(promptMessageId, incomplete.StartMessageId);
+        Assert.False(incomplete.IsComplete);
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage(promptMessageId!, "inspect work boundary"),
+            server.CreateAssistantMessage("msg-tool-step", "calling tool", promptMessageId, "tool-calls"),
+            server.CreateAssistantMessage("msg-final", "done", promptMessageId, "stop"),
+        ]);
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("session.idle", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => session.WorkBoundaries.Count == 1 && session.WorkBoundaries[0].IsComplete,
+            TimeSpan.FromSeconds(3));
+
+        var boundary = Assert.Single(session.WorkBoundaries);
+        Assert.Equal(promptMessageId, boundary.StartMessageId);
+        Assert.Equal(["msg-tool-step"], boundary.IntermediateMessageIds);
+        Assert.Equal("msg-final", boundary.FinalOutputMessageId);
+        Assert.Equal(OpenCodeTranscriptWorkBoundaryStatus.Complete, boundary.Status);
     }
 
     [Fact]
@@ -2073,7 +2110,7 @@ public sealed class OpenCodeRuntimeSessionTests
             return session;
         }
 
-        public object CreateAssistantMessage(string id, string text)
+        public object CreateAssistantMessage(string id, string text, string? parentId = null, string? finish = null)
         {
             return new
             {
@@ -2081,6 +2118,8 @@ public sealed class OpenCodeRuntimeSessionTests
                 {
                     id,
                     role = "assistant",
+                    parentID = parentId,
+                    finish,
                     agent = "assistant",
                     time = new
                     {

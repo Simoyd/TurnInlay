@@ -3,10 +3,10 @@
 Date: 2026-04-26
 
 ## Status
-- Status: active work unit, planning locked and implementation pending
+- Status: implemented locally, validation passed
 - Owner: current OpenCodeAvalonia task thread
-- Branch: `ai/tight-transcript-tools`
-- Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-tight-transcript-tools`
+- Branch: `ai/tight-transcript-density`
+- Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-tight-transcript-density`
 - Deliverable: tight transcript visual guardrail, tool-detail row/bubble redesign, runtime-backed work-span collapse path, backend-aligned compaction separator UX, and whole-control density exploration
 - Verification: targeted controls/runtime tests, `dotnet build OpenCodeAvalonia.sln`, and gated fast test suite; full `dotnet test OpenCodeAvalonia.sln` if runtime/control projection changes are broad
 
@@ -66,26 +66,41 @@ Date: 2026-04-26
 - Defer subjective or high-risk redesign ideas into the plan as future candidates instead of mixing them into the tool/work-span implementation.
 
 ## Subagent Idea Log
-- Pending. Implementation must fill this section before broad density edits.
+- Transcript/content rhythm lane: preserve the rail/bracket message-group model while tightening group and child-block gaps; make normal text/markdown text-first rather than card-first; implement collapsed tools and compaction as one-line rows with transparent default chrome and subtle hover/focus; keep expanded tool detail as a tight labeled group-box bubble with a 1px soft border, small radius, and roughly 6px internal rhythm.
+- Composer/status/action chrome lane: prefer scoped compact chrome metrics instead of global control shrinking; reduce obvious root/toolbar/composer padding and row spacing only where touched; keep approval/question/share actions visibly distinct and large enough for confidence; defer hover-only action rows, icon-only controls, and responsive composer modes because they carry accessibility or behavior risk.
+- Shared spacing/theming token lane: use density tokens or localized shared spacing patterns for touched transcript/tool areas; tighten transcript group bottom margin and content spacing before broad chrome changes; balance horizontal spacing by reducing gutters and label columns alongside vertical tightening; avoid aggressive markdown/code line-height changes because earlier clipping fixes make that risky.
+- Safe implementation decision: apply the low-risk transcript/tool density ideas in this slice, including compact row affordances, tighter expanded tool padding, lighter passive chrome, and conservative message-group spacing. Defer global density modes, broad typography redesign, hover-reveal action footers, and whole-control tokenization beyond touched surfaces.
 
 ## Implementation Checklist
-- [ ] Update `OpenCodeRuntimeSession` to generate and pass a stable upstream-compatible prompt `messageID` for built-in prompt submissions.
-- [ ] Preserve enough runtime message metadata to identify assistant `parentID`, final `finish`, and completion/idle state without exposing raw upstream objects through host-facing contracts.
-- [ ] Implement `IOpenCodeTranscriptWorkBoundarySession.WorkBoundaries` in the built-in runtime for deterministic live prompt-to-final runs.
-- [ ] Add/update runtime tests for prompt body `messageID`, assistant `parentID` tracking, final finish handling, idle completion, and incomplete fallback.
-- [ ] Add control projection for complete work boundaries: prompt, collapsed `Working`, final output.
-- [ ] Add control tests proving incomplete/unavailable boundaries remain uncollapsed and pending approval/question surfaces stay visible.
-- [ ] Rework collapsed tool details into bare one-line rows with horizontal click targets and no container chrome.
-- [ ] Rework expanded tool details into tight labeled group-box-style bubbles using the same title row as the header/toggle.
-- [ ] Add visual/control tests for collapsed tool row text visibility, expansion persistence, and same-header expand/collapse behavior where feasible.
-- [ ] Add backend-aligned compaction separator projection if deterministic compaction facts are available in the implemented boundary model; otherwise leave this as documented follow-up without heuristic hiding.
-- [ ] Run focused runtime/control tests, build, and gated fast suite.
+- [x] Update `OpenCodeRuntimeSession` to generate and pass a stable upstream-compatible prompt `messageID` for built-in prompt submissions.
+- [x] Preserve enough runtime message metadata to identify assistant `parentID`, final `finish`, and completion/idle state without exposing raw upstream objects through host-facing contracts.
+- [x] Implement `IOpenCodeTranscriptWorkBoundarySession.WorkBoundaries` in the built-in runtime for deterministic live prompt-to-final runs.
+- [x] Add/update runtime tests for prompt body `messageID`, assistant `parentID` tracking, final finish handling, idle completion, and incomplete fallback.
+- [x] Add control projection for complete work boundaries: prompt, collapsed `Working`, final output.
+- [x] Add control tests proving incomplete/unavailable boundaries remain uncollapsed and pending approval/question surfaces stay visible.
+- [x] Rework collapsed tool details into bare one-line rows with horizontal click targets and no container chrome.
+- [x] Rework expanded tool details into tight labeled group-box-style bubbles using the same title row as the header/toggle.
+- [x] Add visual/control tests for collapsed tool row text visibility, expansion persistence, and same-header expand/collapse behavior where feasible.
+- [x] Add backend-aligned compaction separator projection if deterministic compaction facts are available in the implemented boundary model; otherwise leave this as documented follow-up without heuristic hiding.
+- [x] Run focused runtime/control tests, build, and gated fast suite.
+
+## Implementation Notes
+- Runtime: `OpenCodeRuntimeSession` now generates an upstream-compatible prompt `messageID` for built-in prompt submissions, sends it to `/session/{id}/prompt_async`, preserves normalized `ParentMessageId` and `FinishReason` on `OpenCodeMessageMetadata`, and exposes `WorkBoundaries` for live submitted prompts.
+- Boundary completion: live boundaries complete only when the generated user prompt id exists, assistant messages point back through normalized `parentID`, the final assistant output has a final `finish` other than `tool-calls`/`unknown`, and the session is idle/ready.
+- Control projection: complete non-compaction boundaries project as the user prompt, a synthetic compact `Working` row, and the final assistant output; incomplete, missing, imported, historical, or compaction-bearing boundaries remain uncollapsed.
+- Tool density: collapsed tools are now one-line toggle rows with transparent default chrome and full-width horizontal hit targets; expanded details use the same row as the header and render the existing normalized detail fields inside a tighter group-box-style bubble.
+- Compaction: existing compaction markers now render as compact `Compacted - ...` separator rows. Full compaction work-span collapse remains deferred because the implemented boundary model can identify compaction message ids but does not yet carry enough deterministic summary metadata to hide synthetic compaction/continue messages safely.
 
 ## Validation Notes
 - Runtime-backed collapse must be tested as an opt-in deterministic path, not by asserting that ordinary static role order collapses.
 - Tool-density tests should prove semantic behavior and state persistence; pixel-perfect visual density remains review-driven unless a stable UI measurement test already exists.
 - If the implementation touches broad control styles, run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` plus any relevant `Risk=Control` slow tests identified by `docs/playbooks/test-selection.md`.
+- `dotnet build OpenCodeAvalonia.sln` passed after implementation.
+- Targeted runtime tests for prompt `messageID` and work-boundary completion passed.
+- Targeted control tests for complete-boundary projection, incomplete fallback, and tool detail expansion/persistence passed.
+- `dotnet test OpenCodeAvalonia.sln --no-build --filter "Speed!=Slow"` passed: Core `9`, Runtime `58`, Controls `99`, SampleHost `7`.
+- Relevant slow risk groups passed: `Risk=TranscriptScroll` Controls `13`, `Risk=TranscriptRendering` Controls `1`, and `Risk=ControlRichSurface` Controls `1`.
 
 ## Open Questions
-- Whether complete compaction separator projection can be implemented in this slice from current normalized facts, or should wait for a small additive compaction-boundary model.
-- Whether the runtime should persist completed live work boundaries into snapshots in the same slice, or keep restored transcripts uncollapsed until a later snapshot-schema update.
+- Complete compaction work-span separator projection should wait for a small additive compaction-boundary model that carries deterministic summary metadata; this slice keeps compact marker rows but does not hide compaction-bearing boundaries heuristically.
+- Completed live work boundaries are not persisted into snapshots in this slice; restored/imported transcripts remain uncollapsed until a later snapshot-schema update carries deterministic persisted boundaries.

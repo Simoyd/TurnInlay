@@ -39,6 +39,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     private const int MaxMessageRenderCacheEntries = 256;
     private const int MaxMarkdownRenderCacheEntries = 128;
     private const string DefaultTitleText = "OpenCode";
+    private const string SyntheticWorkingMessagePrefix = "oca-working:";
     private readonly Dictionary<string, OpenCodeMessageViewItem> _messagesById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OpenCodeMessageRenderCacheEntry> _messageRenderCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LinkedListNode<string>> _messageRenderCacheNodes = new(StringComparer.Ordinal);
@@ -437,7 +438,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript))
         {
-            SyncMessages(session.Messages, session.Capabilities, toggles, diagnosticsEnabled);
+            SyncMessages(session.Messages, GetWorkBoundaries(session), session.Capabilities, toggles, diagnosticsEnabled);
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
@@ -731,17 +732,26 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         return OpenCodeQuestionRequestViewItem.Create(request);
     }
 
+    private static IReadOnlyList<OpenCodeTranscriptWorkBoundary> GetWorkBoundaries(IOpenCodeSession session)
+    {
+        return session is IOpenCodeTranscriptWorkBoundarySession boundarySession
+            ? boundarySession.WorkBoundaries
+            : Array.Empty<OpenCodeTranscriptWorkBoundary>();
+    }
+
     private void SyncMessages(
         IReadOnlyList<OpenCodeMessage> source,
+        IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
         OpenCodeSessionCapabilities capabilities,
         OpenCodeFeatureToggles toggles,
         bool diagnosticsEnabled)
     {
         var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled);
+        var projected = ProjectMessagesForWorkBoundaries(source, workBoundaries);
 
-        for (var index = 0; index < source.Count; index++)
+        for (var index = 0; index < projected.Count; index++)
         {
-            var message = source[index];
+            var message = projected[index];
             var renderState = GetOrCreateRenderState(message, renderOptions);
 
             if (index < Messages.Count && string.Equals(Messages[index].Id, message.Id, StringComparison.Ordinal))
@@ -768,7 +778,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             Messages.Insert(index, created);
         }
 
-        while (Messages.Count > source.Count)
+        while (Messages.Count > projected.Count)
         {
             var removed = Messages[^1];
             _messagesById.Remove(removed.Id);
@@ -778,6 +788,65 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         _contextTokenCount = ExtractLatestContextTokenCount(source);
         TrimExpansionOverridesToCurrentTranscript();
         RefreshContextSizeText();
+    }
+
+    private static IReadOnlyList<OpenCodeMessage> ProjectMessagesForWorkBoundaries(
+        IReadOnlyList<OpenCodeMessage> source,
+        IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries)
+    {
+        if (source.Count == 0 || workBoundaries.Count == 0)
+        {
+            return source;
+        }
+
+        var sourceIds = source.Select(message => message.Id).ToHashSet(StringComparer.Ordinal);
+        var completeBoundaries = workBoundaries
+            .Where(boundary => boundary.IsComplete
+                               && boundary.CompactionBoundaryMessageIds.Count == 0
+                               && sourceIds.Contains(boundary.StartMessageId)
+                               && !string.IsNullOrWhiteSpace(boundary.FinalOutputMessageId)
+                               && sourceIds.Contains(boundary.FinalOutputMessageId!))
+            .GroupBy(boundary => boundary.StartMessageId, StringComparer.Ordinal)
+            .Select(group => group.First())
+            .ToArray();
+        if (completeBoundaries.Length == 0)
+        {
+            return source;
+        }
+
+        var boundaryByStart = completeBoundaries.ToDictionary(boundary => boundary.StartMessageId, StringComparer.Ordinal);
+        var hiddenMessageIds = completeBoundaries
+            .SelectMany(boundary => boundary.IntermediateMessageIds)
+            .Where(id => sourceIds.Contains(id))
+            .ToHashSet(StringComparer.Ordinal);
+        var projected = new List<OpenCodeMessage>(source.Count + completeBoundaries.Length);
+        foreach (var message in source)
+        {
+            if (hiddenMessageIds.Contains(message.Id))
+            {
+                continue;
+            }
+
+            projected.Add(message);
+            if (boundaryByStart.TryGetValue(message.Id, out var boundary))
+            {
+                projected.Add(CreateWorkingSpanMessage(boundary, message.CreatedAt));
+            }
+        }
+
+        return projected.ToReadOnly();
+    }
+
+    private static OpenCodeMessage CreateWorkingSpanMessage(OpenCodeTranscriptWorkBoundary boundary, DateTimeOffset promptCreatedAt)
+    {
+        return new OpenCodeMessage(
+            SyntheticWorkingMessagePrefix + boundary.WorkId,
+            OpenCodeMessageRole.Assistant,
+            promptCreatedAt.AddTicks(1),
+            Array.Empty<OpenCodeMessagePart>(),
+            new OpenCodeMessageMetadata(null, null),
+            Array.Empty<OpenCodeDiagnosticItem>(),
+            OpenCodeMessageActionAvailability.None);
     }
 
     private void ApplyExpansionOverridesToMessages()
@@ -1184,6 +1253,7 @@ internal sealed record OpenCodeTodoItemViewItem(string Content, string StatusTex
 
 internal enum OpenCodeTranscriptBlockKind
 {
+    Working,
     Text,
     Reasoning,
     Tool,
@@ -1200,6 +1270,7 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         OpenCodeTranscriptBlockKind kind,
         IReadOnlyList<OpenCodeTextBlockViewItem> textBlocks,
         string? textForCopy,
+        OpenCodeWorkingSpanViewItem? working,
         string? reasoningText,
         OpenCodeToolDetailViewItem? tool,
         OpenCodeCompactionMarkerViewItem? compaction,
@@ -1211,6 +1282,7 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         Kind = kind;
         TextBlocks = textBlocks;
         TextForCopy = textForCopy;
+        Working = working;
         ReasoningText = reasoningText;
         Tool = tool;
         Compaction = compaction;
@@ -1228,6 +1300,8 @@ internal sealed class OpenCodeTranscriptBlockViewItem
 
     public string? TextForCopy { get; }
 
+    public OpenCodeWorkingSpanViewItem? Working { get; }
+
     public string? ReasoningText { get; }
 
     public OpenCodeToolDetailViewItem? Tool { get; }
@@ -1237,6 +1311,8 @@ internal sealed class OpenCodeTranscriptBlockViewItem
     public OpenCodeSessionReference? ChildSession { get; }
 
     public OpenCodeExternalTargetViewItem? File { get; }
+
+    public bool IsWorking => Kind == OpenCodeTranscriptBlockKind.Working;
 
     public bool IsText => Kind == OpenCodeTranscriptBlockKind.Text;
 
@@ -1252,42 +1328,50 @@ internal sealed class OpenCodeTranscriptBlockViewItem
 
     public bool CanCopyText => IsText && !string.IsNullOrWhiteSpace(TextForCopy);
 
+    public static OpenCodeTranscriptBlockViewItem CreateWorking(string workId)
+    {
+        return new OpenCodeTranscriptBlockViewItem($"{workId}:working", workId, OpenCodeTranscriptBlockKind.Working, Array.Empty<OpenCodeTextBlockViewItem>(), null, new OpenCodeWorkingSpanViewItem("Working"), null, null, null, null, null);
+    }
+
     public static OpenCodeTranscriptBlockViewItem CreateText(string messageId, int ordinal, IReadOnlyList<OpenCodeTextBlockViewItem> textBlocks, string text)
     {
-        return new OpenCodeTranscriptBlockViewItem($"{messageId}:text:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.Text, textBlocks, text, null, null, null, null, null);
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:text:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.Text, textBlocks, text, null, null, null, null, null, null);
     }
 
     public static OpenCodeTranscriptBlockViewItem CreateReasoning(string messageId, int ordinal, string text)
     {
-        return new OpenCodeTranscriptBlockViewItem($"{messageId}:reasoning:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.Reasoning, Array.Empty<OpenCodeTextBlockViewItem>(), null, text, null, null, null, null);
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:reasoning:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.Reasoning, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, text, null, null, null, null);
     }
 
     public static OpenCodeTranscriptBlockViewItem CreateTool(string messageId, OpenCodeToolDetailViewItem tool)
     {
-        return new OpenCodeTranscriptBlockViewItem(tool.ExpansionKey, messageId, OpenCodeTranscriptBlockKind.Tool, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, tool, null, null, null);
+        return new OpenCodeTranscriptBlockViewItem(tool.ExpansionKey, messageId, OpenCodeTranscriptBlockKind.Tool, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, tool, null, null, null);
     }
 
     public static OpenCodeTranscriptBlockViewItem CreateCompaction(string messageId, int ordinal, OpenCodeCompactionMarkerViewItem compaction)
     {
-        return new OpenCodeTranscriptBlockViewItem($"{messageId}:compaction:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.Compaction, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, compaction, null, null);
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:compaction:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.Compaction, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, compaction, null, null);
     }
 
     public static OpenCodeTranscriptBlockViewItem CreateChildSession(string messageId, OpenCodeSessionReference childSession)
     {
-        return new OpenCodeTranscriptBlockViewItem($"{messageId}:child:{childSession.SessionId}", messageId, OpenCodeTranscriptBlockKind.ChildSession, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, childSession, null);
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:child:{childSession.SessionId}", messageId, OpenCodeTranscriptBlockKind.ChildSession, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, childSession, null);
     }
 
     public static OpenCodeTranscriptBlockViewItem CreateFile(string messageId, int ordinal, OpenCodeExternalTargetViewItem file)
     {
-        return new OpenCodeTranscriptBlockViewItem($"{messageId}:file:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.File, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, file);
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:file:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.File, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, file);
     }
 }
+
+internal sealed record OpenCodeWorkingSpanViewItem(string DisplayText);
 
 internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 {
     private int _renderFingerprint;
     private string _role = string.Empty;
     private string _timestamp = string.Empty;
+    private bool _showHeader = true;
     private IReadOnlyList<string> _textSegments = Array.Empty<string>();
     private IReadOnlyList<OpenCodeTextBlockViewItem> _textBlocks = Array.Empty<OpenCodeTextBlockViewItem>();
     private IReadOnlyList<OpenCodeTranscriptBlockViewItem> _blocks = Array.Empty<OpenCodeTranscriptBlockViewItem>();
@@ -1316,6 +1400,8 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     public string Role => _role;
 
     public string Timestamp => _timestamp;
+
+    public bool ShowHeader => _showHeader;
 
     public IReadOnlyList<string> TextSegments => _textSegments;
 
@@ -1380,6 +1466,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         _renderFingerprint = renderState.Fingerprint;
         _role = renderState.Role;
         _timestamp = renderState.Timestamp;
+        _showHeader = renderState.ShowHeader;
         _textSegments = renderState.TextSegments;
         _textBlocks = renderState.TextBlocks;
         _blocks = renderState.Blocks;
@@ -1395,6 +1482,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 
         OnPropertyChanged(nameof(Role));
         OnPropertyChanged(nameof(Timestamp));
+        OnPropertyChanged(nameof(ShowHeader));
         OnPropertyChanged(nameof(TextSegments));
         OnPropertyChanged(nameof(TextBlocks));
         OnPropertyChanged(nameof(Blocks));
@@ -1564,6 +1652,8 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
     public string StatusText { get; }
 
     public string Header { get; }
+
+    public string ToggleGlyph => IsExpanded ? "v" : ">";
 
     public string? Title { get; }
 
@@ -1737,6 +1827,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
         if (expansionChanged)
         {
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExpanded)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ToggleGlyph)));
         }
     }
 
@@ -2230,10 +2321,13 @@ internal sealed record OpenCodeExternalTargetSpec(string DisplayName, string Tar
 
 internal sealed class OpenCodeMessageRenderState
 {
+    private const string SyntheticWorkingMessagePrefix = "oca-working:";
+
     private OpenCodeMessageRenderState(
         int fingerprint,
         string role,
         string timestamp,
+        bool showHeader,
         IReadOnlyList<string> textSegments,
         IReadOnlyList<OpenCodeTextBlockViewItem> textBlocks,
         IReadOnlyList<OpenCodeTranscriptBlockViewItem> blocks,
@@ -2250,6 +2344,7 @@ internal sealed class OpenCodeMessageRenderState
         Fingerprint = fingerprint;
         Role = role;
         Timestamp = timestamp;
+        ShowHeader = showHeader;
         TextSegments = textSegments;
         TextBlocks = textBlocks;
         Blocks = blocks;
@@ -2269,6 +2364,8 @@ internal sealed class OpenCodeMessageRenderState
     public string Role { get; }
 
     public string Timestamp { get; }
+
+    public bool ShowHeader { get; }
 
     public IReadOnlyList<string> TextSegments { get; }
 
@@ -2301,6 +2398,27 @@ internal sealed class OpenCodeMessageRenderState
         Func<string, OpenCodeMarkdownParseResult> getMarkdownParseResult,
         Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride)
     {
+        if (IsSyntheticWorkingMessage(message))
+        {
+            return new OpenCodeMessageRenderState(
+                fingerprint,
+                string.Empty,
+                string.Empty,
+                false,
+                Array.Empty<string>(),
+                Array.Empty<OpenCodeTextBlockViewItem>(),
+                [OpenCodeTranscriptBlockViewItem.CreateWorking(message.Id)],
+                Array.Empty<string>(),
+                Array.Empty<OpenCodeToolDetailViewItem>(),
+                Array.Empty<OpenCodeCompactionMarkerViewItem>(),
+                Array.Empty<OpenCodeSessionReference>(),
+                Array.Empty<OpenCodeExternalTargetViewItem>(),
+                Array.Empty<OpenCodeDiagnosticViewItem>(),
+                OpenCodeMessageActionAvailability.None,
+                string.Empty,
+                null);
+        }
+
         var textSegments = message.Parts
             .OfType<OpenCodeTextMessagePart>()
             .Select(part => part.Text)
@@ -2406,6 +2524,7 @@ internal sealed class OpenCodeMessageRenderState
             fingerprint,
             ResolveDisplayRole(message.Role, textBlocks.Count, reasoningSegments.Count, toolSegments.Count, compactionSegments.Count, childSessions.Count, files.Count),
             message.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture),
+            true,
             textSegments,
             textBlocks.ToArray(),
             blocks.ToArray(),
@@ -2442,6 +2561,7 @@ internal sealed class OpenCodeMessageRenderState
     {
         var hash = new HashCode();
         hash.Add(message.Id, StringComparer.Ordinal);
+        hash.Add(IsSyntheticWorkingMessage(message));
         hash.Add((int)message.Role);
         hash.Add(message.CreatedAt.UtcTicks);
         hash.Add(CultureInfo.CurrentCulture.Name, StringComparer.Ordinal);
@@ -2518,6 +2638,11 @@ internal sealed class OpenCodeMessageRenderState
         return hash.ToHashCode();
     }
 
+    private static bool IsSyntheticWorkingMessage(OpenCodeMessage message)
+    {
+        return message.Id.StartsWith(SyntheticWorkingMessagePrefix, StringComparison.Ordinal);
+    }
+
     private static OpenCodeCompactionMarkerViewItem CreateCompactionMarker(
         string messageId,
         OpenCodeCompactionMessagePart part,
@@ -2525,8 +2650,8 @@ internal sealed class OpenCodeMessageRenderState
         bool canRecall)
     {
         var text = part.IsOverflow
-            ? "History compacted due to context overflow."
-            : "Earlier transcript content was compacted.";
+            ? "Compacted - context overflow"
+            : "Compacted - earlier transcript content summarized";
         var markerId = string.IsNullOrWhiteSpace(part.MarkerId)
             ? $"{messageId}:compaction:{ordinal.ToString(CultureInfo.InvariantCulture)}"
             : part.MarkerId.Trim();

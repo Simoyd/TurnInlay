@@ -187,7 +187,7 @@ public partial class OpenCodeControl : UserControl
     private TranscriptViewportAnchor? _transcriptViewportAnchor;
     private bool _transcriptAnchorRestoreQueued;
     private long _transcriptAnchorGeneration;
-    private Expander? _pendingTranscriptDetailExpanderInteraction;
+    private Control? _pendingTranscriptDetailExpanderInteraction;
     private Control? _pendingTranscriptDetailAnchor;
     private bool _hasPendingTranscriptDetailAnchorPoint;
     private double _pendingTranscriptDetailAnchorY;
@@ -985,6 +985,41 @@ public partial class OpenCodeControl : UserControl
         }
     }
 
+    private void OnToolDetailTogglePointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Control control)
+        {
+            BeginTranscriptDetailInteraction(control);
+        }
+    }
+
+    private void OnToolDetailToggleKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (sender is Control control && e.Key is Key.Enter or Key.Space)
+        {
+            BeginTranscriptDetailInteraction(control);
+        }
+    }
+
+    private void OnToolDetailToggleClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { CommandParameter: OpenCodeToolDetailViewItem detail } button)
+        {
+            return;
+        }
+
+        Control control = button;
+        var isOperatorInteraction = ReferenceEquals(_pendingTranscriptDetailExpanderInteraction, control);
+        if (!isOperatorInteraction)
+        {
+            BeginTranscriptDetailInteraction(control);
+        }
+
+        _viewModel.SetToolDetailExpansion(detail, !detail.IsExpanded);
+        QueueTranscriptDetailAnchorRestore(control, _transcriptDetailAnchorGeneration, 0);
+        _pendingTranscriptDetailExpanderInteraction = null;
+    }
+
     private void OnTranscriptDetailExpanderExpansionChanged(object? sender, RoutedEventArgs e)
     {
         if (sender is not Expander expander)
@@ -1682,10 +1717,15 @@ public partial class OpenCodeControl : UserControl
 
     private void BeginTranscriptDetailExpanderInteraction(Expander expander)
     {
-        _pendingTranscriptDetailExpanderInteraction = expander;
-        CaptureTranscriptDetailAnchor(expander);
+        BeginTranscriptDetailInteraction(expander);
+    }
+
+    private void BeginTranscriptDetailInteraction(Control control)
+    {
+        _pendingTranscriptDetailExpanderInteraction = control;
+        CaptureTranscriptDetailAnchor(control);
         PauseTranscriptAutoFollowForDetailInteraction();
-        QueueTranscriptDetailAnchorRestore(expander, _transcriptDetailAnchorGeneration, 0);
+        QueueTranscriptDetailAnchorRestore(control, _transcriptDetailAnchorGeneration, 0);
     }
 
     private void CaptureTranscriptDetailAnchor(Control anchor)

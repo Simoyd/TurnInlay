@@ -3709,11 +3709,8 @@ Bottom code block
             Assert.True(ReadBoolProperty(toolSegment, "HasOutput"));
             Assert.True(ReadBoolProperty(toolSegment, "HasInput"));
 
-            var toolExpander = window.GetVisualDescendants()
-                .OfType<Expander>()
-                .FirstOrDefault(expander => expander.Header?.ToString()?.Contains("bash", StringComparison.OrdinalIgnoreCase) == true);
-            Assert.NotNull(toolExpander);
-            Assert.False(toolExpander!.IsExpanded);
+            Assert.False(ReadBoolProperty(toolSegment, "IsExpanded"));
+            Assert.NotNull(FindToolDetailToggle(window, "bash"));
 
             var diagnostics = ReadProperty<IEnumerable<object>>(mixedMessage, "DiagnosticItems").ToArray();
             Assert.Contains(diagnostics, item => string.Equals(ReadStringProperty(item, "Label"), "Tokens Total", StringComparison.Ordinal));
@@ -3809,6 +3806,78 @@ Bottom code block
                           && border.Background is not null
                           && border.BorderThickness == new Thickness(1)
                           && border.CornerRadius.TopLeft >= 16);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptCollapsesCompletedRuntimeWorkBoundaryToWorkingRow()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-start",
+                    OpenCodeMessageRole.User,
+                    DateTimeOffset.UtcNow.AddMinutes(-2),
+                    [new OpenCodeTextMessagePart("Start work")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-tool",
+                    OpenCodeMessageRole.Assistant,
+                    DateTimeOffset.UtcNow.AddMinutes(-1),
+                    [new OpenCodeToolMessagePart("call-1", "bash", OpenCodeToolStatus.Completed, "ls", "intermediate tool output", null)],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-final",
+                    OpenCodeMessageRole.Assistant,
+                    DateTimeOffset.UtcNow,
+                    [new OpenCodeTextMessagePart("Final answer")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ];
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary(
+                    "work-1",
+                    "msg-start",
+                    ["msg-tool"],
+                    Array.Empty<string>(),
+                    "msg-final",
+                    OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            Assert.Equal(3, messages.Length);
+            Assert.Equal("msg-start", ReadProperty<string>(messages[0], "Id"));
+            Assert.StartsWith("oca-working:", ReadProperty<string>(messages[1], "Id"), StringComparison.Ordinal);
+            Assert.Equal("msg-final", ReadProperty<string>(messages[2], "Id"));
+            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
+
+            var visibleText = window.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => block.IsVisible)
+                .Select(block => block.Text)
+                .ToArray();
+            Assert.Contains("Start work", visibleText);
+            Assert.Contains("Working", visibleText);
+            Assert.Contains("Final answer", visibleText);
+            Assert.DoesNotContain("intermediate tool output", visibleText);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -3938,11 +4007,9 @@ Bottom code block
             Assert.Equal("Running", ReadProperty<string>(toolSegment, "StatusText"));
             Assert.True(ReadBoolProperty(toolSegment, "IsExpandedByDefault"));
 
-            var toolExpander = window.GetVisualDescendants()
-                .OfType<Expander>()
-                .FirstOrDefault(expander => expander.Header?.ToString()?.Contains("bash", StringComparison.OrdinalIgnoreCase) == true);
-            Assert.NotNull(toolExpander);
-            Assert.True(toolExpander!.IsExpanded);
+            var toolToggle = FindToolDetailToggle(window, "bash");
+            Assert.NotNull(toolToggle);
+            Assert.True(ReadBoolProperty(toolSegment, "IsExpanded"));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -4079,13 +4146,11 @@ Bottom code block
             var transcript = control.FindControl<ItemsControl>("TranscriptItems");
             Assert.NotNull(transcript);
 
-            var toolExpander = window.GetVisualDescendants()
-                .OfType<Expander>()
-                .FirstOrDefault(expander => expander.Header?.ToString()?.Contains("bash", StringComparison.OrdinalIgnoreCase) == true);
-            Assert.NotNull(toolExpander);
-            Assert.False(toolExpander!.IsExpanded);
+            var toolToggle = FindToolDetailToggle(window, "bash");
+            Assert.NotNull(toolToggle);
+            Assert.False(ReadBoolProperty(Assert.Single(ReadProperty<IEnumerable<object>>(Assert.Single((IEnumerable<object>)transcript!.ItemsSource!), "ToolSegments")), "IsExpanded"));
 
-            toolExpander.IsExpanded = true;
+            toolToggle!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
 
             var message = Assert.Single((IEnumerable<object>)transcript!.ItemsSource!);
@@ -4099,11 +4164,9 @@ Bottom code block
             toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
             Assert.True(ReadBoolProperty(toolSegment, "IsExpanded"));
 
-            toolExpander = window.GetVisualDescendants()
-                .OfType<Expander>()
-                .FirstOrDefault(expander => expander.Header?.ToString()?.Contains("bash", StringComparison.OrdinalIgnoreCase) == true);
-            Assert.NotNull(toolExpander);
-            Assert.True(toolExpander!.IsExpanded);
+            toolToggle = FindToolDetailToggle(window, "bash");
+            Assert.NotNull(toolToggle);
+            Assert.True(ReadBoolProperty(toolSegment, "IsExpanded"));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -4131,13 +4194,10 @@ Bottom code block
             exportWindow.Show();
             await Task.Delay(100);
 
-            var toolExpander = exportWindow.GetVisualDescendants()
-                .OfType<Expander>()
-                .FirstOrDefault(expander => expander.Header?.ToString()?.Contains("bash", StringComparison.OrdinalIgnoreCase) == true);
-            Assert.NotNull(toolExpander);
-            Assert.False(toolExpander!.IsExpanded);
+            var toolToggle = FindToolDetailToggle(exportWindow, "bash");
+            Assert.NotNull(toolToggle);
 
-            toolExpander.IsExpanded = true;
+            toolToggle!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
 
             var snapshot = await exportControl.ExportSessionSnapshotAsync();
@@ -4164,12 +4224,11 @@ Bottom code block
             await importControl.ImportSessionSnapshotAsync(snapshot);
             await Task.Delay(150);
 
-            var importedExpander = importWindow.GetVisualDescendants()
-                .OfType<Expander>()
-                .FirstOrDefault(expander => expander.Header?.ToString()?.Contains("bash", StringComparison.OrdinalIgnoreCase) == true);
-
-            Assert.NotNull(importedExpander);
-            Assert.True(importedExpander!.IsExpanded);
+            var importedToggle = FindToolDetailToggle(importWindow, "bash");
+            Assert.NotNull(importedToggle);
+            var importedMessage = Assert.Single(ReadViewModelMessages(importControl));
+            var importedToolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(importedMessage, "ToolSegments"));
+            Assert.True(ReadBoolProperty(importedToolSegment, "IsExpanded"));
 
             importWindow.Close();
             await exportSession.DisposeAsync();
@@ -5955,6 +6014,23 @@ var value = {index};
     {
         Assert.NotNull(control.DataContext);
         return ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages");
+    }
+
+    private static Button? FindToolDetailToggle(Window window, string headerText)
+    {
+        return window.GetVisualDescendants()
+            .OfType<Button>()
+            .FirstOrDefault(button =>
+            {
+                if (!button.IsVisible || button.Name != "ToolDetailToggleButton" || button.DataContext is null)
+                {
+                    return false;
+                }
+
+                var tool = button.DataContext.GetType().GetProperty("Tool")?.GetValue(button.DataContext);
+                return tool is not null
+                       && ReadStringProperty(tool, "Header").Contains(headerText, StringComparison.OrdinalIgnoreCase);
+            });
     }
 
     private static object[] ReadBlocks(object message)

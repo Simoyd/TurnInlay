@@ -19,7 +19,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     IOpenCodeSessionNavigationSession,
     IOpenCodeCompactionRecallSession,
     IOpenCodeRuntimeActionSession,
-    IOpenCodeTaskProgressSession
+    IOpenCodeTaskProgressSession,
+    IOpenCodeTranscriptWorkBoundarySession
 {
     private static readonly Regex DefaultSessionTitlePattern = new(
         "^(New session|Child session) - \\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
@@ -44,7 +45,9 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private readonly object _pollingSync = new();
     private readonly object _refreshSync = new();
+    private readonly object _workBoundarySync = new();
     private readonly List<OpenCodeMessage> _restoredMessagePrefix = [];
+    private readonly List<string> _submittedPromptMessageIds = [];
     private HttpClient? _httpClient;
     private OpenCodeServerProcess? _serverProcess;
     private Task? _eventLoopTask;
@@ -111,6 +114,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         Messages = Array.Empty<OpenCodeMessage>();
         ToolActivities = Array.Empty<OpenCodeToolActivity>();
         TodoItems = Array.Empty<OpenCodeTodoItem>();
+        WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>();
         Capabilities = OpenCodeSessionCapabilities.Empty;
     }
 
@@ -134,6 +138,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private set; }
 
     public IReadOnlyList<OpenCodeTodoItem> TodoItems { get; private set; }
+
+    public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; private set; }
 
     public OpenCodeApprovalRequest? PendingApproval { get; private set; }
 
@@ -236,8 +242,10 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         var model = submission.Model ?? _preferredModel ?? Capabilities.CurrentModel;
         var parts = BuildPromptPartPayloads(text, attachments, promptParts);
 
+        var promptMessageId = CreateUpstreamMessageId();
         var body = new Dictionary<string, object?>
         {
+            ["messageID"] = promptMessageId,
             ["parts"] = parts,
         };
 
@@ -265,6 +273,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         try
         {
             await SendAsync(HttpMethod.Post, $"/session/{SessionId}/prompt_async", body, cancellationToken).ConfigureAwait(false);
+            TrackSubmittedPromptMessage(promptMessageId);
             QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State);
             EnsurePollingLoop();
         }
@@ -276,6 +285,11 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
                 cancellationToken).ConfigureAwait(false);
             throw;
         }
+    }
+
+    private static string CreateUpstreamMessageId()
+    {
+        return $"msg_{Guid.NewGuid():N}";
     }
 
     private async Task SendRuntimeCommandAsync(string path, object body, CancellationToken cancellationToken)
@@ -722,6 +736,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
         var notices = BuildImportNotices(snapshot);
         ResetRestoredState();
+        ClearWorkBoundaries();
 
         _restoredMessagePrefix.AddRange(snapshot.Messages);
         _restoredMessagePrefix.AddRange(CreateNoticeMessages(notices));
@@ -1572,6 +1587,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             parts[partIndex] = updated;
             ReplaceLiveMessagePartList(messageIndex, message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
             RebuildCombinedState();
+            RebuildWorkBoundaries();
             _pendingStreamingDeltaCharacters += delta.Length;
             var now = DateTimeOffset.UtcNow;
             shouldNotify = _pendingStreamingDeltaCharacters >= StreamingDeltaNotifyCharacterThreshold
@@ -1599,8 +1615,110 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         RebuildCombinedState();
         UpdateCapabilitiesFromMessages(Messages);
+        RebuildWorkBoundaries();
         _pendingStreamingDeltaCharacters = 0;
         _lastStreamingDeltaNotificationUtc = DateTimeOffset.MinValue;
+    }
+
+    private void TrackSubmittedPromptMessage(string messageId)
+    {
+        lock (_workBoundarySync)
+        {
+            if (!_submittedPromptMessageIds.Contains(messageId, StringComparer.Ordinal))
+            {
+                _submittedPromptMessageIds.Add(messageId);
+            }
+        }
+
+        RebuildWorkBoundaries();
+    }
+
+    private void ClearWorkBoundaries()
+    {
+        lock (_workBoundarySync)
+        {
+            _submittedPromptMessageIds.Clear();
+        }
+
+        WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>();
+    }
+
+    private void RebuildWorkBoundaries()
+    {
+        string[] promptMessageIds;
+        lock (_workBoundarySync)
+        {
+            promptMessageIds = _submittedPromptMessageIds.ToArray();
+        }
+
+        if (promptMessageIds.Length == 0)
+        {
+            WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>();
+            return;
+        }
+
+        WorkBoundaries = BuildWorkBoundaries(promptMessageIds, Messages, State);
+    }
+
+    private static IReadOnlyList<OpenCodeTranscriptWorkBoundary> BuildWorkBoundaries(
+        IReadOnlyList<string> promptMessageIds,
+        IReadOnlyList<OpenCodeMessage> messages,
+        OpenCodeSessionState state)
+    {
+        var byId = messages.ToDictionary(message => message.Id, StringComparer.Ordinal);
+        var boundaries = new List<OpenCodeTranscriptWorkBoundary>(promptMessageIds.Count);
+        foreach (var promptMessageId in promptMessageIds)
+        {
+            var startExists = byId.TryGetValue(promptMessageId, out var start)
+                && start.Role == OpenCodeMessageRole.User;
+            var assistants = messages
+                .Where(message => message.Role == OpenCodeMessageRole.Assistant
+                                  && string.Equals(message.Metadata.ParentMessageId, promptMessageId, StringComparison.Ordinal))
+                .ToArray();
+            var final = assistants.LastOrDefault(IsFinalAssistantOutput);
+            var isComplete = startExists
+                             && state == OpenCodeSessionState.Ready
+                             && final is not null;
+            var intermediate = final is null
+                ? assistants.Select(message => message.Id).ToArray()
+                : assistants
+                    .TakeWhile(message => !string.Equals(message.Id, final.Id, StringComparison.Ordinal))
+                    .Select(message => message.Id)
+                    .ToArray();
+            var compactionBoundaries = assistants
+                .Where(message => message.Parts.OfType<OpenCodeCompactionMessagePart>().Any())
+                .Select(message => message.Id)
+                .ToArray();
+
+            boundaries.Add(new OpenCodeTranscriptWorkBoundary(
+                $"work:{promptMessageId}",
+                promptMessageId,
+                intermediate,
+                compactionBoundaries,
+                isComplete ? final!.Id : null,
+                isComplete ? OpenCodeTranscriptWorkBoundaryStatus.Complete : OpenCodeTranscriptWorkBoundaryStatus.Incomplete));
+        }
+
+        return boundaries.ToReadOnly();
+    }
+
+    private static bool IsFinalAssistantOutput(OpenCodeMessage message)
+    {
+        if (string.IsNullOrWhiteSpace(message.Metadata.FinishReason)
+            || string.Equals(message.Metadata.FinishReason, "tool-calls", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(message.Metadata.FinishReason, "tool_calls", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(message.Metadata.FinishReason, "unknown", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return message.Parts.Any(part => part switch
+        {
+            OpenCodeTextMessagePart text => !string.IsNullOrWhiteSpace(text.Text),
+            OpenCodeReasoningMessagePart reasoning => !string.IsNullOrWhiteSpace(reasoning.Text),
+            OpenCodeFileMessagePart file => !string.IsNullOrWhiteSpace(file.Target),
+            _ => false,
+        });
     }
 
     private int FindLiveMessageIndex(string messageId)
@@ -1828,6 +1946,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             TodoItems = todoTask.Result;
             RebuildCombinedState();
             ApplyStatus(statusTask.Result);
+            RebuildWorkBoundaries();
             UpdateCapabilitiesFromMessages(Messages);
             await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
 
@@ -3466,9 +3585,10 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             }
         }
 
-        if (info.TryGetProperty("finish", out var finish) && finish.ValueKind == JsonValueKind.String)
+        var finishReason = GetOptionalString(info, "finish");
+        if (!string.IsNullOrWhiteSpace(finishReason))
         {
-            diagnostics.Add(new OpenCodeDiagnosticItem("finish", finish.GetString() ?? string.Empty));
+            diagnostics.Add(new OpenCodeDiagnosticItem("finish", finishReason));
         }
 
         var actions = OpenCodeMessageActionAvailability.None;
@@ -3492,7 +3612,11 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             role,
             createdAt,
             parts,
-            new OpenCodeMessageMetadata(model, agent),
+            new OpenCodeMessageMetadata(model, agent)
+            {
+                ParentMessageId = GetOptionalString(info, "parentID") ?? GetOptionalString(info, "parentId"),
+                FinishReason = finishReason,
+            },
             new ReadOnlyCollection<OpenCodeDiagnosticItem>(diagnostics),
             actions);
     }

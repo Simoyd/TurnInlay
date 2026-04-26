@@ -505,7 +505,12 @@ public sealed record OpenCodeSessionCapabilities
     public static OpenCodeSessionCapabilities Empty { get; } = new();
 }
 
-public sealed record OpenCodeMessageMetadata(OpenCodeModelSelection? Model, string? Agent);
+public sealed record OpenCodeMessageMetadata(OpenCodeModelSelection? Model, string? Agent)
+{
+    public string? ParentMessageId { get; init; }
+
+    public string? FinishReason { get; init; }
+}
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(OpenCodeTextMessagePart), "text")]
