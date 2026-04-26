@@ -111,6 +111,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-26-verticality-design-lock-plan.md` | Follow-up planning lock for default compact verticality decisions, declined density modes/hover footers/responsive modes, accepted spacing tokenization, and scoped message-footer icon direction |
 | `plans/2026-04-26-control-scrollbar-polish-plan.md` | Focused execution record for non-overlapping professional transcript and code-block scrollbar behavior inside the reusable control |
 | `plans/2026-04-26-transcript-collapse-output-regression-plan.md` | Regression plan for restoring later assistant output visibility and suppressing empty `Working` rows when no transcript content is actually collapsed |
+| `plans/2026-04-26-compaction-collapse-summary-ui-plan.md` | Locked isolated implementation plan for deterministic compaction-bearing collapse, expandable `Working` rows, expandable `Compacted - <summary preview>` rows, upstream replay metadata if needed, and snapshot preservation |
 | `plans/2026-04-26-new-slash-command-plan.md` | Focused execution plan for the control-local `/new` slash command and fresh black-box session restart behavior |
 | `plans/2026-04-23-merge-dev-worktree-cleanup-policy-plan.md` | Merge-to-`origin/dev` root-sync and task-worktree cleanup policy execution record |
 | `plans/2026-04-24-push-it-workflow-clarification-plan.md` | Bare `push it` means merge-to-`origin/dev`, not task-branch push, workflow clarification record |
