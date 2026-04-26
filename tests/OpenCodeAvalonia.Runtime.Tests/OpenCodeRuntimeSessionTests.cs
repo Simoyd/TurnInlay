@@ -127,6 +127,17 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public void RuntimePromptMessageIdsMatchUpstreamAscendingIdentifierShape()
+    {
+        var first = OpenCodeRuntimeSession.CreateUpstreamMessageId();
+        var second = OpenCodeRuntimeSession.CreateUpstreamMessageId();
+
+        Assert.Matches("^msg_[0-9a-f]{12}[0-9A-Za-z]{14}$", first);
+        Assert.Matches("^msg_[0-9a-f]{12}[0-9A-Za-z]{14}$", second);
+        Assert.True(string.CompareOrdinal(first, second) < 0, $"Expected '{first}' to sort before '{second}'.");
+    }
+
+    [Fact]
     public async Task FirstPromptCreatesSessionAndUsesPromptAsyncRoute()
     {
         using var server = new FakeOpenCodeServer();
@@ -138,7 +149,7 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal(1, server.CreateSessionRequestCount);
         Assert.NotNull(server.LastPromptBodyJson);
         using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
-        Assert.StartsWith("msg_", prompt.RootElement.GetProperty("messageID").GetString(), StringComparison.Ordinal);
+        Assert.Matches("^msg_[0-9a-f]{12}[0-9A-Za-z]{14}$", prompt.RootElement.GetProperty("messageID").GetString());
         Assert.Equal("hello from lazy session", prompt.RootElement.GetProperty("parts")[0].GetProperty("text").GetString());
     }
 
