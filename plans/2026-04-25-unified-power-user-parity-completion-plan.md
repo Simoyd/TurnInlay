@@ -333,7 +333,7 @@ Implementation notes:
 - Control renders compact read-only task chips in the status area only when the capability and feature toggle are enabled; there are no edit, reorder, assign, complete, or prose-scraping paths.
 
 ## Work Package 9: Control-Local `Ctrl+P` Command Palette
-Status: implementation-ready.
+Status: implemented in `ai/parity-control-power-surfaces`.
 
 Scope:
 - Add a control-local command palette model for one active `OpenCodeControl` instance.
@@ -359,7 +359,7 @@ Done when:
 - `Ctrl+P` gives power users a control-scoped command palette without expanding the product boundary into a shell command manager.
 
 ## Work Package 10: Prompt And Shell History
-Status: implementation-ready with upstream behavior evidence.
+Status: implemented in `ai/parity-control-power-surfaces`.
 
 Scope:
 - Add a control-owned, session-local, non-persisted history buffer for submitted normal prompt drafts and shell-mode drafts.
@@ -381,7 +381,7 @@ Done when:
 - Operators can recall prompt and shell drafts predictably without persisted storage or unsafe attachment replay.
 
 ## Work Package 11: Decision And Approval Review Surface
-Status: implementation-ready after question composer replacement.
+Status: implemented in `ai/parity-control-power-surfaces`.
 
 Scope:
 - Add a compact composer-adjacent review affordance for pending and recent approval/question interactions in the current active control/session.
@@ -520,17 +520,17 @@ Minimum focused paths by phase:
 
 | status | owner | file scope | deliverable | verification | blocker | done-when |
 | --- | --- | --- | --- | --- | --- | --- |
-| done | Runtime foundations lane | `src/OpenCodeAvalonia.Runtime`, runtime tests | revert-aware runtime action gating | runtime tests, full build, and full test passed | none | compact/undo/fork disabled state and undo target match upstream visible-message behavior |
+| done | `ai/parity-runtime-foundations` | `src/OpenCodeAvalonia.Runtime`, runtime tests | revert-aware runtime action gating | runtime tests, full build, and full test passed | none | compact/undo/fork disabled state and undo target match upstream visible-message behavior |
 | complete | `ai/parity-composer-correctness` | `src/OpenCodeAvalonia.Controls`, controls tests | capability/toggle-gated typed slash/shell dispatch plus passive command hint strip | targeted controls tests passed; full solution test passed on rerun | none | unsupported or disabled prefix text submits as prompt and known command args are passively guided |
 | complete | `ai/parity-composer-correctness` | controls tests | command attachment forwarding and composer transactions | targeted controls tests passed; full solution test passed | runtime route serialization was already covered by existing runtime payload tests, so no runtime code change was needed | command payloads include file parts and failed operations preserve draft/attachments |
 | complete | `ai/parity-composer-correctness` | controls XAML/viewmodel/tests | pending question composer replacement | targeted controls tests passed; full solution test passed | none | pending question is the active composer input and normal prompt entry is unavailable |
 | done | `ai/parity-share-external-sample` | core/runtime/controls/tests | share option state, confirmation, clipboard copy | core/runtime/controls tests passed | none | first share asks, existing share copies, URLs never auto-open |
 | done | `ai/parity-share-external-sample` | core/controls/sample/tests | richer external-open context | core/control/sample tests passed | message part id remains optional and is populated only where available | host callbacks receive source context without raw upstream objects |
 | done | `ai/parity-share-external-sample` | sample host/tests | sample-host navigation proof | sample-host tests passed | none | host handles navigation around one embedded control with `ExistingSessionId` |
-| done | implementation agent | core/runtime/controls/tests/docs | read-only task/todo progress from upstream route/event | `dotnet test tests\OpenCodeAvalonia.Core.Tests\OpenCodeAvalonia.Core.Tests.csproj`; `dotnet test tests\OpenCodeAvalonia.Runtime.Tests\OpenCodeAvalonia.Runtime.Tests.csproj`; `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj` | none | todo progress is visible as read-only status without task editing |
-| pending | implementation agent | controls/tests | control-local `Ctrl+P` command palette | controls tests | avoid global shell scope | `Ctrl+P` opens a control-scoped palette, including with composer focus |
-| pending | implementation agent | controls/tests | prompt and shell history | controls tests | binary attachment replay intentionally excluded | normal and shell drafts can be recalled/restored safely within one session |
-| pending | implementation agent | controls/tests | decision/approval review surface | controls tests | avoid durable audit semantics | current-session pending/recent interactions are inspectable without policy changes |
+| done | `ai/parity-task-progress` | core/runtime/controls/tests/docs | read-only task/todo progress from upstream route/event | `dotnet test tests\OpenCodeAvalonia.Core.Tests\OpenCodeAvalonia.Core.Tests.csproj`; `dotnet test tests\OpenCodeAvalonia.Runtime.Tests\OpenCodeAvalonia.Runtime.Tests.csproj`; `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj` | none | todo progress is visible as read-only status without task editing |
+| done | `ai/parity-control-power-surfaces` | controls/tests/docs | control-local `Ctrl+P` command palette | `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj` passed | none | `Ctrl+P` and the accessible fallback open a control-scoped palette, including with composer focus |
+| done | `ai/parity-control-power-surfaces` | controls/tests/docs | prompt and shell history | `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj` passed | binary attachment replay intentionally excluded | normal and shell drafts can be recalled/restored safely within one session |
+| done | `ai/parity-control-power-surfaces` | controls/tests/docs | decision/approval review surface | `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj` passed | none | current-session pending/recent interactions are inspectable without policy changes |
 | pending | design + implementation agent | core/runtime/controls/tests | message group rails plus deterministic runtime-backed work-span collapse | core/runtime/control scroll/grouping tests plus full validation | deterministic boundary contract must prove no final-output guessing | transcript shows ordered child blocks and collapses only complete runtime-backed work spans |
 | pending | implementation agent | docs | docs updates for landed contracts/behavior | docs review | none known | current-state/control-contract/product-boundary/repo-map/upstream notes match implementation truth |
 | pending | implementation agent | solution | full validation | `dotnet build`; `dotnet test` | none known | all implementation passes end-to-end validation |

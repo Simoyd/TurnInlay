@@ -138,7 +138,7 @@
 
       <Border Grid.Row="1" Padding="12" Background="{DynamicResource OpenCodeControlPanelBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16">
         <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
-          <Grid>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
               <Border Width="10" Height="10" Background="{DynamicResource OpenCodeControlAccentBrush}" CornerRadius="999" />
               <TextBlock x:Name="HeaderTitleTextBlock" FontSize="15" FontWeight="SemiBold" Text="{Binding TitleText}" />
@@ -146,6 +146,7 @@
                 <TextBlock x:Name="StatusTextBlock" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding StatusText}" />
               </Border>
             </StackPanel>
+            <Button x:Name="CommandPaletteButton" Grid.Column="1" Classes="ghost" Click="OnCommandPaletteClick" Content="Commands" automation:AutomationProperties.Name="Open command palette" />
           </Grid>
 
           <ItemsControl x:Name="ToolActivityItems"
@@ -515,6 +516,42 @@
 
       <Border Grid.Row="4" Padding="12" Background="{DynamicResource OpenCodeControlComposerBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="22">
         <StackPanel Spacing="10">
+          <Border x:Name="CommandPaletteCard"
+                  HorizontalAlignment="Stretch"
+                  IsVisible="False"
+                  Padding="12"
+                  Background="#111821"
+                  BorderBrush="#435066"
+                  BorderThickness="1"
+                  CornerRadius="18"
+                  automation:AutomationProperties.Name="Control command palette">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <StackPanel Spacing="2">
+                  <TextBlock FontSize="15" FontWeight="SemiBold" Text="Command Palette" />
+                  <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Control-local actions for this session" />
+                </StackPanel>
+                <Button x:Name="CloseCommandPaletteButton" Grid.Column="1" Classes="ghost" Click="OnCloseCommandPaletteClick" Content="Close" automation:AutomationProperties.Name="Close command palette" />
+              </Grid>
+              <ItemsControl x:Name="CommandPaletteItems">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Button Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,8" CommandParameter="{Binding}" Click="OnCommandPaletteItemClick" IsEnabled="{Binding IsEnabled}" automation:AutomationProperties.Name="{Binding AutomationName}">
+                      <Grid ColumnDefinitions="110,*,Auto" ColumnSpacing="10">
+                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding Shortcut}" />
+                        <StackPanel Grid.Column="1" Spacing="2">
+                          <TextBlock FontSize="13" FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                          <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Description}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="2" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding KindText}" />
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
           <ItemsControl x:Name="ComposerAttachmentItems" IsVisible="False" automation:AutomationProperties.Name="Prompt attachments">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
@@ -535,7 +572,7 @@
           </ItemsControl>
 
           <Border Padding="10" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16">
-            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
+            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
               <Border x:Name="ApprovalCard" Padding="12" Background="#19202A" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingApproval}">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
                   <StackPanel Spacing="5">
@@ -588,7 +625,37 @@
                 </StackPanel>
               </Border>
 
-              <Border x:Name="ShareConfirmationCard" Grid.Row="1" Padding="12" Background="#172A3A" BorderBrush="#2C5877" BorderThickness="1" CornerRadius="14" IsVisible="{Binding ShowShareConfirmation}">
+              <Border x:Name="DecisionReviewCard"
+                       Grid.Row="1"
+                       IsVisible="{Binding HasDecisionReviewItems}"
+                      Padding="10"
+                      Background="#171F2A"
+                      BorderBrush="#2C394A"
+                      BorderThickness="1"
+                      CornerRadius="14"
+                      automation:AutomationProperties.Name="Decision review">
+                <StackPanel Spacing="7">
+                  <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Decision review" />
+                  <ItemsControl x:Name="DecisionReviewItems" ItemsSource="{Binding DecisionReviewItems}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Margin="0,0,0,5" Padding="8,6" Background="#1C2632" BorderBrush="#334256" BorderThickness="1" CornerRadius="10" automation:AutomationProperties.Name="{Binding AutomationName}">
+                          <Grid ColumnDefinitions="86,*,Auto" ColumnSpacing="8">
+                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding Status}" />
+                            <StackPanel Grid.Column="1" Spacing="1">
+                              <TextBlock FontSize="12" FontWeight="SemiBold" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" />
+                              <TextBlock FontSize="11" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="2" FontSize="11" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Kind}" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+
+              <Border x:Name="ShareConfirmationCard" Grid.Row="2" Padding="12" Background="#172A3A" BorderBrush="#2C5877" BorderThickness="1" CornerRadius="14" IsVisible="{Binding ShowShareConfirmation}">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
                   <StackPanel Spacing="5">
                     <TextBlock FontSize="14" FontWeight="SemiBold" Text="Publish share link?" />
@@ -601,7 +668,7 @@
                 </Grid>
               </Border>
 
-              <Border x:Name="ShareNoticeCard" Grid.Row="1" Padding="12" Background="#182130" BorderBrush="#314156" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasShareNotice}">
+              <Border x:Name="ShareNoticeCard" Grid.Row="2" Padding="12" Background="#182130" BorderBrush="#314156" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasShareNotice}">
                 <StackPanel Spacing="8">
                   <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="Share" />
                   <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ShareNoticeText}" TextWrapping="Wrap" />
@@ -613,7 +680,7 @@
               </Border>
 
               <Border x:Name="ComposerSuggestionCard"
-                      Grid.Row="2"
+                      Grid.Row="3"
                       IsVisible="False"
                       Padding="8"
                       Background="#182130"
@@ -640,7 +707,7 @@
               </Border>
 
               <Border x:Name="ComposerCommandHintCard"
-                      Grid.Row="2"
+                      Grid.Row="3"
                       IsVisible="False"
                       Padding="10,8"
                       Background="#161E2A"
@@ -659,7 +726,7 @@
               </Border>
 
               <TextBox x:Name="ComposerTextBox"
-                       Grid.Row="3"
+                       Grid.Row="4"
                        AcceptsReturn="True"
                        IsVisible="{Binding HasNoPendingInteraction}"
                        MinHeight="76"
@@ -668,7 +735,7 @@
                        PlaceholderText="Ask about your code, paste files/images, or attach context"
                        automation:AutomationProperties.Name="Prompt composer" />
 
-              <Grid Grid.Row="4" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+              <Grid Grid.Row="5" ColumnDefinitions="Auto,*" ColumnSpacing="10">
                 <Button x:Name="AttachButton" Classes="ghost" Margin="0,0,0,8" Click="OnAttachClick" Content="Attach" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Attach prompt file" />
 
                 <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -733,6 +800,7 @@
           <ContentPresenter x:Name="FooterPresenter" />
         </StackPanel>
       </Border>
+
     </Grid>
   </Border>
 </UserControl>

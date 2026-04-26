@@ -109,6 +109,8 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
     public ObservableCollection<string> AvailableVariants { get; } = new();
 
+    public ObservableCollection<OpenCodeDecisionReviewItem> DecisionReviewItems { get; } = new();
+
     public string TitleText
     {
         get => _titleText;
@@ -248,6 +250,8 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     public bool HasNoPendingQuestion => PendingQuestion is null;
 
     public bool HasNoPendingInteraction => PendingApproval is null && PendingQuestion is null;
+
+    public bool HasDecisionReviewItems => DecisionReviewItems.Count > 0;
 
     public OpenCodeModelProviderViewItem? SelectedModelProvider
     {
@@ -422,11 +426,13 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         if (scope.HasFlag(OpenCodeControlSyncScope.Approval))
         {
             PendingApproval = session.PendingApproval;
+            SyncDecisionReviewPendingItems();
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Question))
         {
             PendingQuestion = BuildQuestionViewItem(session.PendingQuestion, PendingQuestion);
+            SyncDecisionReviewPendingItems();
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript))
@@ -482,6 +488,56 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     public OpenCodeQuestionResponse? BuildQuestionResponse()
     {
         return PendingQuestion?.BuildResponse();
+    }
+
+    public void AddDecisionReviewRecord(OpenCodeDecisionReviewItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        for (var index = DecisionReviewItems.Count - 1; index >= 0; index--)
+        {
+            if (DecisionReviewItems[index].IsPending
+                && string.Equals(DecisionReviewItems[index].RequestId, item.RequestId, StringComparison.Ordinal))
+            {
+                DecisionReviewItems.RemoveAt(index);
+            }
+        }
+
+        DecisionReviewItems.Insert(0, item);
+        while (DecisionReviewItems.Count > 8)
+        {
+            DecisionReviewItems.RemoveAt(DecisionReviewItems.Count - 1);
+        }
+
+        OnPropertyChanged(nameof(HasDecisionReviewItems));
+    }
+
+    public void ClearDecisionReviewRecords()
+    {
+        DecisionReviewItems.Clear();
+        OnPropertyChanged(nameof(HasDecisionReviewItems));
+    }
+
+    private void SyncDecisionReviewPendingItems()
+    {
+        for (var index = DecisionReviewItems.Count - 1; index >= 0; index--)
+        {
+            if (DecisionReviewItems[index].IsPending)
+            {
+                DecisionReviewItems.RemoveAt(index);
+            }
+        }
+
+        if (PendingQuestion is not null)
+        {
+            DecisionReviewItems.Insert(0, OpenCodeDecisionReviewItem.ForPendingQuestion(PendingQuestion.RequestId, PendingQuestion.DisplayTitle));
+        }
+
+        if (PendingApproval is not null)
+        {
+            DecisionReviewItems.Insert(0, OpenCodeDecisionReviewItem.ForPendingApproval(PendingApproval.RequestId, PendingApproval.Permission, ApprovalPatternsText));
+        }
+
+        OnPropertyChanged(nameof(HasDecisionReviewItems));
     }
 
     public OpenCodeTranscriptPresentationState? ExportTranscriptPresentationState()
@@ -2730,6 +2786,8 @@ internal sealed class OpenCodeQuestionRequestViewItem
 
     public IReadOnlyList<OpenCodeQuestionPromptViewItem> Prompts { get; }
 
+    public string DisplayTitle => Prompts.FirstOrDefault()?.Header ?? "Question";
+
     public static OpenCodeQuestionRequestViewItem Create(OpenCodeQuestionRequest request)
     {
         return new OpenCodeQuestionRequestViewItem(
@@ -2742,6 +2800,60 @@ internal sealed class OpenCodeQuestionRequestViewItem
         return new OpenCodeQuestionResponse(
             RequestId,
             Prompts.Select(prompt => (IReadOnlyList<string>)prompt.BuildAnswer().ToArray()).ToArray());
+    }
+}
+
+internal sealed class OpenCodeDecisionReviewItem
+{
+    private OpenCodeDecisionReviewItem(string requestId, string kind, string summary, string detail, string status, bool isPending)
+    {
+        RequestId = requestId;
+        Kind = kind;
+        Summary = summary;
+        Detail = detail;
+        Status = status;
+        IsPending = isPending;
+    }
+
+    public string RequestId { get; }
+
+    public string Kind { get; }
+
+    public string Summary { get; }
+
+    public string Detail { get; }
+
+    public string Status { get; }
+
+    public bool IsPending { get; }
+
+    public string AutomationName => $"{Status} {Kind} decision";
+
+    public static OpenCodeDecisionReviewItem ForPendingApproval(string requestId, string permission, string patterns)
+    {
+        return new OpenCodeDecisionReviewItem(requestId, "Approval", permission, patterns, "Pending", true);
+    }
+
+    public static OpenCodeDecisionReviewItem ForPendingQuestion(string requestId, string title)
+    {
+        return new OpenCodeDecisionReviewItem(requestId, "Question", title, "Waiting for operator input", "Pending", true);
+    }
+
+    public static OpenCodeDecisionReviewItem ForApprovalResult(string requestId, OpenCodeApprovalReply reply, string permission)
+    {
+        var status = reply switch
+        {
+            OpenCodeApprovalReply.Once => "Allowed once",
+            OpenCodeApprovalReply.Always => "Always allowed",
+            OpenCodeApprovalReply.Reject => "Rejected",
+            _ => reply.ToString(),
+        };
+        return new OpenCodeDecisionReviewItem(requestId, "Approval", permission, "Current session only", status, false);
+    }
+
+    public static OpenCodeDecisionReviewItem ForQuestionResult(string requestId, string summary, bool dismissed)
+    {
+        return new OpenCodeDecisionReviewItem(requestId, "Question", summary, "Current session only", dismissed ? "Dismissed" : "Answered", false);
     }
 }
 
