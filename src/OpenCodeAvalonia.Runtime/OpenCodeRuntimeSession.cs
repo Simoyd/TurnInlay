@@ -30,11 +30,16 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private static readonly TimeSpan RefreshDebounceDelay = TimeSpan.FromMilliseconds(75);
     private static readonly TimeSpan StreamingDeltaNotifyInterval = TimeSpan.FromMilliseconds(50);
     private const int StreamingDeltaNotifyCharacterThreshold = 12;
+    private const string UpstreamIdentifierAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    private const int UpstreamIdentifierRandomLength = 14;
     private static readonly UpstreamSessionStatus IdleStatus = new("idle");
     private static readonly JsonSerializerOptions SnapshotJsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
     };
+    private static readonly object UpstreamMessageIdSync = new();
+    private static long _lastUpstreamMessageIdTimestamp;
+    private static int _lastUpstreamMessageIdCounter;
 
     private readonly OpenCodeRuntimeConfiguration _configuration;
     private readonly string _normalizedWorkspacePath;
@@ -287,9 +292,47 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private static string CreateUpstreamMessageId()
+    internal static string CreateUpstreamMessageId()
     {
-        return $"msg_{Guid.NewGuid():N}";
+        long sortableValue;
+        lock (UpstreamMessageIdSync)
+        {
+            var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (timestamp < _lastUpstreamMessageIdTimestamp)
+            {
+                timestamp = _lastUpstreamMessageIdTimestamp;
+            }
+
+            if (timestamp == _lastUpstreamMessageIdTimestamp)
+            {
+                _lastUpstreamMessageIdCounter++;
+            }
+            else
+            {
+                _lastUpstreamMessageIdTimestamp = timestamp;
+                _lastUpstreamMessageIdCounter = 1;
+            }
+
+            sortableValue = (timestamp * 0x1000L) + _lastUpstreamMessageIdCounter;
+        }
+
+        Span<byte> random = stackalloc byte[UpstreamIdentifierRandomLength];
+        RandomNumberGenerator.Fill(random);
+
+        var builder = new StringBuilder("msg_".Length + 12 + UpstreamIdentifierRandomLength);
+        builder.Append("msg_");
+        for (var index = 0; index < 6; index++)
+        {
+            var shift = 40 - (8 * index);
+            builder.Append(((byte)((sortableValue >> shift) & 0xff)).ToString("x2", CultureInfo.InvariantCulture));
+        }
+
+        foreach (var value in random)
+        {
+            builder.Append(UpstreamIdentifierAlphabet[value % UpstreamIdentifierAlphabet.Length]);
+        }
+
+        return builder.ToString();
     }
 
     private async Task SendRuntimeCommandAsync(string path, object body, CancellationToken cancellationToken)
