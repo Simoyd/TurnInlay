@@ -7,6 +7,8 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 public sealed class OpenCodeRuntimeSmokeTests
 {
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
     public async Task SupportedPackagedRuntimeCanStartCreateStreamAndCancel()
     {
         var repoRoot = FindRepoRoot();

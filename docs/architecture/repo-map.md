@@ -54,6 +54,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `docs/reference/website-content-and-seo-handoff.md` | Durable website content, SEO, and AI-readable knowledge-transfer brief for a future frontend implementation |
 | `docs/playbooks/agent-dispatch-prompt-standard.md` | Standard for Codex and sub-agent prompts |
 | `docs/playbooks/codex-workflow.md` | Repo workflow guidance for Codex in the current bootstrap stage |
+| `docs/playbooks/test-selection.md` | Gated test-selection workflow for the measured slow tests, including fast-suite, failed-test rerun, and risk-targeted slow-test commands |
 | `docs/decisions/2026-04-22-repo-bootstrap-and-control-first-boundary.md` | Decision record for the current repo baseline |
 | `docs/decisions/2026-04-22-control-first-ade-framework-foundation-positioning.md` | Decision record for the control-first ADE framework foundation positioning update |
 | `docs/decisions/2026-04-22-black-box-control-modes-runtime-packaging-and-stable-resume.md` | Decision record for integration modes, runtime packaging boundary, and restore posture |

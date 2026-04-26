@@ -75,6 +75,8 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "ControlRichSurface")]
     public async Task ControlShowsThinRichSurfacesAndRespectsToggles()
     {
         await _session.Dispatch(async () =>
@@ -2571,6 +2573,8 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
     public async Task TranscriptAutoFollowsOnlyWhileUserRemainsAtBottom()
     {
         await _session.Dispatch(async () =>
@@ -2638,6 +2642,8 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
     public async Task TranscriptAutoFollowsWhenTailCodeBlockExpandsAfterLayout()
     {
         await _session.Dispatch(async () =>
@@ -2684,6 +2690,8 @@ Folders in the parent directory
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
     public async Task TranscriptAutoFollowSurvivesBurstyTailResizeUpdates()
     {
         await _session.Dispatch(async () =>
@@ -2732,6 +2740,8 @@ Folders in the parent directory
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
     public async Task TranscriptAutoFollowCorrectsNonUserOffsetDrift()
     {
         await _session.Dispatch(async () =>
@@ -2776,6 +2786,8 @@ Folders in the parent directory
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
     public async Task TranscriptUserScrollNearBottomDoesNotSnapBackUntilActualBottom()
     {
         await _session.Dispatch(async () =>
@@ -2839,6 +2851,8 @@ Folders in the parent directory
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
     public async Task ReasoningTraceExpansionPausesTranscriptAutoFollow()
     {
         await _session.Dispatch(async () =>
@@ -2887,6 +2901,8 @@ Folders in the parent directory
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
     public async Task TranscriptBottomLockedResizeTracksRecalculatedBottom()
     {
         await _session.Dispatch(async () =>
@@ -2938,6 +2954,8 @@ Folders in the parent directory
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
     public async Task TranscriptOffBottomAppendAndTailResizePreserveOperatorAnchor()
     {
         await _session.Dispatch(async () =>
@@ -2988,6 +3006,8 @@ Folders in the parent directory
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
     public async Task TranscriptOffBottomResizePreservesVisibleMessageAnchor()
     {
         await _session.Dispatch(async () =>
@@ -3033,6 +3053,8 @@ Folders in the parent directory
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
     public async Task HugeMixedTranscriptSlowUserScrollTopToBottomStaysMonotonicAndRelocksOnlyAtBottom()
     {
         await _session.Dispatch(async () =>
@@ -3101,6 +3123,8 @@ Folders in the parent directory
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
     public async Task HugeMixedTranscriptOffBottomAppendAndStreamingTailResizePreserveOperatorAnchor()
     {
         await _session.Dispatch(async () =>
@@ -3157,6 +3181,8 @@ Folders in the parent directory
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
     public async Task HugeMixedTranscriptBottomLockedAppendAndStreamingTailResizeTrackBottom()
     {
         await _session.Dispatch(async () =>
@@ -3208,6 +3234,8 @@ Bottom code block
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
     public async Task HugeMixedTranscriptHostResizePreservesCorrectScrollMode()
     {
         await _session.Dispatch(async () =>
@@ -3450,6 +3478,8 @@ Bottom code block
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptRendering")]
     public async Task TranscriptRenderingUsesStableStackPanelForLongSessions()
     {
         await _session.Dispatch(async () =>

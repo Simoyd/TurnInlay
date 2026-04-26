@@ -83,3 +83,18 @@ Date: 2026-04-25
 - The remaining `5-30s` tests are still meaningful visual/runtime smoke tests: four calibrated huge mixed transcript scenarios, the live packaged runtime start/create/stream/cancel smoke, stable long-session StackPanel realization, and one medium off-bottom anchor test.
 - The live runtime smoke was intentionally kept live and can vary with local sidecar/provider timing.
 - Further reductions would require a separate tradeoff decision around how much visual stress payload the scroll tests should retain, not a no-quality-loss cleanup.
+
+## Gated Slow-Test Workflow
+- The measured `>1s` tests from this pass are tagged with `Speed=Slow`.
+- Slow tests also carry focused `Risk` traits so agents can run the exact at-risk test or risk group instead of the whole slow set during normal iteration.
+- Current risk groups are `TranscriptScroll`, `TranscriptRendering`, `RuntimeSidecar`, `RuntimePolling`, and `ControlRichSurface`.
+- The durable command guide lives in `docs/playbooks/test-selection.md`.
+- Final validation for normal work is the fast suite (`Speed!=Slow`), every test that failed at any point in the session by exact name after fixing it, and the exact slow test or `Risk=<area>` group relevant to touched code.
+- Full-suite validation remains available when a change spans multiple slow risk groups, changes shared infrastructure, or the user explicitly asks for it, but normal fix loops should not rerun the full suite just because one slow test failed.
+
+## Gating Validation
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` initially exposed `LatestAutosaveRestoresIntoFreshSessionFromStorageRoot` as a fast-suite failure.
+- `dotnet test tests\OpenCodeAvalonia.Runtime.Tests\OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~LatestAutosaveRestoresIntoFreshSessionFromStorageRoot"` passed on exact rerun, preserving the rule to rerun every failed test by exact name.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed=Slow"` passed, selecting the `18` tagged slow tests.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` then passed, selecting the non-slow final validation partition.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling"` passed, proving risk-targeted filtering works for one representative slow risk group.

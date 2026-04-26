@@ -316,6 +316,8 @@ Add stronger targeted validation when it becomes available, especially for:
 
 If validation is blocked, document the exact blocker honestly in the final response and relevant docs.
 
+For normal iteration, use the gated test-selection workflow in `docs/playbooks/test-selection.md`: run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` for the fast suite, run only the exact slow test or `Risk=<area>` slow-test group that matches the changed code, and rerun every test that failed at any point in the session by exact test name after fixing it. Do not make `Speed!=Slow` the only validation when touched code can affect a tagged slow risk group.
+
 ## Update Guidance
 - Update `docs/architecture/current-state.md` when live repo truth changes.
 - Update `docs/architecture/product-boundary.md` when product-vs-sample boundaries change.

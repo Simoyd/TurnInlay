@@ -718,6 +718,8 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimePolling")]
     public async Task UnexpectedEventStreamFailureDegradesWithoutFaulting()
     {
         using var server = new FakeOpenCodeServer();
@@ -745,6 +747,8 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimePolling")]
     public async Task ActiveRunsSettleAfterPollingTakesOver()
     {
         using var server = new FakeOpenCodeServer();
