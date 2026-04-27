@@ -2961,7 +2961,7 @@ internal sealed class OpenCodeMessageRenderState
             restoreTranscriptDetailExpansionOverride(working);
             return new OpenCodeMessageRenderState(
                 fingerprint,
-                string.Empty,
+                nameof(OpenCodeMessageRole.Assistant),
                 string.Empty,
                 false,
                 Array.Empty<string>(),
@@ -2999,7 +2999,7 @@ internal sealed class OpenCodeMessageRenderState
             restoreTranscriptDetailExpansionOverride(summary);
             return new OpenCodeMessageRenderState(
                 fingerprint,
-                string.Empty,
+                nameof(OpenCodeMessageRole.Assistant),
                 string.Empty,
                 false,
                 Array.Empty<string>(),

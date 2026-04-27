@@ -5079,12 +5079,18 @@ Bottom code block
 
             window.Show();
             await Task.Delay(100);
+            Assert.Equal(new Thickness(48, 0, 0, 0), ReadResource<Thickness>(control, "OpenCodeControlTranscriptContentLaneMargin"));
+            Assert.False(control.Resources.TryGetResource("OpenCodeControlTranscriptNestedRegionMargin", null, out _));
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.Equal(3, messages.Length);
             Assert.StartsWith("oca-compacted:", ReadProperty<string>(messages[0], "Id"), StringComparison.Ordinal);
+            Assert.Equal("Assistant", ReadProperty<string>(messages[0], "Role"));
+            Assert.False(ReadBoolProperty(messages[0], "ShowHeader"));
             Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[0])), "Kind"));
             Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
+            Assert.Equal("Assistant", ReadProperty<string>(messages[1], "Role"));
+            Assert.False(ReadBoolProperty(messages[1], "ShowHeader"));
             Assert.Equal("msg-final", ReadProperty<string>(messages[2], "Id"));
 
             var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
@@ -5107,6 +5113,8 @@ Bottom code block
             var compactedStartMessage = Assert.Single(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start", StringComparison.Ordinal));
             Assert.Equal("User", ReadProperty<string>(compactedStartMessage, "Role"));
             var nestedWorkingMessage = Assert.Single(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
+            Assert.Equal("Assistant", ReadProperty<string>(nestedWorkingMessage, "Role"));
+            Assert.False(ReadBoolProperty(nestedWorkingMessage, "ShowHeader"));
             var nestedWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(nestedWorkingMessage)), "Working");
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = nestedWorking }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
@@ -5130,6 +5138,13 @@ Bottom code block
             var nestedAssistantRailBackplate = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRailBackplate" && ReferenceEquals(border.DataContext, firstWorkingMessage)));
             var nestedWorkingRailBackplate = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRailBackplate" && ReferenceEquals(border.DataContext, nestedWorkingMessage)));
             var finalMessageRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[2])));
+            var compactedGroup = Assert.Single(window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, messages[0])));
+            var compactionDetailRegion = Assert.Single(window.GetVisualDescendants().OfType<StackPanel>().Where(element => element.Name == "CompactionSummaryDetailRegion" && IsTranscriptBlockKind(element.DataContext, "CompactionSummary")));
+            var workingDetailRegions = window.GetVisualDescendants().OfType<ItemsControl>().Where(element => element.Name == "WorkingTranscriptDetailRegion" && IsTranscriptBlockKind(element.DataContext, "Working")).ToArray();
+            Assert.True(workingDetailRegions.Length >= 2);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Control>(), element => element.Margin.Left < 0 || element.Margin.Top < 0 || element.Margin.Right < 0 || element.Margin.Bottom < 0);
+            Assert.InRange(Math.Abs(GetBoundsRelativeTo(compactionDetailRegion, control).Left - GetBoundsRelativeTo(compactedGroup, control).Left), 0, 1.5);
+            Assert.All(workingDetailRegions, region => Assert.InRange(Math.Abs(GetBoundsRelativeTo(region, control).Left - GetBoundsRelativeTo(compactedGroup, control).Left), 0, 1.5));
             Assert.True(GetBoundsRelativeTo(compactedRail, control).Left < GetBoundsRelativeTo(postWorkingRail, control).Left);
             Assert.True(GetBoundsRelativeTo(compactedRail, control).Left < GetBoundsRelativeTo(nestedWorkingRail, control).Left);
             Assert.True(GetBoundsRelativeTo(nestedWorkingRail, control).Left < GetBoundsRelativeTo(nestedAssistantRail, control).Left);
@@ -5139,6 +5154,7 @@ Bottom code block
             Assert.True(nestedAssistantRail.Bounds.Height > 0, "Nested working details should show original assistant rails inside the working tier.");
             AssertRailContrastBackplate(nestedWorkingRail, nestedWorkingRailBackplate, control, "nested working rail");
             AssertRailContrastBackplate(nestedAssistantRail, nestedAssistantRailBackplate, control, "nested assistant rail");
+            AssertRailUsesRoleColor(nestedWorkingRail, "Assistant", "nested working rail");
             Assert.InRange(Math.Abs(GetBoundsRelativeTo(nestedMessageRail, control).Left - GetBoundsRelativeTo(finalMessageRail, control).Left), 0, 1.5);
             Assert.InRange(Math.Abs(GetBoundsRelativeTo(nestedAssistantRail, control).Left - GetBoundsRelativeTo(finalMessageRail, control).Left), 0, 1.5);
             Assert.All(
@@ -7375,6 +7391,13 @@ var value = {index};
         Assert.InRange(Math.Abs(backplateBounds.Right - railBounds.Right), 0, 1.5);
     }
 
+    private static void AssertRailUsesRoleColor(Border rail, string role, string label)
+    {
+        var expected = Assert.IsAssignableFrom<ISolidColorBrush>(MessageRoleForegroundConverter.Instance.Convert(role, typeof(IBrush), null, CultureInfo.InvariantCulture));
+        var actual = Assert.IsAssignableFrom<ISolidColorBrush>(rail.Background);
+        Assert.Equal(expected.Color, actual.Color);
+    }
+
     private static void AssertHorizontallyContainedInControl(Rect bounds, Control control, string label)
     {
         Assert.True(bounds.Left >= -1, $"{label} should not start left of the control.");
@@ -7411,6 +7434,12 @@ var value = {index};
     private static string ReadEnumName(object instance, string propertyName)
     {
         return ReadStringProperty(instance, propertyName);
+    }
+
+    private static bool IsTranscriptBlockKind(object? instance, string expectedKind)
+    {
+        return instance is not null
+            && string.Equals(ReadEnumName(instance, "Kind"), expectedKind, StringComparison.Ordinal);
     }
 
     private static T ReadProperty<T>(object instance, string propertyName)

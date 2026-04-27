@@ -1,10 +1,24 @@
 # Proper Nested Rail Layout Plan
 
 ## Status
-- Status: planned for post-compaction implementation
+- Status: implemented and validated
 - Owner: OpenCode agent in `ai/proper-nested-rail-layout`
 - Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-proper-nested-rail-layout`
 - Scope: replace fragile negative-margin nested transcript layout with a proper full-width nested rail layout while preserving the current visual tier alignment
+
+## Implementation Record
+- Removed `OpenCodeControlTranscriptNestedRegionMargin` and the `-48` nested transcript escape from `OpenCodeControl.axaml`.
+- Kept the existing six-column tier geometry, but changed message content so normal block content remains in column `5` while expanded `Working` and `Compacted` details render from named full-width nested hosts across all six columns.
+- Kept recall actions aligned to the message content lane inside the full-width compaction detail host.
+- Preserved short/long user bubble alignment by keeping text block role alignment inside the content lane.
+- Changed synthetic `Working` and `Compacted` render state to expose assistant `Role` while keeping `ShowHeader = false`, so their rails use assistant coloring without adding headers.
+- Strengthened `TranscriptProjectsCompactionBoundaryAsExpandableWorkingAndSummaryRows` to assert removal of the old negative nested-margin resource, non-negative visual margins, full-width detail-host origins, assistant-colored synthetic working rails, and hidden synthetic headers.
+
+## Validation Record
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~TranscriptProjectsCompactionBoundaryAsExpandableWorkingAndSummaryRows|FullyQualifiedName~TranscriptCollapsesCompletedRuntimeWorkBoundaryToWorkingRow|FullyQualifiedName~TranscriptUserTextBubblesRightAlignWhenShortAndUseAvailableWidthWhenLong"`
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"`
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"`
 
 ## User-Visible Problem
 - Expanded `Compacted` rows should show three visible rail tiers:
