@@ -238,6 +238,11 @@ Here is wide code.
 
             var flyout = FlyoutBase.GetAttachedFlyout(diagnosticsButton);
             Assert.NotNull(flyout);
+            var diagnosticsFlyout = Assert.IsType<Flyout>(flyout);
+            Assert.Equal(PlacementMode.RightEdgeAlignedTop, diagnosticsFlyout.Placement);
+            Assert.Equal(8, diagnosticsFlyout.HorizontalOffset);
+            Assert.Equal(FlyoutShowMode.Transient, diagnosticsFlyout.ShowMode);
+            Assert.Null(ToolTip.GetTip(diagnosticsButton!));
             Assert.True(flyout!.IsOpen);
             Assert.Same(diagnosticsButton, flyout.Target);
             Assert.Single(ReadProperty<IEnumerable<object>>(diagnosticsButton.DataContext!, "DiagnosticItems"));
@@ -273,7 +278,17 @@ Here is wide code.
                 .Where(button => button.IsVisible && button.Name == "DiagnosticsFooterButton"));
             var flyout = FlyoutBase.GetAttachedFlyout(diagnosticsButton);
             Assert.NotNull(flyout);
+            var diagnosticsFlyout = Assert.IsType<Flyout>(flyout);
+            Assert.Equal(PlacementMode.RightEdgeAlignedTop, diagnosticsFlyout.Placement);
+            Assert.Equal(8, diagnosticsFlyout.HorizontalOffset);
+            Assert.Equal(FlyoutShowMode.Transient, diagnosticsFlyout.ShowMode);
+            Assert.Null(ToolTip.GetTip(diagnosticsButton));
             Assert.False(flyout!.IsOpen);
+
+            InvokeNonPublicHandler(control, "OnDiagnosticsFlyoutOpenRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerEnteredEvent));
+            await WaitForLayoutAsync(2);
+            Assert.True(flyout.IsOpen);
+            Assert.Same(diagnosticsButton, flyout.Target);
 
             InvokeNonPublicHandler(control, "OnDiagnosticsFlyoutOpenRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerEnteredEvent));
             await WaitForLayoutAsync(2);
