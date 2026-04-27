@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
@@ -17,6 +18,7 @@ public partial class MainWindow : Window
     private readonly OpenCodeModelSelection? _startupModel;
     private readonly TextBox _workspacePathBox;
     private readonly TextBox _storageRootBox;
+    private readonly TextBox _fakeContextTokensBox;
     private readonly CheckBox _autosaveCheckBox;
     private readonly CheckBox _hostDialogRoutingCheckBox;
     private readonly TextBlock _sampleStatusText;
@@ -24,8 +26,10 @@ public partial class MainWindow : Window
     private readonly Button _startButton;
     private readonly Button _resetButton;
     private readonly Button _backButton;
+    private readonly Button _loadFakeCompactionButton;
     private readonly ListBox _debugLogList;
     private readonly Stack<string> _navigationBackStack = new();
+    private SampleCompactionDebugSession? _sampleCompactionDebugSession;
     private string? _activeSessionId;
 
     public MainWindow()
@@ -42,6 +46,7 @@ public partial class MainWindow : Window
         ControlSurface = this.FindControl<OpenCodeControl>("OpenCodeSurface") ?? throw new InvalidOperationException("OpenCodeSurface was not found.");
         _workspacePathBox = this.FindControl<TextBox>("WorkspacePathBox") ?? throw new InvalidOperationException("WorkspacePathBox was not found.");
         _storageRootBox = this.FindControl<TextBox>("StorageRootBox") ?? throw new InvalidOperationException("StorageRootBox was not found.");
+        _fakeContextTokensBox = this.FindControl<TextBox>("FakeContextTokensBox") ?? throw new InvalidOperationException("FakeContextTokensBox was not found.");
         _autosaveCheckBox = this.FindControl<CheckBox>("AutosaveCheckBox") ?? throw new InvalidOperationException("AutosaveCheckBox was not found.");
         _hostDialogRoutingCheckBox = this.FindControl<CheckBox>("HostDialogRoutingCheckBox") ?? throw new InvalidOperationException("HostDialogRoutingCheckBox was not found.");
         _sampleStatusText = this.FindControl<TextBlock>("SampleStatusText") ?? throw new InvalidOperationException("SampleStatusText was not found.");
@@ -49,6 +54,7 @@ public partial class MainWindow : Window
         _startButton = this.FindControl<Button>("StartButton") ?? throw new InvalidOperationException("StartButton was not found.");
         _resetButton = this.FindControl<Button>("ResetButton") ?? throw new InvalidOperationException("ResetButton was not found.");
         _backButton = this.FindControl<Button>("BackButton") ?? throw new InvalidOperationException("BackButton was not found.");
+        _loadFakeCompactionButton = this.FindControl<Button>("LoadFakeCompactionButton") ?? throw new InvalidOperationException("LoadFakeCompactionButton was not found.");
         _debugLogList = this.FindControl<ListBox>("DebugLogList") ?? throw new InvalidOperationException("DebugLogList was not found.");
 
         HostBridge = new SampleHostBridge(() => this, AppendDebugEntry);
@@ -57,6 +63,7 @@ public partial class MainWindow : Window
 
         _workspacePathBox.Text = settings.WorkspacePath;
         _storageRootBox.Text = settings.StorageRoot;
+        FakeContextTokenCount = SampleCompactionDebugSession.DefaultFakeContextTokens;
         _autosaveCheckBox.IsChecked = settings.AutosaveEnabled;
         _hostDialogRoutingCheckBox.IsChecked = false;
         _debugLogList.ItemsSource = _debugEntries;
@@ -96,6 +103,12 @@ public partial class MainWindow : Window
     {
         get => _hostDialogRoutingCheckBox.IsChecked == true;
         set => _hostDialogRoutingCheckBox.IsChecked = value;
+    }
+
+    public long FakeContextTokenCount
+    {
+        get => TryParseFakeContextTokenCount(out var tokenCount, out _) ? tokenCount : 0;
+        set => _fakeContextTokensBox.Text = value.ToString("N0", CultureInfo.InvariantCulture);
     }
 
     public bool TryConfigureControlForStart(out string? errorMessage, string? existingSessionId = null)
@@ -176,6 +189,7 @@ public partial class MainWindow : Window
         ControlSurface.PersistenceOptions = pendingConfiguration.PersistenceOptions;
         ControlSurface.HostBridge = HostBridge;
         ControlSurface.RoutePendingRequestsToHostBridge = pendingConfiguration.RoutePendingRequestsToHostBridge;
+        ControlSurface.AllowUserInput = true;
         WorkspacePath = pendingConfiguration.RuntimeConfiguration.WorkspacePath;
         if (!string.IsNullOrWhiteSpace(pendingConfiguration.StorageRoot))
         {
@@ -212,6 +226,7 @@ public partial class MainWindow : Window
         try
         {
             await ResetControlAsync();
+            await DisposeSampleCompactionDebugSessionAsync();
             _activeSessionId = null;
             _navigationBackStack.Clear();
             ApplyPendingConfiguration(pendingConfiguration);
@@ -245,6 +260,7 @@ public partial class MainWindow : Window
         try
         {
             await ResetControlAsync();
+            await DisposeSampleCompactionDebugSessionAsync();
             _activeSessionId = null;
             _navigationBackStack.Clear();
             UpdateNavigationStatus();
@@ -267,6 +283,66 @@ public partial class MainWindow : Window
     {
         _debugEntries.Clear();
         AppendDebugEntry("debug log cleared");
+    }
+
+    private async void OnLoadFakeCompactionClick(object? sender, RoutedEventArgs e)
+    {
+        if (!TryParseFakeContextTokenCount(out var tokenCount, out var errorMessage))
+        {
+            SetSampleStatus(errorMessage ?? "Fake context token count is invalid.");
+            AppendDebugEntry(errorMessage ?? "fake compaction fixture rejected");
+            return;
+        }
+
+        SetConfigurationEnabled(false);
+        _startButton.IsEnabled = false;
+        _resetButton.IsEnabled = false;
+        _loadFakeCompactionButton.IsEnabled = false;
+        SetSampleStatus($"Loading fake compaction UI fixture with {FormatTokenCount(tokenCount)} context tokens...");
+        AppendDebugEntry($"fake compaction fixture requested with tokens.total={tokenCount.ToString(CultureInfo.InvariantCulture)}");
+
+        SampleCompactionDebugSession? fixtureSession = null;
+        try
+        {
+            await ResetControlAsync();
+            await DisposeSampleCompactionDebugSessionAsync();
+            _activeSessionId = null;
+            _navigationBackStack.Clear();
+
+            fixtureSession = SampleCompactionDebugSession.Create(tokenCount);
+            await fixtureSession.InitializeAsync();
+            ControlSurface.RuntimeConfiguration = null;
+            ControlSurface.StorageRoot = null;
+            ControlSurface.PersistenceOptions = OpenCodePersistenceOptions.Disabled;
+            ControlSurface.HostBridge = HostBridge;
+            ControlSurface.RoutePendingRequestsToHostBridge = false;
+            ControlSurface.AllowUserInput = false;
+            ControlSurface.Session = fixtureSession;
+            _sampleCompactionDebugSession = fixtureSession;
+            fixtureSession = null;
+
+            _activeSessionId = _sampleCompactionDebugSession.SessionId;
+            UpdateNavigationStatus();
+            SetSampleStatus("Fake compaction UI fixture loaded. No prompt was sent to OpenCode or a provider.");
+            AppendDebugEntry("fake compaction UI fixture loaded without runtime startup");
+            _resetButton.IsEnabled = true;
+        }
+        catch (Exception ex)
+        {
+            if (fixtureSession is not null)
+            {
+                await fixtureSession.DisposeAsync();
+            }
+
+            SetSampleStatus($"Fake compaction fixture failed: {ex.Message}");
+            AppendDebugEntry($"fake compaction fixture failed: {ex.Message}");
+        }
+        finally
+        {
+            SetConfigurationEnabled(true);
+            _startButton.IsEnabled = true;
+            _loadFakeCompactionButton.IsEnabled = true;
+        }
     }
 
     private async void OnBackClick(object? sender, RoutedEventArgs e)
@@ -336,6 +412,7 @@ public partial class MainWindow : Window
         try
         {
             await ResetControlForNavigationAsync();
+            await DisposeSampleCompactionDebugSessionAsync();
             if (!TryConfigureControlForStart(out var errorMessage, sessionId))
             {
                 throw new InvalidOperationException(errorMessage ?? "Sample configuration is invalid.");
@@ -363,8 +440,10 @@ public partial class MainWindow : Window
     {
         _workspacePathBox.IsEnabled = enabled;
         _storageRootBox.IsEnabled = enabled;
+        _fakeContextTokensBox.IsEnabled = enabled;
         _autosaveCheckBox.IsEnabled = enabled;
         _hostDialogRoutingCheckBox.IsEnabled = enabled;
+        _loadFakeCompactionButton.IsEnabled = enabled;
         _backButton.IsEnabled = enabled && _activeSessionId is not null && _navigationBackStack.Count > 0;
     }
 
@@ -461,6 +540,43 @@ public partial class MainWindow : Window
             SetSampleStatus($"Start failed: {ex.Message}");
             AppendDebugEntry($"{logPrefix} failed: {ex.Message}");
         }
+    }
+
+    private async Task DisposeSampleCompactionDebugSessionAsync()
+    {
+        if (_sampleCompactionDebugSession is null)
+        {
+            return;
+        }
+
+        var session = _sampleCompactionDebugSession;
+        _sampleCompactionDebugSession = null;
+        await session.DisposeAsync();
+    }
+
+    private bool TryParseFakeContextTokenCount(out long tokenCount, out string? errorMessage)
+    {
+        tokenCount = 0;
+        errorMessage = null;
+        var text = (_fakeContextTokensBox.Text ?? string.Empty).Trim().Replace(",", string.Empty, StringComparison.Ordinal);
+        if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out tokenCount))
+        {
+            errorMessage = "Fake context token count must be a whole number.";
+            return false;
+        }
+
+        if (tokenCount is < 1 or > SampleCompactionDebugSession.MaximumFakeContextTokens)
+        {
+            errorMessage = $"Fake context token count must be between 1 and {SampleCompactionDebugSession.MaximumFakeContextTokens.ToString("N0", CultureInfo.InvariantCulture)}.";
+            return false;
+        }
+
+        return true;
+    }
+
+    private static string FormatTokenCount(long tokenCount)
+    {
+        return tokenCount.ToString("N0", CultureInfo.InvariantCulture);
     }
 
     private static string FormatExternalOpenContext(OpenCodeExternalOpenRequest request)
