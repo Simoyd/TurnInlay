@@ -2267,6 +2267,77 @@ Here is wide code.
     }
 
     [Fact]
+    public async Task RunTargetFlyoutUsesCommittedTargetAndNoOpsOnOpenClose()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var models = new[]
+            {
+                new OpenCodeModelOption("openai", "gpt-5-codex", "GPT-5 Codex", Array.Empty<string>(), true, true)
+                {
+                    ProviderName = "OpenAI",
+                },
+                new OpenCodeModelOption("openai", "gpt-5.5", "GPT-5.5", ["low", "high"], true, true)
+                {
+                    ProviderName = "OpenAI",
+                },
+            };
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                AvailableModels = models,
+                CurrentModel = new OpenCodeModelSelection("openai", "gpt-5.5", "low"),
+                AvailableVariants = ["low", "high"],
+                CurrentVariant = "low",
+            };
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            Assert.NotNull(runTargetButton);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI/GPT-5.5/low");
+
+            FlyoutBase.ShowAttachedFlyout(runTargetButton!);
+            await WaitForLayoutAsync(2);
+
+            var providerPicker = control.FindControl<ComboBox>("ProviderPicker");
+            var modelPicker = control.FindControl<ComboBox>("ModelPicker");
+            var variantPicker = control.FindControl<ComboBox>("VariantPicker");
+
+            Assert.NotNull(providerPicker);
+            Assert.NotNull(modelPicker);
+            Assert.NotNull(variantPicker);
+            Assert.Equal("openai", ReadProperty<string>(providerPicker!.SelectedItem!, "ProviderId"));
+            Assert.Equal("gpt-5.5", ((OpenCodeModelOption)modelPicker!.SelectedItem!).ModelId);
+            Assert.Equal("low", variantPicker!.SelectedItem);
+
+            FlyoutBase.GetAttachedFlyout(runTargetButton!)?.Hide();
+            await WaitForLayoutAsync(2);
+
+            Assert.Null(fakeSession.LastSelectedModel);
+            Assert.Equal(0, fakeSession.SetVariantAsyncCallCount);
+            Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), fakeSession.Capabilities.CurrentModel);
+            Assert.Equal("low", fakeSession.Capabilities.CurrentVariant);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI/GPT-5.5/low");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ApprovalButtonsInvokeSessionResponses()
     {
         await _session.Dispatch(async () =>
@@ -5699,6 +5770,8 @@ console.log("markdown");
 
         public OpenCodeModelSelection? LastSelectedModel { get; private set; }
 
+        public string? LastSelectedVariant { get; private set; }
+
         public IReadOnlyList<OpenCodeFileMentionOption>? FileMentionOptions { get; set; }
 
         public OpenCodeRuntimeActionKind? LastRuntimeAction { get; private set; }
@@ -5714,6 +5787,8 @@ console.log("markdown");
         public int CancelAsyncCallCount { get; private set; }
 
         public int RetryLastTurnAsyncCallCount { get; private set; }
+
+        public int SetVariantAsyncCallCount { get; private set; }
 
         public int StartNewConversationAsyncCallCount { get; private set; }
 
@@ -6641,14 +6716,31 @@ var value = {index};
         public Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default)
         {
             LastSelectedModel = selection;
-            Capabilities = Capabilities with { CurrentModel = selection };
+            var selectedModel = Capabilities.AvailableModels.FirstOrDefault(model =>
+                string.Equals(model.ProviderId, selection.ProviderId, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(model.ModelId, selection.ModelId, StringComparison.OrdinalIgnoreCase));
+            Capabilities = Capabilities with
+            {
+                CurrentModel = selection,
+                AvailableVariants = selectedModel?.Variants ?? Array.Empty<string>(),
+                CurrentVariant = selection.Variant,
+            };
             RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
             return Task.CompletedTask;
         }
 
         public Task SetVariantAsync(string? variant, CancellationToken cancellationToken = default)
         {
-            Capabilities = Capabilities with { CurrentVariant = variant };
+            LastSelectedVariant = variant;
+            SetVariantAsyncCallCount++;
+            var currentModel = Capabilities.CurrentModel;
+            Capabilities = Capabilities with
+            {
+                CurrentModel = currentModel is null
+                    ? null
+                    : new OpenCodeModelSelection(currentModel.ProviderId, currentModel.ModelId, variant),
+                CurrentVariant = variant,
+            };
             RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
             return Task.CompletedTask;
         }

@@ -725,20 +725,12 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             DateTimeOffset.UtcNow);
     }
 
-    public OpenCodeModelOption? SelectModelProvider(string providerId)
+    public OpenCodeModelOption? GetDefaultModelForProvider(string providerId)
     {
-        var provider = AvailableModelProviders.FirstOrDefault(item =>
-            string.Equals(item.ProviderId, providerId, StringComparison.OrdinalIgnoreCase));
-        if (provider is null)
-        {
-            return null;
-        }
-
-        SelectedModelProvider = provider;
-        SyncProviderModels(provider.ProviderId);
-        SelectedModel = AvailableModels.FirstOrDefault();
-        RefreshContextSizeText();
-        return SelectedModel;
+        return _allAvailableModels
+            .Where(model => string.Equals(model.ProviderId, providerId, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(model => model.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault();
     }
 
     public void AdvanceThinkingIndicatorFrame(int frame)
@@ -1165,7 +1157,6 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         SyncCollection(AvailableModelProviders, providers);
 
         var selectedProviderId = session.Capabilities.CurrentModel?.ProviderId
-            ?? SelectedModelProvider?.ProviderId
             ?? providers.FirstOrDefault()?.ProviderId;
         if (selectedProviderId is not null && !providers.Any(provider => string.Equals(provider.ProviderId, selectedProviderId, StringComparison.OrdinalIgnoreCase)))
         {
