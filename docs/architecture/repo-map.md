@@ -127,6 +127,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-24-push-it-workflow-clarification-plan.md` | Bare `push it` means merge-to-`origin/dev`, not task-branch push, workflow clarification record |
 | `plans/2026-04-24-upstream-opencode-update-workspace-policy-plan.md` | Upstream OpenCode update workspace and parent-commit policy execution record |
 | `plans/2026-04-27-context-byte-injection-real-implementation-plan.md` | Execution record for the real staged context byte-injection button, the ported upstream staged-context seam, local route-containing sidecar artifact proof, and provider-once validation |
+| `plans/2026-04-27-staged-context-sidecar-completion-plan.md` | Active implementation plan for finishing staged-context sidecar artifact intake so the normal runtime launch path works without `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` |
 | `plans/2026-04-22-remaining-work-replan.md` | Superseded checkpoint plan that carried the repo through work pieces 1-3 |
 | `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md` | Active structured forward plan after work pieces 1-3 |
 | `plans/2026-04-22-opencode-avalonia-control-first-plan.md` | Broader structured product roadmap |
