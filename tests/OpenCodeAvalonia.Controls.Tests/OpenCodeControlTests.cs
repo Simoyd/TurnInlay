@@ -2188,6 +2188,68 @@ Here is wide code.
     }
 
     [Fact]
+    public async Task ModelSelectorPreservesCurrentLowVariantWhenTargetModelSupportsIt()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var models = new[]
+            {
+                new OpenCodeModelOption("openai", "gpt-5.5", "GPT-5.5", ["low", "high"], true, true)
+                {
+                    ProviderName = "OpenAI",
+                },
+                new OpenCodeModelOption("openai", "gpt-5.5-mini", "GPT-5.5 Mini", ["low", "high"], true, true)
+                {
+                    ProviderName = "OpenAI",
+                },
+            };
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                AvailableModels = models,
+                CurrentModel = new OpenCodeModelSelection("openai", "gpt-5.5", "low"),
+                AvailableVariants = ["low", "high"],
+                CurrentVariant = "low",
+            };
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            Assert.NotNull(runTargetButton);
+            FlyoutBase.ShowAttachedFlyout(runTargetButton!);
+            await WaitForLayoutAsync(2);
+
+            var modelPicker = control.FindControl<ComboBox>("ModelPicker");
+            Assert.NotNull(modelPicker);
+            var miniModel = ((IEnumerable<object>)modelPicker!.ItemsSource!)
+                .Cast<OpenCodeModelOption>()
+                .Single(model => model.ModelId == "gpt-5.5-mini");
+
+            modelPicker.SelectedItem = miniModel;
+            await WaitUntilAsync(
+                () => fakeSession.LastSelectedModel == new OpenCodeModelSelection("openai", "gpt-5.5-mini", "low"),
+                TimeSpan.FromSeconds(2));
+
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI/GPT-5.5 Mini/low");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ApprovalButtonsInvokeSessionResponses()
     {
         await _session.Dispatch(async () =>
@@ -5552,6 +5614,8 @@ console.log("markdown");
 
         public string? LastSelectedAgent { get; private set; }
 
+        public OpenCodeModelSelection? LastSelectedModel { get; private set; }
+
         public IReadOnlyList<OpenCodeFileMentionOption>? FileMentionOptions { get; set; }
 
         public OpenCodeRuntimeActionKind? LastRuntimeAction { get; private set; }
@@ -6493,6 +6557,7 @@ var value = {index};
 
         public Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default)
         {
+            LastSelectedModel = selection;
             Capabilities = Capabilities with { CurrentModel = selection };
             RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
             return Task.CompletedTask;
