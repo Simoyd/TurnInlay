@@ -5,12 +5,14 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.Collections.Specialized;
 using System.Globalization;
 using System.Reflection;
 using OpenCodeAvalonia.Core;
+using ShapeEllipse = Avalonia.Controls.Shapes.Ellipse;
 using ShapePath = Avalonia.Controls.Shapes.Path;
 
 namespace OpenCodeAvalonia.Controls.Tests;
@@ -281,8 +283,10 @@ Here is wide code.
             Assert.True(flyout.IsOpen);
             Assert.Same(diagnosticsButton, flyout.Target);
 
-            flyout.Hide();
+            InvokeNonPublicHandler(control, "OnDiagnosticsFlyoutCloseRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerExitedEvent));
             await WaitForLayoutAsync(2);
+            Assert.False(flyout.IsOpen);
+
             InvokeNonPublicHandler(control, "OnDiagnosticsFlyoutOpenRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.GotFocusEvent));
             await WaitForLayoutAsync(2);
             Assert.True(flyout.IsOpen);
@@ -2222,24 +2226,26 @@ Here is wide code.
 
             var chromeRoot = control.FindControl<Grid>("ChromeRoot");
             var overlay = control.FindControl<Grid>("StartupOverlay");
-            var blurLayer = control.FindControl<ExperimentalAcrylicBorder>("StartupBlurLayer");
+            var snapshot = control.FindControl<Image>("StartupBackdropSnapshot");
             var powerIcon = control.FindControl<ShapePath>("StartupPowerIcon");
-            var progress = control.FindControl<ProgressBar>("StartupProgressBar");
+            var spinner = control.FindControl<Grid>("StartupSpinner");
             var title = control.FindControl<TextBlock>("StartupOverlayTitleTextBlock");
 
             Assert.NotNull(chromeRoot);
             Assert.NotNull(overlay);
-            Assert.NotNull(blurLayer);
+            Assert.NotNull(snapshot);
             Assert.NotNull(powerIcon);
-            Assert.NotNull(progress);
+            Assert.NotNull(spinner);
             Assert.NotNull(title);
             Assert.True(overlay!.IsVisible);
             Assert.Equal(1, overlay.Opacity);
             Assert.True(overlay.IsHitTestVisible);
-            Assert.False(chromeRoot!.IsEnabled);
-            Assert.True(blurLayer!.IsVisible);
+            Assert.True(chromeRoot!.IsEnabled);
+            Assert.False(chromeRoot.IsHitTestVisible);
+            Assert.True(snapshot!.IsVisible);
             Assert.True(powerIcon!.IsVisible);
-            Assert.False(progress!.IsVisible);
+            Assert.False(spinner!.IsVisible);
+            Assert.Null(control.FindControl<ProgressBar>("StartupProgressBar"));
             Assert.Equal("OpenCode is off", title!.Text);
 
             window.Close();
@@ -2275,40 +2281,116 @@ Here is wide code.
             window.Show();
             var startTask = control.StartAsync();
             await WaitUntilAsync(
-                () => control.FindControl<ProgressBar>("StartupProgressBar")?.IsVisible == true,
+                () => control.FindControl<Grid>("StartupSpinner")?.IsVisible == true,
                 TimeSpan.FromSeconds(2));
 
             var chromeRoot = control.FindControl<Grid>("ChromeRoot");
             var overlay = control.FindControl<Grid>("StartupOverlay");
-            var blurLayer = control.FindControl<ExperimentalAcrylicBorder>("StartupBlurLayer");
+            var snapshot = control.FindControl<Image>("StartupBackdropSnapshot");
             var powerIcon = control.FindControl<ShapePath>("StartupPowerIcon");
-            var progress = control.FindControl<ProgressBar>("StartupProgressBar");
+            var spinner = control.FindControl<Grid>("StartupSpinner");
             var title = control.FindControl<TextBlock>("StartupOverlayTitleTextBlock");
 
             Assert.NotNull(chromeRoot);
             Assert.NotNull(overlay);
-            Assert.NotNull(blurLayer);
+            Assert.NotNull(snapshot);
             Assert.NotNull(powerIcon);
-            Assert.NotNull(progress);
+            Assert.NotNull(spinner);
             Assert.NotNull(title);
             Assert.True(overlay!.IsVisible);
             Assert.Equal(1, overlay.Opacity);
             Assert.True(overlay.IsHitTestVisible);
-            Assert.False(chromeRoot!.IsEnabled);
-            Assert.True(blurLayer!.IsVisible);
+            Assert.True(chromeRoot!.IsEnabled);
+            Assert.False(chromeRoot.IsHitTestVisible);
+            Assert.True(snapshot!.IsVisible);
             Assert.False(powerIcon!.IsVisible);
-            Assert.True(progress!.IsVisible);
-            Assert.True(progress.IsIndeterminate);
+            Assert.True(spinner!.IsVisible);
+            Assert.IsNotType<ProgressBar>(spinner);
+            Assert.Null(control.FindControl<ProgressBar>("StartupProgressBar"));
             Assert.Equal("Starting OpenCode", title!.Text);
 
             started.SetResult(fakeSession);
             await startTask;
             await WaitUntilAsync(() => overlay.Opacity == 0 && !overlay.IsHitTestVisible, TimeSpan.FromSeconds(2));
             Assert.True(chromeRoot.IsEnabled);
+            Assert.True(chromeRoot.IsHitTestVisible);
             await WaitUntilAsync(() => !overlay.IsVisible, TimeSpan.FromSeconds(2));
 
             window.Close();
             await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartupOverlayUsesPolishedNonProgressBarSpinner()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var control = new OpenCodeControl();
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var spinner = control.FindControl<Grid>("StartupSpinner");
+            var track = control.FindControl<ShapeEllipse>("StartupSpinnerTrack");
+            var arc = control.FindControl<ShapePath>("StartupSpinnerArc");
+            var dot = control.FindControl<ShapeEllipse>("StartupSpinnerDot");
+
+            Assert.NotNull(spinner);
+            Assert.Null(control.FindControl<ProgressBar>("StartupProgressBar"));
+            Assert.IsNotType<ProgressBar>(spinner!);
+            Assert.Equal("OpenCode startup spinner", AutomationProperties.GetName(spinner));
+            Assert.IsType<RotateTransform>(spinner.RenderTransform);
+            Assert.Contains("startupSpinner", spinner.Classes);
+            Assert.NotNull(track);
+            Assert.NotNull(arc);
+            Assert.NotNull(dot);
+            Assert.NotNull(track!.Stroke);
+            Assert.NotNull(arc!.Stroke);
+            Assert.NotNull(dot!.Fill);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartupOverlayUsesChromeSnapshotDefocusLayer()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var control = new OpenCodeControl();
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitUntilAsync(
+                () => control.FindControl<Image>("StartupBackdropSnapshot")?.Source is not null,
+                TimeSpan.FromSeconds(2));
+
+            var snapshot = control.FindControl<Image>("StartupBackdropSnapshot");
+            var scrim = control.FindControl<Border>("StartupBackdropScrim");
+
+            Assert.NotNull(snapshot);
+            Assert.NotNull(scrim);
+            Assert.Null(control.FindControl<ExperimentalAcrylicBorder>("StartupBlurLayer"));
+            Assert.NotNull(snapshot!.Source);
+            Assert.False(snapshot.IsHitTestVisible);
+            Assert.False(scrim!.IsHitTestVisible);
+            Assert.Equal(Stretch.Fill, snapshot.Stretch);
+
+            window.Close();
             return true;
         }, CancellationToken.None);
     }
@@ -2460,7 +2542,8 @@ Here is wide code.
             Assert.Equal(string.Empty, composer!.Text);
             Assert.True(overlay!.IsVisible);
             Assert.True(powerIcon!.IsVisible);
-            Assert.False(chromeRoot!.IsEnabled);
+            Assert.True(chromeRoot!.IsEnabled);
+            Assert.False(chromeRoot.IsHitTestVisible);
 
             window.Close();
             return true;

@@ -114,6 +114,7 @@ public partial class OpenCodeControl : UserControl
     private readonly DispatcherTimer _startupOverlayHideTimer = new() { Interval = TimeSpan.FromMilliseconds(140) };
     private readonly Grid _chromeRoot;
     private readonly Grid _startupOverlay;
+    private readonly Image _startupBackdropSnapshot;
     private readonly ListBox _transcriptItems;
     private readonly TextBox _composerTextBox;
     private readonly ItemsControl _composerAttachmentItems;
@@ -191,6 +192,8 @@ public partial class OpenCodeControl : UserControl
     private double _pendingTranscriptDetailOffsetY;
     private long _transcriptDetailAnchorGeneration;
     private int _thinkingAnimationFrame;
+    private Bitmap? _startupBackdropBitmap;
+    private bool _startupBackdropRefreshQueued;
     private long _fileMentionSearchGeneration;
     private CancellationTokenSource? _fileMentionSearchCts;
     private int _selectedComposerSuggestionIndex = -1;
@@ -225,6 +228,7 @@ public partial class OpenCodeControl : UserControl
         InitializeComponent();
         _chromeRoot = this.FindControl<Grid>("ChromeRoot") ?? throw new InvalidOperationException("ChromeRoot was not found.");
         _startupOverlay = this.FindControl<Grid>("StartupOverlay") ?? throw new InvalidOperationException("StartupOverlay was not found.");
+        _startupBackdropSnapshot = this.FindControl<Image>("StartupBackdropSnapshot") ?? throw new InvalidOperationException("StartupBackdropSnapshot was not found.");
         _transcriptItems = this.FindControl<ListBox>("TranscriptItems") ?? throw new InvalidOperationException("TranscriptItems was not found.");
         _composerTextBox = this.FindControl<TextBox>("ComposerTextBox") ?? throw new InvalidOperationException("ComposerTextBox was not found.");
         _composerAttachmentItems = this.FindControl<ItemsControl>("ComposerAttachmentItems") ?? throw new InvalidOperationException("ComposerAttachmentItems was not found.");
@@ -260,6 +264,7 @@ public partial class OpenCodeControl : UserControl
         _viewModel.Messages.CollectionChanged += OnTranscriptMessagesChanged;
         _transcriptItems.LayoutUpdated += OnTranscriptLayoutUpdated;
         _transcriptItems.SizeChanged += OnTranscriptSizeChanged;
+        _chromeRoot.SizeChanged += OnChromeRootSizeChanged;
         _transcriptItems.AddHandler(PointerWheelChangedEvent, OnTranscriptPointerWheelChanged, RoutingStrategies.Tunnel);
         _transcriptItems.AddHandler(KeyDownEvent, OnTranscriptKeyDown, RoutingStrategies.Tunnel);
         _transcriptItems.AddHandler(PointerPressedEvent, OnTranscriptPointerPressed, RoutingStrategies.Tunnel);
@@ -919,6 +924,7 @@ public partial class OpenCodeControl : UserControl
         }, TimeSpan.FromMilliseconds(100), DispatcherPriority.Background);
         _ = QueueDelayedInitialTranscriptFollowAsync();
         UpdateThinkingAnimation();
+        QueueStartupBackdropRefresh();
     }
 
     private async Task QueueDelayedInitialTranscriptFollowAsync()
@@ -937,6 +943,13 @@ public partial class OpenCodeControl : UserControl
     private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
         _thinkingAnimationTimer.Stop();
+        _startupOverlayHideTimer.Stop();
+        ClearStartupBackdropSnapshot();
+    }
+
+    private void OnChromeRootSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        QueueStartupBackdropRefresh();
     }
 
     private void OnTranscriptMessagesChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -1094,6 +1107,14 @@ public partial class OpenCodeControl : UserControl
         if (sender is Control control)
         {
             FlyoutBase.ShowAttachedFlyout(control);
+        }
+    }
+
+    private void OnDiagnosticsFlyoutCloseRequested(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control control)
+        {
+            FlyoutBase.GetAttachedFlyout(control)?.Hide();
         }
     }
 
@@ -2057,13 +2078,17 @@ public partial class OpenCodeControl : UserControl
             _startupOverlay.IsVisible = true;
             _startupOverlay.Opacity = 1;
             _startupOverlay.IsHitTestVisible = true;
-            _chromeRoot.IsEnabled = false;
+            QueueStartupBackdropRefresh();
+            _chromeRoot.IsEnabled = true;
+            _chromeRoot.IsHitTestVisible = false;
+            _startupOverlay.Focus();
             return;
         }
 
         _startupOverlay.Opacity = 0;
         _startupOverlay.IsHitTestVisible = false;
         _chromeRoot.IsEnabled = true;
+        _chromeRoot.IsHitTestVisible = true;
         if (_startupOverlay.IsVisible && !_startupOverlayHideTimer.IsEnabled)
         {
             _startupOverlayHideTimer.Start();
@@ -2076,7 +2101,70 @@ public partial class OpenCodeControl : UserControl
         if (!_viewModel.ShowStartupOverlay)
         {
             _startupOverlay.IsVisible = false;
+            ClearStartupBackdropSnapshot();
         }
+    }
+
+    private void QueueStartupBackdropRefresh()
+    {
+        if (!_viewModel.ShowStartupOverlay || _startupBackdropRefreshQueued)
+        {
+            return;
+        }
+
+        _startupBackdropRefreshQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _startupBackdropRefreshQueued = false;
+            RefreshStartupBackdropSnapshot();
+        }, DispatcherPriority.Render);
+    }
+
+    private void RefreshStartupBackdropSnapshot()
+    {
+        if (!_viewModel.ShowStartupOverlay || !_chromeRoot.IsEffectivelyVisible)
+        {
+            return;
+        }
+
+        var bounds = _chromeRoot.Bounds;
+        if (bounds.Width < 1 || bounds.Height < 1)
+        {
+            return;
+        }
+
+        try
+        {
+            var scaling = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1d;
+            var pixelWidth = Math.Max(1, (int)Math.Ceiling(bounds.Width * scaling));
+            var pixelHeight = Math.Max(1, (int)Math.Ceiling(bounds.Height * scaling));
+            var fullSize = new PixelSize(pixelWidth, pixelHeight);
+            using var fullBitmap = new RenderTargetBitmap(fullSize, new Vector(96 * scaling, 96 * scaling));
+
+            fullBitmap.Render(_chromeRoot);
+
+            const int downscale = 7;
+            var defocusedSize = new PixelSize(
+                Math.Max(1, fullSize.Width / downscale),
+                Math.Max(1, fullSize.Height / downscale));
+            var defocusedBitmap = fullBitmap.CreateScaledBitmap(defocusedSize, BitmapInterpolationMode.MediumQuality);
+            var previousBitmap = _startupBackdropBitmap;
+
+            _startupBackdropBitmap = defocusedBitmap;
+            _startupBackdropSnapshot.Source = defocusedBitmap;
+            previousBitmap?.Dispose();
+        }
+        catch
+        {
+            ClearStartupBackdropSnapshot();
+        }
+    }
+
+    private void ClearStartupBackdropSnapshot()
+    {
+        _startupBackdropSnapshot.Source = null;
+        _startupBackdropBitmap?.Dispose();
+        _startupBackdropBitmap = null;
     }
 
     private void UpdateThinkingAnimation()
