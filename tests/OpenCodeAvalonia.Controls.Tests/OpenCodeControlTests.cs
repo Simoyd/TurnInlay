@@ -2205,6 +2205,68 @@ Here is wide code.
     }
 
     [Fact]
+    public async Task ModelSelectorPreservesCurrentLowVariantWhenTargetModelSupportsIt()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var models = new[]
+            {
+                new OpenCodeModelOption("openai", "gpt-5.5", "GPT-5.5", ["low", "high"], true, true)
+                {
+                    ProviderName = "OpenAI",
+                },
+                new OpenCodeModelOption("openai", "gpt-5.5-mini", "GPT-5.5 Mini", ["low", "high"], true, true)
+                {
+                    ProviderName = "OpenAI",
+                },
+            };
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                AvailableModels = models,
+                CurrentModel = new OpenCodeModelSelection("openai", "gpt-5.5", "low"),
+                AvailableVariants = ["low", "high"],
+                CurrentVariant = "low",
+            };
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            Assert.NotNull(runTargetButton);
+            FlyoutBase.ShowAttachedFlyout(runTargetButton!);
+            await WaitForLayoutAsync(2);
+
+            var modelPicker = control.FindControl<ComboBox>("ModelPicker");
+            Assert.NotNull(modelPicker);
+            var miniModel = ((IEnumerable<object>)modelPicker!.ItemsSource!)
+                .Cast<OpenCodeModelOption>()
+                .Single(model => model.ModelId == "gpt-5.5-mini");
+
+            modelPicker.SelectedItem = miniModel;
+            await WaitUntilAsync(
+                () => fakeSession.LastSelectedModel == new OpenCodeModelSelection("openai", "gpt-5.5-mini", "low"),
+                TimeSpan.FromSeconds(2));
+
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI/GPT-5.5 Mini/low");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ApprovalButtonsInvokeSessionResponses()
     {
         await _session.Dispatch(async () =>
@@ -4436,6 +4498,64 @@ Bottom code block
     }
 
     [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptUserTextBubblesRightAlignWhenShortAndUseAvailableWidthWhenLong()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            const string shortPrompt = "test";
+            var longPrompt = string.Join(" ", Enumerable.Repeat("Long user prompt text should wrap across the available transcript width", 8));
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-short-user",
+                    OpenCodeMessageRole.User,
+                    now.AddMinutes(-2),
+                    [new OpenCodeTextMessagePart(shortPrompt)],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-long-user",
+                    OpenCodeMessageRole.User,
+                    now.AddMinutes(-1),
+                    [new OpenCodeTextMessagePart(longPrompt)],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 520, Height = 520, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            var shortMessage = Assert.Single(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-short-user", StringComparison.Ordinal));
+            var longMessage = Assert.Single(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-long-user", StringComparison.Ordinal));
+            var shortGroup = Assert.Single(window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, shortMessage)));
+            var longGroup = Assert.Single(window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, longMessage)));
+            var shortBubble = FindTranscriptTextBubble(window, shortPrompt);
+            var longBubble = FindTranscriptTextBubble(window, longPrompt);
+            var shortGroupBounds = GetBoundsRelativeTo(shortGroup, control);
+            var longGroupBounds = GetBoundsRelativeTo(longGroup, control);
+            var shortBubbleBounds = GetBoundsRelativeTo(shortBubble, control);
+            var longBubbleBounds = GetBoundsRelativeTo(longBubble, control);
+
+            Assert.True(shortBubbleBounds.Right >= shortGroupBounds.Right - 1.5, "Short user prompts should align to the right edge of the message content lane.");
+            Assert.True(shortBubbleBounds.Width < shortGroupBounds.Width * 0.5, "Short user prompts should shrink to content instead of filling the whole row.");
+            Assert.True(longBubbleBounds.Right >= longGroupBounds.Right - 1.5, "Long user prompts should still end at the right edge of the message content lane.");
+            Assert.True(longBubbleBounds.Width > longGroupBounds.Width * 0.70, "Long user prompts should keep using the available transcript width before wrapping.");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TranscriptCollapsesCompletedRuntimeWorkBoundaryToWorkingRow()
     {
         await _session.Dispatch(async () =>
@@ -4516,9 +4636,11 @@ Bottom code block
             Assert.Single(window.GetVisualDescendants()
                 .OfType<Grid>()
                 .Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, hiddenMessage)));
-            Assert.Single(window.GetVisualDescendants()
+            var hiddenMessageRail = Assert.Single(window.GetVisualDescendants()
                 .OfType<Border>()
                 .Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, hiddenMessage)));
+            Assert.True(hiddenMessageRail.IsVisible);
+            Assert.True(hiddenMessageRail.Bounds.Height > 0, "Expanded working rows should show the original assistant message rail.");
             Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button =>
                 button.IsVisible
                 && ReferenceEquals(button.DataContext, hiddenMessage)
@@ -4804,6 +4926,7 @@ Bottom code block
             var firstWorkingMessage = Assert.Single(ReadProperty<IEnumerable<object>>(nestedWorking, "Messages"));
             var firstWorkingTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(firstWorkingMessage, "Blocks")), "Tool");
             Assert.Equal("pre tool output", ReadProperty<string>(firstWorkingTool, "Output"));
+            Assert.Equal("Assistant", ReadProperty<string>(firstWorkingMessage, "Role"));
             Assert.Equal("Summary preview with full details", ReadProperty<string>(compacted, "FullSummary"));
             Assert.Single(window.GetVisualDescendants()
                 .OfType<Grid>()
@@ -4814,10 +4937,15 @@ Bottom code block
             var compactedRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[0])));
             var postWorkingRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[1])));
             var nestedMessageRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, compactedStartMessage)));
+            var nestedAssistantRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, firstWorkingMessage)));
             var finalMessageRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[2])));
             Assert.True(GetBoundsRelativeTo(compactedRail, control).Left < GetBoundsRelativeTo(postWorkingRail, control).Left);
             Assert.True(GetBoundsRelativeTo(postWorkingRail, control).Left < GetBoundsRelativeTo(nestedMessageRail, control).Left);
+            Assert.True(GetBoundsRelativeTo(postWorkingRail, control).Left < GetBoundsRelativeTo(nestedAssistantRail, control).Left);
+            Assert.True(nestedAssistantRail.IsVisible);
+            Assert.True(nestedAssistantRail.Bounds.Height > 0, "Nested working details should show original assistant rails inside the working tier.");
             Assert.InRange(Math.Abs(GetBoundsRelativeTo(nestedMessageRail, control).Left - GetBoundsRelativeTo(finalMessageRail, control).Left), 0, 1.5);
+            Assert.InRange(Math.Abs(GetBoundsRelativeTo(nestedAssistantRail, control).Left - GetBoundsRelativeTo(finalMessageRail, control).Left), 0, 1.5);
             Assert.All(
                 window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageGroup"),
                 group => AssertHorizontallyContainedInControl(GetBoundsRelativeTo(group, control), control, "expanded transcript message group"));
@@ -5568,6 +5696,8 @@ console.log("markdown");
         public OpenCodeShellCommandInvocation? LastShellCommandInvocation { get; private set; }
 
         public string? LastSelectedAgent { get; private set; }
+
+        public OpenCodeModelSelection? LastSelectedModel { get; private set; }
 
         public IReadOnlyList<OpenCodeFileMentionOption>? FileMentionOptions { get; set; }
 
@@ -6510,6 +6640,7 @@ var value = {index};
 
         public Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default)
         {
+            LastSelectedModel = selection;
             Capabilities = Capabilities with { CurrentModel = selection };
             RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
             return Task.CompletedTask;
@@ -6949,6 +7080,20 @@ var value = {index};
         var point = child.TranslatePoint(new Point(0, 0), ancestor);
         Assert.NotNull(point);
         return new Rect(point!.Value, child.Bounds.Size);
+    }
+
+    private static Border FindTranscriptTextBubble(Window window, string text)
+    {
+        var bubbles = window.GetVisualDescendants()
+            .OfType<TextBlock>()
+            .Where(block => block.IsVisible && string.Equals(block.Text, text, StringComparison.Ordinal))
+            .Select(block => block.GetVisualAncestors()
+                .OfType<Border>()
+                .FirstOrDefault(border => border.Name == "TranscriptTextBlock"))
+            .Where(border => border is not null)
+            .Distinct()
+            .ToArray();
+        return Assert.Single(bubbles)!;
     }
 
     private static void AssertContainedInControl(Rect bounds, Control control, string label)

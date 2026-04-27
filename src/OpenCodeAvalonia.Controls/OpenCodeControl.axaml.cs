@@ -2671,7 +2671,8 @@ public partial class OpenCodeControl : UserControl
             _suppressSelectionEvents = false;
         }
 
-        RunUiAction(() => SetModelAsync(new OpenCodeModelSelection(selectedModel.ProviderId, selectedModel.ModelId)));
+        var variant = ResolveSelectedModelVariant(selectedModel);
+        RunUiAction(() => SetModelAsync(new OpenCodeModelSelection(selectedModel.ProviderId, selectedModel.ModelId, variant)));
     }
 
     private void OnAgentSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -2701,7 +2702,16 @@ public partial class OpenCodeControl : UserControl
             return;
         }
 
-        RunUiAction(() => SetModelAsync(new OpenCodeModelSelection(selected.ProviderId, selected.ModelId)));
+        var variant = ResolveSelectedModelVariant(selected);
+        RunUiAction(() => SetModelAsync(new OpenCodeModelSelection(selected.ProviderId, selected.ModelId, variant)));
+    }
+
+    private string? ResolveSelectedModelVariant(OpenCodeModelOption selectedModel)
+    {
+        var currentVariant = _viewModel.SelectedVariant;
+        return string.IsNullOrWhiteSpace(currentVariant)
+            ? null
+            : selectedModel.Variants.FirstOrDefault(variant => string.Equals(variant, currentVariant, StringComparison.OrdinalIgnoreCase));
     }
 
     private void OnVariantSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -4450,7 +4460,7 @@ public sealed class MessageHorizontalAlignmentConverter : Avalonia.Data.Converte
 
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
-        return IsUserRole(value) ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        return IsUserRole(value) ? HorizontalAlignment.Right : HorizontalAlignment.Left;
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
