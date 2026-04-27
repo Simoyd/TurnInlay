@@ -233,18 +233,26 @@ Here is wide code.
                 window.GetVisualDescendants().OfType<TextBlock>(),
                 block => block.IsVisible && string.Equals(block.Text, "Tokens Total", StringComparison.Ordinal));
 
-            diagnosticsButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var diagnosticsPopup = Assert.Single(window.GetVisualDescendants()
+                .OfType<Popup>()
+                .Where(popup => popup.Name == "DiagnosticsFooterPopup"));
+            Assert.Equal(PlacementMode.RightEdgeAlignedTop, diagnosticsPopup.Placement);
+            Assert.Equal(8, diagnosticsPopup.HorizontalOffset);
+            Assert.False(diagnosticsPopup.IsLightDismissEnabled);
+            Assert.False(diagnosticsPopup.ShouldUseOverlayLayer);
+            Assert.True(diagnosticsPopup.OverlayDismissEventPassThrough);
+            Assert.False(diagnosticsPopup.IsHitTestVisible);
+            Assert.Same(diagnosticsButton, diagnosticsPopup.PlacementTarget);
+            Assert.Same(diagnosticsButton, diagnosticsPopup.OverlayInputPassThroughElement);
+            Assert.Null(ToolTip.GetTip(diagnosticsButton!));
+            Assert.False(diagnosticsPopup.IsOpen);
+
+            diagnosticsButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitForLayoutAsync(2);
 
-            var flyout = FlyoutBase.GetAttachedFlyout(diagnosticsButton);
-            Assert.NotNull(flyout);
-            var diagnosticsFlyout = Assert.IsType<Flyout>(flyout);
-            Assert.Equal(PlacementMode.RightEdgeAlignedTop, diagnosticsFlyout.Placement);
-            Assert.Equal(8, diagnosticsFlyout.HorizontalOffset);
-            Assert.Equal(FlyoutShowMode.Transient, diagnosticsFlyout.ShowMode);
-            Assert.Null(ToolTip.GetTip(diagnosticsButton!));
-            Assert.True(flyout!.IsOpen);
-            Assert.Same(diagnosticsButton, flyout.Target);
+            Assert.Null(FlyoutBase.GetAttachedFlyout(diagnosticsButton));
+            Assert.True(diagnosticsPopup.IsOpen);
+            Assert.True(ReadBoolProperty(diagnosticsButton.DataContext!, "IsDiagnosticsDisclosureOpen"));
             Assert.Single(ReadProperty<IEnumerable<object>>(diagnosticsButton.DataContext!, "DiagnosticItems"));
 
             window.Close();
@@ -254,7 +262,7 @@ Here is wide code.
     }
 
     [Fact]
-    public async Task TranscriptDiagnosticsFlyoutOpensFromHoverFocusAndClickPaths()
+    public async Task TranscriptDiagnosticsDisclosureOpensFromHoverFocusAndClickPaths()
     {
         await _session.Dispatch(async () =>
         {
@@ -276,40 +284,49 @@ Here is wide code.
             var diagnosticsButton = Assert.Single(window.GetVisualDescendants()
                 .OfType<Button>()
                 .Where(button => button.IsVisible && button.Name == "DiagnosticsFooterButton"));
-            var flyout = FlyoutBase.GetAttachedFlyout(diagnosticsButton);
-            Assert.NotNull(flyout);
-            var diagnosticsFlyout = Assert.IsType<Flyout>(flyout);
-            Assert.Equal(PlacementMode.RightEdgeAlignedTop, diagnosticsFlyout.Placement);
-            Assert.Equal(8, diagnosticsFlyout.HorizontalOffset);
-            Assert.Equal(FlyoutShowMode.Transient, diagnosticsFlyout.ShowMode);
+            var diagnosticsPopup = Assert.Single(window.GetVisualDescendants()
+                .OfType<Popup>()
+                .Where(popup => popup.Name == "DiagnosticsFooterPopup"));
+            Assert.Null(FlyoutBase.GetAttachedFlyout(diagnosticsButton));
+            Assert.Equal(PlacementMode.RightEdgeAlignedTop, diagnosticsPopup.Placement);
+            Assert.Equal(8, diagnosticsPopup.HorizontalOffset);
+            Assert.False(diagnosticsPopup.IsLightDismissEnabled);
+            Assert.False(diagnosticsPopup.ShouldUseOverlayLayer);
+            Assert.True(diagnosticsPopup.OverlayDismissEventPassThrough);
+            Assert.False(diagnosticsPopup.IsHitTestVisible);
+            Assert.Same(diagnosticsButton, diagnosticsPopup.PlacementTarget);
+            Assert.Same(diagnosticsButton, diagnosticsPopup.OverlayInputPassThroughElement);
             Assert.Null(ToolTip.GetTip(diagnosticsButton));
-            Assert.False(flyout!.IsOpen);
+            Assert.False(diagnosticsPopup.IsOpen);
 
-            InvokeNonPublicHandler(control, "OnDiagnosticsFlyoutOpenRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerEnteredEvent));
+            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureOpenRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerEnteredEvent));
             await WaitForLayoutAsync(2);
-            Assert.True(flyout.IsOpen);
-            Assert.Same(diagnosticsButton, flyout.Target);
+            Assert.True(diagnosticsPopup.IsOpen);
+            Assert.True(ReadBoolProperty(diagnosticsButton.DataContext!, "IsDiagnosticsDisclosureOpen"));
 
-            InvokeNonPublicHandler(control, "OnDiagnosticsFlyoutOpenRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerEnteredEvent));
+            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureOpenRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerEnteredEvent));
             await WaitForLayoutAsync(2);
-            Assert.True(flyout.IsOpen);
-            Assert.Same(diagnosticsButton, flyout.Target);
+            Assert.True(diagnosticsPopup.IsOpen);
+            Assert.True(ReadBoolProperty(diagnosticsButton.DataContext!, "IsDiagnosticsDisclosureOpen"));
 
-            InvokeNonPublicHandler(control, "OnDiagnosticsFlyoutCloseRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerExitedEvent));
+            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureCloseRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerExitedEvent));
             await WaitForLayoutAsync(2);
-            Assert.False(flyout.IsOpen);
+            Assert.False(diagnosticsPopup.IsOpen);
+            Assert.False(ReadBoolProperty(diagnosticsButton.DataContext!, "IsDiagnosticsDisclosureOpen"));
 
-            InvokeNonPublicHandler(control, "OnDiagnosticsFlyoutOpenRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.GotFocusEvent));
+            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureOpenRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.GotFocusEvent));
             await WaitForLayoutAsync(2);
-            Assert.True(flyout.IsOpen);
-            Assert.Same(diagnosticsButton, flyout.Target);
+            Assert.True(diagnosticsPopup.IsOpen);
+            Assert.True(ReadBoolProperty(diagnosticsButton.DataContext!, "IsDiagnosticsDisclosureOpen"));
 
-            flyout.Hide();
+            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureCloseRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.LostFocusEvent));
             await WaitForLayoutAsync(2);
+            Assert.False(diagnosticsPopup.IsOpen);
+
             diagnosticsButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitForLayoutAsync(2);
-            Assert.True(flyout.IsOpen);
-            Assert.Same(diagnosticsButton, flyout.Target);
+            Assert.True(diagnosticsPopup.IsOpen);
+            Assert.True(ReadBoolProperty(diagnosticsButton.DataContext!, "IsDiagnosticsDisclosureOpen"));
             Assert.Single(ReadProperty<IEnumerable<object>>(diagnosticsButton.DataContext!, "DiagnosticItems"));
 
             window.Close();

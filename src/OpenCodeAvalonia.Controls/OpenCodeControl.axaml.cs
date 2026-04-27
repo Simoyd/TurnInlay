@@ -1104,27 +1104,19 @@ public partial class OpenCodeControl : UserControl
         _pendingTranscriptDetailExpanderInteraction = null;
     }
 
-    private void OnDiagnosticsFlyoutOpenRequested(object? sender, RoutedEventArgs e)
+    private void OnDiagnosticsDisclosureOpenRequested(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Control control)
+        if (sender is Control { DataContext: OpenCodeMessageViewItem message })
         {
-            return;
+            message.SetDiagnosticsDisclosureOpen(true);
         }
-
-        var flyout = FlyoutBase.GetAttachedFlyout(control);
-        if (flyout?.IsOpen == true)
-        {
-            return;
-        }
-
-        FlyoutBase.ShowAttachedFlyout(control);
     }
 
-    private void OnDiagnosticsFlyoutCloseRequested(object? sender, RoutedEventArgs e)
+    private void OnDiagnosticsDisclosureCloseRequested(object? sender, RoutedEventArgs e)
     {
-        if (sender is Control control)
+        if (sender is Control { DataContext: OpenCodeMessageViewItem message })
         {
-            FlyoutBase.GetAttachedFlyout(control)?.Hide();
+            message.SetDiagnosticsDisclosureOpen(false);
         }
     }
 
