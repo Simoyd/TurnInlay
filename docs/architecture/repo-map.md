@@ -119,6 +119,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-26-new-slash-command-plan.md` | Focused execution plan for the control-local `/new` slash command and fresh black-box session restart behavior |
 | `plans/2026-04-26-sample-host-auto-start-restart-plan.md` | Focused execution record for sample-host auto-start, editable pending top configuration, and Restart as the reset/apply/start boundary |
 | `plans/2026-04-26-deterministic-control-shutdown-plan.md` | Focused execution record for terminal control shutdown, debug-only shutdown timing logs, and sample-host close hookup |
+| `plans/2026-04-26-startup-loading-flicker-fix-plan.md` | Focused execution record for removing the final off/power flash from the successful startup overlay handoff |
 | `plans/2026-04-23-merge-dev-worktree-cleanup-policy-plan.md` | Merge-to-`origin/dev` root-sync and task-worktree cleanup policy execution record |
 | `plans/2026-04-24-push-it-workflow-clarification-plan.md` | Bare `push it` means merge-to-`origin/dev`, not task-branch push, workflow clarification record |
 | `plans/2026-04-24-upstream-opencode-update-workspace-policy-plan.md` | Upstream OpenCode update workspace and parent-commit policy execution record |

@@ -1668,7 +1668,10 @@ Here is wide code.
 
             var submitButton = control.FindControl<Button>("QuestionSubmitButton");
             submitButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitUntilAsync(() => fakeSession.LastQuestionResponse is not null, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(
+                () => ((IEnumerable<object>)reviewItems.ItemsSource!).Any(row => ReadStringProperty(row, "Status") == "Answered" && ReadStringProperty(row, "Kind") == "Question"),
+                TimeSpan.FromSeconds(2));
             rows = ((IEnumerable<object>)reviewItems.ItemsSource!).ToArray();
             Assert.Contains(rows, row => ReadStringProperty(row, "Status") == "Answered" && ReadStringProperty(row, "Kind") == "Question");
             Assert.NotNull(fakeSession.LastQuestionResponse);
@@ -1679,7 +1682,9 @@ Here is wide code.
             await Task.Delay(75);
             var dismissButton = control.FindControl<Button>("QuestionRejectButton");
             dismissButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitUntilAsync(
+                () => ((IEnumerable<object>)reviewItems.ItemsSource!).Any(row => ReadStringProperty(row, "Status") == "Dismissed" && ReadStringProperty(row, "Kind") == "Question"),
+                TimeSpan.FromSeconds(2));
             rows = ((IEnumerable<object>)reviewItems.ItemsSource!).ToArray();
             Assert.Contains(rows, row => ReadStringProperty(row, "Status") == "Dismissed" && ReadStringProperty(row, "Kind") == "Question");
 
@@ -2473,6 +2478,9 @@ Here is wide code.
 
             started.SetResult(fakeSession);
             await startTask;
+            Assert.False(powerIcon!.IsVisible);
+            Assert.True(spinner!.IsVisible);
+            Assert.Equal("Starting OpenCode", title!.Text);
             await WaitUntilAsync(() => overlay.Opacity == 0 && !overlay.IsHitTestVisible, TimeSpan.FromSeconds(2));
             Assert.True(chromeRoot.IsEnabled);
             Assert.True(chromeRoot.IsHitTestVisible);
@@ -3422,6 +3430,54 @@ Here is wide code.
             Assert.All(copyButtons.Concat(retryButtons), button => Assert.IsNotType<string>(button.Content));
             Assert.All(actionClusters, cluster => Assert.Equal(Avalonia.Layout.HorizontalAlignment.Right, cluster.HorizontalAlignment));
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && Equals(button.Content, "Copy text"));
+
+            var assistantBubble = FindTranscriptTextBubble(window, "I need approval before editing files.");
+            var assistantActions = Assert.Single(actionClusters, cluster => ReadStringProperty(cluster.DataContext!, "Role") == "Assistant");
+            var assistantBubbleBounds = GetBoundsRelativeTo(assistantBubble, control);
+            var assistantActionBounds = GetBoundsRelativeTo(assistantActions, control);
+            Assert.InRange(Math.Abs(assistantActionBounds.Right - assistantBubbleBounds.Right), 0, 1.5);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task ShortAssistantResponseShowsCopyActionAlignedToBubble()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateShortAssistantResponse();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var copyButton = Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => button.IsVisible && AutomationProperties.GetName(button) == "Copy message"));
+            var actionCluster = Assert.Single(window.GetVisualDescendants()
+                .OfType<StackPanel>()
+                .Where(panel => panel.IsVisible && panel.Name == "MessageActionCluster"));
+            var bubble = FindTranscriptTextBubble(window, "pong");
+
+            Assert.Equal("Assistant", ReadStringProperty(copyButton.DataContext!, "Role"));
+            var bubbleBounds = GetBoundsRelativeTo(bubble, control);
+            var actionBounds = GetBoundsRelativeTo(actionCluster, control);
+            Assert.InRange(Math.Abs(actionBounds.Right - bubbleBounds.Right), 0, 1.5);
+            Assert.True(actionBounds.Left >= bubbleBounds.Left - 1, "The short assistant copy action should stay visually attached to the assistant bubble.");
 
             window.Close();
             await control.ResetAsync();
@@ -5172,6 +5228,12 @@ Bottom code block
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Control>(), element => element.Margin.Left < 0 || element.Margin.Top < 0 || element.Margin.Right < 0 || element.Margin.Bottom < 0);
             Assert.InRange(Math.Abs(GetBoundsRelativeTo(compactionDetailRegion, control).Left - GetBoundsRelativeTo(compactedGroup, control).Left), 0, 1.5);
             Assert.All(workingDetailRegions, region => Assert.InRange(Math.Abs(GetBoundsRelativeTo(region, control).Left - GetBoundsRelativeTo(compactedGroup, control).Left), 0, 1.5));
+            var compactedRangeButtons = window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button) && Equals(button.Content, "Show compacted range"))
+                .ToArray();
+            var compactedRangeButton = Assert.Single(compactedRangeButtons);
+            Assert.True(IsTranscriptBlockKind(compactedRangeButton.DataContext, "CompactionSummary"));
             Assert.True(GetBoundsRelativeTo(compactedRail, control).Left < GetBoundsRelativeTo(postWorkingRail, control).Left);
             Assert.True(GetBoundsRelativeTo(compactedRail, control).Left < GetBoundsRelativeTo(nestedWorkingRail, control).Left);
             Assert.True(GetBoundsRelativeTo(nestedWorkingRail, control).Left < GetBoundsRelativeTo(nestedAssistantRail, control).Left);
@@ -6066,6 +6128,30 @@ console.log("markdown");
             };
 
             return session;
+        }
+
+        public static FakeSession CreateShortAssistantResponse()
+        {
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Ready",
+                Messages =
+                [
+                    new OpenCodeMessage(
+                        "msg-pong",
+                        OpenCodeMessageRole.Assistant,
+                        DateTimeOffset.UtcNow,
+                        [new OpenCodeTextMessagePart("pong")],
+                        new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                        Array.Empty<OpenCodeDiagnosticItem>(),
+                        OpenCodeMessageActionAvailability.Copy),
+                ],
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsMessageActions = true,
+                },
+            };
         }
 
         public static FakeSession CreateRich()
@@ -7446,6 +7532,12 @@ var value = {index};
     {
         Assert.True(bounds.Left >= -1, $"{label} should not start left of the control.");
         Assert.True(bounds.Right <= control.Bounds.Width + 1, $"{label} should not extend beyond the control width.");
+    }
+
+    private static bool IsEffectivelyVisible(Control control)
+    {
+        return control.IsVisible
+            && control.GetVisualAncestors().OfType<Control>().All(ancestor => ancestor.IsVisible);
     }
 
     private static void AddComposerAttachmentsForTest(OpenCodeControl control, IReadOnlyList<OpenCodePromptAttachment> attachments)
