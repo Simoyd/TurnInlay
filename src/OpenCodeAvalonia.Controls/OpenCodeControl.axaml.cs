@@ -1104,10 +1104,18 @@ public partial class OpenCodeControl : UserControl
 
     private void OnDiagnosticsFlyoutOpenRequested(object? sender, RoutedEventArgs e)
     {
-        if (sender is Control control)
+        if (sender is not Control control)
         {
-            FlyoutBase.ShowAttachedFlyout(control);
+            return;
         }
+
+        var flyout = FlyoutBase.GetAttachedFlyout(control);
+        if (flyout?.IsOpen == true)
+        {
+            return;
+        }
+
+        FlyoutBase.ShowAttachedFlyout(control);
     }
 
     private void OnDiagnosticsFlyoutCloseRequested(object? sender, RoutedEventArgs e)

@@ -665,13 +665,12 @@
                       automation:AutomationProperties.Name="Message footer">
                   <Button x:Name="DiagnosticsFooterButton"
                           Classes="ghost diagnosticsIndicator"
-                          IsVisible="{Binding HasDiagnostics}"
-                          PointerEntered="OnDiagnosticsFlyoutOpenRequested"
-                          PointerExited="OnDiagnosticsFlyoutCloseRequested"
-                          GotFocus="OnDiagnosticsFlyoutOpenRequested"
-                          Click="OnDiagnosticsFlyoutOpenRequested"
-                          ToolTip.Tip="Show message diagnostics"
-                          automation:AutomationProperties.Name="Show message diagnostics">
+                           IsVisible="{Binding HasDiagnostics}"
+                           PointerEntered="OnDiagnosticsFlyoutOpenRequested"
+                           PointerExited="OnDiagnosticsFlyoutCloseRequested"
+                           GotFocus="OnDiagnosticsFlyoutOpenRequested"
+                           Click="OnDiagnosticsFlyoutOpenRequested"
+                           automation:AutomationProperties.Name="Show message diagnostics">
                     <Button.Content>
                       <StackPanel Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlDiagnosticsIndicatorGap}">
                         <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="i" />
@@ -679,7 +678,7 @@
                       </StackPanel>
                     </Button.Content>
                     <primitives:FlyoutBase.AttachedFlyout>
-                      <Flyout>
+                      <Flyout Placement="RightEdgeAlignedTop" HorizontalOffset="8" ShowMode="Transient">
                         <Border Padding="{DynamicResource OpenCodeControlDiagnosticsFlyoutPadding}" Background="#111821" BorderBrush="#435066" BorderThickness="1" CornerRadius="12" MaxWidth="360" automation:AutomationProperties.Name="Message diagnostics details">
                           <StackPanel Spacing="{DynamicResource OpenCodeControlTaskProgressGap}">
                             <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="Diagnostics" />
