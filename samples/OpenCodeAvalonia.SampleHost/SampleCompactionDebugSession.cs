@@ -3,12 +3,15 @@ using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.SampleHost;
 
-public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodeTranscriptWorkBoundarySession
+public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeTranscriptWorkBoundarySession
 {
     public const long DefaultFakeContextTokens = 190_000;
     public const long MaximumFakeContextTokens = 10_000_000;
 
     private const long FakeContextWindowTokens = 200_000;
+
+    private readonly List<OpenCodeMessage> _messages;
+    private int _submittedPromptCount;
 
     private SampleCompactionDebugSession(
         long fakeContextTokens,
@@ -16,7 +19,7 @@ public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodeTr
         IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries)
     {
         FakeContextTokens = fakeContextTokens;
-        Messages = messages;
+        _messages = messages.ToList();
         WorkBoundaries = workBoundaries;
         Capabilities = BuildCapabilities();
     }
@@ -29,7 +32,7 @@ public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodeTr
 
     public OpenCodeSessionState State { get; private set; } = OpenCodeSessionState.Ready;
 
-    public string StatusText { get; private set; } = "Fake compaction fixture loaded; no model call was made.";
+    public string StatusText { get; private set; } = "Fake compaction fixture loaded; local prompts are accepted without model calls.";
 
     public bool IsBusy => false;
 
@@ -37,7 +40,7 @@ public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodeTr
 
     public string? LastError { get; private set; }
 
-    public IReadOnlyList<OpenCodeMessage> Messages { get; }
+    public IReadOnlyList<OpenCodeMessage> Messages => _messages;
 
     public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; } = Array.Empty<OpenCodeToolActivity>();
 
@@ -162,9 +165,39 @@ public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodeTr
 
     public Task SubmitAsync(string text, CancellationToken cancellationToken = default)
     {
+        return SubmitAsync(new OpenCodePromptSubmission(text ?? string.Empty, Array.Empty<OpenCodePromptAttachment>()), cancellationToken);
+    }
+
+    public Task SubmitAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(submission);
         cancellationToken.ThrowIfCancellationRequested();
-        LastError = "The sample compaction fixture is read-only and does not call a model.";
-        Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Error));
+        if (State != OpenCodeSessionState.Ready)
+        {
+            throw new InvalidOperationException($"The sample compaction fixture cannot accept prompts while it is {State}.");
+        }
+
+        var promptNumber = Interlocked.Increment(ref _submittedPromptCount);
+        var now = DateTimeOffset.Now;
+        var promptText = BuildSubmittedPromptText(submission);
+        var diagnostics = CreateDiagnostics();
+
+        _messages.Add(Message(
+            $"fake-followup-{promptNumber.ToString(CultureInfo.InvariantCulture)}",
+            OpenCodeMessageRole.User,
+            now,
+            [new OpenCodeTextMessagePart(promptText, OpenCodeTextFormat.Markdown)],
+            diagnostics));
+        _messages.Add(Message(
+            $"fake-followup-reply-{promptNumber.ToString(CultureInfo.InvariantCulture)}",
+            OpenCodeMessageRole.Assistant,
+            now.AddMilliseconds(1),
+            [new OpenCodeTextMessagePart("Sample fixture prompt accepted locally. No prompt was sent to OpenCode or a provider; use Restart to return to the live runtime path.", OpenCodeTextFormat.Markdown)],
+            diagnostics));
+
+        LastError = null;
+        StatusText = "Fake compaction fixture accepted a local prompt; no model call was made.";
+        Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Error));
         return Task.CompletedTask;
     }
 
@@ -207,6 +240,38 @@ public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodeTr
     private static OpenCodeModelSelection ModelSelection()
     {
         return new OpenCodeModelSelection("sample", "fake-context");
+    }
+
+    private IReadOnlyList<OpenCodeDiagnosticItem> CreateDiagnostics()
+    {
+        return
+        [
+            new OpenCodeDiagnosticItem("tokens.total", FakeContextTokens.ToString(CultureInfo.InvariantCulture)),
+            new OpenCodeDiagnosticItem("fixture", "sample-host fake automatic compaction"),
+        ];
+    }
+
+    private static string BuildSubmittedPromptText(OpenCodePromptSubmission submission)
+    {
+        var lines = new List<string>();
+        if (!string.IsNullOrWhiteSpace(submission.Text))
+        {
+            lines.Add(submission.Text.Trim());
+        }
+
+        if (submission.Attachments.Count > 0)
+        {
+            lines.Add($"Attachments: {submission.Attachments.Count.ToString(CultureInfo.InvariantCulture)}");
+        }
+
+        if (submission.Parts.Count > 0)
+        {
+            lines.Add($"Structured parts: {submission.Parts.Count.ToString(CultureInfo.InvariantCulture)}");
+        }
+
+        return lines.Count == 0
+            ? "Structured debug prompt submitted."
+            : string.Join(Environment.NewLine + Environment.NewLine, lines);
     }
 
     private static OpenCodeMessage Message(
