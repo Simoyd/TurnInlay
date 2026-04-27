@@ -5,6 +5,9 @@
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <OpenCodeAvaloniaEnsureDevSidecar Condition="'$(OpenCodeAvaloniaEnsureDevSidecar)' == ''">true</OpenCodeAvaloniaEnsureDevSidecar>
+    <OpenCodeAvaloniaPowerShellHost Condition="'$(OpenCodeAvaloniaPowerShellHost)' == '' And $([MSBuild]::IsOSPlatform('Windows'))">powershell</OpenCodeAvaloniaPowerShellHost>
+    <OpenCodeAvaloniaPowerShellHost Condition="'$(OpenCodeAvaloniaPowerShellHost)' == ''">pwsh</OpenCodeAvaloniaPowerShellHost>
   </PropertyGroup>
 
   <ItemGroup>
@@ -15,5 +18,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\OpenCodeAvalonia.Controls\OpenCodeAvalonia.Controls.csproj" />
   </ItemGroup>
+
+  <Target Name="EnsureOpenCodeDevSidecar" AfterTargets="Build" Condition="'$(OpenCodeAvaloniaEnsureDevSidecar)' == 'true' And '$(DesignTimeBuild)' != 'true' And '$(Configuration)' == 'Debug'">
+    <Exec Command="&quot;$(OpenCodeAvaloniaPowerShellHost)&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\scripts\ensure-opencode-dev-sidecar.ps1&quot; -TargetDir &quot;$(TargetDir).&quot; -Configuration &quot;$(Configuration)&quot;" />
+  </Target>
 
 </Project>

@@ -182,6 +182,8 @@ dotnet test OpenCodeAvalonia.sln
 
 Without arguments, the sample defaults to `C:\Users\operator\source\repos\chat`.
 
+The sample-host `dotnet run` path ensures the repo-recorded fork sidecar before launch: it initializes/verifies `upstream/opencode`, builds the current-RID dev sidecar with Bun when the cache is missing or stale, writes provenance under ignored `artifacts/opencode-sidecars/dev/`, and copies the executable into the app-local `runtimes/<rid>/native` layout. This does not repoint the product resolver's default official release path or use an ambient `opencode` executable from `PATH`.
+
 ```bash
 dotnet run --project samples/OpenCodeAvalonia.SampleHost/OpenCodeAvalonia.SampleHost.csproj -- --workspace "<path-to-workspace>"
 ```
