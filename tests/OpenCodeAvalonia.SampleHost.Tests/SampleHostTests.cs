@@ -106,6 +106,40 @@ public sealed class SampleHostTests : IDisposable
     }
 
     [Fact]
+    public async Task SampleHostLoadsFakeCompactionFixtureWithoutRuntimeStartup()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var storage = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
+            window.Show();
+            await Task.Delay(50);
+            window.FakeContextTokenCount = 250_000;
+
+            var loadButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "LoadFakeCompactionButton");
+            loadButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+            await WaitUntilAsync(() => window.ControlSurface.Session is not null, TimeSpan.FromSeconds(2));
+
+            var fixture = Assert.IsType<SampleCompactionDebugSession>(window.ControlSurface.Session);
+            var boundarySession = Assert.IsAssignableFrom<IOpenCodeTranscriptWorkBoundarySession>(fixture);
+            var boundary = Assert.Single(boundarySession.WorkBoundaries);
+            Assert.Equal(250_000, fixture.FakeContextTokens);
+            Assert.NotNull(boundary.CompactionCollapse);
+            Assert.Equal("testing automatic compaction", boundary.CompactionCollapse!.SummaryPreview);
+            Assert.Null(window.ControlSurface.RuntimeConfiguration);
+            Assert.False(window.ControlSurface.AllowUserInput);
+            Assert.Contains(fixture.Messages.SelectMany(message => message.Diagnostics), diagnostic => diagnostic.Key == "tokens.total" && diagnostic.Value == "250000");
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("fake compaction UI fixture loaded without runtime startup", StringComparison.Ordinal));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task BridgeDelegatesExternalOpenWithoutEmbeddingViewerSurface()
     {
         var log = new List<string>();
