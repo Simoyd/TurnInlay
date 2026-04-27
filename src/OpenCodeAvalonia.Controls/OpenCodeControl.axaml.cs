@@ -2237,6 +2237,12 @@ public partial class OpenCodeControl : UserControl
             .ToArray();
 
         var historyEntry = CreatePromptHistoryEntry(text, attachments);
+        var clearBeforeDispatch = ShouldClearComposerBeforeDispatch(text);
+        if (clearBeforeDispatch)
+        {
+            ClearSubmittedComposerDraft();
+        }
+
         await SubmitComposerInputAsync(text, attachments).ConfigureAwait(false);
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
@@ -2245,11 +2251,26 @@ public partial class OpenCodeControl : UserControl
                 AddPromptHistoryEntry(historyEntry.Value);
             }
 
-            _composerTextBox.Text = string.Empty;
-            ClearComposerAttachments();
-            ClearComposerSuggestions();
-            ResetPromptHistoryNavigation();
+            if (!clearBeforeDispatch)
+            {
+                ClearSubmittedComposerDraft();
+            }
         });
+    }
+
+    private bool ShouldClearComposerBeforeDispatch(string text)
+    {
+        return TryParseSlashCommandInput(text, out var commandName, out var commandArguments)
+               && string.IsNullOrWhiteSpace(commandArguments)
+               && TryGetEnabledRuntimeActionCommand(commandName, out _, out _);
+    }
+
+    private void ClearSubmittedComposerDraft()
+    {
+        _composerTextBox.Text = string.Empty;
+        ClearComposerAttachments();
+        ClearComposerSuggestions();
+        ResetPromptHistoryNavigation();
     }
 
     private async Task SubmitComposerInputAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)
@@ -3434,14 +3455,25 @@ public partial class OpenCodeControl : UserControl
 
     private async Task ExecuteSelectedRuntimeActionTransactionAsync(OpenCodeRuntimeActionKind action)
     {
-        await ExecuteRuntimeActionAsync(action).ConfigureAwait(false);
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        var clearBeforeDispatch = ShouldClearComposerBeforeDispatch(_composerTextBox.Text ?? string.Empty);
+        if (clearBeforeDispatch)
         {
-            _composerTextBox.Text = string.Empty;
-            ClearComposerAttachments();
-            ClearComposerSuggestions();
-            _composerTextBox.Focus();
-        });
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                ClearSubmittedComposerDraft();
+                _composerTextBox.Focus();
+            });
+        }
+
+        await ExecuteRuntimeActionAsync(action).ConfigureAwait(false);
+        if (!clearBeforeDispatch)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                ClearSubmittedComposerDraft();
+                _composerTextBox.Focus();
+            });
+        }
     }
 
     private async Task ExecuteSelectedControlBuiltinCommandTransactionAsync(ControlBuiltinCommandKind kind)

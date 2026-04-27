@@ -810,6 +810,40 @@ Here is wide code.
     }
 
     [Fact]
+    public async Task ComposerClearsExactRuntimeActionSlashCommandBeforeActionCompletes()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Compact, "Compact")],
+            };
+            fakeSession.RuntimeActionRelease = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            window.Show();
+            await Task.Delay(75);
+            composer!.Text = "/compact";
+            composer.CaretIndex = composer.Text.Length;
+
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => fakeSession.LastRuntimeAction == OpenCodeRuntimeActionKind.Compact, TimeSpan.FromSeconds(2));
+
+            Assert.Equal(string.Empty, composer.Text);
+            fakeSession.RuntimeActionRelease.SetResult(true);
+            await Task.Delay(75);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ComposerExecutesNewAsControlOwnedBuiltinCommand()
     {
         await _session.Dispatch(async () =>
@@ -4705,51 +4739,53 @@ Bottom code block
             await Task.Delay(100);
 
             var messages = ReadViewModelMessages(control).ToArray();
-            Assert.Equal(5, messages.Length);
-            Assert.Equal("msg-start", ReadProperty<string>(messages[0], "Id"));
+            Assert.Equal(3, messages.Length);
+            Assert.StartsWith("oca-compacted:", ReadProperty<string>(messages[0], "Id"), StringComparison.Ordinal);
+            Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[0])), "Kind"));
             Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
-            Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[2])), "Kind"));
-            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[3])), "Kind"));
-            Assert.Equal("msg-final", ReadProperty<string>(messages[4], "Id"));
+            Assert.Equal("msg-final", ReadProperty<string>(messages[2], "Id"));
 
-            var firstWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Working");
-            var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[2])), "CompactionSummary");
-            var secondWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[3])), "Working");
+            var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
+            var secondWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Working");
             Assert.Equal("Compacted - Summary preview", ReadProperty<string>(compacted, "DisplayText"));
-            Assert.False(ReadProperty<bool>(firstWorking, "IsExpanded"));
             Assert.False(ReadProperty<bool>(compacted, "IsExpanded"));
 
-            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = firstWorking }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = secondWorking }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
 
-            Assert.True(ReadProperty<bool>(firstWorking, "IsExpanded"));
             Assert.True(ReadProperty<bool>(compacted, "IsExpanded"));
             Assert.True(ReadProperty<bool>(secondWorking, "IsExpanded"));
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Border>(), border =>
                 border.IsVisible
                 && (AutomationProperties.GetName(border) == "Working transcript detail region"
                     || AutomationProperties.GetName(border) == "Compaction summary detail region"));
-            var firstWorkingMessage = Assert.Single(ReadProperty<IEnumerable<object>>(firstWorking, "Messages"));
+            var compactedMessages = ReadProperty<IEnumerable<object>>(compacted, "Messages").ToArray();
+            Assert.Equal(2, compactedMessages.Length);
+            var compactedStartMessage = Assert.Single(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start", StringComparison.Ordinal));
+            Assert.Equal("User", ReadProperty<string>(compactedStartMessage, "Role"));
+            var nestedWorkingMessage = Assert.Single(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
+            var nestedWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(nestedWorkingMessage)), "Working");
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = nestedWorking }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            Assert.True(ReadProperty<bool>(nestedWorking, "IsExpanded"));
+            var firstWorkingMessage = Assert.Single(ReadProperty<IEnumerable<object>>(nestedWorking, "Messages"));
             var firstWorkingTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(firstWorkingMessage, "Blocks")), "Tool");
             Assert.Equal("pre tool output", ReadProperty<string>(firstWorkingTool, "Output"));
             Assert.Equal("Summary preview with full details", ReadProperty<string>(compacted, "FullSummary"));
-            var compactedMessages = ReadProperty<IEnumerable<object>>(compacted, "Messages").ToArray();
-            Assert.Equal(3, compactedMessages.Length);
-            Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-compact", StringComparison.Ordinal));
-            var summaryMessage = Assert.Single(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
-            Assert.Equal("Assistant", ReadProperty<string>(summaryMessage, "Role"));
             Assert.Single(window.GetVisualDescendants()
                 .OfType<Grid>()
-                .Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, summaryMessage)));
-            Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button =>
-                button.IsVisible
-                && ReferenceEquals(button.DataContext, summaryMessage)
-                && AutomationProperties.GetName(button) == "Copy message");
+                .Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, compactedStartMessage)));
             var secondWorkingMessage = Assert.Single(ReadProperty<IEnumerable<object>>(secondWorking, "Messages"));
             var secondWorkingTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(secondWorkingMessage, "Blocks")), "Tool");
             Assert.Equal("post tool output", ReadProperty<string>(secondWorkingTool, "Output"));
+            var compactedRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[0])));
+            var postWorkingRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[1])));
+            var nestedMessageRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, compactedStartMessage)));
+            var finalMessageRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[2])));
+            Assert.True(GetBoundsRelativeTo(compactedRail, control).Left < GetBoundsRelativeTo(postWorkingRail, control).Left);
+            Assert.True(GetBoundsRelativeTo(postWorkingRail, control).Left < GetBoundsRelativeTo(nestedMessageRail, control).Left);
+            Assert.InRange(Math.Abs(GetBoundsRelativeTo(nestedMessageRail, control).Left - GetBoundsRelativeTo(finalMessageRail, control).Left), 0, 1.5);
             Assert.All(
                 window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageGroup"),
                 group => AssertHorizontallyContainedInControl(GetBoundsRelativeTo(group, control), control, "expanded transcript message group"));
@@ -5506,6 +5542,8 @@ console.log("markdown");
         public OpenCodeRuntimeActionKind? LastRuntimeAction { get; private set; }
 
         public Uri? RuntimeActionShareUri { get; set; }
+
+        public TaskCompletionSource<bool>? RuntimeActionRelease { get; set; }
 
         public OpenCodeCompactionRangeReference? LastCompactionRecallReference { get; private set; }
 
@@ -6517,12 +6555,17 @@ var value = {index};
                 "Loaded compacted range."));
         }
 
-        public Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action, CancellationToken cancellationToken = default)
+        public async Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action, CancellationToken cancellationToken = default)
         {
             LastRuntimeAction = action;
+            if (RuntimeActionRelease is not null)
+            {
+                await RuntimeActionRelease.Task.WaitAsync(cancellationToken);
+            }
+
             if (RuntimeActionException is not null)
             {
-                return Task.FromException<OpenCodeRuntimeActionResult>(RuntimeActionException);
+                throw RuntimeActionException;
             }
 
             var result = new OpenCodeRuntimeActionResult(action, $"{action} completed");
@@ -6538,7 +6581,7 @@ var value = {index};
                 result = result with { ShareUri = RuntimeActionShareUri };
             }
 
-            return Task.FromResult(result);
+            return result;
         }
 
         public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
