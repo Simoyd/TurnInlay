@@ -266,6 +266,18 @@
     <Style Selector="CheckBox">
       <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
     </Style>
+    <Style Selector="Grid.startupSpinner">
+      <Style.Animations>
+        <Animation Duration="0:0:0.9" IterationCount="INFINITE" Easing="LinearEasing">
+          <KeyFrame Cue="0%">
+            <Setter Property="RotateTransform.Angle" Value="0" />
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="RotateTransform.Angle" Value="360" />
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
   </UserControl.Styles>
 
   <Border Background="{DynamicResource OpenCodeControlBackgroundBrush}" Padding="{DynamicResource OpenCodeControlChromePadding}" ClipToBounds="True">
@@ -1006,6 +1018,7 @@
 
       <Grid x:Name="StartupOverlay"
             Background="#330B0F17"
+            Focusable="True"
             IsHitTestVisible="True"
             automation:AutomationProperties.Name="OpenCode startup overlay">
         <Grid.Transitions>
@@ -1013,18 +1026,16 @@
             <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
           </Transitions>
         </Grid.Transitions>
-        <ExperimentalAcrylicBorder x:Name="StartupBlurLayer"
-                                   CornerRadius="18"
-                                   IsHitTestVisible="False"
-                                   automation:AutomationProperties.Name="Startup acrylic blur layer">
-          <ExperimentalAcrylicBorder.Material>
-            <media:ExperimentalAcrylicMaterial BackgroundSource="Digger"
-                                               TintColor="#151922"
-                                               TintOpacity="0.72"
-                                               MaterialOpacity="0.75"
-                                               FallbackColor="#DD151922" />
-          </ExperimentalAcrylicBorder.Material>
-        </ExperimentalAcrylicBorder>
+        <Image x:Name="StartupBackdropSnapshot"
+               Stretch="Fill"
+               Opacity="0.94"
+               IsHitTestVisible="False"
+               RenderOptions.BitmapInterpolationMode="LowQuality"
+               automation:AutomationProperties.Name="Startup blurred control snapshot" />
+        <Border x:Name="StartupBackdropScrim"
+                Background="#7A151922"
+                IsHitTestVisible="False"
+                automation:AutomationProperties.Name="Startup backdrop tint" />
         <Border HorizontalAlignment="Center"
                 VerticalAlignment="Center"
                 Width="340"
@@ -1056,14 +1067,43 @@
                       Data="M12,2 L12,9 M7.8,4.6 A7,7 0 1 0 16.2,4.6"
                       IsVisible="{Binding ShowStartupPowerIcon}"
                       automation:AutomationProperties.Name="OpenCode off power icon" />
-                <ProgressBar x:Name="StartupProgressBar"
-                             Width="54"
-                             Height="54"
-                             HorizontalAlignment="Center"
-                             VerticalAlignment="Center"
-                             IsIndeterminate="True"
-                             IsVisible="{Binding ShowStartupProgress}"
-                             automation:AutomationProperties.Name="OpenCode startup progress" />
+                <Grid x:Name="StartupSpinner"
+                      Classes="startupSpinner"
+                      Width="54"
+                      Height="54"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      IsVisible="{Binding ShowStartupProgress}"
+                      RenderTransformOrigin="50%,50%"
+                      automation:AutomationProperties.Name="OpenCode startup spinner">
+                  <Grid.RenderTransform>
+                    <RotateTransform Angle="0" />
+                  </Grid.RenderTransform>
+                  <Ellipse x:Name="StartupSpinnerTrack"
+                           Width="44"
+                           Height="44"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Stroke="#33445F"
+                           StrokeThickness="3"
+                           Fill="Transparent" />
+                  <Path x:Name="StartupSpinnerArc"
+                        Width="54"
+                        Height="54"
+                        Stretch="None"
+                        Stroke="{DynamicResource OpenCodeControlAccentStrongBrush}"
+                        StrokeThickness="4"
+                        StrokeLineCap="Round"
+                        Fill="Transparent"
+                        Data="M 27,5 A 22,22 0 1 1 11.44,42.56" />
+                  <Ellipse x:Name="StartupSpinnerDot"
+                           Width="6"
+                           Height="6"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Top"
+                           Margin="0,3,0,0"
+                           Fill="{DynamicResource OpenCodeControlAccentStrongBrush}" />
+                </Grid>
               </Grid>
             </Border>
 
