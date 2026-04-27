@@ -63,7 +63,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `docs/decisions/2026-04-22-upstream-minimal-refactor-fork-strategy.md` | Decision record for merge-friendly upstream integration strategy |
 | `docs/decisions/2026-04-23-sample-host-zellij-swap-layout-subset.md` | Decision record for the sample host's tolerant, tabless Zellij `swap_tiled_layout` subset over existing panels |
 | `docs/decisions/2026-04-23-remote-dev-and-root-fast-forward.md` | Decision record for remote `dev` authority, task-branch local commits, and root fast-forward synchronization |
-| `docs/decisions/2026-04-23-worktree-branch-authority.md` | Decision record for task-worktree branch authority, merge-to-`origin/dev`, cleanup, and bare `push it` semantics |
+| `docs/decisions/2026-04-23-worktree-branch-authority.md` | Decision record for task-worktree branch authority, merge-to-`origin/dev`, protected-root submodule gitlink sync, cleanup, and bare `push it` semantics |
 | `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md` | Decision record for two-workspace upstream OpenCode updates and required parent repo gitlink commits |
 | `docs/decisions/2026-04-27-agent-completion-integrity-gate.md` | Decision record requiring requested-scope completion audits before clean final reporting |
 | `plans/2026-04-22-public-positioning-readme-and-license-plan.md` | Focused execution plan for public positioning, README alignment, and MIT licensing |
@@ -123,6 +123,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-26-deterministic-control-shutdown-plan.md` | Focused execution record for terminal control shutdown, debug-only shutdown timing logs, and sample-host close hookup |
 | `plans/2026-04-26-startup-loading-flicker-fix-plan.md` | Focused execution record for removing the final off/power flash from the successful startup overlay handoff |
 | `plans/2026-04-23-merge-dev-worktree-cleanup-policy-plan.md` | Merge-to-`origin/dev` root-sync and task-worktree cleanup policy execution record |
+| `plans/2026-04-27-root-submodule-sync-policy-plan.md` | Root-sync policy correction requiring initialized submodules to be updated to recorded gitlinks after protected-root fast-forward |
 | `plans/2026-04-24-push-it-workflow-clarification-plan.md` | Bare `push it` means merge-to-`origin/dev`, not task-branch push, workflow clarification record |
 | `plans/2026-04-24-upstream-opencode-update-workspace-policy-plan.md` | Upstream OpenCode update workspace and parent-commit policy execution record |
 | `plans/2026-04-27-context-byte-injection-real-implementation-plan.md` | Execution record for the real staged context byte-injection button, the ported upstream staged-context seam, local route-containing sidecar artifact proof, and provider-once validation |

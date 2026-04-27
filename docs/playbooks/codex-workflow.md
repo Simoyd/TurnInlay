@@ -18,7 +18,7 @@ This note captures how Codex should work in this repository now that normal writ
 - upstream OpenCode update requests still start in this repo's task worktree and must end with a parent repo task-branch commit that records the `upstream/opencode` gitlink and docs/plan notes
 - when upstream source edits are needed, the second workspace is the `upstream/opencode` submodule checkout initialized inside the assigned task worktree, not the protected root checkout or another agent's upstream checkout
 - merge-to-dev is the only routine server update, requires explicit user approval, and fast-forward-pushes the finalized task branch to remote `dev` (`origin/dev`)
-- after a successful task merge to remote `dev`, root synchronization means fetching and fast-forwarding clean local `dev` to `origin/dev`
+- after a successful task merge to remote `dev`, root synchronization means fetching, fast-forwarding clean local `dev` to `origin/dev`, and aligning initialized submodule working trees to any changed recorded gitlinks
 - after merge-to-`origin/dev` and root sync review, the completed task worktree is removed and stale worktree metadata is pruned
 - the reusable control is the product anchor; sample code remains secondary teaching material
 - a thread keeps using its first assigned task worktree until the user asks to merge, end, or explicitly switch
@@ -92,6 +92,7 @@ Worktrees are required for normal write tasks:
 - perform merge and conflict-resolution work from inside the task worktree
 - when merge-to-dev is authorized, fetch `origin/dev`, integrate it into the task branch, verify `origin/dev` is an ancestor of the finalized task branch with `git merge-base --is-ancestor origin/dev HEAD`, then fast-forward-push the task branch to remote `dev`
 - after remote `dev` is updated, fast-forward the root checkout only when it is clean, already on local `dev`, and local `dev` is an ancestor of `origin/dev` with `git merge-base --is-ancestor dev origin/dev`
+- after the root fast-forward, if an initialized submodule is out of sync with a changed recorded gitlink, run `git submodule update --init <path>` for that path as part of root synchronization
 - after remote `dev` is updated and the root checkout sync decision is complete, remove the completed task worktree, prune stale worktree metadata, and delete the local task branch only if its tip is reachable from `origin/dev`
 - do not clean up the task worktree for any non-`origin/dev` handoff, task-branch push, or ambiguous merge request unless the user explicitly confirms cleanup; state explicitly that cleanup was not performed
 - do not check out branches in the root checkout during routine task or merge workflow
