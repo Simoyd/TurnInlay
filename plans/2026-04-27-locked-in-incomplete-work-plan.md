@@ -10,13 +10,14 @@ The point of this plan is completion integrity: agents must not report these are
 ## Dispatch Evidence
 - One broad xhigh audit identified six high-level incomplete categories.
 - Six focused xhigh audits validated details across docs, plans, source, tests, sample host, runtime resolver, and public contracts.
-- A later six-agent refresh found that visible context via official packaged `POST /session/{sessionID}/message` with `PromptInput.noReply = true` supersedes provider-only staged context as the sample/debug context-button completion path.
+- A later six-agent refresh found that visible context via `POST /session/{sessionID}/message` with `PromptInput.noReply = true` supersedes provider-only staged context as the sample/debug context-button completion path.
+- A subsequent custom-sidecar lock made official sidecars unsupported for the built-in runtime path. Historical official-sidecar proof language in older plans is no longer current product proof; current validation must use a custom `1.14.24-avalonia.*` sidecar or an explicitly advanced external-server mode.
 - No implementation validation was run as part of the research-only agent passes.
 
 ## Current Judgment
-The repo is at the start of the host interface stage, but several locked pieces remain incomplete or only locally proven. The most important correction from latest code/docs is that the sample context feature is no longer blocked by staged-context sidecar intake: it is implemented through visible conversation/history context on the official packaged sidecar path. Source-vs-artifact remains a major truth gap for provider-only staged context, compaction recall, filtered events, and future fork-only seams. The second biggest gap is release/reference readiness: the repo has a strong debug sample host and tests, not a finished package/release story.
+The repo is at the start of the host interface stage, but several locked pieces remain incomplete or only locally proven. The most important correction from latest code/docs is that the sample context feature is no longer blocked by staged-context sidecar intake: it is implemented through visible conversation/history context on the normal no-reply message route through the custom sidecar path. Source-vs-artifact remains a major truth gap for provider-only staged context, compaction recall, filtered events, and future fork-only seams whenever a specific custom artifact has not been proven. The second biggest gap is release/reference readiness: the repo has a strong debug sample host and tests, not a finished package/release story.
 
-Follow-up artifact proof note: `plans/2026-04-27-fork-sidecar-artifact-provenance-plan.md` now records a local Windows x64 fork sidecar artifact built from `5a259e60eb27d570874a9a44c06c82829b2db093` with artifact version `1.14.24-avalonia.20260427.1`. That artifact is runnable, resolver-launchable through the override/app-local shape, and compiled with the replay metadata keys, but it is not published and not the default resolver artifact.
+Follow-up artifact proof note: `plans/2026-04-27-fork-sidecar-artifact-provenance-plan.md` records a local Windows x64 fork sidecar artifact built from `5a259e60eb27d570874a9a44c06c82829b2db093` with artifact version `1.14.24-avalonia.20260427.1`. The custom-sidecar-only lock and one-step dev workflow now make app-local current-RID custom sidecars the normal local development path, but a published multi-RID custom release remains incomplete.
 
 ## Locked-In Incomplete Categories
 
@@ -25,17 +26,16 @@ Status: incomplete.
 
 What is locked in:
 - Hidden provider-only staged context is a real normalized runtime/control seam.
-- It is no longer the sample/debug context-button completion path. The sample path now uses visible conversation/history context through official packaged OpenCode no-reply message append.
+- It is no longer the sample/debug context-button completion path. The sample path now uses visible conversation/history context through OpenCode no-reply message append on the custom sidecar path.
 - Unsupported sidecars must fail closed.
 - Runtime source changes that product code depends on require runnable artifact intake, not source gitlink claims.
 
 What is incomplete:
-- The default resolver still targets official `anomalyco/opencode` `v1.14.24`, which does not expose `/session/:sessionID/context/stage` according to current docs/plans.
-- The route-containing proof is a local Windows x64 baseline override artifact through `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`.
-- A newer local Windows x64 fork artifact proof exists under the producing task worktree's ignored `artifacts/opencode-sidecars/1.14.24-avalonia.20260427.1/` path and passes the existing live staged-context resolver/provider tests through `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`.
+- The built-in resolver is now custom-sidecar-only and rejects official `anomalyco/opencode` binaries, but provider-only staged-context support is still advanced and artifact-specific.
+- The durable local proof is current-RID custom sidecar proof, either app-local through the one-step dev workflow or explicit custom override when that is the support claim.
+- Published multi-RID custom artifacts for this advanced seam are not proven.
 - Cross-RID route-containing artifacts are not proven.
-- Resolver cache/provenance is not ready for a custom default artifact because cache identity is still release/RID oriented.
-- Downloaded sidecar checksum/integrity policy is not implemented beyond recorded local artifact hash notes.
+- Release cache/provenance and downloaded sidecar checksum/integrity policy are not implemented for a published downstream custom release.
 
 Evidence paths:
 - `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSidecarResolver.cs`
@@ -51,7 +51,7 @@ Done when:
 - Default-path and unsupported-artifact tests clearly distinguish official, custom, app-local, override, and dev-source paths.
 
 Validation required:
-- Default packaged sidecar smoke without `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` if default support is claimed.
+- App-local custom sidecar smoke without `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` if sample/dev default support is claimed.
 - Override proof tests only when an override artifact is intentionally used.
 - Provider-once proof for the supported artifact path.
 - Unsupported route tests for fail-closed behavior.
@@ -139,7 +139,7 @@ What is incomplete or stale:
 - `docs/architecture/product-boundary.md` still presents `OpenCodeAvalonia.SampleOrchestration` as a planned deliverable and has a sample orchestration boundary section for a component that does not exist.
 - Some website/cold-start docs still say the sample/reference path is planned or in progress when `SampleHost` is landed but `SampleOrchestration` is not.
 - README/sample defaults include machine-specific workspace and a fragile preferred model default for public starter use.
-- The sample context button now appends visible conversation/history context through the official no-reply message route. Remaining internal staged-context naming or stale docs are risky because they can make future agents revive provider-only staging for the sample path.
+- The sample context button now appends visible conversation/history context through the custom sidecar's no-reply message route. Remaining internal staged-context naming or stale docs are risky because they can make future agents revive provider-only staging for the sample path.
 - The visible-context payload controls are still debug chrome unless public starter docs intentionally promote them.
 
 Evidence paths:
@@ -303,7 +303,7 @@ Validation required:
 | Status | Work item | Type | Done when |
 | --- | --- | --- | --- |
 | pending | Decide and implement provider-only staged-context artifact strategy | runtime/artifact | default support is proven or override/dev-source-only status is explicitly locked |
-| pending | Add resolver artifact identity/provenance/cache handling for custom sidecars | runtime/release | custom artifact cannot collide with official cached binary |
+| pending | Add published-release artifact identity/provenance/cache handling for custom sidecars | runtime/release | release custom artifacts have explicit cache and integrity behavior beyond local app-local dev stamps |
 | pending | Add default and unsupported staged-context live validation matrix | validation | official/custom/override/dev-source behavior is distinguishable |
 | pending | Add compaction-collapse snapshot restore proof tests | tests | export/import reprojects deterministic `Compacted`/`Working` facts correctly |
 | pending | Add negative compaction-boundary tests | tests | ambiguous/missing/inconsistent facts stay raw |

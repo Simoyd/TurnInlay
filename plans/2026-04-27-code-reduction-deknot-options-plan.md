@@ -3,20 +3,31 @@
 Date: 2026-04-27
 
 ## Purpose
-Create the current durable reduction plan after a fresh six-category audit, six focused xhigh deep dives, and a follow-up six-agent refresh after `origin/dev` landed the visible-context history path. The goal is not to polish around the edges. The goal is to remove duplicated local semantics, shrink bloated control/runtime code, and stop preserving compensating layers that only exist because runnable sidecar customization lagged behind source changes.
+Create the current durable reduction plan after a fresh six-category audit, six focused xhigh deep dives, a follow-up six-agent refresh after `origin/dev` landed the visible-context history path, and a second six-agent refresh after the custom sidecar workflow was fixed. The goal is not to polish around the edges. The goal is to remove duplicated local semantics, shrink bloated control/runtime code, and stop preserving compensating layers that only exist because runtime facts were unavailable through the supported custom sidecar path.
 
 This plan prioritizes by expected product/codebase benefit, even when the most beneficial option is higher effort or requires upstream/runtime sidecar work first.
 
 ## Dispatch Evidence
 - First broad xhigh audit identified six categories: staged-context sidecar intake, route-first upstream seam reduction, oversized control surface deknot, deterministic transcript collapse and real compaction proof, sample/release readiness, and deferred host-extensibility contracts.
 - Six focused xhigh audits then deep-dived those categories from docs, plans, source, and tests in the task worktree.
-- A later six-agent refresh ran after latest `origin/dev` was merged into this task branch. That refresh found the sample context-button path moved to visible conversation/history context through official packaged OpenCode `POST /session/{sessionID}/message` with `PromptInput.noReply = true`, so provider-only staged-context artifact intake is no longer a blocker for that sample/debug feature.
-- `upstream/opencode` was not initialized in this audit worktree, so upstream source claims in this plan rely on checked-in docs/plans/gitlink truth and OpenCodeAvalonia source/tests unless a future work item explicitly initializes and inspects the submodule.
+- A later six-agent refresh ran after latest `origin/dev` was merged into this task branch. That refresh found the sample context-button path moved to visible conversation/history context through OpenCode `POST /session/{sessionID}/message` with `PromptInput.noReply = true`, so provider-only staged-context artifact intake is no longer a blocker for that sample/debug feature.
+- A final six-agent refresh ran after the sidecar fix landed. The shared conclusion was that this plan must stop treating official packaged sidecars as the current proof path: the supported built-in runtime is now custom-sidecar-only, the sample-host Debug build creates or refreshes an app-local custom sidecar through the one-step workflow, and official `anomalyco/opencode` binaries are rejected rather than accepted as compatibility fallbacks.
+- `upstream/opencode` was not initialized by the original audit worktree, so upstream source claims in this plan rely on checked-in docs/plans/gitlink truth and OpenCodeAvalonia source/tests unless a future work item explicitly initializes and inspects the submodule. Route-first implementation work must initialize and inspect the submodule in the assigned task worktree when it edits or verifies upstream seams.
 
 ## Current Judgment
 The largest reduction opportunity is to move duplicated runtime/client semantics into generic upstream/OpenCode sidecar seams and then delete local reconstruction logic. The biggest local-only cleanup is the control surface: `OpenCodeControl.axaml.cs`, `OpenCodeControlViewModel.cs`, and `OpenCodeControlTests.cs` have become the main knot from accumulated feature work.
 
-Sidecar customization now appears viable enough that future reduction should stop assuming official-only routes. However, source gitlink support is still not the same as default runnable artifact support. Any reduction that depends on a new upstream route must include artifact intake, cache/provenance handling, capability gating, and live sidecar validation. Visible context is the exception that proved a better path: it now uses an official packaged route and should not be treated as blocked on fork-only `/context/history` or provider-only staged context.
+Sidecar customization is no longer tentative for local development: the supported built-in path is custom-sidecar-only, the sample/debug host can build or refresh the current-RID custom sidecar from the repo-recorded `upstream/opencode` gitlink, and the runtime rejects official sidecars, old official caches, and ambient `PATH` executables. Source gitlink support is still not enough for any new seam. A reduction that depends on a new upstream route or event must prove that the selected custom sidecar artifact exposes it, record capability/fail-closed behavior, and run live validation against the same custom sidecar path the product runtime launches.
+
+Visible context is the exception only in the sense that it does not require the fork-only `/context/history` or provider-only staged-context route. It uses the normal OpenCode message route with `PromptInput.noReply = true`, but current supported proof must still go through the custom sidecar path, not official packaged sidecars.
+
+## Custom-Sidecar Refresh Corrections
+- Treat `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md` and `docs/decisions/2026-04-27-one-step-dev-sidecar-workflow.md` as the current sidecar authority for dedupe work.
+- Do not cite official packaged-sidecar validation as current product proof. Historical plans may record official behavior, but implementation acceptance now requires a custom `1.14.24-avalonia.*` sidecar or an explicit advanced external-server mode outside the built-in resolver.
+- The local implementation baseline is an app-local current-RID custom sidecar produced by the sample-host Debug build or `scripts/ensure-opencode-dev-sidecar.ps1`. That is enough to start route-first implementation work when the plan says local dev proof is acceptable.
+- Release-grade proof remains separate: remote custom release publication, multi-RID artifact availability, download/extraction/checksum policy, and release cache identity are still incomplete and must not be implied by local dev sidecar proof.
+- For every new route-first seam, update the source-vs-artifact matrix with upstream commit/base, parent gitlink, custom sidecar path or release tag, cache/install identity, capability gate, unsupported-artifact behavior, and live validation command.
+- Keep local fallback code only until the route/event is validated through the selected custom sidecar and the public compatibility decision allows deletion.
 
 ## Highest-Benefit Reduction Options
 
@@ -178,13 +189,13 @@ Dispatch next:
 Validation:
 - Tests for descriptor-backed patch rendering, safe fallback without descriptors, copy/open target preservation, and generic tool field rendering.
 
-### P2: First-Class Route-Containing Sidecar Artifact Intake For Fork-Only Seams
+### P2: Custom Sidecar Artifact Readiness For Fork-Only Seams
 Benefit: medium-high reduction enabler.
 
 Why this matters:
-- Visible context no longer needs fork-only artifact intake because the supported sample path uses official packaged OpenCode's no-reply message append route.
-- Provider-only staged context, `/context/history`, compaction recall, filtered events, and future turn/event/descriptor seams still need either a proven route-containing artifact or fail-closed behavior.
-- Many future reductions depend on accepting that custom sidecar artifacts are a normal supported path, not a one-off override proof.
+- Visible context no longer needs fork-only `/context/history` or provider-only staged-context artifact work because the supported sample path uses OpenCode's no-reply message append route through the custom sidecar.
+- Provider-only staged context, `/context/history`, compaction recall, filtered events, and future turn/event/descriptor seams still need either a proven route-containing custom artifact or fail-closed behavior.
+- Many future reductions depend on treating the custom sidecar as the normal local development path while keeping release/multi-RID claims honest.
 
 Evidence paths:
 - `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSidecarResolver.cs`
@@ -194,20 +205,24 @@ Evidence paths:
 - `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`
 
 Reduction target:
-- Reduce repeated docs/test caveats around local override proof once a route-containing artifact is a fetchable/default supported artifact for the specific fork-only seam being claimed.
-- Convert provider-only staged-context proof from override-only to default resolver proof only if that advanced seam is deliberately promoted beyond optional/fork-artifact support.
+- Reduce repeated docs/test caveats around local override proof once a route-containing artifact is available through the supported custom sidecar path being claimed.
+- Convert provider-only staged-context proof from override/dev-only to normal custom-sidecar proof only if that advanced seam is deliberately promoted beyond optional/fork-artifact support.
+- Keep release readiness separate from local dev proof: app-local current-RID custom sidecar validation can unblock implementation slices, but published multi-RID releases and checksum/download policy are required before downstream release claims.
 
 Required first:
-- Resolver artifact identity must include repository/tag/artifact identity and cache key, not only release version/RID, before a forked artifact can safely replace or coexist with an official asset.
-- Sidecar checksum/provenance stance must be explicit.
+- The current custom-only resolver identity and app-local provenance barriers must stay intact: custom version prefix, parent gitlink, upstream commit, RID, and hash checks where stamps are present.
+- A new seam must update the dev sidecar identity/stamp inputs and prove the running custom artifact contains the route/event before local inference code is deleted.
+- Published release adoption still requires explicit release repository/tag, asset reachability, extraction/cache identity, checksum or integrity stance, and cross-RID validation expectations.
 
 Dispatch next:
-- Decide per seam between a published fork release, app-local packaged artifact, or continued override-only support. If defaulting a custom artifact, implement resolver cache/provenance changes first.
+- Decide per seam whether local dev app-local proof is sufficient for implementation, whether override-only support is acceptable, or whether release publication must happen in the same work item.
+- If defaulting a custom release for downstream consumers, implement published artifact intake and cache/provenance changes before claiming release support.
 
 Validation:
-- Default packaged sidecar route smoke without `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`.
-- Unsupported artifact fail-closed tests.
-- Cross-RID asset reachability and at least Windows x64 live provider-once proof.
+- App-local custom sidecar route smoke without `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` when the sample/dev path is the claim.
+- Override custom sidecar proof only when override support is the claim.
+- Unsupported artifact fail-closed tests, including official-sidecar rejection.
+- Cross-RID asset reachability and checksum/cache validation before release claims; at least current-RID live proof before local inference deletion.
 
 ### P2: Control Surface Move-Only Deknot
 Benefit: high maintainability, medium direct deletion.
@@ -292,6 +307,33 @@ Validation:
 - Simplify `ResolveDisplayRole` if it remains a pass-through.
 - Replace stringly typed transcript block visibility converter usage with direct boolean properties already exposed by `OpenCodeTranscriptBlockViewItem`.
 
+## Implementation-Ready Sequencing After Custom Sidecar Fix
+1. Authoritative turn/work-boundary/compaction facts remain the highest-benefit reduction slice. The custom sidecar fix means this can be implemented as a real route-first upstream/runtime seam instead of staying blocked on official-sidecar availability.
+2. Session-scoped events with cursor replay are next highest, but they should follow or be staged behind simpler turn facts because event ordering/replay is a larger correctness surface.
+3. Capability/session snapshot routes are the best startup simplification slice once turn/event facts are underway.
+4. Command/action resolver and compose resolver are valuable composer cleanup slices, but the control must keep local UX policy: draft state, caret, selection, history, `/new`, `Ctrl+P`, retry/cancel/focus, share confirmation, and transaction timing.
+5. Tool display descriptors are a lower-risk UI parsing reduction. They should reduce Avalonia tool-schema parsing without creating host tool execution or mediation.
+6. If upstream route work is deliberately paused, run the local control dead-code and move-only extraction pass first, but treat it as maintainability work rather than the maximum code-reduction path.
+
+## Validation Matrix For Dedupe Implementation
+| Slice | Required validation |
+| --- | --- |
+| Sidecar/provenance foundation | `dotnet build OpenCodeAvalonia.sln`; `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` with the playbook timeout; app-local custom proof without `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` when claiming sample/dev default; override proof only when override support is the claim; official-sidecar rejection and no-custom-artifact fail-closed tests. |
+| Authoritative turn/work-boundary/compaction facts | Fake-server route-present complete/incomplete/compaction/replay tests; route-missing and inconsistent-fact raw fallback tests; control tests proving `Working` and `Compacted` rows only hide content from authoritative facts; snapshot export/import proof for collapse facts; live current-RID custom sidecar proof before deleting local reconstruction. |
+| Session-scoped event cursor/replay | Fake-server disconnect, cursor replay, stale snapshot, out-of-order delta, duplicate event, and other-session isolation tests; `Risk=RuntimePolling`; live custom sidecar event smoke after artifact intake; fallback broad event/polling behavior retained until cursor replay is proven. |
+| Compose resolver | Runtime resolver contract tests; control tests for `@agent`, `@file`, quoted paths, folders, attachments, disabled capability, route missing, unresolved spans, and prompt fallback; no live-sidecar success claim unless the custom artifact exposes the resolver route. |
+| Command/action resolver | Runtime tests for aliases, disabled reasons, argument hints, capability requirements, and exact dispatch target; control tests for typed `/`, selected suggestion, disabled command/action, draft preservation, and wrong-route prevention. |
+| Capability/session snapshot route | Startup tests for no-session ready mode, eager active session, restored session, route-missing fallback, app-local custom sidecar, override custom sidecar, and no ambient `PATH`; snapshot tests across capabilities, actions, compaction facts, approvals/questions, and unsupported schema. |
+| Tool display descriptors | Runtime descriptor parsing and raw fallback tests; control tests for descriptor-backed patch rendering, safe copy/open targets, generic tool fallback, and `Risk=TranscriptRendering` when projection changes. |
+| Control move-only cleanup | Focused exact control tests for the moved subsystem; relevant slow risk group when transcript projection, scroll, or rich surfaces move; serial final validation to avoid known MSBuild/test file-lock races. |
+
+## Implementation Decisions After User Follow-Up
+- Artifact proof bar: treat artifact proof as mandatory for every runtime-seam claim. Source-only, fake-server-only, or docs-only proof cannot justify deleting local fallback/reconstruction or advertising support. Local/dev slices require live proof through the app-local current-RID custom sidecar produced by the one-step workflow. Downstream/release claims require published multi-RID custom artifacts, cache/install identity, integrity stance, and cross-RID validation. Escalate to the user only when a work item wants release publication in the same slice.
+- Turn seam split: implement authoritative turn/work-boundary facts first through a query/snapshot route such as `GET /session/{id}/turns`, optionally with simple `session.turn.started`, `session.turn.updated`, and `session.turn.completed` events. Defer full session-scoped cursor replay to the next P1 seam because it is broader reconnect/order correctness work.
+- Staged context posture: keep `StageContextAsync` and `IOpenCodeStagedContextSession` for now, but demote them hard as advanced custom-artifact/provider-only seams. They must stay out of the primary sample path and primary embedding narrative, remain capability-gated/fail-closed, and never justify visible-context, sample-host, or compaction completion claims.
+- Host command placeholder posture: remove or internalize public `OpenCodeCommandSource.Host` before host-interface hardening if compatibility allows. Reintroduce it only with a real host command discovery/execution contract covering collision rules, disabled reasons, result routing, and transcript/status behavior. Escalate only if known external consumers depend on the current enum value.
+- Compaction proof posture: split proof levels. Non-compaction `Working` collapse can reduce reconstruction after authoritative turn facts are live-proven through the current-RID custom sidecar. Compaction collapse needs snapshot export/import and negative deterministic tests first. Automatic overflow/replay compaction requires live provider-backed custom sidecar proof before deleting compaction-specific reconstruction or claiming automatic context-pressure compaction works.
+
 ## Work Ledger
 | Status | Work item | Benefit | Risk | Done when |
 | --- | --- | --- | --- | --- |
@@ -305,7 +347,7 @@ Validation:
 | pending | Migrate control command semantics to resolver | high | medium | local alias/gating duplication shrinks and command dispatch tests pass |
 | pending | Add coherent capability/snapshot routes | medium-high | medium | startup route choreography and snapshot reconstruction shrink |
 | pending | Add tool display descriptors | medium-high | medium | control-specific patch parser can be removed or reduced |
-| pending | Promote route-containing sidecar to first-class artifact path for fork-only seams | medium-high enabler | high | default/fetchable artifact proof exists with provenance/cache handling for each claimed fork-only seam |
+| pending | Prove custom sidecar artifact readiness per fork-only seam | medium-high enabler | high | app-local/override/release artifact proof and provenance match the exact support claim for each claimed fork-only seam |
 | pending | Run local control dead-code deletion pass | medium | low | unused converters/handlers are removed and focused controls tests pass |
 | pending | Run control move-only extraction passes | medium-high | medium-high | giant files are split without public API changes or behavior drift |
 | pending | Reduce sample host debug-container bloat | medium | medium | sample remains a small starter/debug host and tests still pass |
@@ -319,4 +361,4 @@ Validation:
 - Do not collapse host-owned policy/tool mediation into the v1 control unless a separate decision makes that product scope real.
 
 ## Dispatch Guidance
-The next implementation dispatch should not start with small converter cleanup if the goal is maximum reduction. The highest-impact dispatch is a route-first upstream/runtime seam slice for authoritative turn/work-boundary facts, because it unlocks deletion of the most fragile local transcript reconstruction. If the next dispatch must avoid upstream sidecar work, choose the local control dead-code and move-only extraction pass as a low-risk cleanup track. Do not dispatch visible-context work as a fork-only `/context/history` or staged-context artifact problem; the sample path now uses official no-reply history append.
+The next implementation dispatch should not start with small converter cleanup if the goal is maximum reduction. The highest-impact dispatch is a route-first upstream/runtime seam slice for authoritative turn/work-boundary facts, because it unlocks deletion of the most fragile local transcript reconstruction and the custom sidecar workflow now makes route-containing local dev proof realistic. If the next dispatch must avoid upstream sidecar work, choose the local control dead-code and move-only extraction pass as a low-risk cleanup track. Do not dispatch visible-context work as a fork-only `/context/history` or staged-context artifact problem; the sample path uses the normal no-reply message append route through the custom sidecar path.
