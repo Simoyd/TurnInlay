@@ -32,6 +32,7 @@ Current public control inputs on `OpenCodeControl`:
 Current public control methods:
 - `StartAsync(...)`
 - `ResetAsync()`
+- `ShutdownAsync()`, a terminal close/disposal lifecycle path for host app shutdown that cancels control-owned startup, resets control state, waits for in-flight startup serialization, and disposes control-owned sessions without timeout-based abandonment
 - `SubmitPromptAsync(string text)`
 - `SubmitPromptAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)` when the active session supports structured prompt submissions
 - `SubmitPromptAsync(OpenCodePromptSubmission submission)` when a host or future built-in composer surface already has normalized structured prompt parts such as file mentions or agent mentions
@@ -188,7 +189,9 @@ The power-user control additions are tracked through `plans/2026-04-25-unified-p
 
 ## Current Lifecycle Rules
 - `ResetAsync()` is the explicit lifecycle boundary for an active control instance.
+- `ShutdownAsync()` is the explicit terminal lifecycle boundary for host app close or control disposal. It cancels control-owned startup/lifecycle work, detaches and clears the control through the same reset state, waits for any in-flight built-in startup to finish or observe cancellation, and disposes the detached session only when the control owns it. It intentionally does not impose a timeout or abandon owned session disposal.
 - `StartAsync(...)` is valid only when `Session` is null and no active session is currently bound.
+- After `ShutdownAsync()` has been requested, built-in `StartAsync(...)` is no longer a valid restart path for that control instance; hosts that need to start again should create a fresh control instance.
 - Before startup and after reset, the control remains visually present but operationally blocked by a full-surface control-owned overlay. During built-in `StartAsync(...)`, the same overlay remains active with startup progress until the new session is safely bound; this is presentation state only and does not add a host shell contract.
 - For new built-in conversations, `StartAsync(...)` initializes the OpenCode runtime without creating a blank upstream session unless `ExistingSessionId`, `CreateSessionOnStart`, or autosave restore requires an active session.
 - `ActiveSessionId` remains `null` during the runtime-ready/no-session state and becomes non-null after the runtime creates or attaches an upstream session.
@@ -198,7 +201,9 @@ The power-user control additions are tracked through `plans/2026-04-25-unified-p
 - `ResetAsync()` detaches control subscriptions, clears control-owned UI state, clears the public `Session` binding, and returns the control to the empty/uninitialized state.
 - `ResetAsync()` disposes the active session only when the control created that session through the black-box path.
 - Host-provided sessions are never disposed by the control during `ResetAsync()`.
+- Host-provided sessions are also not disposed by `ShutdownAsync()`; shutdown detaches them so host ownership remains intact.
 - Control-owned sessions are not auto-disposed merely because the control detaches from the visual tree.
+- Debug builds emit a single `Debug.WriteLine(...)` shutdown timing summary from `ShutdownAsync()` with segment and total durations. Release builds do not allocate or write these timing logs.
 - Opt-in host-bridge approval and question calls receive reset-aware cancellation tokens, abandoned awaits are cancelled through the control lifecycle, and completions are applied only when the originating bridge generation, session instance, and request id still match the active pending request.
 - Public UI-affecting methods `SetDraftText(...)`, `AppendDraftText(...)`, and `FocusComposer()` marshal to the Avalonia UI thread when called from background host code.
 

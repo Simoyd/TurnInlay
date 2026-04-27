@@ -258,6 +258,27 @@ public sealed class SampleHostTests : IDisposable
     }
 
     [Fact]
+    public async Task MainWindowCloseRunsDeterministicControlShutdown()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var storage = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new ShutdownTestWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
+            window.Show();
+            await Task.Delay(50);
+
+            window.Close();
+
+            await WaitUntilAsync(() => window.ShutdownCount == 1, TimeSpan.FromSeconds(2));
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("host close requested; shutting down control", StringComparison.Ordinal));
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("host close shutdown completed", StringComparison.Ordinal));
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public void SettingsParserAcceptsWorkspaceStorageAndAutosaveFlags()
     {
         var settings = SampleHostSettings.FromArgs(new[]
@@ -353,6 +374,22 @@ public sealed class SampleHostTests : IDisposable
         protected override Task StartControlAsync()
         {
             StartCount++;
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class ShutdownTestWindow : MainWindow
+    {
+        public ShutdownTestWindow(SampleHostSettings settings)
+            : base(settings)
+        {
+        }
+
+        public int ShutdownCount { get; private set; }
+
+        protected override Task ShutdownControlAsync()
+        {
+            ShutdownCount++;
             return Task.CompletedTask;
         }
     }

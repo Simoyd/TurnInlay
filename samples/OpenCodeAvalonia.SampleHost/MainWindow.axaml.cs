@@ -31,6 +31,8 @@ public partial class MainWindow : Window
     private readonly Stack<string> _navigationBackStack = new();
     private SampleCompactionDebugSession? _sampleCompactionDebugSession;
     private string? _activeSessionId;
+    private bool _shutdownStarted;
+    private bool _closeAfterShutdown;
 
     public MainWindow()
         : this(SampleHostSettings.CreateDefault())
@@ -72,6 +74,7 @@ public partial class MainWindow : Window
 
         WireControlEvents();
         Opened += OnOpened;
+        Closing += OnClosing;
         AppendDebugEntry(_autoStartEnabled ? "sample host initialized; auto-start pending" : "sample host initialized; auto-start disabled");
     }
 
@@ -208,6 +211,46 @@ public partial class MainWindow : Window
         }
 
         await StartFromPendingConfigurationAsync("Auto-starting built-in runtime path...", "auto-start");
+    }
+
+    private async void OnClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (_closeAfterShutdown)
+        {
+            Closing -= OnClosing;
+            return;
+        }
+
+        e.Cancel = true;
+        if (_shutdownStarted)
+        {
+            return;
+        }
+
+        _shutdownStarted = true;
+        SetConfigurationEnabled(false);
+        _startButton.IsEnabled = false;
+        _resetButton.IsEnabled = false;
+        _backButton.IsEnabled = false;
+        _loadFakeCompactionButton.IsEnabled = false;
+        SetSampleStatus("Shutting down control...");
+        AppendDebugEntry("host close requested; shutting down control");
+
+        try
+        {
+            await ShutdownControlAsync();
+            await DisposeSampleCompactionDebugSessionAsync();
+            AppendDebugEntry("host close shutdown completed");
+        }
+        catch (Exception ex)
+        {
+            AppendDebugEntry($"host close shutdown failed: {ex.Message}");
+        }
+        finally
+        {
+            _closeAfterShutdown = true;
+            Close();
+        }
     }
 
     private async void OnRestartClick(object? sender, RoutedEventArgs e)
@@ -509,6 +552,11 @@ public partial class MainWindow : Window
     protected virtual Task StartControlAsync()
     {
         return ControlSurface.StartAsync();
+    }
+
+    protected virtual Task ShutdownControlAsync()
+    {
+        return ControlSurface.ShutdownAsync();
     }
 
     private async Task StartFromPendingConfigurationAsync(string statusMessage, string logPrefix, string? existingSessionId = null)

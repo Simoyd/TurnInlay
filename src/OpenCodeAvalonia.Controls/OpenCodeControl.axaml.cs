@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
@@ -158,6 +159,7 @@ public partial class OpenCodeControl : UserControl
     private OpenCodeFeatureToggles _featureToggles = OpenCodeFeatureToggles.Default;
     private readonly object _syncGate = new();
     private readonly SemaphoreSlim _startGate = new(1, 1);
+    private readonly CancellationTokenSource _shutdownCts = new();
     private CancellationTokenSource _hostBridgeCts = new();
     private long _lifecycleVersion;
     private long _hostBridgeVersion;
@@ -424,7 +426,9 @@ public partial class OpenCodeControl : UserControl
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
-        await _startGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        using var startupCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdownCts.Token);
+        var startupToken = startupCts.Token;
+        await _startGate.WaitAsync(startupToken).ConfigureAwait(false);
         IOpenCodeSession? session = null;
         try
         {
@@ -435,6 +439,11 @@ public partial class OpenCodeControl : UserControl
 
             await RunOnUiThreadAsync(() =>
             {
+                if (_shutdownCts.IsCancellationRequested)
+                {
+                    throw new ObjectDisposedException(nameof(OpenCodeControl), "The control has been shut down and cannot be started again.");
+                }
+
                 if (Session is not null)
                 {
                     throw new InvalidOperationException("StartAsync is only valid in black-box mode.");
@@ -453,10 +462,11 @@ public partial class OpenCodeControl : UserControl
                 ApplyPropertyState();
             }).ConfigureAwait(false);
 
-            session = await _startBuiltInSessionAsync(configuration!, storageRoot, persistenceOptions, cancellationToken).ConfigureAwait(false);
+            session = await _startBuiltInSessionAsync(configuration!, storageRoot, persistenceOptions, startupToken).ConfigureAwait(false);
             await RunOnUiThreadAsync(() =>
             {
-                if (lifecycleVersion != Interlocked.Read(ref _lifecycleVersion)
+                if (_shutdownCts.IsCancellationRequested
+                    || lifecycleVersion != Interlocked.Read(ref _lifecycleVersion)
                     || Session is not null
                     || _activeSession is not null)
                 {
@@ -486,6 +496,66 @@ public partial class OpenCodeControl : UserControl
         finally
         {
             _startGate.Release();
+        }
+    }
+
+    public async Task ShutdownAsync(CancellationToken cancellationToken = default)
+    {
+#if DEBUG
+        var timing = new ShutdownTimingLog();
+#endif
+        (IOpenCodeSession? Session, bool OwnsSession) previous;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _shutdownCts.Cancel();
+#if DEBUG
+            timing.Mark("cancel-lifecycle");
+#endif
+
+            if (Dispatcher.UIThread.CheckAccess())
+            {
+                previous = ResetBoundSession();
+            }
+            else
+            {
+                previous = await Dispatcher.UIThread.InvokeAsync(ResetBoundSession);
+            }
+#if DEBUG
+            timing.Mark("reset-control-state");
+#endif
+
+            await _startGate.WaitAsync().ConfigureAwait(false);
+#if DEBUG
+            timing.Mark("wait-startup-gate");
+#endif
+            _startGate.Release();
+#if DEBUG
+            timing.Mark("release-startup-gate");
+#endif
+
+            if (previous is { OwnsSession: true, Session: not null })
+            {
+                await previous.Session.DisposeAsync().ConfigureAwait(false);
+#if DEBUG
+                timing.Mark("dispose-owned-session");
+#endif
+            }
+#if DEBUG
+            else
+            {
+                timing.Mark("dispose-owned-session-skipped");
+            }
+
+            timing.Complete();
+#endif
+        }
+        catch (Exception ex)
+        {
+#if DEBUG
+            timing.Fail(ex);
+#endif
+            throw;
         }
     }
 
@@ -4401,6 +4471,33 @@ public partial class OpenCodeControl : UserControl
         public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 #pragma warning restore CS0067
+
+#if DEBUG
+    private sealed class ShutdownTimingLog
+    {
+        private readonly Stopwatch _total = Stopwatch.StartNew();
+        private readonly Stopwatch _stage = Stopwatch.StartNew();
+        private readonly List<string> _segments = new();
+
+        public void Mark(string name)
+        {
+            _segments.Add($"{name}={_stage.Elapsed.TotalMilliseconds:0.###}ms");
+            _stage.Restart();
+        }
+
+        public void Complete()
+        {
+            _total.Stop();
+            Debug.WriteLine($"OpenCodeControl.ShutdownAsync timings: {string.Join(", ", _segments)}, total={_total.Elapsed.TotalMilliseconds:0.###}ms");
+        }
+
+        public void Fail(Exception exception)
+        {
+            _total.Stop();
+            Debug.WriteLine($"OpenCodeControl.ShutdownAsync failed after {_total.Elapsed.TotalMilliseconds:0.###}ms: {exception.GetType().Name}: {exception.Message}; completed segments: {string.Join(", ", _segments)}");
+        }
+    }
+#endif
 
     private readonly record struct TranscriptViewportAnchor(string MessageId, double Y);
 }

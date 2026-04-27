@@ -2659,6 +2659,115 @@ Here is wide code.
     }
 
     [Fact]
+    public async Task ShutdownAsyncDisposesOwnedSessionsAndClearsControlState()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var ownedSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl();
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            BindOwnedSession(control, ownedSession);
+            control.SetDraftText("draft text");
+            window.Show();
+            await Task.Delay(50);
+
+            await control.ShutdownAsync();
+            await Task.Delay(50);
+
+            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            var status = control.FindControl<TextBlock>("StatusTextBlock");
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var overlay = control.FindControl<Grid>("StartupOverlay");
+
+            Assert.Equal(1, ownedSession.DisposeAsyncCallCount);
+            Assert.Null(control.Session);
+            Assert.NotNull(transcript);
+            Assert.NotNull(transcript!.ItemsSource);
+            Assert.Empty((IEnumerable<object>)transcript.ItemsSource!);
+            Assert.Equal("Not started", status!.Text);
+            Assert.Equal(string.Empty, composer!.Text);
+            Assert.True(overlay!.IsVisible);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ShutdownAsyncDoesNotDisposeHostProvidedSessions()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+
+            await control.ShutdownAsync();
+
+            Assert.Equal(0, fakeSession.DisposeAsyncCallCount);
+            Assert.Null(control.Session);
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ShutdownAsyncCancelsInFlightStartupAndDisposesLateStartedSession()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var startupEntered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startupReleased = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var shutdownCancelledStartup = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            var control = new OpenCodeControl
+            {
+                RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = "C:/repo",
+                },
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>(async (_, _, _, token) =>
+                {
+                    startupEntered.SetResult(token);
+                    using var registration = token.Register(() => shutdownCancelledStartup.TrySetResult(true));
+                    await startupReleased.Task.ConfigureAwait(false);
+                    return fakeSession;
+                }));
+
+            var startTask = control.StartAsync();
+            var startupToken = await startupEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+            var shutdownTask = control.ShutdownAsync();
+            await shutdownCancelledStartup.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.True(startupToken.IsCancellationRequested);
+
+            startupReleased.SetResult(true);
+            await shutdownTask.WaitAsync(TimeSpan.FromSeconds(2));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => startTask);
+
+            Assert.Equal(1, fakeSession.DisposeAsyncCallCount);
+            Assert.Null(control.Session);
+            Assert.Null(control.ActiveSessionId);
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => control.StartAsync());
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task StaleApprovalCompletionAfterResetRebindDoesNotTargetNewSession()
     {
         await _session.Dispatch(async () =>
