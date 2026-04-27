@@ -1039,6 +1039,7 @@
                                         automation:AutomationProperties.Name="Provider selector"
                                         IsVisible="{Binding ShowModelPicker}"
                                         ItemsSource="{Binding AvailableModelProviders}"
+                                        SelectedItem="{Binding SelectedModelProvider, Mode=OneWay}"
                                         SelectionChanged="OnProviderSelectionChanged">
                                 <ComboBox.ItemTemplate>
                                   <DataTemplate>
@@ -1053,6 +1054,7 @@
                                         automation:AutomationProperties.Name="Model selector"
                                         IsVisible="{Binding ShowModelPicker}"
                                         ItemsSource="{Binding AvailableModels}"
+                                        SelectedItem="{Binding SelectedModel, Mode=OneWay}"
                                         SelectionChanged="OnModelSelectionChanged">
                                 <ComboBox.ItemTemplate>
                                   <DataTemplate>
@@ -1067,6 +1069,7 @@
                                         automation:AutomationProperties.Name="Variant selector"
                                         IsVisible="{Binding ShowVariantPicker}"
                                         ItemsSource="{Binding AvailableVariants}"
+                                        SelectedItem="{Binding SelectedVariant, Mode=OneWay}"
                                         SelectionChanged="OnVariantSelectionChanged" />
                             </Grid>
                           </StackPanel>
