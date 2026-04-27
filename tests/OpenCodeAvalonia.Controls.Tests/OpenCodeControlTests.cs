@@ -191,7 +191,7 @@ Here is wide code.
             Assert.False(ReadBoolProperty(richMessage, "HasReasoning"));
             Assert.False(ReadBoolProperty(richMessage, "HasCompactionMarkers"));
             Assert.False(ReadBoolProperty(richMessage, "HasDiagnostics"));
-            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && AutomationProperties.GetName(button) == "Copy message");
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message");
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && button.Name == "DiagnosticsFooterButton");
 
             window.Close();
@@ -411,7 +411,7 @@ Here is wide code.
                 .Where(button => button.IsVisible && button.Name == "DiagnosticsFooterButton"));
             var actionCluster = Assert.Single(window.GetVisualDescendants()
                 .OfType<StackPanel>()
-                .Where(panel => panel.IsVisible && panel.Name == "MessageActionCluster"));
+                .Where(panel => IsEffectivelyVisible(panel) && panel.Name == "MessageActionCluster"));
 
             var groupBounds = GetBoundsRelativeTo(transcriptGroup, control);
             var footerBounds = GetBoundsRelativeTo(footer, control);
@@ -2087,7 +2087,7 @@ Here is wide code.
     }
 
     [Fact]
-    public async Task ThinkingIndicatorShowsInsideActiveAssistantMessageAboveActions()
+    public async Task ThinkingIndicatorShowsInsideActiveAssistantMessageBelowBubbleCopyAction()
     {
         await _session.Dispatch(async () =>
         {
@@ -2117,10 +2117,10 @@ Here is wide code.
                 .SingleOrDefault(block => block.Name == "InlineThinkingIndicatorDotsBlock" && block.IsVisible);
             var copyButton = window.GetVisualDescendants()
                 .OfType<Button>()
-                .SingleOrDefault(button => button.IsVisible && AutomationProperties.GetName(button) == "Copy message");
+                .SingleOrDefault(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message");
             var retryButton = window.GetVisualDescendants()
                 .OfType<Button>()
-                .SingleOrDefault(button => button.IsVisible && AutomationProperties.GetName(button) == "Retry message");
+                .SingleOrDefault(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Retry message");
 
             Assert.NotNull(indicator);
             Assert.NotNull(indicatorText);
@@ -2135,11 +2135,12 @@ Here is wide code.
                 window.GetVisualDescendants().OfType<Border>(),
                 border => border.Name == "ThinkingIndicatorCard" && border.IsVisible);
 
-            var indicatorPoint = indicator.TranslatePoint(new Point(0, 0), window);
-            var copyPoint = copyButton!.TranslatePoint(new Point(0, 0), window);
-            Assert.NotNull(indicatorPoint);
-            Assert.NotNull(copyPoint);
-            Assert.True(indicatorPoint.Value.Y < copyPoint!.Value.Y);
+            var bubble = FindTranscriptTextBubble(window, "Summary");
+            var bubbleBounds = GetBoundsRelativeTo(bubble, control);
+            var copyBounds = GetBoundsRelativeTo(copyButton!, control);
+            var indicatorBounds = GetBoundsRelativeTo(indicator, control);
+            Assert.InRange(copyBounds.Top - bubbleBounds.Bottom, 0, 6);
+            Assert.True(copyBounds.Top < indicatorBounds.Top);
 
             var initialDots = indicatorDots!.Text;
             for (var attempt = 0; attempt < 10 && string.Equals(indicatorDots.Text, initialDots, StringComparison.Ordinal); attempt++)
@@ -3372,7 +3373,7 @@ Here is wide code.
 
             var retryButton = window.GetVisualDescendants()
                 .OfType<Button>()
-                .FirstOrDefault(button => button.IsVisible && AutomationProperties.GetName(button) == "Retry message");
+                .FirstOrDefault(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Retry message");
 
             Assert.NotNull(retryButton);
             Assert.Equal("User", ReadStringProperty(retryButton!.DataContext!, "Role"));
@@ -3413,15 +3414,15 @@ Here is wide code.
 
             var retryButtons = window.GetVisualDescendants()
                 .OfType<Button>()
-                .Where(button => button.IsVisible && AutomationProperties.GetName(button) == "Retry message")
+                .Where(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Retry message")
                 .ToArray();
             var copyButtons = window.GetVisualDescendants()
                 .OfType<Button>()
-                .Where(button => button.IsVisible && AutomationProperties.GetName(button) == "Copy message")
+                .Where(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message")
                 .ToArray();
             var actionClusters = window.GetVisualDescendants()
                 .OfType<StackPanel>()
-                .Where(panel => panel.IsVisible && panel.Name == "MessageActionCluster")
+                .Where(panel => IsEffectivelyVisible(panel) && panel.Name == "MessageActionCluster")
                 .ToArray();
 
             Assert.Single(retryButtons);
@@ -3436,6 +3437,7 @@ Here is wide code.
             var assistantBubbleBounds = GetBoundsRelativeTo(assistantBubble, control);
             var assistantActionBounds = GetBoundsRelativeTo(assistantActions, control);
             Assert.InRange(Math.Abs(assistantActionBounds.Right - assistantBubbleBounds.Right), 0, 1.5);
+            Assert.InRange(assistantActionBounds.Top - assistantBubbleBounds.Bottom, 0, 6);
 
             window.Close();
             await control.ResetAsync();
@@ -3467,10 +3469,10 @@ Here is wide code.
 
             var copyButton = Assert.Single(window.GetVisualDescendants()
                 .OfType<Button>()
-                .Where(button => button.IsVisible && AutomationProperties.GetName(button) == "Copy message"));
+                .Where(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message"));
             var actionCluster = Assert.Single(window.GetVisualDescendants()
                 .OfType<StackPanel>()
-                .Where(panel => panel.IsVisible && panel.Name == "MessageActionCluster"));
+                .Where(panel => IsEffectivelyVisible(panel) && panel.Name == "MessageActionCluster"));
             var bubble = FindTranscriptTextBubble(window, "pong");
 
             Assert.Equal("Assistant", ReadStringProperty(copyButton.DataContext!, "Role"));
@@ -3478,6 +3480,54 @@ Here is wide code.
             var actionBounds = GetBoundsRelativeTo(actionCluster, control);
             Assert.InRange(Math.Abs(actionBounds.Right - bubbleBounds.Right), 0, 1.5);
             Assert.True(actionBounds.Left >= bubbleBounds.Left - 1, "The short assistant copy action should stay visually attached to the assistant bubble.");
+            Assert.InRange(actionBounds.Top - bubbleBounds.Bottom, 0, 6);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task AssistantCopyActionStaysBelowBubbleWhenDiagnosticsArePresent()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var copyButton = Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message"));
+            var actionCluster = Assert.Single(window.GetVisualDescendants()
+                .OfType<StackPanel>()
+                .Where(panel => IsEffectivelyVisible(panel) && panel.Name == "MessageActionCluster"));
+            var diagnosticsButton = Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => button.IsVisible && button.Name == "DiagnosticsFooterButton"));
+            var bubble = FindTranscriptTextBubble(window, "Summary");
+
+            Assert.Equal("Assistant", ReadStringProperty(copyButton.DataContext!, "Role"));
+            var bubbleBounds = GetBoundsRelativeTo(bubble, control);
+            var actionBounds = GetBoundsRelativeTo(actionCluster, control);
+            var diagnosticsBounds = GetBoundsRelativeTo(diagnosticsButton, control);
+            Assert.InRange(Math.Abs(actionBounds.Right - bubbleBounds.Right), 0, 1.5);
+            Assert.InRange(actionBounds.Top - bubbleBounds.Bottom, 0, 6);
+            Assert.True(diagnosticsBounds.Top >= actionBounds.Bottom, "Diagnostics should stay below the assistant bubble copy action.");
 
             window.Close();
             await control.ResetAsync();
@@ -4913,7 +4963,7 @@ Bottom code block
             Assert.True(hiddenMessageRail.Bounds.Height > 0, "Expanded working rows should show the original assistant message rail.");
             AssertRailContrastBackplate(hiddenMessageRail, hiddenMessageRailBackplate, control, "expanded working assistant rail");
             Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button =>
-                button.IsVisible
+                IsEffectivelyVisible(button)
                 && ReferenceEquals(button.DataContext, hiddenMessage)
                 && AutomationProperties.GetName(button) == "Copy message");
             var hiddenToolBlock = Assert.Single(ReadProperty<IEnumerable<object>>(hiddenMessage, "Blocks"));
@@ -4928,7 +4978,7 @@ Bottom code block
             InvokeNonPublicHandler(control, "OnToolDetailToggleClick", new Button { CommandParameter = hiddenTool }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
             Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button =>
-                button.IsVisible
+                IsEffectivelyVisible(button)
                 && AutomationProperties.GetName(button) == "Copy tool output");
 
             window.Close();
