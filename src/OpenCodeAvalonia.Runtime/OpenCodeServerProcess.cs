@@ -55,19 +55,12 @@ internal sealed class OpenCodeServerProcess : IAsyncDisposable
             return await StartProcessAsync(upstreamLaunch.Value.StartInfo, upstreamLaunch.Value.Description, cancellationToken).ConfigureAwait(false);
         }
 
-        try
-        {
-            var fallbackLaunch = CreateFallbackLaunch(workingDirectory, hostname, port, pureMode);
-            return await StartProcessAsync(fallbackLaunch.StartInfo, fallbackLaunch.Description, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (supportedLaunchFailure is not null)
-        {
-            throw new AggregateException(
-                "Both the supported packaged runtime path and the explicit development fallback path failed to start.",
-                supportedLaunchFailure,
-                ex);
-        }
-
+        var sourceLaunchFailure = new InvalidOperationException(
+            "The explicit development source-launch fallback was enabled, but no repo-local upstream checkout could be resolved. The runtime no longer falls back to an ambient PATH opencode executable because that bypasses the supported sidecar artifact boundary.");
+        throw new AggregateException(
+            "Both the supported packaged runtime path and the explicit development source-launch fallback failed to start.",
+            supportedLaunchFailure!,
+            sourceLaunchFailure);
     }
 
     private static (ProcessStartInfo StartInfo, string Description) CreateBinaryLaunch(
@@ -238,46 +231,6 @@ internal sealed class OpenCodeServerProcess : IAsyncDisposable
         return string.Equals(value, "1", StringComparison.Ordinal)
                || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)
                || string.Equals(value, "yes", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static (ProcessStartInfo StartInfo, string Description) CreateFallbackLaunch(
-        string workingDirectory,
-        string hostname,
-        int port,
-        bool pureMode)
-    {
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-        {
-            var startInfo = CreateCommonStartInfo("cmd.exe", workingDirectory);
-            startInfo.ArgumentList.Add("/c");
-            startInfo.ArgumentList.Add("opencode");
-            startInfo.ArgumentList.Add("serve");
-            startInfo.ArgumentList.Add("--hostname");
-            startInfo.ArgumentList.Add(hostname);
-            startInfo.ArgumentList.Add("--port");
-            startInfo.ArgumentList.Add(port.ToString());
-            startInfo.ArgumentList.Add("--print-logs");
-            if (pureMode)
-            {
-                startInfo.ArgumentList.Add("--pure");
-            }
-
-            return (startInfo, "global opencode command via cmd.exe");
-        }
-
-        var unixStartInfo = CreateCommonStartInfo("opencode", workingDirectory);
-        unixStartInfo.ArgumentList.Add("serve");
-        unixStartInfo.ArgumentList.Add("--hostname");
-        unixStartInfo.ArgumentList.Add(hostname);
-        unixStartInfo.ArgumentList.Add("--port");
-        unixStartInfo.ArgumentList.Add(port.ToString());
-        unixStartInfo.ArgumentList.Add("--print-logs");
-        if (pureMode)
-        {
-            unixStartInfo.ArgumentList.Add("--pure");
-        }
-
-        return (unixStartInfo, "global opencode command");
     }
 
     private static ProcessStartInfo CreateCommonStartInfo(string fileName, string workingDirectory)

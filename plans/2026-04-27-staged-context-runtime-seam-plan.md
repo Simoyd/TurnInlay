@@ -1,11 +1,20 @@
 # Staged Context Runtime Seam Plan
 
 ## Status
-- Status: implemented and validated
+- Status: source/runtime adapter implemented; supported packaged sidecar availability is artifact-gated
 - Owner: current agent thread
 - Branch: `ai/staged-context-seam`
 - Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-staged-context-seam`
 - Upstream submodule commit: `e715efaa1` (`add staged context route`)
+- 2026-04-27 artifact-gate correction: the validation below proves source and fake-server/runtime adapter shape only. The default packaged sidecar remains the supported runtime authority, so staged context is now optional and fail-closed unless the selected runtime artifact exposes `/session/:sessionID/context/stage`.
+
+## Source-Vs-Artifact Matrix
+- Upstream source commit: `e715efaa1` on the fork line, adding the staged-context route.
+- Parent gitlink: points at `e715efaa1` when the submodule is initialized, but a gitlink alone is not runtime proof.
+- Supported resolver artifact: `anomalyco/opencode` `v1.14.24` through `OpenCodeRuntimeSidecarResolver` unless an app-local/override artifact is selected.
+- Artifact status: default packaged sidecar support for staged context is not proven by this plan.
+- Runtime behavior after cleanup: `StageContextAsync` succeeds only when the active sidecar route exists; a missing route marks the capability unsupported and throws `NotSupportedException` without draft injection, prompt submission, fake diagnostics, or fake compaction facts.
+- Required future validation before claiming default packaged-sidecar support: a `Risk=RuntimeSidecar` live-sidecar test against the same artifact path the resolver launches.
 
 ## Goal
 Create a real staged-context seam for the sample host and reusable runtime path:

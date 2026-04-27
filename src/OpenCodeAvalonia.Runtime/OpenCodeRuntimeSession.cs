@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
@@ -82,6 +83,10 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private Uri? _shareUri;
     private string? _revertMessageId;
     private bool _todoRouteUnsupported;
+    private bool _stagedContextRouteSupported;
+    private bool _stagedContextRouteUnsupported;
+    private bool _compactionRecallRouteSupported;
+    private bool _compactionRecallRouteUnsupported;
     private int _pendingStreamingDeltaCharacters;
     private DateTimeOffset _lastStreamingDeltaNotificationUtc = DateTimeOffset.MinValue;
 
@@ -387,7 +392,19 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             body["id"] = context.Id;
         }
 
-        using var staged = await SendAndReadDocumentAsync(HttpMethod.Post, $"/session/{SessionId}/context/stage", body, cancellationToken).ConfigureAwait(false);
+        if (_stagedContextRouteUnsupported)
+        {
+            throw new NotSupportedException("The active OpenCode runtime does not expose staged context staging.");
+        }
+
+        using var staged = await SendAndReadOptionalDocumentAsync(HttpMethod.Post, $"/session/{SessionId}/context/stage", body, cancellationToken).ConfigureAwait(false);
+        if (staged is null)
+        {
+            MarkStagedContextRouteUnsupported();
+            throw new NotSupportedException("The active OpenCode runtime does not expose staged context staging.");
+        }
+
+        MarkStagedContextRouteSupported();
         TrackStagedContext(GetOptionalString(staged.RootElement, "id") ?? context.Id ?? Guid.NewGuid().ToString("N"), context.Text);
         NotifyChanged(OpenCodeSessionChangeKind.State);
     }
@@ -399,7 +416,19 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         var path = string.IsNullOrWhiteSpace(contextId)
             ? $"/session/{SessionId}/context/stage"
             : $"/session/{SessionId}/context/stage/{Uri.EscapeDataString(contextId)}";
-        await SendAsync(HttpMethod.Delete, path, null, cancellationToken).ConfigureAwait(false);
+        if (_stagedContextRouteUnsupported)
+        {
+            throw new NotSupportedException("The active OpenCode runtime does not expose staged context staging.");
+        }
+
+        var deleted = await SendOptionalAsync(HttpMethod.Delete, path, null, cancellationToken).ConfigureAwait(false);
+        if (!deleted)
+        {
+            MarkStagedContextRouteUnsupported();
+            throw new NotSupportedException("The active OpenCode runtime does not expose staged context staging.");
+        }
+
+        MarkStagedContextRouteSupported();
         if (string.IsNullOrWhiteSpace(contextId))
         {
             ClearTrackedStagedContexts();
@@ -823,7 +852,19 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             query += $"&tail_start_id={Uri.EscapeDataString(reference.TailStartMessageId)}";
         }
 
-        using var document = await SendAndReadDocumentAsync(HttpMethod.Get, $"/session/{SessionId}/compacted_range?{query}", null, cancellationToken).ConfigureAwait(false);
+        if (_compactionRecallRouteUnsupported)
+        {
+            throw new NotSupportedException("The active OpenCode runtime does not expose compacted transcript range recall.");
+        }
+
+        using var document = await SendAndReadOptionalDocumentAsync(HttpMethod.Get, $"/session/{SessionId}/compacted_range?{query}", null, cancellationToken).ConfigureAwait(false);
+        if (document is null)
+        {
+            MarkCompactionRecallRouteUnsupported();
+            throw new NotSupportedException("The active OpenCode runtime does not expose compacted transcript range recall.");
+        }
+
+        MarkCompactionRecallRouteSupported();
         return ParseCompactedTranscriptRange(document.RootElement, reference);
     }
 
@@ -2926,7 +2967,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsChildSessions = HasActiveSession,
             SupportsRuntimeActions = HasActiveSession,
             SupportsTaskProgress = HasActiveSession && !_todoRouteUnsupported,
-            SupportsStagedContext = true,
+            SupportsStagedContext = HasActiveSession && _stagedContextRouteSupported,
             AvailableModels = new ReadOnlyCollection<OpenCodeModelOption>(models),
             CurrentModel = currentSelection,
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
@@ -2953,7 +2994,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
                 SupportsRuntimeActions = false,
                 RuntimeActions = Array.Empty<OpenCodeRuntimeActionOption>(),
                 SupportsTaskProgress = false,
-                SupportsStagedContext = true,
+                SupportsStagedContext = false,
                 TodoItems = Array.Empty<OpenCodeTodoItem>(),
             };
         }
@@ -2961,12 +3002,65 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         return capabilities with
         {
             SupportsChildSessions = true,
+            SupportsCompactionRecall = _compactionRecallRouteSupported,
             SupportsRuntimeActions = true,
             RuntimeActions = CreateRuntimeActionOptions(Messages),
             SupportsTaskProgress = !_todoRouteUnsupported,
-            SupportsStagedContext = true,
+            SupportsStagedContext = _stagedContextRouteSupported,
             TodoItems = TodoItems,
         };
+    }
+
+    private void MarkStagedContextRouteSupported()
+    {
+        if (_stagedContextRouteSupported && !_stagedContextRouteUnsupported)
+        {
+            return;
+        }
+
+        _stagedContextRouteSupported = true;
+        _stagedContextRouteUnsupported = false;
+        Capabilities = ApplySessionScopedCapabilities(Capabilities);
+        NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
+    }
+
+    private void MarkStagedContextRouteUnsupported()
+    {
+        if (!_stagedContextRouteSupported && _stagedContextRouteUnsupported)
+        {
+            return;
+        }
+
+        _stagedContextRouteSupported = false;
+        _stagedContextRouteUnsupported = true;
+        Capabilities = ApplySessionScopedCapabilities(Capabilities);
+        NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
+    }
+
+    private void MarkCompactionRecallRouteSupported()
+    {
+        if (_compactionRecallRouteSupported && !_compactionRecallRouteUnsupported)
+        {
+            return;
+        }
+
+        _compactionRecallRouteSupported = true;
+        _compactionRecallRouteUnsupported = false;
+        Capabilities = ApplySessionScopedCapabilities(Capabilities);
+        NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
+    }
+
+    private void MarkCompactionRecallRouteUnsupported()
+    {
+        if (!_compactionRecallRouteSupported && _compactionRecallRouteUnsupported)
+        {
+            return;
+        }
+
+        _compactionRecallRouteSupported = false;
+        _compactionRecallRouteUnsupported = true;
+        Capabilities = ApplySessionScopedCapabilities(Capabilities);
+        NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
     }
 
     private IReadOnlyList<OpenCodeRuntimeActionOption> CreateRuntimeActionOptions(IReadOnlyList<OpenCodeMessage> messages)
@@ -4475,6 +4569,22 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
     }
 
+    private async Task<bool> SendOptionalAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, path)
+        {
+            Content = body is null ? null : JsonContent.Create(body),
+        };
+        using var response = await _httpClient!.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return false;
+        }
+
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
     private async Task<JsonDocument> SendAndReadDocumentAsync(
         HttpMethod method,
         string path,
@@ -4486,6 +4596,28 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             Content = body is null ? null : JsonContent.Create(body),
         };
         using var response = await _httpClient!.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<JsonDocument?> SendAndReadOptionalDocumentAsync(
+        HttpMethod method,
+        string path,
+        object? body,
+        CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, path)
+        {
+            Content = body is null ? null : JsonContent.Create(body),
+        };
+        using var response = await _httpClient!.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);

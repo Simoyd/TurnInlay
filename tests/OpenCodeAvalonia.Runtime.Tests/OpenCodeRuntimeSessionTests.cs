@@ -161,6 +161,7 @@ public sealed class OpenCodeRuntimeSessionTests
         var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
         var stagedStatusSession = Assert.IsAssignableFrom<IOpenCodeStagedContextStatusSession>(session);
 
+        Assert.False(session.Capabilities.SupportsStagedContext);
         Assert.Equal(OpenCodeStagedContextStatus.Empty, stagedStatusSession.StagedContextStatus);
 
         await stagedSession.StageContextAsync(new OpenCodeStagedContext("hidden provider context")
@@ -186,6 +187,7 @@ public sealed class OpenCodeRuntimeSessionTests
         }
 
         Assert.Equal(new OpenCodeStagedContextStatus(1, 23, 6), stagedStatusSession.StagedContextStatus);
+        Assert.True(session.Capabilities.SupportsStagedContext);
 
         await session.SubmitAsync("visible user prompt");
 
@@ -193,6 +195,22 @@ public sealed class OpenCodeRuntimeSessionTests
         using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
         Assert.Equal("visible user prompt", prompt.RootElement.GetProperty("parts")[0].GetProperty("text").GetString());
         Assert.Equal(OpenCodeStagedContextStatus.Empty, stagedStatusSession.StagedContextStatus);
+    }
+
+    [Fact]
+    public async Task StageContextFailsClosedWhenRuntimeRouteIsMissing()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.DisableStagedContextRoute();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
+
+        var error = await Assert.ThrowsAsync<NotSupportedException>(() =>
+            stagedSession.StageContextAsync(new OpenCodeStagedContext("hidden provider context")));
+
+        Assert.Contains("staged context", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(session.Capabilities.SupportsStagedContext);
+        Assert.Null(server.LastStagedContextBodyJson);
     }
 
     [Fact]
@@ -1433,6 +1451,7 @@ public sealed class OpenCodeRuntimeSessionTests
         var range = await ((IOpenCodeCompactionRecallSession)session).RecallCompactedRangeAsync(new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact"));
         Assert.Equal("Loaded archive", range.Notice);
         Assert.Contains(range.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "archived turn"));
+        Assert.True(session.Capabilities.SupportsCompactionRecall);
 
         var fork = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Fork);
         Assert.Equal("ses-fork", fork.SessionReference?.SessionId);
@@ -1459,6 +1478,20 @@ public sealed class OpenCodeRuntimeSessionTests
         await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Unshare);
         Assert.Equal("DELETE", server.LastRuntimeActionMethod);
         Assert.Equal($"/session/{session.SessionId}/share", server.LastRuntimeActionPath);
+    }
+
+    [Fact]
+    public async Task CompactionRecallFailsClosedWhenRuntimeRouteIsMissing()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.DisableCompactionRecallRoute();
+        await using var session = await server.CreateSessionAsync();
+
+        var error = await Assert.ThrowsAsync<NotSupportedException>(() =>
+            ((IOpenCodeCompactionRecallSession)session).RecallCompactedRangeAsync(new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact")));
+
+        Assert.Contains("compacted transcript range", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(session.Capabilities.SupportsCompactionRecall);
     }
 
     [Fact]
@@ -2388,6 +2421,8 @@ public sealed class OpenCodeRuntimeSessionTests
         private int _failNextPrompt;
         private int _failNextPermissionReply;
         private bool _todoRouteSupported = true;
+        private bool _stagedContextRouteSupported = true;
+        private bool _compactionRecallRouteSupported = true;
 
         public FakeOpenCodeServer()
         {
@@ -2869,6 +2904,22 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        public void DisableStagedContextRoute()
+        {
+            lock (_sync)
+            {
+                _stagedContextRouteSupported = false;
+            }
+        }
+
+        public void DisableCompactionRecallRoute()
+        {
+            lock (_sync)
+            {
+                _compactionRecallRouteSupported = false;
+            }
+        }
+
         public void SetProviderPayload(object payload)
         {
             lock (_sync)
@@ -3164,6 +3215,14 @@ public sealed class OpenCodeRuntimeSessionTests
             {
                 lock (_sync)
                 {
+                    if (!_compactionRecallRouteSupported)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.NotFound)
+                        {
+                            Content = new StringContent(path),
+                        };
+                    }
+
                     return JsonResponse(_compactedRangePayload.Clone());
                 }
             }
@@ -3196,6 +3255,17 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/context/stage")
             {
+                lock (_sync)
+                {
+                    if (!_stagedContextRouteSupported)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.NotFound)
+                        {
+                            Content = new StringContent(path),
+                        };
+                    }
+                }
+
                 LastStagedContextBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
                 return JsonResponse(new { id = "ctx-test", sessionID = SessionId, mode = "next_prompt", visibility = "provider_only", consume = "once", parts = Array.Empty<object>(), time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } });
             }
@@ -3220,27 +3290,52 @@ public sealed class OpenCodeRuntimeSessionTests
                 return JsonResponse(new { ok = true });
             }
 
-            if ((request.Method == HttpMethod.Post || request.Method == HttpMethod.Delete) && path.StartsWith($"/session/{SessionId}/", StringComparison.Ordinal))
+            if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/summarize")
             {
                 LastRuntimeActionPath = path;
                 LastRuntimeActionMethod = request.Method.Method;
                 LastRuntimeActionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
-                if (path.EndsWith("/fork", StringComparison.Ordinal))
-                {
-                    return JsonResponse(new { session = new { id = "ses-fork", parentID = SessionId, title = "Forked session" }, status = "forked" });
-                }
-
-                if (request.Method == HttpMethod.Post && path.EndsWith("/share", StringComparison.Ordinal))
-                {
-                    return JsonResponse(new { status = "shared", url = "https://example.com/share/ses" });
-                }
-
-                if (request.Method == HttpMethod.Delete && path.EndsWith("/share", StringComparison.Ordinal))
-                {
-                    return JsonResponse(new { status = "unshared" });
-                }
-
                 return JsonResponse(new { status = "ok" });
+            }
+
+            if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/revert")
+            {
+                LastRuntimeActionPath = path;
+                LastRuntimeActionMethod = request.Method.Method;
+                LastRuntimeActionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(new { status = "ok" });
+            }
+
+            if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/unrevert")
+            {
+                LastRuntimeActionPath = path;
+                LastRuntimeActionMethod = request.Method.Method;
+                LastRuntimeActionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(new { status = "ok" });
+            }
+
+            if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/fork")
+            {
+                LastRuntimeActionPath = path;
+                LastRuntimeActionMethod = request.Method.Method;
+                LastRuntimeActionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(new { session = new { id = "ses-fork", parentID = SessionId, title = "Forked session" }, status = "forked" });
+            }
+
+            if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/share")
+            {
+                LastRuntimeActionPath = path;
+                LastRuntimeActionMethod = request.Method.Method;
+                LastRuntimeActionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(new { status = "shared", url = "https://example.com/share/ses" });
+            }
+
+            if (request.Method == HttpMethod.Delete && path == $"/session/{SessionId}/share")
+            {
+                LastRuntimeActionPath = path;
+                LastRuntimeActionMethod = request.Method.Method;
+                LastRuntimeActionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(new { status = "unshared" });
             }
 
             if (request.Method == HttpMethod.Post && path.StartsWith("/permission/", StringComparison.Ordinal))

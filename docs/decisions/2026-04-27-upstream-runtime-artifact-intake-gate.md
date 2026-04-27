@@ -13,6 +13,8 @@ Any change that adds or modifies upstream OpenCode source and is consumed by `Op
 
 The `upstream/opencode` submodule gitlink is necessary for source provenance, but it is not proof that the default product runtime uses that source.
 
+The supported runtime launch boundary is intentionally narrow: packaged sidecar resolution first, then explicit repo-local source launch only when `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=1` is set. Falling back to an ambient `opencode` executable from `PATH` is not allowed because it makes route availability machine-dependent and untraceable.
+
 ## Rationale
 The default black-box runtime path launches a packaged OpenCode sidecar, not the repo-local `upstream/opencode` TypeScript checkout. A source commit in the submodule can therefore be present in the repository while absent from the executable that the sample host and reusable control actually run.
 
@@ -37,6 +39,7 @@ Every plan or commit that introduces an upstream-runtime seam must record:
 - Do not treat a reachable upstream submodule commit as a runnable artifact. Reachability prevents unfetchable gitlinks; it does not prove runtime availability.
 - Do not mark product runtime features as fully implemented when they are only available through the explicit dev-source launch path. Document those as dev-source-only or keep the control/sample affordance disabled by capability.
 - New upstream runtime seams require validation against the same launch path the product uses by default, not only source tests or fake server tests.
+- Do not add fallback layers that change the runtime binary source without recording artifact provenance; ambient user-machine executables are not a supported compatibility mechanism.
 
 ## Required Final Response Language
 For upstream-runtime work, final responses must distinguish these states:
