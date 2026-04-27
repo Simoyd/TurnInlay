@@ -667,6 +667,7 @@
                           Classes="ghost diagnosticsIndicator"
                           IsVisible="{Binding HasDiagnostics}"
                           PointerEntered="OnDiagnosticsFlyoutOpenRequested"
+                          PointerExited="OnDiagnosticsFlyoutCloseRequested"
                           GotFocus="OnDiagnosticsFlyoutOpenRequested"
                           Click="OnDiagnosticsFlyoutOpenRequested"
                           ToolTip.Tip="Show message diagnostics"

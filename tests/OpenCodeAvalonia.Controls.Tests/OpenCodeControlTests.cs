@@ -283,8 +283,10 @@ Here is wide code.
             Assert.True(flyout.IsOpen);
             Assert.Same(diagnosticsButton, flyout.Target);
 
-            flyout.Hide();
+            InvokeNonPublicHandler(control, "OnDiagnosticsFlyoutCloseRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerExitedEvent));
             await WaitForLayoutAsync(2);
+            Assert.False(flyout.IsOpen);
+
             InvokeNonPublicHandler(control, "OnDiagnosticsFlyoutOpenRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.GotFocusEvent));
             await WaitForLayoutAsync(2);
             Assert.True(flyout.IsOpen);

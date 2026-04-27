@@ -1110,6 +1110,14 @@ public partial class OpenCodeControl : UserControl
         }
     }
 
+    private void OnDiagnosticsFlyoutCloseRequested(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control control)
+        {
+            FlyoutBase.GetAttachedFlyout(control)?.Hide();
+        }
+    }
+
     private void OnTranscriptDetailExpanderExpansionChanged(object? sender, RoutedEventArgs e)
     {
         if (sender is not Expander expander)
