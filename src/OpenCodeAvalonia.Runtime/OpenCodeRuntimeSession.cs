@@ -86,7 +86,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private bool _todoRouteUnsupported;
     private bool _stagedContextRouteSupported;
     private bool _stagedContextRouteUnsupported;
-    private bool _visibleContextHistoryRouteSupported;
+    private bool _visibleContextHistoryRouteSupported = true;
     private bool _visibleContextHistoryRouteUnsupported;
     private bool _compactionRecallRouteSupported;
     private bool _compactionRecallRouteUnsupported;
@@ -481,7 +481,9 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
         var body = new Dictionary<string, object?>
         {
+            ["messageID"] = CreateUpstreamMessageId(),
             ["parts"] = new[] { textPart },
+            ["noReply"] = true,
         };
         if (model is not null)
         {
@@ -504,7 +506,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             body["agent"] = agent;
         }
 
-        using var document = await SendAndReadOptionalDocumentAsync(HttpMethod.Post, $"/session/{SessionId}/context/history", body, cancellationToken).ConfigureAwait(false);
+        using var document = await SendAndReadOptionalDocumentAsync(HttpMethod.Post, $"/session/{SessionId}/message", body, cancellationToken).ConfigureAwait(false);
         if (document is null)
         {
             MarkVisibleContextHistoryRouteUnsupported();
@@ -4483,6 +4485,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         AddSafeMetadataValue(metadata, safeMetadata, "compaction_replay");
         AddSafeMetadataValue(metadata, safeMetadata, "compaction_replay_source_message_id");
         AddSafeMetadataValue(metadata, safeMetadata, "source_message_id");
+        AddSafeMetadataValue(metadata, safeMetadata, "source");
+        AddSafeMetadataValue(metadata, safeMetadata, "label");
         return safeMetadata;
     }
 

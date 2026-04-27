@@ -221,7 +221,7 @@ public sealed class OpenCodeRuntimeSessionTests
             Assert.Equal("text", part.GetProperty("type").GetString());
             Assert.Equal("visible generated context", part.GetProperty("text").GetString());
             Assert.Equal("Test visible context", part.GetProperty("metadata").GetProperty("label").GetString());
-            Assert.False(visible.RootElement.TryGetProperty("noReply", out _));
+            Assert.True(visible.RootElement.GetProperty("noReply").GetBoolean());
         }
 
         Assert.True(session.Capabilities.SupportsVisibleContextHistory);
@@ -3408,7 +3408,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 return JsonResponse(new { id = contextId, sessionID = SessionId, mode = "next_prompt", visibility = "provider_only", consume = "once", parts = Array.Empty<object>(), time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } });
             }
 
-            if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/context/history")
+            if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/message")
             {
                 lock (_sync)
                 {
@@ -3423,10 +3423,24 @@ public sealed class OpenCodeRuntimeSessionTests
 
                 LastVisibleContextBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
                 var text = string.Empty;
+                var visibleMessageId = "msg_visible_context";
                 Dictionary<string, string>? metadata = null;
                 if (!string.IsNullOrWhiteSpace(LastVisibleContextBodyJson))
                 {
                     using var body = JsonDocument.Parse(LastVisibleContextBodyJson);
+                    if (!body.RootElement.TryGetProperty("noReply", out var noReply) || noReply.ValueKind != JsonValueKind.True)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.BadRequest)
+                        {
+                            Content = new StringContent("visible context append must use noReply"),
+                        };
+                    }
+
+                    if (body.RootElement.TryGetProperty("messageID", out var messageId) && messageId.ValueKind == JsonValueKind.String)
+                    {
+                        visibleMessageId = messageId.GetString() ?? visibleMessageId;
+                    }
+
                     var part = body.RootElement.GetProperty("parts")[0];
                     text = part.GetProperty("text").GetString() ?? string.Empty;
                     if (part.TryGetProperty("metadata", out var metadataElement) && metadataElement.ValueKind == JsonValueKind.Object)
@@ -3441,7 +3455,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 {
                     info = new
                     {
-                        id = "msg_visible_context",
+                        id = visibleMessageId,
                         role = "user",
                         time = new
                         {

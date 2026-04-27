@@ -36,9 +36,10 @@ Implement the OpenCode runtime seams that were researched and planned to reduce 
 | Resolver release repository/tag | Unchanged packaged sidecar source: `anomalyco/opencode` `v1.14.24` |
 | Supported packaged artifact route availability | Official `anomalyco/opencode` `v1.14.24` does not contain `/context/history`, `/context/stage`, or `/compacted_range` |
 | Runtime cache key | Unchanged official packaged sidecar cache under `1.14.24/<rid>`; no new default app-local archive is committed |
-| Supported behavior on unsupported sidecars | `SupportsVisibleContextHistory`, `SupportsStagedContext`, and `SupportsCompactionRecall` remain false until a route call succeeds; route `404` marks the capability unsupported and throws `NotSupportedException` |
+| Supported visible-context behavior | Visible context no longer depends on fork-only `/context/history`; OpenCodeAvalonia uses official `POST /session/{sessionID}/message` with `PromptInput.noReply = true` in packaged `v1.14.24` |
+| Supported behavior on unsupported sidecars | `SupportsStagedContext` and `SupportsCompactionRecall` remain false until a route call succeeds; staged/recall route `404` marks the capability unsupported and throws `NotSupportedException`. Visible context fails closed only if the official no-reply message route is missing or rejected. |
 | Route-containing launch paths | Dev-only repo-local source launch with `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=1`, or a future explicit `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`/packaged artifact proven to contain the pushed fork commit |
-| Live-sidecar validation | Not run for the new visible-history route in the supported packaged path because no supported packaged route-containing artifact was created in this pass; source/fake-server validation proves implementation shape only |
+| Live-sidecar validation | Later remediation proved the final visible-context path against the normal packaged sidecar via `SupportedPackagedRuntimeAppendsVisibleContextHistoryWithoutProviderRequestAndNextPromptIncludesIt`; fork-only staged/recall seams still require dev-source or override artifact validation when used |
 
 ## Out Of Scope
 - Porting upstream app/TUI UI code into Avalonia.

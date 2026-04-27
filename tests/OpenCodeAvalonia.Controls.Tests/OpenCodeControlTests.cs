@@ -4748,6 +4748,58 @@ Bottom code block
     }
 
     [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task LargeGeneratedVisibleContextRendersAsCompactInspectableBlock()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var payload = "generated context sentinel " + new string('A', 24_000);
+            var fakeSession = FakeSession.CreateBaseline();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-generated-context",
+                    OpenCodeMessageRole.User,
+                    DateTimeOffset.UtcNow,
+                    [new OpenCodeTextMessagePart(payload)
+                    {
+                        Metadata = new Dictionary<string, string>
+                        {
+                            ["source"] = "host_visible_context",
+                            ["label"] = "Sample host generated context",
+                        },
+                    }],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+            ];
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+
+            await Task.Delay(75);
+
+            var message = Assert.Single(ReadViewModelMessages(control));
+            var transcriptBlock = Assert.Single(ReadTranscriptBlocks(message));
+            Assert.Equal("GeneratedContext", ReadEnumName(transcriptBlock, "Kind"));
+            Assert.Empty(ReadProperty<IEnumerable<object>>(message, "TextBlocks"));
+            Assert.False(ReadBoolProperty(message, "HasDiagnostics"));
+            Assert.DoesNotContain("Working", ReadProperty<string>(message, "PlainText"), StringComparison.Ordinal);
+            Assert.DoesNotContain("Compacted", ReadProperty<string>(message, "PlainText"), StringComparison.Ordinal);
+
+            var generatedContext = ReadProperty<object>(transcriptBlock, "GeneratedContext");
+            Assert.Contains("Sample host generated context", ReadStringProperty(generatedContext, "DisplayText"), StringComparison.Ordinal);
+            Assert.Contains("generated context sentinel", ReadStringProperty(generatedContext, "PreviewText"), StringComparison.Ordinal);
+            Assert.Equal(payload, ReadStringProperty(generatedContext, "FullText"));
+            Assert.Equal(string.Empty, ReadStringProperty(generatedContext, "ExpandedText"));
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task MixedTranscriptRenderingSupportsTextReasoningToolsFilesMarkdownAndDiagnostics()
     {
         await _session.Dispatch(async () =>

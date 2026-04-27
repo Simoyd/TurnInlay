@@ -468,6 +468,31 @@
                             </Button>
                             </StackPanel>
 
+                          <StackPanel IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=GeneratedContext}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
+                             <Button x:Name="GeneratedContextToggleButton"
+                                     Classes="toolDetailToggle"
+                                     CommandParameter="{Binding GeneratedContext}"
+                                     Click="OnTranscriptDetailToggleClick"
+                                     PointerPressed="OnTranscriptDetailTogglePointerPressed"
+                                     KeyDown="OnTranscriptDetailToggleKeyDown"
+                                     automation:AutomationProperties.Name="Generated context details">
+                              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}" DataContext="{Binding GeneratedContext}">
+                                <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ToggleGlyph}" />
+                                <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" />
+                              </Grid>
+                            </Button>
+                            <Border x:Name="GeneratedContextDetailBubble" IsVisible="{Binding GeneratedContext.IsExpanded}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="#17202A" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="8">
+                              <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}" DataContext="{Binding GeneratedContext}">
+                                <DockPanel>
+                                  <TextBlock DockPanel.Dock="Left" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding DetailText}" />
+                                  <Button Classes="ghost" DockPanel.Dock="Right" Click="OnCopyTextBlockClick" CommandParameter="{Binding}" Content="Copy context" automation:AutomationProperties.Name="Copy generated context" />
+                                </DockPanel>
+                                <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ExpandedText}" TextWrapping="Wrap" />
+                              </StackPanel>
+                            </Border>
+                            <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding GeneratedContext.PreviewText}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+
                           <StackPanel x:Name="TranscriptTextBlockHost" IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=Text}" HorizontalAlignment="{Binding DataContext.Role, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={x:Static controls:MessageHorizontalAlignmentConverter.Instance}}" Spacing="1">
                             <Border x:Name="TranscriptTextBlock" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#1A202A" BorderBrush="#26303D" BorderThickness="1" CornerRadius="10">
                               <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptBlockSpacing}">
