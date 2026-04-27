@@ -66,10 +66,12 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `docs/decisions/2026-04-23-worktree-branch-authority.md` | Decision record for task-worktree branch authority, merge-to-`origin/dev`, protected-root submodule gitlink sync, cleanup, and bare `push it` semantics |
 | `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md` | Decision record for two-workspace upstream OpenCode updates and required parent repo gitlink commits |
 | `docs/decisions/2026-04-27-agent-completion-integrity-gate.md` | Decision record requiring requested-scope completion audits before clean final reporting |
+| `docs/decisions/2026-04-27-no-out-of-repo-writes.md` | Decision record removing the user-permission override for out-of-repo writes and requiring blocker plus outside-agent handoff prompts instead |
 | `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md` | Decision record requiring source-dependent runtime work to prove or capability-gate the runnable sidecar artifact |
 | `docs/decisions/2026-04-27-one-step-dev-sidecar-workflow.md` | Decision record locking the intended `dotnet run --project samples/OpenCodeAvalonia.SampleHost` dev loop with smart fork-sidecar build/cache and loud tool-failure behavior |
 | `plans/2026-04-22-public-positioning-readme-and-license-plan.md` | Focused execution plan for public positioning, README alignment, and MIT licensing |
 | `plans/2026-04-27-agent-completion-integrity-lock-plan.md` | Implementation record for locking incomplete work as an incomplete/problem state rather than clean completion |
+| `plans/2026-04-27-external-write-boundary-lock-plan.md` | Execution record for closing the external sidecar cache cleanup and hardening the no-out-of-repo-write boundary |
 | `plans/2026-04-23-cold-start-market-discovery-and-readme-optimization-plan.md` | Focused execution plan for cold-start search/discoverability research and README optimization |
 | `plans/2026-04-23-website-content-and-seo-knowledge-transfer-plan.md` | Focused execution plan for website content/SEO strategy and frontend knowledge transfer |
 | `plans/2026-04-24-readme-why-avalonia-positioning-plan.md` | Focused execution record for the README Why Avalonia positioning addition |
@@ -135,7 +137,7 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-27-fork-sidecar-artifact-provenance-plan.md` | Execution record for building and validating the local Windows x64 fork sidecar artifact from `upstream/opencode` commit `5a259e60eb27d570874a9a44c06c82829b2db093`, including replay metadata provenance, hashes, resolver override proof, publication steps, and live-overflow limitation |
 | `plans/2026-04-27-one-step-dev-sidecar-workflow-lock-plan.md` | Doc-only execution record for locking the future one-step smart-cached sample-host dev sidecar workflow without implementing it yet |
 | `plans/2026-04-27-one-step-dev-sidecar-workflow-implementation-plan.md` | Implementation record for the sample-host Debug build target and `scripts/ensure-opencode-dev-sidecar.ps1` smart cache/build/copy/stamp workflow for current-RID dev sidecars |
-| `plans/2026-04-27-sidecar-external-path-cleanup-lock-plan.md` | Cleanup lock listing the exact preserved sidecar artifact and runtime cache paths to delete after the one-step sidecar workflow replaces the manual local state |
+| `plans/2026-04-27-sidecar-external-path-cleanup-lock-plan.md` | Historical cleanup lock for the exact preserved sidecar artifact and runtime cache paths; superseded as live cleanup debt by `plans/2026-04-27-external-write-boundary-lock-plan.md` after both exact paths were checked and found absent |
 | `plans/2026-04-22-remaining-work-replan.md` | Superseded checkpoint plan that carried the repo through work pieces 1-3 |
 | `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md` | Active structured forward plan after work pieces 1-3 |
 | `plans/2026-04-22-opencode-avalonia-control-first-plan.md` | Broader structured product roadmap |

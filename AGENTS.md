@@ -38,12 +38,13 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - The test timeout/timing policy now lives in `docs/playbooks/test-selection.md` and is recorded in `plans/2026-04-26-test-timeout-and-timing-plan.md`; slow/broad test commands need wide tool timeouts based on measured command class, and `scripts/dotnet-test-measured.ps1` is available when agents want elapsed-time output without extra ceremony.
 - Normal write work now follows the worktree-first, branch-authority workflow captured below and locked by `docs/decisions/2026-04-23-worktree-branch-authority.md`. Task worktrees for this repo must be created under `C:\Users\operator\source\repos\worktrees`.
 - Worktree creation checks must target the exact task-worktree parent `C:\Users\operator\source\repos\worktrees`; agents must not request, read, list, or otherwise probe the parent repository container `C:\Users\operator\source\repos` merely to create or verify a task worktree.
+- The no-out-of-repo-write boundary is now locked by `docs/decisions/2026-04-27-no-out-of-repo-writes.md`: agents must not create, edit, delete, move, format, or otherwise mutate files outside this repo's authorized checkout or the current thread's assigned task worktree, even if the user asks or says they authorize it. If requested work genuinely needs external-file mutation, the agent must stop, name the blocker as a real problem, and provide a prompt for a separate outside-repo agent or operator instead of doing the write.
 - Remote `dev` is the integration authority. The protected root checkout is expected to stay on local `dev`, task worktrees branch from fetched `origin/dev`, task branches are committed locally by default, task branches are not pushed to the server, and authorized merge-to-dev work closes by updating `origin/dev`, reviewing/root-syncing the clean root checkout when allowed, synchronizing initialized submodules to changed recorded gitlinks, then removing the completed task worktree. If the user says `push it` with no other context after an agent has committed work on a task branch, treat that as authorization to run the normal merge-to-`origin/dev` procedure, not as permission to push the task branch itself.
 - The protected root checkout path for this repo is `C:\Users\operator\source\repos\OpenCodeAvalonia`; post-merge root sync must use that exact checkout path or a verified `git rev-parse --show-toplevel` result from an already-authorized checkout, never the parent `C:\Users\operator\source\repos` directory inferred from a task worktree path.
 - Requests to update upstream OpenCode are still OpenCodeAvalonia write tasks. They require this repo's assigned task worktree, and any upstream source edit uses the `upstream/opencode` submodule checkout initialized inside that task worktree as the second workspace; the update is not complete until this repo's task branch commits the submodule gitlink plus docs/plan notes. This policy is locked by `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md`.
 - Upstream source changes that product runtime code depends on require runnable artifact intake. The source submodule commit and parent gitlink are not enough: the supported sidecar artifact must be updated/proven to contain the change, or the feature must be disabled/capability-gated for sidecars that lack it. This policy is locked by `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`.
 - The sample/debug host development loop is now one-step and sidecar-aware: `dotnet run --project samples/OpenCodeAvalonia.SampleHost` builds the sample host, and the sample-host Debug build target calls `scripts/ensure-opencode-dev-sidecar.ps1` to initialize or verify repo-recorded `upstream/opencode`, smartly build or refresh the current-RID forked OpenCode sidecar when missing or stale, cache it under ignored `artifacts/opencode-sidecars/dev/`, copy it into the app-local `runtimes/<rid>/native` layout, write provenance stamps, and fail loudly when required build tools are unavailable. This dev-loop policy is locked by `docs/decisions/2026-04-27-one-step-dev-sidecar-workflow.md`; it does not by itself publish release artifacts or repoint the default resolver.
-- After that one-step sidecar build/cache workflow is implemented and proven, remove the manually preserved local sidecar paths recorded in `plans/2026-04-27-sidecar-external-path-cleanup-lock-plan.md`: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-sidecar-artifacts-1.14.24-avalonia.20260427.1` and `C:\Users\operator\AppData\Local\OpenCodeAvalonia\runtime-sidecars`.
+- The two previously preserved external sidecar paths recorded in `plans/2026-04-27-sidecar-external-path-cleanup-lock-plan.md` are no longer handoff locations or product artifacts. On 2026-04-27, cleanup commands checked both exact paths and found them already absent: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-sidecar-artifacts-1.14.24-avalonia.20260427.1` and `C:\Users\operator\AppData\Local\OpenCodeAvalonia\runtime-sidecars`.
 - The supported runtime launch paths are the packaged sidecar resolver and the explicit dev-only repo-local source launch behind `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=1`; runtime startup must not fall back to an ambient `opencode` executable from `PATH` because that bypasses artifact provenance.
 - The context-byte feature direction is now implemented through visible conversation/history context. The sample/debug button calls the normalized visible-context contract and uses the official packaged `anomalyco/opencode` `v1.14.24` `POST /session/{sessionID}/message` route with `PromptInput.noReply = true`; it does not edit the composer, stage hidden provider-only context, or start an assistant run. The fork-only `/context/history` and provider-only staged-context seams remain source artifact records in the dated plans, but they are not the sample context-button completion path unless a later decision explicitly revives them.
 - The latest deduplication/deknot/code-reduction options plan lives in `plans/2026-04-27-code-reduction-deknot-options-plan.md`; prioritize route-first upstream/runtime seam work for authoritative turn/work-boundary facts, session-scoped events, compose resolution, command/action resolution, capability snapshots, and tool display descriptors before low-impact cleanup when the goal is maximum code reduction.
@@ -55,31 +56,44 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 1. Docs must stay current on every substantive response.
    If scope, boundaries, architecture, contracts, workflow, or validation expectations change, update repo docs in the same turn.
 
-2. Every agent must have the full current `AGENTS.md` before substantive work.
-   After resume, compaction, or context loss, reload this file first.
+2. Every agent must read the full current `AGENTS.md` before substantive work.
+   After every compact, compaction, resume, or context loss, reload and read this file in full before continuing; summaries or remembered policy are not enough.
 
-3. Keep all durable writes inside the current thread's assigned exclusive task worktree unless the user explicitly authorizes otherwise.
+3. Keep all durable writes inside this repo's authorized checkout or the current thread's assigned exclusive task worktree.
 
-4. Treat the task branch, not the task worktree directory, as the durable authority.
+4. There is no user-permission override for out-of-repo writes.
+   If the user asks an agent working this repo to create, edit, delete, move, format, or otherwise mutate files outside the allowed repo/worktree boundary, the agent must refuse that write, explain that this is a real blocker, and provide a prompt for a separate outside-repo agent or operator to perform the external work.
+
+5. Treat the task branch, not the task worktree directory, as the durable authority.
    A worktree is only the execution sandbox. Completed work must be committed to the task branch so the branch is the handoff surface.
 
-5. Treat each task worktree as owned by exactly one agent thread.
+6. Treat each task worktree as owned by exactly one agent thread.
    Do not share, borrow, or reuse another thread's task worktree for write work. If the user wants another independent workspace, they will open a new context; that context creates its own task worktree from fetched `origin/dev`.
 
-6. Preserve the control-first product boundary.
+7. Preserve the control-first product boundary.
    The reusable Avalonia control is the anchor artifact inside a wider ADE framework foundation. Sample orchestration, demo hosts, and convenience tooling must not silently become the real architecture authority.
 
-7. Keep host-facing contracts small and stable.
+8. Keep host-facing contracts small and stable.
    Hide raw OpenCode runtime details behind normalized control-facing and host-facing interfaces.
 
-8. Keep product code and sample code separate.
+9. Keep product code and sample code separate.
    Product code belongs under `src/`. Sample and teaching code belongs under `samples/`.
 
-9. Avoid stray top-level notes.
+10. Avoid stray top-level notes.
    Durable docs belong under `docs/` and plans belong under `plans/`.
 
-10. Incomplete requested work is a problem state.
+11. Incomplete requested work is a problem state.
     Moving in the right direction, scaffolding part of a solution, or finishing branch mechanics does not make a task complete when requested scope, docs, validation, or safe handoff remains unfinished.
+
+## Absolute Filesystem Write Boundary
+- This repo's agents may only mutate files in this repository's authorized checkout, the current thread's assigned task worktree, and submodule checkouts under that assigned worktree when the upstream-update policy explicitly applies.
+- Creating, using, and later removing the current thread's assigned Git worktree under `C:\Users\operator\source\repos\worktrees` is allowed because that path is the repo's assigned task-worktree boundary.
+- The protected root checkout may only be mutated by the narrow root-sync operations explicitly listed in the merge-to-`origin/dev` workflow, and never for normal feature or fix edits.
+- No agent may create, edit, delete, move, format, chmod, rename, or otherwise mutate files in user profile folders, sibling repos, arbitrary parent folders, package caches, global tool caches, global Git config, temp handoff folders, manually preserved sidecar folders, runtime sidecar caches, or another agent's worktree.
+- This ban applies even when the user explicitly requests or authorizes the out-of-repo write. The old user-permission override no longer exists for this repo.
+- If requested work cannot be completed without an out-of-repo mutation, report `Blocked`, name the exact external path or resource if known, explain why the repo agent cannot touch it, and provide a concise prompt that the user can give to a separate outside-repo agent or operator.
+- Do not make a best-effort external cleanup, convenience copy, cache deletion, local tool configuration change, or global configuration change from this repo context. If it is outside the allowed boundary, it is a blocker or a separate handoff.
+- Reading or checking an exact external path is allowed only when needed to verify a documented blocker, prove that a previously recorded external dependency is absent, or avoid a write. Do not broaden that into exploratory listing of parent directories outside the allowed boundary.
 
 ## Worktree-First Agent Workflow
 
@@ -94,6 +108,8 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - When verifying the parent directory for task-worktree creation, verify only `C:\Users\operator\source\repos\worktrees`. Do not request, read, list, or use `C:\Users\operator\source\repos` for this purpose.
 - A task worktree is exclusive to the agent thread that created or was assigned it. No other thread should enter it for write work or use it as a scratch workspace.
 - Once a thread has an assigned task worktree, continue all follow-up reads, edits, patches, shell commands, tests, docs updates, and commits for that thread inside that same worktree until the user asks to merge, end, or explicitly switch.
+- Do not mutate files outside the assigned repo/worktree boundary for convenience, cache management, artifact preservation, user-profile setup, sibling-repo changes, or tool configuration. User permission does not override this ban.
+- If a repo task requires an out-of-repo file mutation, stop and provide a handoff prompt for a separate outside-repo agent or operator; do not perform the write from this repo context.
 - Do not create a second task worktree in the same thread just because the scope changes, a follow-up request arrives, or documentation needs updating.
 - If the user wants another workspace for separate work, they will create a new context; the new context must create its own task worktree from fetched `origin/dev` instead of using this thread's worktree.
 - Use a short task branch name such as `ai/<task-name>`.
@@ -298,15 +314,16 @@ Sub-agent prompts are procedural scaffolding, not new product authority.
 
 Every real dispatch should:
 
-1. tell the assignee to read `AGENTS.md` first
+1. tell the assignee to read `AGENTS.md` in full first and reread it in full after every compact, compaction, resume, or context loss
 2. point the assignee to the current repo authority docs for that area
 3. tell the assignee to derive implementation and validation details from current repo state
-4. for write work, require the thread's exclusive task worktree, creating one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev` only if the thread does not already have one, and prohibit edits in the protected root checkout, other workspaces, or directly on `main`/`dev`
+4. for write work, require the thread's exclusive task worktree, creating one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev` only if the thread does not already have one, prohibit edits in the protected root checkout, other workspaces, or directly on `main`/`dev`, and forbid all out-of-repo file mutations even when requested by the user
 5. assign one owned work unit with a clear boundary
 6. require end-to-end completion inside that boundary, including docs, validation, and a task-branch commit
 7. require an explicit done ledger or acceptance check for that owned unit
 8. leave blockers, incomplete work, and residual risk explicit if the unit cannot close fully
-9. forbid `No problems`, `complete`, `done`, or equivalent clean wording unless every requested item is implemented, validated, documented, and safely handed off or explicitly out of scope
+9. require a clear `Blocked` report plus a prompt for a separate outside-repo agent or operator when the requested work requires mutation outside this repo's allowed boundary
+10. forbid `No problems`, `complete`, `done`, or equivalent clean wording unless every requested item is implemented, validated, documented, and safely handed off or explicitly out of scope
 
 Prompts should point to durable files rather than copying detailed plans, findings, acceptance criteria, or product decisions into the prompt body. The referenced files are the authority; the prompt is only the routing slip.
 

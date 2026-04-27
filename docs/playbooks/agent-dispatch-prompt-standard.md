@@ -10,17 +10,18 @@ The assignee should be told how to work, not what the product truth is. Current 
 Dispatch prompts should point to durable files instead of copying detailed plans, findings, acceptance criteria, or product decisions into the prompt body. Duplicating repo truth in a prompt creates drift and code knots when the file authority changes or when multiple agents receive slightly different pasted context.
 
 ## What Every Dispatch Should Do
-1. tell the assignee to read `AGENTS.md` first
+1. tell the assignee to read `AGENTS.md` in full first and reread it in full after every compact, compaction, resume, or context loss
 2. point the assignee to the current repo authority docs for the owned area
 3. say that the prompt is procedural only and does not replace repo authority
-4. for write work, require the thread's exclusive task worktree, creating one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev` when the thread does not already have one, and prohibit edits in the protected root checkout, other workspaces, or directly on `main`/`dev`
+4. for write work, require the thread's exclusive task worktree, creating one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev` when the thread does not already have one, prohibit edits in the protected root checkout, other workspaces, or directly on `main`/`dev`, and forbid all out-of-repo file mutations even when the user requests or authorizes them
 5. require the thread to keep using its assigned task worktree until the user asks to merge, end, or explicitly switch
 6. require one owned work unit with a clear boundary
 7. require end-to-end completion inside that boundary, including docs, validation, and a commit to the task branch
 8. require a flat done ledger or acceptance check for the owned unit before final reporting
 9. require explicit blocker and incomplete-work notes if the unit cannot close fully
 10. require the final response to end with one single-sentence state line naming the quality/state and where the work lives
-11. forbid `No problems`, `complete`, `done`, or equivalent clean wording unless every requested item is implemented, validated, documented, and safely handed off or explicitly out of scope
+11. require `Blocked` reporting plus a prompt for a separate outside-repo agent or operator when requested work needs mutation outside the allowed repo/worktree boundary
+12. forbid `No problems`, `complete`, `done`, or equivalent clean wording unless every requested item is implemented, validated, documented, and safely handed off or explicitly out of scope
 
 ## What Every Dispatch Should Avoid
 - Do not paste long implementation checklists when those checklists already exist in a plan.
@@ -34,6 +35,9 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 - Do not leave completed work only in a worktree directory; the branch commit is the durable authority.
 - Do not treat a commit or directionally useful progress as completion when requested scope remains unfinished.
 - Do not instruct agents to move into the root checkout or another agent's worktree to check out branches, switch branches, edit, resolve conflicts, merge, commit, or advance a task.
+- Do not instruct agents to mutate files outside this repo's authorized checkout or the assigned task worktree; user permission is not an override.
+- Do not instruct agents to clean up user-profile caches, sidecar caches, global tool config, sibling repos, temp handoff folders, or other out-of-repo paths from this repo context.
+- If external mutation is required, instruct the repo agent to report `Blocked` and provide a prompt for a separate outside-repo agent or operator.
 - Do not instruct agents to push task branches to the server unless the user explicitly requested a push of that specific branch. A bare `push it` should be treated as merge-to-`origin/dev` authorization for the committed task branch, not task-branch push permission.
 - Do not instruct agents to merge back to `dev` unless the user explicitly requested merge-to-dev or gave the bare `push it` instruction after that agent created a task-branch commit.
 - Do not instruct agents to clean up or remove a task worktree for any handoff other than merge back to remote `origin/dev`, including implied `origin/dev` when the user says `dev`; if cleanup is not authorized, require the agent to state that the task worktree has not been cleaned up.
@@ -64,9 +68,9 @@ For complex work, the prompt should name the plan file that owns the details and
 ```text
 You own <work unit> for this pass.
 
-Before substantive work, read `AGENTS.md` in full and then read the current repo docs, plan file, and code that govern this area. This prompt is procedural only; it does not replace repo authority. Derive the exact implementation, sequencing, and validation details from the referenced files and current repo state.
+Before substantive work, read `AGENTS.md` in full and then read the current repo docs, plan file, and code that govern this area. After every compact, compaction, resume, or context loss, reread `AGENTS.md` in full before continuing. This prompt is procedural only; it does not replace repo authority. Derive the exact implementation, sequencing, and validation details from the referenced files and current repo state.
 
-For write work, use the thread's assigned exclusive task worktree. If the thread has no assigned task worktree yet, fetch and create one under `C:\Users\operator\source\repos\worktrees` from `origin/dev`. Do not switch to a new worktree in the same thread unless the user explicitly asks. Do not share, borrow, or reuse another thread's task worktree for write work. If the user wants a separate workspace, they will open a new context and that context will create its own worktree from fetched `origin/dev`. Do not edit, patch, format, merge, resolve conflicts, commit, switch branches, or check out branches from the protected root checkout or another workspace. Do not edit directly on `main` or `dev`. Treat the worktree as an execution sandbox and the task branch commit as the durable authority.
+For write work, use the thread's assigned exclusive task worktree. If the thread has no assigned task worktree yet, fetch and create one under `C:\Users\operator\source\repos\worktrees` from `origin/dev`. Do not switch to a new worktree in the same thread unless the user explicitly asks. Do not share, borrow, or reuse another thread's task worktree for write work. If the user wants a separate workspace, they will open a new context and that context will create its own worktree from fetched `origin/dev`. Do not edit, patch, format, merge, resolve conflicts, commit, switch branches, or check out branches from the protected root checkout or another workspace. Do not edit directly on `main` or `dev`. Do not mutate files outside this repo's authorized checkout or assigned task worktree, even if the user asks or says they authorize it. Treat the worktree as an execution sandbox and the task branch commit as the durable authority.
 
 Commit completed work to the local task branch after validation. Do not leave completed write work only in the task worktree. If validation fails after an otherwise complete change, document the failure and still commit the best complete task state unless a safe commit is blocked by secrets, unrelated user changes, unresolved conflicts, or out-of-scope files. Do not push task branches to the server unless the user explicitly asks to push that specific branch. Do not merge back to remote `dev` unless the user explicitly asks for merge-to-dev or says `push it` with no other context after this agent has created a task-branch commit. If the user says merge to `dev` or gives that bare `push it` instruction, treat the target as remote `origin/dev`, then after the successful remote update and root checkout sync review, remove the completed task worktree and prune stale worktree metadata. Do not clean up the task worktree for any other handoff unless the user explicitly confirms cleanup; state that the task worktree has not been cleaned up.
 
@@ -75,6 +79,8 @@ Work the assigned unit end to end within its owned scope. Inspect the current st
 Before final reporting, audit the done ledger against the actual diff, docs, validation output, and git state. Use clean wording such as `Complete`, `Done`, or `No problems` only if every requested item is implemented, validated, documented, and safely handed off or explicitly out of scope. If any requested work remains unfinished, unvalidated, undocumented, unsafe to commit, or uncertain, report `Incomplete` or `Blocked` instead.
 
 If you hit a real blocker or dependency, make it explicit and durable in the repo. Record what is blocked, what was finished, what remains, and the next honest step.
+
+If the blocker is that the requested work requires a file mutation outside the allowed repo/worktree boundary, do not perform the mutation. Report `Blocked`, name the path or resource if known, and provide a concise prompt for a separate outside-repo agent or operator to perform that work.
 
 In the final response, you may include detailed status first, but the very last line must be one sentence that states the quality/state and where the work lives now, for example committed on the local task branch with branch/worktree or commit, pushed to `origin/dev` with remote commit and cleanup state, or blocked/incomplete with the blocker and current work location.
 ```
