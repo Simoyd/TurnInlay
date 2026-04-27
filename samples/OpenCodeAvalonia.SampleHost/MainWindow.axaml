@@ -29,7 +29,7 @@
           <TextBlock Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" Text="Fake context" />
           <TextBox x:Name="FakeContextTokensBox" Grid.Row="3" Grid.Column="1" MaxWidth="160" HorizontalAlignment="Left" PlaceholderText="Token count" />
           <Button x:Name="LoadFakeCompactionButton" Grid.Row="3" Grid.Column="2" Grid.ColumnSpan="2" Click="OnLoadFakeCompactionClick" Content="Load fake compaction" />
-          <TextBlock Grid.Row="3" Grid.Column="4" Grid.ColumnSpan="5" Opacity="0.7" Text="Sample-only UI fixture: no prompt is sent; it binds fake compaction facts and fake tokens.total diagnostics." TextWrapping="Wrap" />
+          <TextBlock Grid.Row="3" Grid.Column="4" Grid.ColumnSpan="5" Opacity="0.7" Text="Sample-only UI fixture: binds fake compaction facts and fake tokens.total diagnostics; follow-up prompts are accepted locally without provider calls." TextWrapping="Wrap" />
         </Grid>
       </StackPanel>
     </Border>

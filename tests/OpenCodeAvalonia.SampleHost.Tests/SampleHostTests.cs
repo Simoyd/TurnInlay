@@ -130,9 +130,18 @@ public sealed class SampleHostTests : IDisposable
             Assert.NotNull(boundary.CompactionCollapse);
             Assert.Equal("testing automatic compaction", boundary.CompactionCollapse!.SummaryPreview);
             Assert.Null(window.ControlSurface.RuntimeConfiguration);
-            Assert.False(window.ControlSurface.AllowUserInput);
+            Assert.True(window.ControlSurface.AllowUserInput);
             Assert.Contains(fixture.Messages.SelectMany(message => message.Diagnostics), diagnostic => diagnostic.Key == "tokens.total" && diagnostic.Value == "250000");
-            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("fake compaction UI fixture loaded without runtime startup", StringComparison.Ordinal));
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("fake compaction UI fixture loaded without runtime startup; local prompts enabled", StringComparison.Ordinal));
+
+            var composer = window.ControlSurface.GetVisualDescendants().OfType<TextBox>().Single(textBox => textBox.Name == "ComposerTextBox");
+            await WaitUntilAsync(() => composer.IsEnabled, TimeSpan.FromSeconds(2));
+
+            await window.ControlSurface.SubmitPromptAsync("Can I keep working after fake compaction?");
+            await WaitUntilAsync(() => fixture.Messages.Any(message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains("Can I keep working after fake compaction?", StringComparison.Ordinal))), TimeSpan.FromSeconds(2));
+
+            Assert.Null(fixture.LastError);
+            Assert.Contains(fixture.Messages, message => message.Id.StartsWith("fake-followup-reply-", StringComparison.Ordinal));
 
             window.Close();
             return true;
