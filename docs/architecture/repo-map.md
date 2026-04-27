@@ -126,9 +126,9 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `plans/2026-04-27-root-submodule-sync-policy-plan.md` | Root-sync policy correction requiring initialized submodules to be updated to recorded gitlinks after protected-root fast-forward |
 | `plans/2026-04-24-push-it-workflow-clarification-plan.md` | Bare `push it` means merge-to-`origin/dev`, not task-branch push, workflow clarification record |
 | `plans/2026-04-24-upstream-opencode-update-workspace-policy-plan.md` | Upstream OpenCode update workspace and parent-commit policy execution record |
-| `plans/2026-04-27-context-byte-injection-real-implementation-plan.md` | Execution record for the real staged context byte-injection button, the ported upstream staged-context seam, local route-containing sidecar artifact proof, and provider-once validation |
+| `plans/2026-04-27-context-byte-injection-real-implementation-plan.md` | Historical execution record for the provider-only staged-context interpretation of the context-button requirement, including the ported upstream staged-context seam, local route-containing sidecar artifact proof, and provider-once validation; superseded for the sample path by visible context history |
 | `plans/2026-04-27-staged-context-sidecar-completion-plan.md` | Superseded sidecar-artifact completion plan for the provider-only staged-context interpretation of the context button |
-| `plans/2026-04-27-visible-context-history-remediation-plan.md` | Active correction plan for replacing hidden/provider-only staging with visible normal conversation/history context injection for the sample context button |
+| `plans/2026-04-27-visible-context-history-remediation-plan.md` | Completed correction record for replacing hidden/provider-only staging with visible normal conversation/history context injection through the official packaged no-reply message route |
 | `plans/2026-04-27-upstream-seam-consolidation-plan.md` | Execution record for the pushed upstream OpenCode integration seams and parent visible-context contract/runtime/sample update |
 | `plans/2026-04-22-remaining-work-replan.md` | Superseded checkpoint plan that carried the repo through work pieces 1-3 |
 | `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md` | Active structured forward plan after work pieces 1-3 |

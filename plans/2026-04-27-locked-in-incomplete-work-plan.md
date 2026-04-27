@@ -3,26 +3,27 @@
 Date: 2026-04-27
 
 ## Purpose
-Record work that docs, plans, contracts, or source have locked in as intended or required, but that is not complete yet and is not primarily a code-reduction/deknot task. This is the companion to `plans/2026-04-27-code-reduction-deknot-options-plan.md`.
+Record work that docs, plans, contracts, or source have locked in as intended or required, but that is not complete yet and is not primarily a code-reduction/deknot task. This is the companion to `plans/2026-04-27-code-reduction-deknot-options-plan.md` and includes the follow-up six-agent refresh after latest `origin/dev` landed visible conversation/history context.
 
 The point of this plan is completion integrity: agents must not report these areas as done merely because related scaffolding, local proof, fake-server proof, or historical plan checklists exist.
 
 ## Dispatch Evidence
 - One broad xhigh audit identified six high-level incomplete categories.
 - Six focused xhigh audits validated details across docs, plans, source, tests, sample host, runtime resolver, and public contracts.
+- A later six-agent refresh found that visible context via official packaged `POST /session/{sessionID}/message` with `PromptInput.noReply = true` supersedes provider-only staged context as the sample/debug context-button completion path.
 - No implementation validation was run as part of the research-only agent passes.
 
 ## Current Judgment
-The repo is at the start of the host interface stage, but several locked pieces remain incomplete or only locally proven. The most important non-reduction truth gap is still source-vs-artifact: the staged-context source seam and local override artifact are real, but the default official sidecar path does not contain that route. The second biggest gap is release/reference readiness: the repo has a strong debug sample host and tests, not a finished package/release story.
+The repo is at the start of the host interface stage, but several locked pieces remain incomplete or only locally proven. The most important correction from latest code/docs is that the sample context feature is no longer blocked by staged-context sidecar intake: it is implemented through visible conversation/history context on the official packaged sidecar path. Source-vs-artifact remains a major truth gap for provider-only staged context, compaction recall, filtered events, and future fork-only seams. The second biggest gap is release/reference readiness: the repo has a strong debug sample host and tests, not a finished package/release story.
 
 ## Locked-In Incomplete Categories
 
-### 1. Default Staged-Context Sidecar Intake
+### 1. Provider-Only Staged-Context Sidecar Intake
 Status: incomplete.
 
 What is locked in:
 - Hidden provider-only staged context is a real normalized runtime/control seam.
-- The sample host has a `Stage hidden context` helper that must not mutate the composer, submit a prompt, fake diagnostics, or fabricate compaction facts.
+- It is no longer the sample/debug context-button completion path. The sample path now uses visible conversation/history context through official packaged OpenCode no-reply message append.
 - Unsupported sidecars must fail closed.
 - Runtime source changes that product code depends on require runnable artifact intake, not source gitlink claims.
 
@@ -43,7 +44,7 @@ Evidence paths:
 - `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`
 
 Done when:
-- A route-containing sidecar is either the documented default/fetchable supported artifact with provenance/cache handling and live validation, or staged context is explicitly locked as override-only until release artifact work is done.
+- A route-containing sidecar is either the documented default/fetchable supported artifact with provenance/cache handling and live validation for provider-only staged context, or staged context is explicitly locked as override/dev-source-only until release artifact work is done.
 - Default-path and unsupported-artifact tests clearly distinguish official, custom, app-local, override, and dev-source paths.
 
 Validation required:
@@ -51,6 +52,7 @@ Validation required:
 - Override proof tests only when an override artifact is intentionally used.
 - Provider-once proof for the supported artifact path.
 - Unsupported route tests for fail-closed behavior.
+- Visible-context sample tests are not proof of provider-only staged context, and provider-only staged-context tests are not required to claim the current sample button works.
 
 ### 2. Real Automatic Compaction And Restored Collapse Proof
 Status: incomplete or under-proven.
@@ -134,7 +136,8 @@ What is incomplete or stale:
 - `docs/architecture/product-boundary.md` still presents `OpenCodeAvalonia.SampleOrchestration` as a planned deliverable and has a sample orchestration boundary section for a component that does not exist.
 - Some website/cold-start docs still say the sample/reference path is planned or in progress when `SampleHost` is landed but `SampleOrchestration` is not.
 - README/sample defaults include machine-specific workspace and a fragile preferred model default for public starter use.
-- The sample `Stage hidden context` button is visible while default official sidecar support is absent, making it useful debug chrome but risky public starter chrome.
+- The sample context button now appends visible conversation/history context through the official no-reply message route. Remaining internal staged-context naming or stale docs are risky because they can make future agents revive provider-only staging for the sample path.
+- The visible-context payload controls are still debug chrome unless public starter docs intentionally promote them.
 
 Evidence paths:
 - `README.md`
@@ -149,7 +152,7 @@ Evidence paths:
 Done when:
 - Docs consistently say `SampleHost` is landed as a debug-container starter and `SampleOrchestration` is deferred/future criteria.
 - Public starter docs avoid machine-specific defaults or clearly mark them as local operator convenience.
-- The staged-context sample affordance is gated, qualified, or default-supported by artifact intake.
+- Sample context docs consistently describe visible conversation/history append for the sample path, while provider-only staged context remains advanced/fork-artifact work.
 
 Validation required:
 - Docs truth review across README/current-state/repo-map/product-boundary/website handoff/cold-start docs.
@@ -210,6 +213,32 @@ Validation required:
 - Build/API review if enum/API changes.
 - Focused composer command tests if host source handling changes.
 
+### 6A. Host Interface API Inventory And Minimization
+Status: incomplete.
+
+What is locked in:
+- The host interface stage should keep the public surface small and honest.
+- The normal embedding path is black-box control first, not a broad session adapter framework.
+
+What is incomplete or risky:
+- `ActiveSessionId` is public and used by sample navigation/status, but the current control-contract public input/method inventory does not list it explicitly.
+- `StageContextAsync` remains public even though provider-only staged context is advanced/override-only and visible context is the normal sample path.
+- Optional session list methods such as `ListAgentsAsync` and `ListCommandsAsync` may duplicate capability projections that already carry available agents/commands.
+
+Evidence paths:
+- `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs`
+- `src/OpenCodeAvalonia.Core/OpenCodeContracts.cs`
+- `docs/reference/control-contract.md`
+- `samples/OpenCodeAvalonia.SampleHost/MainWindow.axaml.cs`
+
+Done when:
+- The public contract inventory lists all real public control properties/methods/events or explicitly explains why a member is not part of the recommended black-box host surface.
+- Provider-only staged context is either documented as advanced/override-only or moved out of the primary host path in a later API decision.
+- Optional list methods are kept, removed, or marked adapter-internal based on the host-interface decision.
+
+Validation required:
+- Build/API review and focused control tests if any public API changes.
+
 ### 7. Accessibility Acceptance Criteria
 Status: partially implemented, not maturely locked.
 
@@ -259,17 +288,18 @@ Validation required:
 - Docs review and package metadata review when packaging work begins.
 
 ## Stale Or Contradictory Docs To Fix
-- `docs/architecture/current-state.md` wording around the active context-byte task should stop implying the route port is only in an active worktree if `origin/dev` already points the gitlink at the port commit.
-- `plans/2026-04-26-context-byte-staging-plan.md` should be marked superseded by the real staged-context route plan to avoid reviving draft injection.
+- Historical staged-context/context-byte plans should be marked superseded for the sample context-button path by `plans/2026-04-27-visible-context-history-remediation-plan.md`; provider-only staged context remains a separate advanced/fork-artifact record.
+- `plans/2026-04-27-context-byte-injection-real-implementation-plan.md` contains stale instructions such as not using a no-reply prompt; that is wrong for the current visible-context sample path but remains historical for the provider-only staged-context attempt.
 - `plans/2026-04-26-compaction-collapse-summary-ui-plan.md` should distinguish historical intended top-level prompt-first projection from current implemented `Compacted`-first projection for compaction-bearing collapse.
 - `docs/architecture/product-boundary.md` should reframe `SampleOrchestration` as deferred/future criteria, not a current planned component.
 - `docs/reference/website-content-and-seo-handoff.md` and `docs/architecture/cold-start-discovery-feature-considerations.md` should distinguish landed `SampleHost` from deferred `SampleOrchestration`.
 - `docs/reference/control-contract.md` planned sections should be reconciled with implemented names such as `RecallCompactedRangeAsync` and should not leave obsolete planned signals looking active.
+- `docs/architecture/repo-map.md` should avoid describing the context-byte plan as the current staged-context button path; the current sample path is visible context.
 
 ## Work Ledger
 | Status | Work item | Type | Done when |
 | --- | --- | --- | --- |
-| pending | Decide and implement staged-context default artifact strategy | runtime/artifact | default support is proven or override-only status is explicitly locked |
+| pending | Decide and implement provider-only staged-context artifact strategy | runtime/artifact | default support is proven or override/dev-source-only status is explicitly locked |
 | pending | Add resolver artifact identity/provenance/cache handling for custom sidecars | runtime/release | custom artifact cannot collide with official cached binary |
 | pending | Add default and unsupported staged-context live validation matrix | validation | official/custom/override/dev-source behavior is distinguishable |
 | pending | Add compaction-collapse snapshot restore proof tests | tests | export/import reprojects deterministic `Compacted`/`Working` facts correctly |
@@ -279,11 +309,12 @@ Validation required:
 | pending | Add package metadata and `dotnet pack` smoke | release | product assemblies can be packaged with correct metadata |
 | pending | Establish CI or explicitly document no-CI status | release | build/fast tests run durably or limitation is explicit |
 | pending | Reconcile sample/reference docs | docs | SampleHost landed and SampleOrchestration deferred are consistently stated |
-| pending | Gate or qualify staged-context sample chrome | sample/runtime | default users are not led into an unsupported front-door action |
+| pending | Rename or qualify remaining staged-context sample references | sample/runtime | default users and future agents see visible context as the sample path and provider-only staged context as advanced/fork-artifact work |
 | pending | Define advanced host-provided session compatibility posture | contracts | supported/preview/unsupported custom-session expectations are explicit |
 | pending | Decide public `OpenCodeCommandSource.Host` posture | contracts | placeholder is removed/internalized or deliberately documented |
+| pending | Reconcile host-interface API inventory and minimization | contracts | `ActiveSessionId`, `StageContextAsync`, optional list methods, and advanced session posture are honestly documented or changed |
 | pending | Define accessibility acceptance criteria | quality | keyboard/screen-reader/focus/disclosure expectations are testable |
 | pending | Write compatibility/versioning guidance | contracts/release | API, snapshot, sidecar, route, and package compatibility posture is documented |
 
 ## Dispatch Guidance
-If the next work is host interface planning, dispatch contract-boundary work first: advanced `Session` compatibility, host command placeholder posture, accessibility criteria, and compatibility/versioning. If the next work is product proof, dispatch staged-context default artifact intake first. If the next work is transcript truth, dispatch compaction snapshot/automatic-proof tests before adding more UI behavior.
+If the next work is host interface planning, dispatch contract-boundary work first: advanced `Session` compatibility, host command placeholder posture, API inventory/minimization, accessibility criteria, and compatibility/versioning. If the next work is product proof, dispatch visible-context only for regression/provenance and dispatch provider-only staged-context artifact intake only if that advanced seam is explicitly revived. If the next work is transcript truth, dispatch compaction snapshot/automatic-proof tests before adding more UI behavior.

@@ -3,8 +3,8 @@
 Date: 2026-04-27
 
 ## Status
-- Status: implemented and validated in task branch `ai/visible-context-history-runtime`; parent commit pending
-- Owner: current implementation agent thread
+- Status: implemented, validated, and landed on `origin/dev`
+- Owner: completed visible-context implementation thread; current investigation only updates the record after the later audit refresh
 - Scope: replace the overcomplicated hidden/provider-only staged-context direction with visible normal conversation/history context injection for the sample/debug context button
 
 ## Latest Review Update
@@ -12,16 +12,16 @@ Review on 2026-04-27 after commit `5179e64` found:
 
 - Landed: `OpenCodeVisibleContext`, `IOpenCodeVisibleContextSession`, `OpenCodeControl.AppendVisibleContextAsync(...)`, runtime `AppendVisibleContextAsync(...)`, sample-host button text/handler changes, fake-server runtime tests, sample-host tests, and docs describing visible context history.
 - Landed upstream/source shape: parent gitlink points `upstream/opencode` at `5a259e60eb`, whose pushed fork branch records the generic visible-history route `POST /session/{sessionID}/context/history` backed by server-side `PromptInput.noReply`.
-- Still not proven complete: official packaged `anomalyco/opencode` `v1.14.24` does not contain `/context/history`, and no route-containing default sidecar artifact is recorded for the visible-history route.
-- Still not proven complete: no live provider-capture test has proven that appended visible context reaches the next model request through a real route-containing runtime artifact.
-- Current default packaged sidecar behavior is fail-closed, not successful context injection. That is honest, but it is not the final user-visible feature working in the normal sample host path.
+- Superseded by final implementation update below: the visible-context sample path no longer uses fork-only `/context/history`, so the lack of that route in official `anomalyco/opencode` `v1.14.24` is not a blocker.
+- Superseded by final implementation update below: live provider-capture validation now proves that appended visible context reaches the next model request through the official packaged sidecar path.
+- Superseded by final implementation update below: current default packaged sidecar behavior is successful for the no-reply message append path and remains fail-closed only if that official route is missing or rejected.
 
 Targeted validation rerun during this review:
 
 - `dotnet test tests\OpenCodeAvalonia.Runtime.Tests\OpenCodeAvalonia.Runtime.Tests.csproj --filter "AppendVisibleContextCreatesSessionAndDoesNotSubmitAssistantPrompt|AppendVisibleContextFailsClosedWhenRuntimeRouteIsMissing"`: passed, 2 tests.
 - `dotnet test tests\OpenCodeAvalonia.SampleHost.Tests\OpenCodeAvalonia.SampleHost.Tests.csproj --filter "SampleHostAppendsVisibleContextWithoutSubmittingPromptOrEditingComposer|SampleHostReportsUnsupportedVisibleContextWithoutSubmittingPrompt"`: first parallel attempt failed with a transient build file lock from concurrent test compilation; rerun passed, 2 tests.
 
-Do not treat this plan as closed until the remaining live/runtime-artifact proof is resolved or explicitly re-scoped by the user.
+The review gaps above are retained as historical audit evidence only. The final implementation update and validation results below close them through the official no-reply message route.
 
 ## Final Implementation Update
 The remaining runtime availability gap is closed by switching the built-in visible-context adapter away from the fork-only `POST /session/{sessionID}/context/history` route and onto the official packaged OpenCode `v1.14.24` `POST /session/{sessionID}/message` route with `PromptInput.noReply = true`.
@@ -154,9 +154,9 @@ Minimum tests before clean completion wording:
 - Standard validation: `dotnet build OpenCodeAvalonia.sln` and `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
 - If a new upstream route or changed sidecar is required, also run the relevant `Risk=RuntimeSidecar` default-path validation under `docs/playbooks/test-selection.md`.
 
-Additional completion validation now required after the `5179e64` implementation:
+Historical additional validation that was required after the initial `5179e64` implementation and is now recorded as passed in final validation results below:
 
-- Live route-containing runtime validation for `POST /session/{sessionID}/context/history` through the same launch path the sample host/control will use.
+- Live packaged runtime validation for official `POST /session/{sessionID}/message` with `PromptInput.noReply = true` through the same launch path the sample host/control will use.
 - Provider-capture validation showing no provider request occurs on append, then the generated context sentinel and the later visible prompt both appear in the next provider request.
 - A default-path or explicitly documented supported-artifact proof; `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` alone is not enough unless the final supported claim is explicitly an override-artifact claim.
 
@@ -179,7 +179,7 @@ Additional completion validation now required after the `5179e64` implementation
 | completed | implementation agent | default runtime availability | Make visible context history work in the normal sample host/control path | official no-reply message route proof and `Risk=RuntimeSidecar` passed | none | normal launch path succeeds without fork-only route-containing artifact/dev-source |
 | completed | implementation agent | `src/OpenCodeAvalonia.Controls` | Compact large generated visible-context transcript presentation | targeted control rendering test passed | none | large generated context renders as compact inspectable disclosure, not fake diagnostics/compaction/working rows |
 | completed | implementation agent | docs/plans | Replace provider-only sidecar direction for this feature | doc diff review | none | future agents see corrected requirement |
-| completed | implementation agent | parent repo | Validate and commit implementation to `origin/dev` | `5179e64`, targeted runtime/sample tests, prior build/fast-suite validation in upstream seam plan | live artifact proof still incomplete | task branch implementation landed on `origin/dev`, with remaining gaps recorded here |
+| completed | implementation agent | parent repo | Validate and commit implementation to `origin/dev` | `5179e64`, targeted runtime/sample tests, packaged-sidecar provider-capture proof, build, fast suite, and `Risk=RuntimeSidecar` validation | none | task branch implementation landed on `origin/dev` with provider proof complete for the visible-context sample path |
 
 ## Final Validation Results
 - `dotnet test tests\OpenCodeAvalonia.Runtime.Tests\OpenCodeAvalonia.Runtime.Tests.csproj --filter "AppendVisibleContextCreatesSessionAndDoesNotSubmitAssistantPrompt|AppendVisibleContextFailsClosedWhenRuntimeRouteIsMissing"`: passed, 2 tests.
@@ -195,8 +195,8 @@ Additional completion validation now required after the `5179e64` implementation
 - The official visible-context path relies on upstream `PromptInput.noReply` on `POST /session/{sessionID}/message`; if a future sidecar removes or rejects that field, OpenCodeAvalonia must fail closed rather than falling back to composer mutation or hidden staging.
 - Large generated context is compacted only at presentation level as an honest generated-context disclosure row. It is not a runtime compaction marker, does not create `Working`/`Compacted` facts, and does not alter provider history behavior.
 
-## Dispatch Prompt For Next Implementation
-Use this prompt for the next implementation agent. It assumes `5179e64` is already on `origin/dev`; do not redo the landed fake-server/control/sample work unless review shows it is wrong.
+## Superseded Dispatch Prompt
+This prompt is retained as historical handoff text from before the final implementation update. Do not use it as current dispatch authority unless a future review reopens visible-context implementation work.
 
 ```text
 Read AGENTS.md first and follow the worktree-first workflow. Create or use this thread's exclusive OpenCodeAvalonia task worktree under C:\Users\operator\source\repos\worktrees from latest origin/dev; do not edit the protected root checkout, another worktree, main, or dev.
