@@ -1907,6 +1907,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     private string _plainText = string.Empty;
     private OpenCodeExternalTargetViewItem? _primaryExternalTarget;
     private bool _showInlineThinkingIndicator;
+    private bool _isDiagnosticsDisclosureOpen;
     private string _inlineThinkingIndicatorText = "Thinking";
     private string _inlineThinkingIndicatorDots = ".";
 
@@ -1975,6 +1976,8 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 
     public bool HasDiagnostics => DiagnosticItems.Count > 0;
 
+    public bool IsDiagnosticsDisclosureOpen => _isDiagnosticsDisclosureOpen;
+
     public string DiagnosticsLabel => DiagnosticItems.Count == 1
         ? "Debug 1"
         : $"Debug {DiagnosticItems.Count.ToString(CultureInfo.InvariantCulture)}";
@@ -2011,6 +2014,10 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         _actions = renderState.Actions;
         _plainText = renderState.PlainText;
         _primaryExternalTarget = renderState.PrimaryExternalTarget;
+        if (_diagnosticItems.Count == 0)
+        {
+            SetDiagnosticsDisclosureOpen(false);
+        }
 
         OnPropertyChanged(nameof(Role));
         OnPropertyChanged(nameof(Timestamp));
@@ -2035,6 +2042,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasChildSessions));
         OnPropertyChanged(nameof(HasFiles));
         OnPropertyChanged(nameof(HasDiagnostics));
+        OnPropertyChanged(nameof(IsDiagnosticsDisclosureOpen));
         OnPropertyChanged(nameof(DiagnosticsLabel));
         OnPropertyChanged(nameof(CanCopy));
         OnPropertyChanged(nameof(CanRetry));
@@ -2061,6 +2069,17 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
             _inlineThinkingIndicatorDots = dots;
             OnPropertyChanged(nameof(InlineThinkingIndicatorDots));
         }
+    }
+
+    public void SetDiagnosticsDisclosureOpen(bool isOpen)
+    {
+        if (_isDiagnosticsDisclosureOpen == isOpen)
+        {
+            return;
+        }
+
+        _isDiagnosticsDisclosureOpen = isOpen;
+        OnPropertyChanged(nameof(IsDiagnosticsDisclosureOpen));
     }
 
     private void OnPropertyChanged(string propertyName)

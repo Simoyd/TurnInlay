@@ -518,8 +518,9 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     public Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        _preferredModel = selection;
-        _preferredVariant = selection.Variant;
+        var variant = ResolveSelectedModelVariant(selection, _preferredVariant);
+        _preferredModel = new OpenCodeModelSelection(selection.ProviderId, selection.ModelId, variant);
+        _preferredVariant = variant;
         UpdateCapabilitiesFromMessages(Messages);
         NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
         return Task.CompletedTask;
@@ -763,6 +764,22 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         return string.Equals(option.ProviderId, selection.ProviderId, StringComparison.OrdinalIgnoreCase)
             && string.Equals(option.ModelId, selection.ModelId, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string? ResolveSelectedModelVariant(OpenCodeModelSelection selection, string? fallbackVariant)
+    {
+        if (!string.IsNullOrWhiteSpace(selection.Variant))
+        {
+            return selection.Variant;
+        }
+
+        var selectedModel = Capabilities.AvailableModels.FirstOrDefault(option => IsSameModel(option, selection));
+        if (selectedModel is null || string.IsNullOrWhiteSpace(fallbackVariant))
+        {
+            return null;
+        }
+
+        return selectedModel.Variants.FirstOrDefault(variant => string.Equals(variant, fallbackVariant, StringComparison.OrdinalIgnoreCase));
     }
 
     public Task<OpenCodeSessionSnapshot> ExportSnapshotAsync(CancellationToken cancellationToken = default)
