@@ -449,6 +449,52 @@ Here is wide code.
     }
 
     [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task UserPromptFooterActionsPreserveContentEdgeAlignmentWhenTargetTemporarilyUnresolved()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(1);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var textBubble = FindTranscriptTextBubble(window, "user prompt 0");
+            var footer = Assert.Single(window.GetVisualDescendants()
+                .OfType<MessageFooterAlignmentGrid>()
+                .Where(grid => grid.IsVisible && grid.Name == "MessageFooterRow"));
+            var actionCluster = Assert.Single(window.GetVisualDescendants()
+                .OfType<StackPanel>()
+                .Where(panel => IsEffectivelyVisible(panel) && panel.Name == "MessageActionCluster"));
+
+            var initialBubbleBounds = GetBoundsRelativeTo(textBubble, control);
+            var initialActionBounds = GetBoundsRelativeTo(actionCluster, control);
+            Assert.InRange(Math.Abs(initialActionBounds.Right - initialBubbleBounds.Right), 0, 2.5);
+
+            textBubble.IsVisible = false;
+            footer.InvalidateMeasure();
+            await WaitForLayoutAsync(2);
+
+            var updatedActionBounds = GetBoundsRelativeTo(actionCluster, control);
+            Assert.InRange(Math.Abs(updatedActionBounds.Right - initialBubbleBounds.Right), 0, 2.5);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ControlRendersReadOnlyTaskProgressWhenCapabilityIsEnabled()
     {
         await _session.Dispatch(async () =>
