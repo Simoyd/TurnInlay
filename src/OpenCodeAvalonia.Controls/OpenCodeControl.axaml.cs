@@ -671,6 +671,28 @@ public partial class OpenCodeControl : UserControl
         await stagedContextSession.StageContextAsync(context, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task AppendVisibleContextAsync(OpenCodeVisibleContext context, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (string.IsNullOrWhiteSpace(context.Text))
+        {
+            throw new ArgumentException("Visible context text is required.", nameof(context));
+        }
+
+        var activeSession = EnsureSession();
+        if (activeSession is not IOpenCodeVisibleContextSession visibleContextSession)
+        {
+            throw new NotSupportedException("The active session does not support visible context history append.");
+        }
+
+        if (!OpenCodeControlSubmissionRules.CanSubmitPrompt(activeSession.State))
+        {
+            throw new InvalidOperationException($"Visible context append is not allowed while the session state is '{activeSession.State}'.");
+        }
+
+        await visibleContextSession.AppendVisibleContextAsync(context, cancellationToken).ConfigureAwait(false);
+    }
+
     public void SetDraftText(string text)
     {
         RunOnUiThread(() => _composerTextBox.Text = text);

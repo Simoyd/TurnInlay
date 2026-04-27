@@ -336,7 +336,7 @@ public partial class MainWindow : Window
         if (!TryParseContextByteCount(out var byteCount, out var errorMessage))
         {
             SetSampleStatus(errorMessage ?? "Context byte count is invalid.");
-            AppendDebugEntry(errorMessage ?? "context staging rejected");
+            AppendDebugEntry(errorMessage ?? "visible context append rejected");
             return;
         }
 
@@ -344,32 +344,32 @@ public partial class MainWindow : Window
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
         _stageContextButton.IsEnabled = false;
-        SetSampleStatus($"Staging {FormatByteCount(byteCount)} of provider-only context for the next manual prompt...");
-        AppendDebugEntry($"context staging requested: bytes={byteCount.ToString(CultureInfo.InvariantCulture)}");
+        SetSampleStatus($"Appending {FormatByteCount(byteCount)} of visible generated context to conversation history...");
+        AppendDebugEntry($"visible context append requested: bytes={byteCount.ToString(CultureInfo.InvariantCulture)}");
 
         try
         {
             var payload = BuildContextPayload(byteCount);
-            var stagedContext = new OpenCodeStagedContext(payload)
+            var visibleContext = new OpenCodeVisibleContext(payload)
             {
                 Label = $"Sample host generated context ({FormatByteCount(byteCount)})",
             };
-            await StageContextWithStartupFallbackAsync(stagedContext);
+            await AppendVisibleContextWithStartupFallbackAsync(visibleContext);
             RefreshActiveSessionIdFromControl();
             ControlSurface.FocusComposer();
-            SetSampleStatus($"Staged {FormatByteCount(byteCount)} of hidden provider-only context. No prompt was submitted; type and send manually inside the control.");
-            AppendDebugEntry($"context staged server-side: bytes={byteCount.ToString(CultureInfo.InvariantCulture)}; no prompt submitted");
+            SetSampleStatus($"Appended {FormatByteCount(byteCount)} as visible conversation history. No assistant run was started; type and send manually inside the control.");
+            AppendDebugEntry($"visible context appended: bytes={byteCount.ToString(CultureInfo.InvariantCulture)}; no assistant run started");
             _resetButton.IsEnabled = true;
         }
         catch (NotSupportedException ex)
         {
-            SetSampleStatus($"Hidden context staging is not supported by the active OpenCode sidecar. No prompt was submitted. {ex.Message}");
-            AppendDebugEntry($"context staging failed: {ex.Message}");
+            SetSampleStatus($"Visible context history is not supported by the active OpenCode sidecar. No prompt was submitted. {ex.Message}");
+            AppendDebugEntry($"visible context append failed: {ex.Message}");
         }
         catch (Exception ex)
         {
-            SetSampleStatus($"Context staging failed: {ex.Message}");
-            AppendDebugEntry($"context staging failed: {ex.Message}");
+            SetSampleStatus($"Visible context append failed: {ex.Message}");
+            AppendDebugEntry($"visible context append failed: {ex.Message}");
         }
         finally
         {
@@ -379,11 +379,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task StageContextWithStartupFallbackAsync(OpenCodeStagedContext stagedContext)
+    private async Task AppendVisibleContextWithStartupFallbackAsync(OpenCodeVisibleContext visibleContext)
     {
         try
         {
-            await ControlSurface.StageContextAsync(stagedContext);
+            await ControlSurface.AppendVisibleContextAsync(visibleContext);
             return;
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("no active session", StringComparison.OrdinalIgnoreCase))
@@ -397,7 +397,7 @@ public partial class MainWindow : Window
 
         ApplyPendingConfiguration(pendingConfiguration!);
         await StartControlAsync();
-        await ControlSurface.StageContextAsync(stagedContext);
+        await ControlSurface.AppendVisibleContextAsync(visibleContext);
     }
 
     private async void OnBackClick(object? sender, RoutedEventArgs e)
@@ -630,7 +630,7 @@ public partial class MainWindow : Window
     {
         var targetLength = checked((int)byteCount);
         var builder = new StringBuilder(targetLength);
-        AppendUntilTarget(builder, targetLength, $"[sample-host generated ASCII context payload: {byteCount.ToString("N0", CultureInfo.InvariantCulture)} bytes; provider-only staged context for the next manual prompt]\n");
+        AppendUntilTarget(builder, targetLength, $"[sample-host generated ASCII context payload: {byteCount.ToString("N0", CultureInfo.InvariantCulture)} bytes; visible conversation history context for the next manual prompt]\n");
 
         var lineNumber = 1;
         while (builder.Length < targetLength)
@@ -638,7 +638,7 @@ public partial class MainWindow : Window
             AppendUntilTarget(
                 builder,
                 targetLength,
-                $"context-fill-{lineNumber.ToString("D8", CultureInfo.InvariantCulture)}: abcdefghijklmnopqrstuvwxyz 0123456789 repeated provider-only context pressure bytes for the next manual prompt.\n");
+                $"context-fill-{lineNumber.ToString("D8", CultureInfo.InvariantCulture)}: abcdefghijklmnopqrstuvwxyz 0123456789 repeated visible conversation-history pressure bytes for the next manual prompt.\n");
             lineNumber++;
         }
 

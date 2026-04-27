@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 
 namespace OpenCodeAvalonia.Runtime;
 
@@ -65,12 +64,6 @@ internal static class OpenCodeRuntimeSidecarResolver
             return new OpenCodeResolvedRuntimeSidecar(asset, appLocalPath, $"app-local packaged sidecar '{appLocalPath}'");
         }
 
-        if (TryResolveAppLocalArchive(asset, out var appLocalArchivePath))
-        {
-            var installedPath = await EnsureAppLocalArchiveInstallAsync(asset, appLocalArchivePath, cancellationToken).ConfigureAwait(false);
-            return new OpenCodeResolvedRuntimeSidecar(asset, installedPath, $"app-local packaged archive '{appLocalArchivePath}' extracted to '{installedPath}'");
-        }
-
         var cachedPath = await EnsureCachedInstallAsync(asset, cancellationToken).ConfigureAwait(false);
         return new OpenCodeResolvedRuntimeSidecar(asset, cachedPath, $"runtime-owned cached sidecar '{cachedPath}'");
     }
@@ -118,24 +111,6 @@ internal static class OpenCodeRuntimeSidecarResolver
         return false;
     }
 
-    private static bool TryResolveAppLocalArchive(OpenCodeRuntimeSidecarAsset asset, out string archivePath)
-    {
-        foreach (var root in new[]
-                 {
-                     AppContext.BaseDirectory,
-                     Path.GetDirectoryName(typeof(OpenCodeRuntimeSidecarResolver).Assembly.Location),
-                 })
-        {
-            if (TryResolveArchiveFromRoot(root, asset, out archivePath))
-            {
-                return true;
-            }
-        }
-
-        archivePath = string.Empty;
-        return false;
-    }
-
     private static bool TryResolveFromRoot(string? root, OpenCodeRuntimeSidecarAsset asset, out string executablePath)
     {
         executablePath = string.Empty;
@@ -159,29 +134,6 @@ internal static class OpenCodeRuntimeSidecarResolver
         return false;
     }
 
-    private static bool TryResolveArchiveFromRoot(string? root, OpenCodeRuntimeSidecarAsset asset, out string archivePath)
-    {
-        archivePath = string.Empty;
-        if (string.IsNullOrWhiteSpace(root))
-        {
-            return false;
-        }
-
-        var fullRoot = Path.GetFullPath(root);
-        foreach (var candidate in GetArchiveCandidates(fullRoot, asset))
-        {
-            if (!File.Exists(candidate))
-            {
-                continue;
-            }
-
-            archivePath = candidate;
-            return true;
-        }
-
-        return false;
-    }
-
     private static IEnumerable<string> GetExecutableCandidates(string root, OpenCodeRuntimeSidecarAsset asset)
     {
         if (File.Exists(root))
@@ -194,85 +146,6 @@ internal static class OpenCodeRuntimeSidecarResolver
         yield return Path.Combine(root, asset.RuntimeIdentifier, asset.ExecutableName);
         yield return Path.Combine(root, "runtimes", asset.RuntimeIdentifier, "native", asset.ExecutableName);
         yield return Path.Combine(root, "opencode-runtime", asset.RuntimeIdentifier, asset.ExecutableName);
-    }
-
-    private static IEnumerable<string> GetArchiveCandidates(string root, OpenCodeRuntimeSidecarAsset asset)
-    {
-        if (File.Exists(root))
-        {
-            yield return root;
-            yield break;
-        }
-
-        yield return Path.Combine(root, asset.AssetName);
-        yield return Path.Combine(root, asset.RuntimeIdentifier, asset.AssetName);
-        yield return Path.Combine(root, "runtimes", asset.RuntimeIdentifier, "native", asset.AssetName);
-        yield return Path.Combine(root, "opencode-runtime", asset.RuntimeIdentifier, asset.AssetName);
-    }
-
-    private static async Task<string> EnsureAppLocalArchiveInstallAsync(
-        OpenCodeRuntimeSidecarAsset asset,
-        string archivePath,
-        CancellationToken cancellationToken)
-    {
-        var archiveHash = await ComputeFileSha256HexAsync(archivePath, cancellationToken).ConfigureAwait(false);
-        var installDirectory = GetAppLocalArchiveInstallDirectory(asset, archiveHash);
-        var installedBinary = Path.Combine(installDirectory, asset.ExecutableName);
-        if (File.Exists(installedBinary))
-        {
-            EnsureExecutablePermissions(installedBinary);
-            return installedBinary;
-        }
-
-        await InstallLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (File.Exists(installedBinary))
-            {
-                EnsureExecutablePermissions(installedBinary);
-                return installedBinary;
-            }
-
-            var parentDirectory = Directory.GetParent(installDirectory)?.FullName
-                ?? throw new InvalidOperationException("Unable to determine the runtime sidecar app-local archive install root.");
-            Directory.CreateDirectory(parentDirectory);
-
-            var tempRoot = Path.Combine(parentDirectory, $"tmp-app-local-{Guid.NewGuid():N}");
-            try
-            {
-                Directory.CreateDirectory(tempRoot);
-                ExtractAssetArchive(asset, archivePath, tempRoot);
-
-                var extractedBinary = FindExtractedBinary(tempRoot, asset.ExecutableName);
-                if (extractedBinary is null)
-                {
-                    throw new InvalidOperationException(
-                        $"The app-local OpenCode asset '{archivePath}' did not contain '{asset.ExecutableName}'.");
-                }
-
-                EnsureExecutablePermissions(extractedBinary);
-                if (Directory.Exists(installDirectory))
-                {
-                    Directory.Delete(installDirectory, recursive: true);
-                }
-
-                Directory.Move(tempRoot, installDirectory);
-            }
-            finally
-            {
-                if (Directory.Exists(tempRoot))
-                {
-                    Directory.Delete(tempRoot, recursive: true);
-                }
-            }
-
-            EnsureExecutablePermissions(installedBinary);
-            return installedBinary;
-        }
-        finally
-        {
-            InstallLock.Release();
-        }
     }
 
     private static async Task<string> EnsureCachedInstallAsync(OpenCodeRuntimeSidecarAsset asset, CancellationToken cancellationToken)
@@ -349,11 +222,6 @@ internal static class OpenCodeRuntimeSidecarResolver
         return Path.Combine(GetCacheRoot(), ReleaseVersion, asset.RuntimeIdentifier);
     }
 
-    private static string GetAppLocalArchiveInstallDirectory(OpenCodeRuntimeSidecarAsset asset, string archiveHash)
-    {
-        return Path.Combine(GetCacheRoot(), "app-local", ReleaseVersion, asset.RuntimeIdentifier, archiveHash[..16]);
-    }
-
     private static string GetCacheRoot()
     {
         var overrideRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_CACHE_ROOT");
@@ -385,13 +253,6 @@ internal static class OpenCodeRuntimeSidecarResolver
         await using var sourceStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         await using var destinationStream = File.Create(archivePath);
         await sourceStream.CopyToAsync(destinationStream, cancellationToken).ConfigureAwait(false);
-    }
-
-    private static async Task<string> ComputeFileSha256HexAsync(string path, CancellationToken cancellationToken)
-    {
-        await using var stream = File.OpenRead(path);
-        var hash = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
-        return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
     private static void ExtractAssetArchive(OpenCodeRuntimeSidecarAsset asset, string archivePath, string destinationDirectory)

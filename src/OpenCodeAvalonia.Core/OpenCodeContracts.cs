@@ -508,6 +508,8 @@ public sealed record OpenCodeSessionCapabilities
 
     public bool SupportsStagedContext { get; init; }
 
+    public bool SupportsVisibleContextHistory { get; init; }
+
     public IReadOnlyList<OpenCodeModelOption> AvailableModels { get; init; } = Array.Empty<OpenCodeModelOption>();
 
     public OpenCodeModelSelection? CurrentModel { get; init; }
@@ -671,6 +673,17 @@ public sealed record OpenCodeStagedContext(string Text)
     public bool ConsumeOnNextPrompt { get; init; } = true;
 }
 
+public sealed record OpenCodeVisibleContext(string Text)
+{
+    public string? Label { get; init; }
+
+    public string? Agent { get; init; }
+
+    public OpenCodeModelSelection? Model { get; init; }
+
+    public string? Variant { get; init; }
+}
+
 public sealed record OpenCodeStagedContextStatus(int Count, long ByteCount, long EstimatedTokenCount)
 {
     public static OpenCodeStagedContextStatus Empty { get; } = new(0, 0, 0);
@@ -790,6 +803,11 @@ public interface IOpenCodeStagedContextSession
 public interface IOpenCodeStagedContextStatusSession
 {
     OpenCodeStagedContextStatus StagedContextStatus { get; }
+}
+
+public interface IOpenCodeVisibleContextSession
+{
+    Task AppendVisibleContextAsync(OpenCodeVisibleContext context, CancellationToken cancellationToken = default);
 }
 
 public interface IOpenCodeAgentSession

@@ -198,6 +198,56 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task AppendVisibleContextCreatesSessionAndDoesNotSubmitAssistantPrompt()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var visibleContextSession = Assert.IsAssignableFrom<IOpenCodeVisibleContextSession>(session);
+
+        Assert.False(session.Capabilities.SupportsVisibleContextHistory);
+
+        await visibleContextSession.AppendVisibleContextAsync(new OpenCodeVisibleContext("visible generated context")
+        {
+            Label = "Test visible context",
+        });
+
+        Assert.Equal(server.SessionId, session.SessionId);
+        Assert.Equal(1, server.CreateSessionRequestCount);
+        Assert.Null(server.LastPromptBodyJson);
+        Assert.NotNull(server.LastVisibleContextBodyJson);
+        using (var visible = JsonDocument.Parse(server.LastVisibleContextBodyJson!))
+        {
+            var part = visible.RootElement.GetProperty("parts")[0];
+            Assert.Equal("text", part.GetProperty("type").GetString());
+            Assert.Equal("visible generated context", part.GetProperty("text").GetString());
+            Assert.Equal("Test visible context", part.GetProperty("metadata").GetProperty("label").GetString());
+            Assert.False(visible.RootElement.TryGetProperty("noReply", out _));
+        }
+
+        Assert.True(session.Capabilities.SupportsVisibleContextHistory);
+        var message = Assert.Single(session.Messages);
+        Assert.Equal(OpenCodeMessageRole.User, message.Role);
+        var text = Assert.IsType<OpenCodeTextMessagePart>(Assert.Single(message.Parts));
+        Assert.Equal("visible generated context", text.Text);
+    }
+
+    [Fact]
+    public async Task AppendVisibleContextFailsClosedWhenRuntimeRouteIsMissing()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.DisableVisibleContextHistoryRoute();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var visibleContextSession = Assert.IsAssignableFrom<IOpenCodeVisibleContextSession>(session);
+
+        var error = await Assert.ThrowsAsync<NotSupportedException>(() =>
+            visibleContextSession.AppendVisibleContextAsync(new OpenCodeVisibleContext("visible generated context")));
+
+        Assert.Contains("visible context", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(session.Capabilities.SupportsVisibleContextHistory);
+        Assert.Null(server.LastVisibleContextBodyJson);
+    }
+
+    [Fact]
     public async Task ClearStagedContextClearsTrackedStatusAndCallsRuntimeRoute()
     {
         using var server = new FakeOpenCodeServer();
@@ -2487,6 +2537,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private int _failNextPermissionReply;
         private bool _todoRouteSupported = true;
         private bool _stagedContextRouteSupported = true;
+        private bool _visibleContextHistoryRouteSupported = true;
         private bool _compactionRecallRouteSupported = true;
 
         public FakeOpenCodeServer()
@@ -2522,6 +2573,8 @@ public sealed class OpenCodeRuntimeSessionTests
         public string? LastPromptBodyJson { get; private set; }
 
         public string? LastStagedContextBodyJson { get; private set; }
+
+        public string? LastVisibleContextBodyJson { get; private set; }
 
         public string? LastStagedContextClearPath { get; private set; }
 
@@ -2979,6 +3032,14 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        public void DisableVisibleContextHistoryRoute()
+        {
+            lock (_sync)
+            {
+                _visibleContextHistoryRouteSupported = false;
+            }
+        }
+
         public void DisableCompactionRecallRoute()
         {
             lock (_sync)
@@ -3345,6 +3406,59 @@ public sealed class OpenCodeRuntimeSessionTests
                 }
 
                 return JsonResponse(new { id = contextId, sessionID = SessionId, mode = "next_prompt", visibility = "provider_only", consume = "once", parts = Array.Empty<object>(), time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } });
+            }
+
+            if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/context/history")
+            {
+                lock (_sync)
+                {
+                    if (!_visibleContextHistoryRouteSupported)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.NotFound)
+                        {
+                            Content = new StringContent(path),
+                        };
+                    }
+                }
+
+                LastVisibleContextBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                var text = string.Empty;
+                Dictionary<string, string>? metadata = null;
+                if (!string.IsNullOrWhiteSpace(LastVisibleContextBodyJson))
+                {
+                    using var body = JsonDocument.Parse(LastVisibleContextBodyJson);
+                    var part = body.RootElement.GetProperty("parts")[0];
+                    text = part.GetProperty("text").GetString() ?? string.Empty;
+                    if (part.TryGetProperty("metadata", out var metadataElement) && metadataElement.ValueKind == JsonValueKind.Object)
+                    {
+                        metadata = metadataElement.EnumerateObject()
+                            .Where(property => property.Value.ValueKind == JsonValueKind.String)
+                            .ToDictionary(property => property.Name, property => property.Value.GetString() ?? string.Empty, StringComparer.Ordinal);
+                    }
+                }
+
+                return JsonResponse(new
+                {
+                    info = new
+                    {
+                        id = "msg_visible_context",
+                        role = "user",
+                        time = new
+                        {
+                            created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                        },
+                    },
+                    parts = new object[]
+                    {
+                        new
+                        {
+                            id = "prt_visible_context",
+                            type = "text",
+                            text,
+                            metadata,
+                        },
+                    },
+                });
             }
 
             if (request.Method == HttpMethod.Delete
