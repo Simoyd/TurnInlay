@@ -3,7 +3,7 @@
 Date: 2026-04-27
 
 ## Status
-- Status: implementation complete; final local task-branch commit pending at the time this plan text was updated
+- Status: complete in the local task branch
 - Owner: implementation agent thread in `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-staged-context-default-sidecar`
 - Branch: `ai/staged-context-default-sidecar`
 - Scope: make `Stage hidden context` work through the normal OpenCodeAvalonia runtime launch path without `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`
@@ -131,7 +131,7 @@ If a validation command fails, fix and rerun it by exact test name. If a command
 | completed | implementation agent | runtime tests | Default-path live provider-once proof | provider-capture test with override unset | none | hidden sentinel appears once |
 | completed | implementation agent | sample/control | Preserve button semantics and visible success status | targeted sample-host tests | none | no composer mutation or fake facts |
 | completed | implementation agent | docs/plans | Record final matrix, docs, and validation | doc diff review | none | docs no longer overclaim or underclaim |
-| pending | implementation agent | parent repo | Commit finished work locally | `git status`, `git log -1` | unsafe/unrelated changes | task branch contains complete handoff commit |
+| completed | implementation agent | parent repo | Commit finished work locally | `git status`, `git log -1` | none | task branch contains complete handoff commit |
 
 ## Prompt For Implementation Agent
 Use the prompt below verbatim for the implementation agent.
