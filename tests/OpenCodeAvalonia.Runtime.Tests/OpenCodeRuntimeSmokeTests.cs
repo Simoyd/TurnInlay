@@ -124,14 +124,6 @@ public sealed class OpenCodeRuntimeSmokeTests
     [Trait("Risk", "RuntimeSidecar")]
     public async Task SupportedSidecarArtifactExposesStagedContextRoute()
     {
-        var artifactRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
-        Assert.False(
-            string.IsNullOrWhiteSpace(artifactRoot),
-            "Set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to a route-containing sidecar artifact root before running staged-context live validation.");
-        Assert.True(
-            Directory.Exists(artifactRoot) || File.Exists(artifactRoot),
-            $"OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT must point at an existing artifact root or executable: '{artifactRoot}'.");
-
         var repoRoot = FindRepoRoot();
         var cacheRoot = CreateTemporaryDirectory();
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
@@ -146,7 +138,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_CACHE_ROOT", cacheRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
-            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", null);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
 
             Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var currentAsset), "The live staged-context route test requires the current RID to be in the locked matrix.");
@@ -154,8 +146,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             var resolvedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(CancellationToken.None);
             Assert.Equal(currentAsset.RuntimeIdentifier, resolvedSidecar.Asset.RuntimeIdentifier);
             Assert.True(File.Exists(resolvedSidecar.ExecutablePath));
-            AssertPathComesFromArtifactRoot(resolvedSidecar.ExecutablePath, artifactRoot!);
-            Assert.StartsWith("override sidecar", resolvedSidecar.Description);
+            AssertAppLocalArchiveDefaultPath(resolvedSidecar, currentAsset, cacheRoot);
             Assert.DoesNotContain(poisonedPathDirectory, resolvedSidecar.ExecutablePath, StringComparison.OrdinalIgnoreCase);
 
             var configuration = new OpenCodeRuntimeConfiguration
@@ -232,14 +223,6 @@ public sealed class OpenCodeRuntimeSmokeTests
     [Trait("Risk", "RuntimeSidecar")]
     public async Task SupportedSidecarArtifactInjectsStagedContextIntoNextProviderRequestOnly()
     {
-        var artifactRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
-        Assert.False(
-            string.IsNullOrWhiteSpace(artifactRoot),
-            "Set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to a route-containing sidecar artifact root before running staged-context provider validation.");
-        Assert.True(
-            Directory.Exists(artifactRoot) || File.Exists(artifactRoot),
-            $"OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT must point at an existing artifact root or executable: '{artifactRoot}'.");
-
         var repoRoot = FindRepoRoot();
         var cacheRoot = CreateTemporaryDirectory();
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
@@ -258,15 +241,15 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_CACHE_ROOT", cacheRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
-            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", null);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
+            Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var currentAsset), "The live staged-context provider test requires the current RID to be in the locked matrix.");
             var resolvedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(CancellationToken.None);
-            AssertPathComesFromArtifactRoot(resolvedSidecar.ExecutablePath, artifactRoot!);
-            Assert.StartsWith("override sidecar", resolvedSidecar.Description);
+            AssertAppLocalArchiveDefaultPath(resolvedSidecar, currentAsset, cacheRoot);
 
             var configuration = new OpenCodeRuntimeConfiguration
             {
@@ -518,17 +501,20 @@ public sealed class OpenCodeRuntimeSmokeTests
         return JsonSerializer.Serialize(config);
     }
 
-    private static void AssertPathComesFromArtifactRoot(string executablePath, string artifactRoot)
+    private static void AssertAppLocalArchiveDefaultPath(
+        OpenCodeResolvedRuntimeSidecar resolvedSidecar,
+        OpenCodeRuntimeSidecarAsset currentAsset,
+        string cacheRoot)
     {
-        var fullExecutablePath = NormalizePath(executablePath);
-        var fullArtifactRoot = NormalizePath(artifactRoot);
-        if (File.Exists(artifactRoot))
-        {
-            Assert.Equal(fullArtifactRoot, fullExecutablePath);
-            return;
-        }
-
-        Assert.StartsWith(fullArtifactRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar, fullExecutablePath, StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith("app-local packaged archive", resolvedSidecar.Description);
+        Assert.Contains(currentAsset.AssetName, resolvedSidecar.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(Path.Combine("runtimes", currentAsset.RuntimeIdentifier, "native"), resolvedSidecar.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("override sidecar", resolvedSidecar.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Path.Combine("upstream", "opencode"), resolvedSidecar.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith(
+            NormalizePath(cacheRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar,
+            NormalizePath(resolvedSidecar.ExecutablePath),
+            StringComparison.OrdinalIgnoreCase);
     }
 
     private static string NormalizePath(string path)

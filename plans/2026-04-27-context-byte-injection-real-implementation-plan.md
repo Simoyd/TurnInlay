@@ -169,3 +169,20 @@ Known upstream Windows caveats from the build/proof pass:
 
 ## Final Judgment
 The original button behavior is now proven for the local route-containing override sidecar: the sample/control path stages hidden provider-only context without mutating the composer or submitting a prompt, the live sidecar route accepts and clears staged context through the supported resolver path, and the captured provider request contains the staged sentinel only on the next manual prompt. The default official `anomalyco/opencode` `v1.14.24` sidecar remains unsupported for this route, so broader default support still requires publishing or otherwise intaking a fetchable route-containing sidecar artifact and a reachable upstream gitlink.
+
+## Sidecar Completion Update
+The follow-up sidecar completion work in `plans/2026-04-27-staged-context-sidecar-completion-plan.md` intakes a route-containing Windows x64 sidecar into the default OpenCodeAvalonia runtime path as an app-local archive at `src/OpenCodeAvalonia.Runtime/runtimes/win-x64/native/opencode-windows-x64-baseline.zip`.
+
+Final artifact facts from that follow-up:
+
+| Item | Value |
+| --- | --- |
+| Upstream source commit | `c130b40e08d244b68303c85526c546d5f66916f4` |
+| Base release line | official OpenCode `v1.14.24` |
+| App-local archive | `src/OpenCodeAvalonia.Runtime/runtimes/win-x64/native/opencode-windows-x64-baseline.zip` |
+| Source executable SHA-256 | `9AB0AB13478493266DDC6258D76F6A014413680165D10BAAF9B03DD98E74D5DB` |
+| App-local archive SHA-256 | `DABD8B75813C3416A46708661B785637BECBE7B3E53FC2EB104EF393B7350ECD` |
+| Runtime cache key | `app-local/1.14.24/win-x64/dabd8b75813c3416/opencode.exe` under the configured runtime cache root |
+| Default-path proof | staged-context route and provider-once live tests pass with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` unset, dev-source launch disabled, and ambient `PATH` poisoned |
+
+The official external `anomalyco/opencode` `v1.14.24` release asset still does not contain the route; default support for this repo's Windows x64 path comes from the checked-in app-local archive built from the ported source commit.

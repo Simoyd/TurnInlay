@@ -4,6 +4,13 @@
     <ProjectReference Include="..\OpenCodeAvalonia.Core\OpenCodeAvalonia.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="runtimes\**\native\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
