@@ -16,6 +16,8 @@ The point of this plan is completion integrity: agents must not report these are
 ## Current Judgment
 The repo is at the start of the host interface stage, but several locked pieces remain incomplete or only locally proven. The most important correction from latest code/docs is that the sample context feature is no longer blocked by staged-context sidecar intake: it is implemented through visible conversation/history context on the official packaged sidecar path. Source-vs-artifact remains a major truth gap for provider-only staged context, compaction recall, filtered events, and future fork-only seams. The second biggest gap is release/reference readiness: the repo has a strong debug sample host and tests, not a finished package/release story.
 
+Follow-up artifact proof note: `plans/2026-04-27-fork-sidecar-artifact-provenance-plan.md` now records a local Windows x64 fork sidecar artifact built from `5a259e60eb27d570874a9a44c06c82829b2db093` with artifact version `1.14.24-avalonia.20260427.1`. That artifact is runnable, resolver-launchable through the override/app-local shape, and compiled with the replay metadata keys, but it is not published and not the default resolver artifact.
+
 ## Locked-In Incomplete Categories
 
 ### 1. Provider-Only Staged-Context Sidecar Intake
@@ -30,6 +32,7 @@ What is locked in:
 What is incomplete:
 - The default resolver still targets official `anomalyco/opencode` `v1.14.24`, which does not expose `/session/:sessionID/context/stage` according to current docs/plans.
 - The route-containing proof is a local Windows x64 baseline override artifact through `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`.
+- A newer local Windows x64 fork artifact proof exists under the producing task worktree's ignored `artifacts/opencode-sidecars/1.14.24-avalonia.20260427.1/` path and passes the existing live staged-context resolver/provider tests through `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`.
 - Cross-RID route-containing artifacts are not proven.
 - Resolver cache/provenance is not ready for a custom default artifact because cache identity is still release/RID oriented.
 - Downloaded sidecar checksum/integrity policy is not implemented beyond recorded local artifact hash notes.
@@ -66,7 +69,7 @@ What is locked in:
 What is incomplete or suspect:
 - Current deterministic collapse is OpenCodeAvalonia-side reconstruction over normalized facts, not a first-class upstream turn/compaction seam.
 - Snapshot preservation is documented, but direct proof for exporting/importing a compaction-collapse-bearing session and reprojecting `Compacted`, nested `Working`, final output, and expansion state is thin.
-- Positive overflow replay collapse proof was not found; unmarked overflow remains raw fallback unless deterministic `compaction_replay` metadata exists.
+- Positive live provider overflow replay collapse proof remains incomplete. A source test now proves `SessionCompaction.Service.process(...)` writes `compaction_replay` and `compaction_replay_source_message_id`, and the local fork binary is compiled with those metadata keys, but a packaged-binary provider overflow run has not been reproduced end to end.
 - Older plan wording still describes a top-level prompt-first compaction projection that does not match current control behavior.
 
 Evidence paths:
