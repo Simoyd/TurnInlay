@@ -1668,7 +1668,8 @@ Here is wide code.
 
             var submitButton = control.FindControl<Button>("QuestionSubmitButton");
             submitButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitUntilAsync(() => fakeSession.LastQuestionResponse is not null, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => ((IEnumerable<object>)reviewItems.ItemsSource!).Any(row => ReadStringProperty(row, "Status") == "Answered" && ReadStringProperty(row, "Kind") == "Question"), TimeSpan.FromSeconds(2));
             rows = ((IEnumerable<object>)reviewItems.ItemsSource!).ToArray();
             Assert.Contains(rows, row => ReadStringProperty(row, "Status") == "Answered" && ReadStringProperty(row, "Kind") == "Question");
             Assert.NotNull(fakeSession.LastQuestionResponse);
@@ -1679,7 +1680,7 @@ Here is wide code.
             await Task.Delay(75);
             var dismissButton = control.FindControl<Button>("QuestionRejectButton");
             dismissButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitUntilAsync(() => ((IEnumerable<object>)reviewItems.ItemsSource!).Any(row => ReadStringProperty(row, "Status") == "Dismissed" && ReadStringProperty(row, "Kind") == "Question"), TimeSpan.FromSeconds(2));
             rows = ((IEnumerable<object>)reviewItems.ItemsSource!).ToArray();
             Assert.Contains(rows, row => ReadStringProperty(row, "Status") == "Dismissed" && ReadStringProperty(row, "Kind") == "Question");
 
@@ -5145,6 +5146,12 @@ Bottom code block
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Control>(), element => element.Margin.Left < 0 || element.Margin.Top < 0 || element.Margin.Right < 0 || element.Margin.Bottom < 0);
             Assert.InRange(Math.Abs(GetBoundsRelativeTo(compactionDetailRegion, control).Left - GetBoundsRelativeTo(compactedGroup, control).Left), 0, 1.5);
             Assert.All(workingDetailRegions, region => Assert.InRange(Math.Abs(GetBoundsRelativeTo(region, control).Left - GetBoundsRelativeTo(compactedGroup, control).Left), 0, 1.5));
+            var compactedRangeButtons = window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button) && Equals(button.Content, "Show compacted range"))
+                .ToArray();
+            var compactedRangeButton = Assert.Single(compactedRangeButtons);
+            Assert.True(IsTranscriptBlockKind(compactedRangeButton.DataContext, "CompactionSummary"));
             Assert.True(GetBoundsRelativeTo(compactedRail, control).Left < GetBoundsRelativeTo(postWorkingRail, control).Left);
             Assert.True(GetBoundsRelativeTo(compactedRail, control).Left < GetBoundsRelativeTo(nestedWorkingRail, control).Left);
             Assert.True(GetBoundsRelativeTo(nestedWorkingRail, control).Left < GetBoundsRelativeTo(nestedAssistantRail, control).Left);
@@ -7402,6 +7409,12 @@ var value = {index};
     {
         Assert.True(bounds.Left >= -1, $"{label} should not start left of the control.");
         Assert.True(bounds.Right <= control.Bounds.Width + 1, $"{label} should not extend beyond the control width.");
+    }
+
+    private static bool IsEffectivelyVisible(Control control)
+    {
+        return control.IsVisible
+            && control.GetVisualAncestors().OfType<Control>().All(ancestor => ancestor.IsVisible);
     }
 
     private static void AddComposerAttachmentsForTest(OpenCodeControl control, IReadOnlyList<OpenCodePromptAttachment> attachments)

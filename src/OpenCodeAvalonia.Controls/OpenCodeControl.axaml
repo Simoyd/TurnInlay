@@ -667,25 +667,26 @@
                         </Grid>
                       </Border>
                            </StackPanel>
-                           <ItemsControl x:Name="WorkingTranscriptDetailRegion"
-                                         Grid.Column="0"
-                                         Grid.ColumnSpan="6"
-                                         Grid.Row="1"
-                                         IsVisible="{Binding Working.IsExpanded}"
-                                         ItemsSource="{Binding Working.Messages}"
-                                         ItemTemplate="{Binding #TranscriptItems.ItemTemplate}"
-                                         HorizontalAlignment="Stretch"
-                                         ClipToBounds="False"
-                                         automation:AutomationProperties.Name="Working transcript detail region" />
-                           <StackPanel x:Name="CompactionSummaryDetailRegion" Grid.Column="0" Grid.ColumnSpan="6" Grid.Row="1" IsVisible="{Binding CompactionSummary.IsExpanded}" Spacing="{DynamicResource OpenCodeControlTranscriptChildBlockSpacing}" ClipToBounds="False" automation:AutomationProperties.Name="Compaction summary detail region">
-                             <ItemsControl ItemsSource="{Binding CompactionSummary.Messages}"
+                           <Grid Grid.Column="0" Grid.ColumnSpan="6" Grid.Row="1" IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=Working}" ClipToBounds="False">
+                             <ItemsControl x:Name="WorkingTranscriptDetailRegion"
+                                           IsVisible="{Binding Working.IsExpanded}"
+                                           ItemsSource="{Binding Working.Messages}"
                                            ItemTemplate="{Binding #TranscriptItems.ItemTemplate}"
                                            HorizontalAlignment="Stretch"
-                                           ClipToBounds="False" />
-                             <Grid ColumnDefinitions="12,6,12,6,12,*">
-                               <Button Grid.Column="5" Classes="ghost" HorizontalAlignment="Left" IsVisible="{Binding CompactionSummary.CanRecall}" CommandParameter="{Binding CompactionSummary.Reference}" Click="OnRecallCompactionClick" Content="Show compacted range" automation:AutomationProperties.Name="Show compacted transcript range" />
-                             </Grid>
-                           </StackPanel>
+                                           ClipToBounds="False"
+                                           automation:AutomationProperties.Name="Working transcript detail region" />
+                           </Grid>
+                           <Grid Grid.Column="0" Grid.ColumnSpan="6" Grid.Row="1" IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=CompactionSummary}" ClipToBounds="False">
+                             <StackPanel x:Name="CompactionSummaryDetailRegion" IsVisible="{Binding CompactionSummary.IsExpanded}" Spacing="{DynamicResource OpenCodeControlTranscriptChildBlockSpacing}" ClipToBounds="False" automation:AutomationProperties.Name="Compaction summary detail region">
+                               <ItemsControl ItemsSource="{Binding CompactionSummary.Messages}"
+                                             ItemTemplate="{Binding #TranscriptItems.ItemTemplate}"
+                                             HorizontalAlignment="Stretch"
+                                             ClipToBounds="False" />
+                               <Grid ColumnDefinitions="12,6,12,6,12,*">
+                                 <Button Grid.Column="5" Classes="ghost" HorizontalAlignment="Left" IsVisible="{Binding CompactionSummary.CanRecall}" CommandParameter="{Binding CompactionSummary.Reference}" Click="OnRecallCompactionClick" Content="Show compacted range" automation:AutomationProperties.Name="Show compacted transcript range" />
+                               </Grid>
+                             </StackPanel>
+                           </Grid>
                           </Grid>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
