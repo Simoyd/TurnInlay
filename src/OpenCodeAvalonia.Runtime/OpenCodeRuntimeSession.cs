@@ -11,6 +11,7 @@ namespace OpenCodeAvalonia.Runtime;
 
 public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     IOpenCodePromptSubmissionSession,
+    IOpenCodeStagedContextSession,
     IOpenCodeSnapshotSession,
     IOpenCodeAgentSession,
     IOpenCodeCommandSession,
@@ -323,6 +324,60 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
                 cancellationToken).ConfigureAwait(false);
             throw;
         }
+    }
+
+    public async Task StageContextAsync(OpenCodeStagedContext context, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(context);
+        if (string.IsNullOrWhiteSpace(context.Text))
+        {
+            throw new ArgumentException("Staged context text is required.", nameof(context));
+        }
+
+        if (!context.ConsumeOnNextPrompt)
+        {
+            throw new NotSupportedException("The OpenCode runtime currently supports only consume-on-next-prompt staged context.");
+        }
+
+        if (State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForApproval or OpenCodeSessionState.WaitingForTool or OpenCodeSessionState.Cancelling)
+        {
+            throw new InvalidOperationException("Context can be staged only when the OpenCode session is idle.");
+        }
+
+        await EnsureActiveSessionAsync(cancellationToken).ConfigureAwait(false);
+        var body = new Dictionary<string, object?>
+        {
+            ["mode"] = "next_prompt",
+            ["visibility"] = "provider_only",
+            ["consume"] = "once",
+            ["parts"] = new[]
+            {
+                new Dictionary<string, object?>
+                {
+                    ["type"] = "text",
+                    ["text"] = context.Text,
+                    ["label"] = string.IsNullOrWhiteSpace(context.Label) ? null : context.Label,
+                },
+            },
+        };
+
+        if (!string.IsNullOrWhiteSpace(context.Id))
+        {
+            body["id"] = context.Id;
+        }
+
+        await SendAsync(HttpMethod.Post, $"/session/{SessionId}/context/stage", body, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task ClearStagedContextAsync(string? contextId = null, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        EnsureActiveSession();
+        var path = string.IsNullOrWhiteSpace(contextId)
+            ? $"/session/{SessionId}/context/stage"
+            : $"/session/{SessionId}/context/stage/{Uri.EscapeDataString(contextId)}";
+        await SendAsync(HttpMethod.Delete, path, null, cancellationToken).ConfigureAwait(false);
     }
 
     internal static string CreateUpstreamMessageId()
@@ -2806,6 +2861,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsChildSessions = HasActiveSession,
             SupportsRuntimeActions = HasActiveSession,
             SupportsTaskProgress = HasActiveSession && !_todoRouteUnsupported,
+            SupportsStagedContext = true,
             AvailableModels = new ReadOnlyCollection<OpenCodeModelOption>(models),
             CurrentModel = currentSelection,
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
@@ -2832,6 +2888,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
                 SupportsRuntimeActions = false,
                 RuntimeActions = Array.Empty<OpenCodeRuntimeActionOption>(),
                 SupportsTaskProgress = false,
+                SupportsStagedContext = true,
                 TodoItems = Array.Empty<OpenCodeTodoItem>(),
             };
         }
@@ -2842,6 +2899,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsRuntimeActions = true,
             RuntimeActions = CreateRuntimeActionOptions(Messages),
             SupportsTaskProgress = !_todoRouteUnsupported,
+            SupportsStagedContext = true,
             TodoItems = TodoItems,
         };
     }
@@ -3345,6 +3403,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsRuntimeActions = HasActiveSession,
             RuntimeActions = HasActiveSession ? CreateRuntimeActionOptions(messages) : Array.Empty<OpenCodeRuntimeActionOption>(),
             SupportsTaskProgress = HasActiveSession && !_todoRouteUnsupported,
+            SupportsStagedContext = Capabilities.SupportsStagedContext,
             TodoItems = HasActiveSession ? TodoItems : Array.Empty<OpenCodeTodoItem>(),
         };
 

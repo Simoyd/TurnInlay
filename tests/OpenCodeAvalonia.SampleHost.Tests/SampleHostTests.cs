@@ -106,14 +106,15 @@ public sealed class SampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task SampleHostStagesContextBytesInComposerWithoutSubmittingPrompt()
+    public async Task SampleHostStagesHiddenContextWithoutSubmittingPromptOrEditingComposer()
     {
         using var workspace = TemporaryDirectory.Create();
         using var storage = TemporaryDirectory.Create();
 
         await _session.Dispatch(async () =>
         {
-            var window = new MainWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
+            var stagedSession = new StagedContextTestSession();
+            var window = new StagedContextTestWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false }, stagedSession);
             window.Show();
             await Task.Delay(50);
             Assert.True(window.TryConfigureControlForStart(out var errorMessage));
@@ -126,16 +127,20 @@ public sealed class SampleHostTests : IDisposable
             var stageButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "StageContextButton");
             stageButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 
-            var composer = window.ControlSurface.GetVisualDescendants().OfType<TextBox>().Single(textBox => textBox.Name == "ComposerTextBox");
-            await WaitUntilAsync(() => composer.Text?.Length == 2_048, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => stagedSession.StageContextAsyncCallCount == 1, TimeSpan.FromSeconds(2));
 
             Assert.Same(runtimeConfiguration, window.ControlSurface.RuntimeConfiguration);
-            Assert.Null(window.ControlSurface.Session);
+            Assert.Same(stagedSession, window.ControlSurface.Session);
             Assert.True(window.ControlSurface.AllowUserInput);
             Assert.False(submitted);
-            Assert.Contains("sample-host generated ASCII context payload", composer.Text, StringComparison.Ordinal);
-            Assert.EndsWith("Type your real prompt below this generated context, then press Send in the control:\n", composer.Text, StringComparison.Ordinal);
-            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("context payload staged in composer: bytes=2048; no prompt submitted", StringComparison.Ordinal));
+            Assert.Equal("ses-staged-context-test", window.ControlSurface.ActiveSessionId);
+            Assert.NotNull(stagedSession.LastStagedContext);
+            Assert.Contains("sample-host generated ASCII context payload", stagedSession.LastStagedContext!.Text, StringComparison.Ordinal);
+            Assert.Equal(2_048, stagedSession.LastStagedContext.Text.Length);
+            Assert.Contains("Sample host generated context", stagedSession.LastStagedContext.Label, StringComparison.Ordinal);
+            var composer = window.ControlSurface.GetVisualDescendants().OfType<TextBox>().Single(textBox => textBox.Name == "ComposerTextBox");
+            Assert.True(string.IsNullOrEmpty(composer.Text));
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("context staged server-side: bytes=2048; no prompt submitted", StringComparison.Ordinal));
 
             window.Close();
             return true;
@@ -388,6 +393,93 @@ public sealed class SampleHostTests : IDisposable
             ShutdownCount++;
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class StagedContextTestWindow : MainWindow
+    {
+        private readonly StagedContextTestSession _session;
+
+        public StagedContextTestWindow(SampleHostSettings settings, StagedContextTestSession session)
+            : base(settings)
+        {
+            _session = session;
+        }
+
+        protected override Task StartControlAsync()
+        {
+            ControlSurface.Session = _session;
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class StagedContextTestSession : IOpenCodeSession, IOpenCodeStagedContextSession
+    {
+        public string SessionId { get; } = "ses-staged-context-test";
+
+        public string? Title => null;
+
+        public OpenCodeSessionState State { get; } = OpenCodeSessionState.Ready;
+
+        public string StatusText { get; } = "Ready";
+
+        public bool IsBusy => false;
+
+        public bool CanCancel => false;
+
+        public string? LastError => null;
+
+        public IReadOnlyList<OpenCodeMessage> Messages { get; } = Array.Empty<OpenCodeMessage>();
+
+        public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; } = Array.Empty<OpenCodeToolActivity>();
+
+        public OpenCodeApprovalRequest? PendingApproval => null;
+
+        public OpenCodeQuestionRequest? PendingQuestion => null;
+
+        public OpenCodeSessionCapabilities Capabilities { get; } = new() { SupportsStagedContext = true };
+
+        public OpenCodeStagedContext? LastStagedContext { get; private set; }
+
+        public int StageContextAsyncCallCount { get; private set; }
+
+        public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task StageContextAsync(OpenCodeStagedContext context, CancellationToken cancellationToken = default)
+        {
+            StageContextAsyncCallCount++;
+            LastStagedContext = context;
+            return Task.CompletedTask;
+        }
+
+        public Task ClearStagedContextAsync(string? contextId = null, CancellationToken cancellationToken = default)
+        {
+            LastStagedContext = null;
+            return Task.CompletedTask;
+        }
+
+        public Task SubmitAsync(string text, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task CancelAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RetryLastTurnAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task SetVariantAsync(string? variant, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private static void InvokeSessionNavigationRequested(OpenCodeControl control, OpenCodeSessionNavigationRequest request)

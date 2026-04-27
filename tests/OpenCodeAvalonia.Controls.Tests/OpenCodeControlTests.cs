@@ -3094,6 +3094,33 @@ Here is wide code.
     }
 
     [Fact]
+    public async Task StageContextAsyncDelegatesWithoutSubmittingPromptOrChangingDraft()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            control.SetDraftText("visible draft");
+
+            await control.StageContextAsync(new OpenCodeStagedContext("hidden context") { Label = "Hidden" });
+
+            Assert.Equal(1, fakeSession.StageContextAsyncCallCount);
+            Assert.Equal("hidden context", fakeSession.LastStagedContext?.Text);
+            Assert.Equal("Hidden", fakeSession.LastStagedContext?.Label);
+            Assert.Equal(0, fakeSession.SubmitAsyncCallCount);
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.Equal("visible draft", composer?.Text);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PromptSubmittedEventRaisedFromBackgroundCallerRunsOnUiThread()
     {
         await _session.Dispatch(async () =>
@@ -5875,7 +5902,7 @@ Bottom code block
         }, CancellationToken.None);
     }
 
-    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeSessionNavigationSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeStagedContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeSessionNavigationSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession
     {
         private const string MarkdownSample = """
 # Build Plan
@@ -5944,6 +5971,8 @@ console.log("markdown");
 
         public OpenCodePromptSubmission? LastPromptSubmission { get; private set; }
 
+        public OpenCodeStagedContext? LastStagedContext { get; private set; }
+
         public string? LastSubmittedText { get; private set; }
 
         public OpenCodeCommandInvocation? LastCommandInvocation { get; private set; }
@@ -5967,6 +5996,8 @@ console.log("markdown");
         public OpenCodeCompactionRangeReference? LastCompactionRecallReference { get; private set; }
 
         public int SubmitAsyncCallCount { get; private set; }
+
+        public int StageContextAsyncCallCount { get; private set; }
 
         public int CancelAsyncCallCount { get; private set; }
 
@@ -6831,6 +6862,19 @@ var value = {index};
             return SubmitException is null
                 ? Task.CompletedTask
                 : Task.FromException(SubmitException);
+        }
+
+        public Task StageContextAsync(OpenCodeStagedContext context, CancellationToken cancellationToken = default)
+        {
+            StageContextAsyncCallCount++;
+            LastStagedContext = context;
+            return Task.CompletedTask;
+        }
+
+        public Task ClearStagedContextAsync(string? contextId = null, CancellationToken cancellationToken = default)
+        {
+            LastStagedContext = null;
+            return Task.CompletedTask;
         }
 
         public Task<OpenCodeSessionSnapshot> ExportSnapshotAsync(CancellationToken cancellationToken = default)

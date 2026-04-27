@@ -331,7 +331,7 @@ public partial class MainWindow : Window
         AppendDebugEntry("debug log cleared");
     }
 
-    private void OnStageContextClick(object? sender, RoutedEventArgs e)
+    private async void OnStageContextClick(object? sender, RoutedEventArgs e)
     {
         if (!TryParseContextByteCount(out var byteCount, out var errorMessage))
         {
@@ -340,11 +340,59 @@ public partial class MainWindow : Window
             return;
         }
 
-        var payload = BuildContextPayload(byteCount);
-        ControlSurface.SetDraftText(payload);
-        ControlSurface.FocusComposer();
-        SetSampleStatus($"Staged {FormatByteCount(byteCount)} of generated context in the composer. No prompt was submitted; edit or send manually inside the control.");
-        AppendDebugEntry($"context payload staged in composer: bytes={byteCount.ToString(CultureInfo.InvariantCulture)}; no prompt submitted");
+        SetConfigurationEnabled(false);
+        _startButton.IsEnabled = false;
+        _resetButton.IsEnabled = false;
+        _stageContextButton.IsEnabled = false;
+        SetSampleStatus($"Staging {FormatByteCount(byteCount)} of provider-only context for the next manual prompt...");
+        AppendDebugEntry($"context staging requested: bytes={byteCount.ToString(CultureInfo.InvariantCulture)}");
+
+        try
+        {
+            var payload = BuildContextPayload(byteCount);
+            var stagedContext = new OpenCodeStagedContext(payload)
+            {
+                Label = $"Sample host generated context ({FormatByteCount(byteCount)})",
+            };
+            await StageContextWithStartupFallbackAsync(stagedContext);
+            RefreshActiveSessionIdFromControl();
+            ControlSurface.FocusComposer();
+            SetSampleStatus($"Staged {FormatByteCount(byteCount)} of hidden provider-only context. No prompt was submitted; type and send manually inside the control.");
+            AppendDebugEntry($"context staged server-side: bytes={byteCount.ToString(CultureInfo.InvariantCulture)}; no prompt submitted");
+            _resetButton.IsEnabled = true;
+        }
+        catch (Exception ex)
+        {
+            SetSampleStatus($"Context staging failed: {ex.Message}");
+            AppendDebugEntry($"context staging failed: {ex.Message}");
+        }
+        finally
+        {
+            SetConfigurationEnabled(true);
+            _startButton.IsEnabled = true;
+            _stageContextButton.IsEnabled = true;
+        }
+    }
+
+    private async Task StageContextWithStartupFallbackAsync(OpenCodeStagedContext stagedContext)
+    {
+        try
+        {
+            await ControlSurface.StageContextAsync(stagedContext);
+            return;
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("no active session", StringComparison.OrdinalIgnoreCase))
+        {
+        }
+
+        if (!TryCreatePendingConfiguration(out var pendingConfiguration, out var errorMessage))
+        {
+            throw new InvalidOperationException(errorMessage ?? "Sample configuration is invalid.");
+        }
+
+        ApplyPendingConfiguration(pendingConfiguration!);
+        await StartControlAsync();
+        await ControlSurface.StageContextAsync(stagedContext);
     }
 
     private async void OnBackClick(object? sender, RoutedEventArgs e)
@@ -577,7 +625,7 @@ public partial class MainWindow : Window
     {
         var targetLength = checked((int)byteCount);
         var builder = new StringBuilder(targetLength);
-        AppendUntilTarget(builder, targetLength, $"[sample-host generated ASCII context payload: {byteCount.ToString("N0", CultureInfo.InvariantCulture)} bytes; no prompt has been submitted]\n");
+        AppendUntilTarget(builder, targetLength, $"[sample-host generated ASCII context payload: {byteCount.ToString("N0", CultureInfo.InvariantCulture)} bytes; provider-only staged context for the next manual prompt]\n");
 
         var lineNumber = 1;
         while (builder.Length < targetLength)
@@ -585,15 +633,8 @@ public partial class MainWindow : Window
             AppendUntilTarget(
                 builder,
                 targetLength,
-                $"context-fill-{lineNumber.ToString("D8", CultureInfo.InvariantCulture)}: abcdefghijklmnopqrstuvwxyz 0123456789 repeated context pressure bytes for the next manual prompt.\n");
+                $"context-fill-{lineNumber.ToString("D8", CultureInfo.InvariantCulture)}: abcdefghijklmnopqrstuvwxyz 0123456789 repeated provider-only context pressure bytes for the next manual prompt.\n");
             lineNumber++;
-        }
-
-        const string promptHint = "\nType your real prompt below this generated context, then press Send in the control:\n";
-        if (targetLength > promptHint.Length)
-        {
-            builder.Length = targetLength - promptHint.Length;
-            builder.Append(promptHint);
         }
 
         return builder.ToString();

@@ -1,0 +1,58 @@
+# Staged Context Runtime Seam Plan
+
+## Status
+- Status: implemented and validated
+- Owner: current agent thread
+- Branch: `ai/staged-context-seam`
+- Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-staged-context-seam`
+- Upstream submodule commit: `e715efaa1` (`add staged context route`)
+
+## Goal
+Create a real staged-context seam for the sample host and reusable runtime path:
+
+- Host provides a large generated context payload.
+- The payload is staged against the active OpenCode session.
+- The payload is not written into the visible composer draft.
+- The payload does not submit a prompt.
+- The next real user prompt includes the staged payload in the provider request context.
+- The staged payload is consumed once.
+- Transcript compaction UI appears only if the real runtime emits real compaction metadata after the turn.
+
+## Upstream Scope
+- Add an in-memory `SessionStagedContext` service under `upstream/opencode/packages/opencode/src/session/`.
+- Add `POST /session/:sessionID/context/stage`, `GET /session/:sessionID/context/stage`, and `DELETE /session/:sessionID/context/stage/:contextID?` routes.
+- Inject staged provider-only context in `SessionPrompt.runLoop` before provider message conversion and before the real visible user prompt in model-message order.
+- Do not persist staged context as transcript messages or parts.
+- Do not stage through `prompt_async`, `noReply`, fake diagnostics, or fake tool results.
+
+## OpenCodeAvalonia Scope
+- Add `OpenCodeStagedContext` and optional `IOpenCodeStagedContextSession` to core contracts.
+- Implement `IOpenCodeStagedContextSession` in `OpenCodeRuntimeSession` using the upstream route.
+- Add `OpenCodeControl.StageContextAsync(...)` as a host-hookup method.
+- Replace sample-host composer draft staging with hidden staged-context route calls.
+
+## Acceptance Criteria
+- Clicking the sample context button calls staged-context, not composer draft APIs.
+- Clicking the sample context button does not call prompt submission.
+- Staging can create/attach a real session if needed, but creates no transcript messages.
+- A later manual prompt sends only the visible user prompt through `prompt_async`; the hidden context is already staged server-side.
+- OpenCodeAvalonia tests prove route/body shape and no prompt submission.
+- Existing compaction projection tests continue to pass.
+
+## Validation Plan
+- Targeted runtime tests for `StageContextAsync` route behavior.
+- Targeted sample-host test for button behavior.
+- Targeted control test for `OpenCodeControl.StageContextAsync` delegation.
+- Upstream typecheck when feasible.
+- `dotnet build OpenCodeAvalonia.sln`.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
+
+## Validation Results
+- `bun run typecheck` in `upstream/opencode/packages/opencode` passed after dependency hydration; the first `bun install --frozen-lockfile` attempt failed during `tree-sitter-powershell` native rebuild on Windows, but installed enough workspace dependencies for typecheck to run.
+- `bun test test\session\staged-context.test.ts` in `upstream/opencode/packages/opencode` passed.
+- `dotnet test tests\OpenCodeAvalonia.Runtime.Tests\OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~StageContextCreatesSessionAndDoesNotSubmitPrompt"` passed.
+- `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~StageContextAsyncDelegatesWithoutSubmittingPromptOrChangingDraft"` passed.
+- `dotnet test tests\OpenCodeAvalonia.SampleHost.Tests\OpenCodeAvalonia.SampleHost.Tests.csproj --filter "FullyQualifiedName~SampleHostStagesHiddenContextWithoutSubmittingPromptOrEditingComposer"` passed.
+- `dotnet build OpenCodeAvalonia.sln` passed.
+- Initial `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` hit a transient headless UI failure in `FirstShareShowsConfirmationAndCopiesReturnedUrl`; the exact failed test passed on rerun.
+- Final `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed.

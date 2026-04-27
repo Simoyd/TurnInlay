@@ -506,6 +506,8 @@ public sealed record OpenCodeSessionCapabilities
 
     public bool SupportsTaskProgress { get; init; }
 
+    public bool SupportsStagedContext { get; init; }
+
     public IReadOnlyList<OpenCodeModelOption> AvailableModels { get; init; } = Array.Empty<OpenCodeModelOption>();
 
     public OpenCodeModelSelection? CurrentModel { get; init; }
@@ -660,6 +662,15 @@ public sealed record OpenCodePromptSubmission(string Text, IReadOnlyList<OpenCod
                               || Parts is { Count: > 0 };
 }
 
+public sealed record OpenCodeStagedContext(string Text)
+{
+    public string? Id { get; init; }
+
+    public string? Label { get; init; }
+
+    public bool ConsumeOnNextPrompt { get; init; } = true;
+}
+
 public sealed record OpenCodeFileMentionOption(string Path, string Display, bool IsDirectory);
 
 public sealed record OpenCodeCommandInvocation(string Name, string Arguments)
@@ -760,6 +771,13 @@ public interface IOpenCodeSession : IAsyncDisposable
 public interface IOpenCodePromptSubmissionSession
 {
     Task SubmitAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default);
+}
+
+public interface IOpenCodeStagedContextSession
+{
+    Task StageContextAsync(OpenCodeStagedContext context, CancellationToken cancellationToken = default);
+
+    Task ClearStagedContextAsync(string? contextId = null, CancellationToken cancellationToken = default);
 }
 
 public interface IOpenCodeAgentSession

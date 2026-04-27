@@ -154,6 +154,42 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task StageContextCreatesSessionAndDoesNotSubmitPrompt()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
+
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("hidden provider context")
+        {
+            Id = "ctx-test",
+            Label = "Test context",
+        });
+
+        Assert.Equal(server.SessionId, session.SessionId);
+        Assert.Equal(1, server.CreateSessionRequestCount);
+        Assert.Null(server.LastPromptBodyJson);
+        Assert.NotNull(server.LastStagedContextBodyJson);
+        using (var staged = JsonDocument.Parse(server.LastStagedContextBodyJson!))
+        {
+            Assert.Equal("ctx-test", staged.RootElement.GetProperty("id").GetString());
+            Assert.Equal("next_prompt", staged.RootElement.GetProperty("mode").GetString());
+            Assert.Equal("provider_only", staged.RootElement.GetProperty("visibility").GetString());
+            Assert.Equal("once", staged.RootElement.GetProperty("consume").GetString());
+            var part = staged.RootElement.GetProperty("parts")[0];
+            Assert.Equal("text", part.GetProperty("type").GetString());
+            Assert.Equal("hidden provider context", part.GetProperty("text").GetString());
+            Assert.Equal("Test context", part.GetProperty("label").GetString());
+        }
+
+        await session.SubmitAsync("visible user prompt");
+
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        Assert.Equal("visible user prompt", prompt.RootElement.GetProperty("parts")[0].GetProperty("text").GetString());
+    }
+
+    [Fact]
     public async Task NewConversationClearsActiveStateWithoutCreatingSessionUntilNextSubmit()
     {
         using var server = new FakeOpenCodeServer();
@@ -2379,6 +2415,8 @@ public sealed class OpenCodeRuntimeSessionTests
 
         public string? LastPromptBodyJson { get; private set; }
 
+        public string? LastStagedContextBodyJson { get; private set; }
+
         public string? LastCommandBodyJson { get; private set; }
 
         public string? LastShellBodyJson { get; private set; }
@@ -3148,6 +3186,12 @@ public sealed class OpenCodeRuntimeSessionTests
 
                 SetStatus(SessionId, new { type = "busy" });
                 return JsonResponse(new { ok = true });
+            }
+
+            if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/context/stage")
+            {
+                LastStagedContextBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                return JsonResponse(new { id = "ctx-test", sessionID = SessionId, mode = "next_prompt", visibility = "provider_only", consume = "once", parts = Array.Empty<object>(), time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } });
             }
 
             if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/command")

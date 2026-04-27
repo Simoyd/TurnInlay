@@ -648,6 +648,28 @@ public partial class OpenCodeControl : UserControl
         await RaiseOnUiThreadAsync(PromptSubmitted, normalizedSubmission.Text).ConfigureAwait(false);
     }
 
+    public async Task StageContextAsync(OpenCodeStagedContext context, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (string.IsNullOrWhiteSpace(context.Text))
+        {
+            throw new ArgumentException("Staged context text is required.", nameof(context));
+        }
+
+        var activeSession = EnsureSession();
+        if (activeSession is not IOpenCodeStagedContextSession stagedContextSession)
+        {
+            throw new NotSupportedException("The active session does not support staged provider-only context.");
+        }
+
+        if (!OpenCodeControlSubmissionRules.CanSubmitPrompt(activeSession.State))
+        {
+            throw new InvalidOperationException($"Context staging is not allowed while the session state is '{activeSession.State}'.");
+        }
+
+        await stagedContextSession.StageContextAsync(context, cancellationToken).ConfigureAwait(false);
+    }
+
     public void SetDraftText(string text)
     {
         RunOnUiThread(() => _composerTextBox.Text = text);
