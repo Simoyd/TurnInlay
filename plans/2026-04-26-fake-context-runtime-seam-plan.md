@@ -42,3 +42,7 @@ Date: 2026-04-26
 - `dotnet build OpenCodeAvalonia.sln` passed.
 - First `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` attempt hit two unrelated control composer timing/threading failures; both exact failed tests passed on rerun.
 - Final `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed cleanly.
+- During merge-to-`origin/dev` closeout, latest `origin/dev` merged cleanly into `ai/fake-context-runtime-seam` at `3c58cec` with no conflicts.
+- Post-merge focused control and sample-host fixture tests passed.
+- Post-merge `dotnet build OpenCodeAvalonia.sln` passed.
+- Post-merge `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed cleanly.
