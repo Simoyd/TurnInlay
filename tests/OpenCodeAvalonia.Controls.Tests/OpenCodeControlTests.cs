@@ -1251,17 +1251,21 @@ Here is wide code.
             const string mentionDraft = "/review @OpenCodeControl branch";
             composer!.Text = mentionDraft;
             composer.CaretIndex = "/review @OpenCodeControl".Length;
-            await Task.Delay(200);
+            var suggestions = control.FindControl<ItemsControl>("ComposerSuggestionItems");
+            Assert.NotNull(suggestions);
+            await WaitUntilAsync(
+                () => ((IEnumerable<object>)suggestions!.ItemsSource!).Any(row => ReadStringProperty(row, "Title") == "src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs"),
+                TimeSpan.FromSeconds(2));
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitUntilAsync(() => fakeSession.LastCommandInvocation is not null, TimeSpan.FromSeconds(2));
 
             var commandInvocation = Assert.IsType<OpenCodeCommandInvocation>(fakeSession.LastCommandInvocation);
             Assert.Contains(commandInvocation.FileParts, part => part.SourcePath == "src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs");
             Assert.Contains(commandInvocation.FileParts, part => part.Url.StartsWith("data:image/png", StringComparison.Ordinal));
-            Assert.Equal(string.Empty, composer.Text);
-            Assert.False(control.FindControl<ItemsControl>("ComposerAttachmentItems")!.IsVisible);
+            await WaitUntilAsync(() => string.Equals(composer.Text, string.Empty, StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => !control.FindControl<ItemsControl>("ComposerAttachmentItems")!.IsVisible, TimeSpan.FromSeconds(2));
 
             AddComposerAttachmentsForTest(control, new[]
             {
@@ -1270,11 +1274,11 @@ Here is wide code.
             composer.Text = "!dotnet test";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitUntilAsync(() => fakeSession.LastShellCommandInvocation is not null, TimeSpan.FromSeconds(2));
 
             Assert.NotNull(fakeSession.LastShellCommandInvocation);
             Assert.Equal("dotnet test", fakeSession.LastShellCommandInvocation!.Command);
-            Assert.False(control.FindControl<ItemsControl>("ComposerAttachmentItems")!.IsVisible);
+            await WaitUntilAsync(() => !control.FindControl<ItemsControl>("ComposerAttachmentItems")!.IsVisible, TimeSpan.FromSeconds(2));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -2259,6 +2263,77 @@ Here is wide code.
                 TimeSpan.FromSeconds(2));
 
             Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI/GPT-5.5 Mini/low");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RunTargetFlyoutUsesCommittedTargetAndNoOpsOnOpenClose()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var models = new[]
+            {
+                new OpenCodeModelOption("openai", "gpt-5-codex", "GPT-5 Codex", Array.Empty<string>(), true, true)
+                {
+                    ProviderName = "OpenAI",
+                },
+                new OpenCodeModelOption("openai", "gpt-5.5", "GPT-5.5", ["low", "high"], true, true)
+                {
+                    ProviderName = "OpenAI",
+                },
+            };
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                AvailableModels = models,
+                CurrentModel = new OpenCodeModelSelection("openai", "gpt-5.5", "low"),
+                AvailableVariants = ["low", "high"],
+                CurrentVariant = "low",
+            };
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            Assert.NotNull(runTargetButton);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI/GPT-5.5/low");
+
+            FlyoutBase.ShowAttachedFlyout(runTargetButton!);
+            await WaitForLayoutAsync(2);
+
+            var providerPicker = control.FindControl<ComboBox>("ProviderPicker");
+            var modelPicker = control.FindControl<ComboBox>("ModelPicker");
+            var variantPicker = control.FindControl<ComboBox>("VariantPicker");
+
+            Assert.NotNull(providerPicker);
+            Assert.NotNull(modelPicker);
+            Assert.NotNull(variantPicker);
+            Assert.Equal("openai", ReadProperty<string>(providerPicker!.SelectedItem!, "ProviderId"));
+            Assert.Equal("gpt-5.5", ((OpenCodeModelOption)modelPicker!.SelectedItem!).ModelId);
+            Assert.Equal("low", variantPicker!.SelectedItem);
+
+            FlyoutBase.GetAttachedFlyout(runTargetButton!)?.Hide();
+            await WaitForLayoutAsync(2);
+
+            Assert.Null(fakeSession.LastSelectedModel);
+            Assert.Equal(0, fakeSession.SetVariantAsyncCallCount);
+            Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), fakeSession.Capabilities.CurrentModel);
+            Assert.Equal("low", fakeSession.Capabilities.CurrentVariant);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI/GPT-5.5/low");
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -4748,8 +4823,12 @@ Bottom code block
             var hiddenMessageRail = Assert.Single(window.GetVisualDescendants()
                 .OfType<Border>()
                 .Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, hiddenMessage)));
+            var hiddenMessageRailBackplate = Assert.Single(window.GetVisualDescendants()
+                .OfType<Border>()
+                .Where(border => border.Name == "TranscriptMessageRailBackplate" && ReferenceEquals(border.DataContext, hiddenMessage)));
             Assert.True(hiddenMessageRail.IsVisible);
             Assert.True(hiddenMessageRail.Bounds.Height > 0, "Expanded working rows should show the original assistant message rail.");
+            AssertRailContrastBackplate(hiddenMessageRail, hiddenMessageRailBackplate, control, "expanded working assistant rail");
             Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button =>
                 button.IsVisible
                 && ReferenceEquals(button.DataContext, hiddenMessage)
@@ -5047,12 +5126,19 @@ Bottom code block
             var postWorkingRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[1])));
             var nestedMessageRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, compactedStartMessage)));
             var nestedAssistantRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, firstWorkingMessage)));
+            var nestedWorkingRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, nestedWorkingMessage)));
+            var nestedAssistantRailBackplate = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRailBackplate" && ReferenceEquals(border.DataContext, firstWorkingMessage)));
+            var nestedWorkingRailBackplate = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRailBackplate" && ReferenceEquals(border.DataContext, nestedWorkingMessage)));
             var finalMessageRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[2])));
             Assert.True(GetBoundsRelativeTo(compactedRail, control).Left < GetBoundsRelativeTo(postWorkingRail, control).Left);
+            Assert.True(GetBoundsRelativeTo(compactedRail, control).Left < GetBoundsRelativeTo(nestedWorkingRail, control).Left);
+            Assert.True(GetBoundsRelativeTo(nestedWorkingRail, control).Left < GetBoundsRelativeTo(nestedAssistantRail, control).Left);
             Assert.True(GetBoundsRelativeTo(postWorkingRail, control).Left < GetBoundsRelativeTo(nestedMessageRail, control).Left);
             Assert.True(GetBoundsRelativeTo(postWorkingRail, control).Left < GetBoundsRelativeTo(nestedAssistantRail, control).Left);
             Assert.True(nestedAssistantRail.IsVisible);
             Assert.True(nestedAssistantRail.Bounds.Height > 0, "Nested working details should show original assistant rails inside the working tier.");
+            AssertRailContrastBackplate(nestedWorkingRail, nestedWorkingRailBackplate, control, "nested working rail");
+            AssertRailContrastBackplate(nestedAssistantRail, nestedAssistantRailBackplate, control, "nested assistant rail");
             Assert.InRange(Math.Abs(GetBoundsRelativeTo(nestedMessageRail, control).Left - GetBoundsRelativeTo(finalMessageRail, control).Left), 0, 1.5);
             Assert.InRange(Math.Abs(GetBoundsRelativeTo(nestedAssistantRail, control).Left - GetBoundsRelativeTo(finalMessageRail, control).Left), 0, 1.5);
             Assert.All(
@@ -5852,6 +5938,8 @@ console.log("markdown");
 
         public OpenCodeModelSelection? LastSelectedModel { get; private set; }
 
+        public string? LastSelectedVariant { get; private set; }
+
         public IReadOnlyList<OpenCodeFileMentionOption>? FileMentionOptions { get; set; }
 
         public OpenCodeRuntimeActionKind? LastRuntimeAction { get; private set; }
@@ -5867,6 +5955,8 @@ console.log("markdown");
         public int CancelAsyncCallCount { get; private set; }
 
         public int RetryLastTurnAsyncCallCount { get; private set; }
+
+        public int SetVariantAsyncCallCount { get; private set; }
 
         public int StartNewConversationAsyncCallCount { get; private set; }
 
@@ -6794,14 +6884,31 @@ var value = {index};
         public Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default)
         {
             LastSelectedModel = selection;
-            Capabilities = Capabilities with { CurrentModel = selection };
+            var selectedModel = Capabilities.AvailableModels.FirstOrDefault(model =>
+                string.Equals(model.ProviderId, selection.ProviderId, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(model.ModelId, selection.ModelId, StringComparison.OrdinalIgnoreCase));
+            Capabilities = Capabilities with
+            {
+                CurrentModel = selection,
+                AvailableVariants = selectedModel?.Variants ?? Array.Empty<string>(),
+                CurrentVariant = selection.Variant,
+            };
             RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
             return Task.CompletedTask;
         }
 
         public Task SetVariantAsync(string? variant, CancellationToken cancellationToken = default)
         {
-            Capabilities = Capabilities with { CurrentVariant = variant };
+            LastSelectedVariant = variant;
+            SetVariantAsyncCallCount++;
+            var currentModel = Capabilities.CurrentModel;
+            Capabilities = Capabilities with
+            {
+                CurrentModel = currentModel is null
+                    ? null
+                    : new OpenCodeModelSelection(currentModel.ProviderId, currentModel.ModelId, variant),
+                CurrentVariant = variant,
+            };
             RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
             return Task.CompletedTask;
         }
@@ -7255,6 +7362,17 @@ var value = {index};
         Assert.True(bounds.Top >= -1, $"{label} should not start above the control.");
         Assert.True(bounds.Right <= control.Bounds.Width + 1, $"{label} should not extend beyond the control width.");
         Assert.True(bounds.Bottom <= control.Bounds.Height + 1, $"{label} should not extend beyond the control height.");
+    }
+
+    private static void AssertRailContrastBackplate(Border rail, Border backplate, Control control, string label)
+    {
+        var railBounds = GetBoundsRelativeTo(rail, control);
+        var backplateBounds = GetBoundsRelativeTo(backplate, control);
+        Assert.True(rail.IsVisible, $"{label} should be visible.");
+        Assert.True(backplate.IsVisible, $"{label} contrast backplate should be visible.");
+        Assert.True(railBounds.Width >= 2, $"{label} should use a visible two-pixel color stroke.");
+        Assert.True(backplateBounds.Width > railBounds.Width, $"{label} should have a contrast backplate wider than the color stroke.");
+        Assert.InRange(Math.Abs(backplateBounds.Right - railBounds.Right), 0, 1.5);
     }
 
     private static void AssertHorizontallyContainedInControl(Rect bounds, Control control, string label)

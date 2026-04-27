@@ -1094,6 +1094,93 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task SetVariantAlignsCurrentModelAndPromptSubmission()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetProviderPayload(new
+        {
+            connected = new[] { "openai" },
+            @default = new Dictionary<string, string> { ["openai"] = "gpt-5.5" },
+            all = new object[]
+            {
+                new
+                {
+                    id = "openai",
+                    name = "OpenAI",
+                    models = new Dictionary<string, object>
+                    {
+                        ["gpt-5.5"] = new
+                        {
+                            id = "gpt-5.5",
+                            providerID = "openai",
+                            name = "GPT-5.5",
+                            capabilities = new { reasoning = true, toolcall = true },
+                            variants = new Dictionary<string, object> { ["low"] = new { }, ["high"] = new { } },
+                        },
+                    },
+                },
+            },
+        });
+
+        await using var session = await server.CreateSessionAsync(preferredModel: new OpenCodeModelSelection("openai", "gpt-5.5"));
+
+        await session.SetVariantAsync("low");
+
+        Assert.Equal("low", session.Capabilities.CurrentVariant);
+        Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), session.Capabilities.CurrentModel);
+
+        await session.SubmitAsync("Use the selected tier.");
+
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        Assert.Equal("openai", prompt.RootElement.GetProperty("model").GetProperty("providerID").GetString());
+        Assert.Equal("gpt-5.5", prompt.RootElement.GetProperty("model").GetProperty("modelID").GetString());
+        Assert.Equal("low", prompt.RootElement.GetProperty("variant").GetString());
+    }
+
+    [Fact]
+    public async Task UnavailablePreferredModelFallsBackBeforePromptSubmission()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetProviderPayload(new
+        {
+            connected = new[] { "openai" },
+            @default = new Dictionary<string, string> { ["openai"] = "gpt-5-codex" },
+            all = new object[]
+            {
+                new
+                {
+                    id = "openai",
+                    name = "OpenAI",
+                    models = new Dictionary<string, object>
+                    {
+                        ["gpt-5-codex"] = new
+                        {
+                            id = "gpt-5-codex",
+                            providerID = "openai",
+                            name = "GPT-5 Codex",
+                            capabilities = new { reasoning = true, toolcall = true },
+                        },
+                    },
+                },
+            },
+        });
+
+        await using var session = await server.CreateSessionAsync(preferredModel: new OpenCodeModelSelection("openai", "gpt-5.5", "low"));
+
+        Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5-codex"), session.Capabilities.CurrentModel);
+        Assert.Null(session.Capabilities.CurrentVariant);
+
+        await session.SubmitAsync("Use the available target.");
+
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        Assert.Equal("openai", prompt.RootElement.GetProperty("model").GetProperty("providerID").GetString());
+        Assert.Equal("gpt-5-codex", prompt.RootElement.GetProperty("model").GetProperty("modelID").GetString());
+        Assert.False(prompt.RootElement.TryGetProperty("variant", out _));
+    }
+
+    [Fact]
     public async Task StructuredPromptSubmissionPostsTextAndFileParts()
     {
         using var server = new FakeOpenCodeServer();

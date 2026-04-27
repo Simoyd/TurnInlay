@@ -2725,20 +2725,15 @@ public partial class OpenCodeControl : UserControl
             return;
         }
 
-        var selectedModel = _viewModel.SelectModelProvider(selectedProvider.ProviderId);
-        if (selectedModel is null)
+        if (IsSameProvider(_viewModel.SelectedModelProvider, selectedProvider))
         {
             return;
         }
 
-        _suppressSelectionEvents = true;
-        try
+        var selectedModel = _viewModel.GetDefaultModelForProvider(selectedProvider.ProviderId);
+        if (selectedModel is null)
         {
-            _modelPicker.SelectedItem = selectedModel;
-        }
-        finally
-        {
-            _suppressSelectionEvents = false;
+            return;
         }
 
         var variant = ResolveSelectedModelVariant(selectedModel);
@@ -2772,6 +2767,11 @@ public partial class OpenCodeControl : UserControl
             return;
         }
 
+        if (IsSameModel(_viewModel.SelectedModel, selected))
+        {
+            return;
+        }
+
         var variant = ResolveSelectedModelVariant(selected);
         RunUiAction(() => SetModelAsync(new OpenCodeModelSelection(selected.ProviderId, selected.ModelId, variant)));
     }
@@ -2791,7 +2791,30 @@ public partial class OpenCodeControl : UserControl
             return;
         }
 
-        RunUiAction(() => SetVariantAsync(_variantPicker.SelectedItem as string));
+        if (_variantPicker.SelectedItem is not string selectedVariant || string.IsNullOrWhiteSpace(selectedVariant))
+        {
+            return;
+        }
+
+        if (string.Equals(selectedVariant, _viewModel.SelectedVariant, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        RunUiAction(() => SetVariantAsync(selectedVariant));
+    }
+
+    private static bool IsSameProvider(OpenCodeModelProviderViewItem? current, OpenCodeModelProviderViewItem selected)
+    {
+        return current is not null
+            && string.Equals(current.ProviderId, selected.ProviderId, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsSameModel(OpenCodeModelOption? current, OpenCodeModelOption selected)
+    {
+        return current is not null
+            && string.Equals(current.ProviderId, selected.ProviderId, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(current.ModelId, selected.ModelId, StringComparison.OrdinalIgnoreCase);
     }
 
     private void OnControlKeyDown(object? sender, KeyEventArgs e)

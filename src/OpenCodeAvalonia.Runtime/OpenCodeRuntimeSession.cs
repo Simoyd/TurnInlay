@@ -66,7 +66,6 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private int? _retryAttempt;
     private string? _retryMessage;
     private OpenCodeModelSelection? _preferredModel;
-    private string? _preferredVariant;
     private string? _preferredAgent;
     private IReadOnlyList<OpenCodeMessage> _liveMessages = Array.Empty<OpenCodeMessage>();
     private Dictionary<string, List<string>> _livePartIdsByMessageId = new(StringComparer.Ordinal);
@@ -114,7 +113,6 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         _persistenceOptions = persistenceOptions ?? OpenCodePersistenceOptions.Disabled;
         _httpClient = httpClient;
         _preferredModel = configuration.PreferredModel;
-        _preferredVariant = configuration.PreferredModel?.Variant;
         _preferredAgent = configuration.PreferredAgent;
         StatusText = "Not started";
         Messages = Array.Empty<OpenCodeMessage>();
@@ -298,7 +296,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             };
         }
 
-        var variant = string.IsNullOrWhiteSpace(submission.Variant) ? _preferredVariant : submission.Variant;
+        var variant = string.IsNullOrWhiteSpace(submission.Variant) ? model?.Variant : submission.Variant;
         if (!string.IsNullOrWhiteSpace(variant))
         {
             body["variant"] = variant;
@@ -518,9 +516,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     public Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        var variant = ResolveSelectedModelVariant(selection, _preferredVariant);
+        var variant = ResolveSelectedModelVariant(selection, _preferredModel?.Variant ?? Capabilities.CurrentModel?.Variant);
         _preferredModel = new OpenCodeModelSelection(selection.ProviderId, selection.ModelId, variant);
-        _preferredVariant = variant;
         UpdateCapabilitiesFromMessages(Messages);
         NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
         return Task.CompletedTask;
@@ -529,7 +526,13 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     public Task SetVariantAsync(string? variant, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        _preferredVariant = string.IsNullOrWhiteSpace(variant) ? null : variant;
+        var model = _preferredModel ?? Capabilities.CurrentModel;
+        _preferredModel = model is null
+            ? null
+            : new OpenCodeModelSelection(
+                model.ProviderId,
+                model.ModelId,
+                ResolveSelectedModelVariant(new OpenCodeModelSelection(model.ProviderId, model.ModelId, variant), null));
         UpdateCapabilitiesFromMessages(Messages);
         NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
         return Task.CompletedTask;
@@ -611,7 +614,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             body["model"] = $"{model.ProviderId}/{model.ModelId}";
         }
 
-        var variant = string.IsNullOrWhiteSpace(invocation.Variant) ? _preferredVariant : invocation.Variant;
+        var variant = string.IsNullOrWhiteSpace(invocation.Variant) ? model?.Variant : invocation.Variant;
         if (!string.IsNullOrWhiteSpace(variant))
         {
             body["variant"] = variant;
@@ -768,18 +771,43 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private string? ResolveSelectedModelVariant(OpenCodeModelSelection selection, string? fallbackVariant)
     {
-        if (!string.IsNullOrWhiteSpace(selection.Variant))
+        var selectedModel = Capabilities.AvailableModels.FirstOrDefault(option => IsSameModel(option, selection));
+        var requestedVariant = NormalizeVariant(selection.Variant);
+        if (!string.IsNullOrWhiteSpace(requestedVariant))
         {
-            return selection.Variant;
+            if (selectedModel is null || selectedModel.Variants.Count == 0)
+            {
+                return requestedVariant;
+            }
+
+            return selectedModel.Variants.FirstOrDefault(variant => string.Equals(variant, requestedVariant, StringComparison.OrdinalIgnoreCase));
         }
 
-        var selectedModel = Capabilities.AvailableModels.FirstOrDefault(option => IsSameModel(option, selection));
-        if (selectedModel is null || string.IsNullOrWhiteSpace(fallbackVariant))
+        var normalizedFallbackVariant = NormalizeVariant(fallbackVariant);
+        if (selectedModel is null || string.IsNullOrWhiteSpace(normalizedFallbackVariant))
         {
             return null;
         }
 
-        return selectedModel.Variants.FirstOrDefault(variant => string.Equals(variant, fallbackVariant, StringComparison.OrdinalIgnoreCase));
+        return selectedModel.Variants.FirstOrDefault(variant => string.Equals(variant, normalizedFallbackVariant, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string? ResolveAvailableVariant(OpenCodeModelOption selectedModel, string? variant)
+    {
+        var normalizedVariant = NormalizeVariant(variant);
+        if (string.IsNullOrWhiteSpace(normalizedVariant))
+        {
+            return null;
+        }
+
+        return selectedModel.Variants.Count == 0
+            ? normalizedVariant
+            : selectedModel.Variants.FirstOrDefault(available => string.Equals(available, normalizedVariant, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string? NormalizeVariant(string? variant)
+    {
+        return string.IsNullOrWhiteSpace(variant) ? null : variant;
     }
 
     public Task<OpenCodeSessionSnapshot> ExportSnapshotAsync(CancellationToken cancellationToken = default)
@@ -837,8 +865,12 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         _restoredMessagePrefix.AddRange(CreateNoticeMessages(notices));
         _restoredPendingApproval = CreateImportedApproval(snapshot);
         _restoredPendingQuestion = CreateImportedQuestion(snapshot);
-        _preferredModel = snapshot.PreferredModel;
-        _preferredVariant = snapshot.PreferredVariant ?? snapshot.PreferredModel?.Variant;
+        _preferredModel = snapshot.PreferredModel is null
+            ? null
+            : new OpenCodeModelSelection(
+                snapshot.PreferredModel.ProviderId,
+                snapshot.PreferredModel.ModelId,
+                NormalizeVariant(snapshot.PreferredVariant ?? snapshot.PreferredModel.Variant));
         _preferredAgent = snapshot.PreferredAgent;
         WorkBoundaries = snapshot.WorkBoundaries;
         UpdateTitle(snapshot.Title);
@@ -2741,6 +2773,20 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             : models.FirstOrDefault(option =>
                 string.Equals(option.ProviderId, current.ProviderId, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(option.ModelId, current.ModelId, StringComparison.OrdinalIgnoreCase));
+        if (selected is null && current is not null && models.Count > 0)
+        {
+            current = ResolveDefaultModel(models, providerDefaults);
+            selected = current is null
+                ? null
+                : models.FirstOrDefault(option =>
+                    string.Equals(option.ProviderId, current.ProviderId, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(option.ModelId, current.ModelId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var currentSelection = selected is null
+            ? null
+            : new OpenCodeModelSelection(selected.ProviderId, selected.ModelId, ResolveAvailableVariant(selected, current?.Variant));
+        _preferredModel = currentSelection;
 
         var loadedCapabilities = new OpenCodeSessionCapabilities
         {
@@ -2761,9 +2807,9 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsRuntimeActions = HasActiveSession,
             SupportsTaskProgress = HasActiveSession && !_todoRouteUnsupported,
             AvailableModels = new ReadOnlyCollection<OpenCodeModelOption>(models),
-            CurrentModel = selected is null ? null : new OpenCodeModelSelection(selected.ProviderId, selected.ModelId, _preferredVariant),
+            CurrentModel = currentSelection,
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
-            CurrentVariant = _preferredVariant,
+            CurrentVariant = currentSelection?.Variant,
             AvailableAgents = new ReadOnlyCollection<OpenCodeAgentOption>(agents.ToList()),
             CurrentAgent = ResolveCurrentAgent(agents),
             AvailableCommands = new ReadOnlyCollection<OpenCodeCommandOption>(commands.ToList()),
@@ -3274,6 +3320,15 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             : Capabilities.AvailableModels.FirstOrDefault(option =>
                 string.Equals(option.ProviderId, model.ProviderId, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(option.ModelId, model.ModelId, StringComparison.OrdinalIgnoreCase));
+        var currentModel = model is null
+            ? null
+            : selected is null
+                ? Capabilities.AvailableModels.Count == 0 ? model : null
+                : new OpenCodeModelSelection(selected.ProviderId, selected.ModelId, ResolveAvailableVariant(selected, model.Variant));
+        if (_preferredModel is not null)
+        {
+            _preferredModel = currentModel;
+        }
 
         Capabilities = Capabilities with
         {
@@ -3282,9 +3337,9 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsCompactionMarkers = messages.Any(message => message.HasCompactionMarker) || Capabilities.SupportsCompactionMarkers,
             SupportsChildSessions = HasActiveSession && (messages.Any(message => message.Parts.OfType<OpenCodeChildSessionMessagePart>().Any()) || Capabilities.SupportsChildSessions),
             ChildSessions = HasActiveSession ? MergeChildSessionReferences(Capabilities.ChildSessions, ExtractChildSessionReferences(messages)) : Array.Empty<OpenCodeSessionReference>(),
-            CurrentModel = model,
+            CurrentModel = currentModel,
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
-            CurrentVariant = _preferredVariant,
+            CurrentVariant = currentModel?.Variant,
             CurrentAgent = ResolveCurrentAgent(Capabilities.AvailableAgents),
             SupportsVariantSelection = selected?.Variants.Count > 0,
             SupportsRuntimeActions = HasActiveSession,
@@ -3571,7 +3626,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         var model = _preferredModel
             ?? Messages.LastOrDefault(message => message.Metadata.Model is not null)?.Metadata.Model
             ?? Capabilities.CurrentModel;
-        var variant = _preferredVariant ?? model?.Variant ?? Capabilities.CurrentVariant;
+        var variant = model?.Variant ?? Capabilities.CurrentVariant;
 
         return new OpenCodeSessionSnapshot(
             OpenCodeSessionSnapshot.CurrentSchemaVersion,
