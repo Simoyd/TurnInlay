@@ -122,7 +122,7 @@ Current first-wave runtime and session contract shape:
 
 Current implemented rich built-ins:
 - release-oriented dark-mode visual system owned by the reusable control, including layered charcoal surfaces, transcript rail/bracket groups with compact child surfaces, compact toolbar/status treatment, styled callout cards, blue user role labels, green assistant role labels, and a rounded command composer
-- full-control off/startup overlay owned by the reusable control: the unstarted/reset state covers and disables the underlying chrome behind an acrylic blur layer with a large power glyph, `StartAsync()` switches that overlay to an indeterminate startup indicator while the built-in runtime session is being created, and a short fade reveals the normal control once startup binds a session
+- full-control off/startup overlay owned by the reusable control: the unstarted/reset state covers the underlying chrome behind a blurred/defocused snapshot layer, blocks underlying input without graying the control, and shows a large power glyph; `StartAsync()` switches that overlay to a custom circular spinner while the built-in runtime session is being created, and a short fade reveals the normal control once startup binds a session
 - toolbar title display that follows upstream-generated session titles by default while respecting fixed host `HeaderTitle` overrides
 - compact active-only tool activity chips in the toolbar
 - composer-contained connected provider picker plus provider-filtered model picker
