@@ -158,17 +158,15 @@ Here is wide code.
             window.Show();
             await Task.Delay(75);
 
-            var modelPicker = control.FindControl<ComboBox>("ModelPicker");
-            var variantPicker = control.FindControl<ComboBox>("VariantPicker");
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
             var transcript = control.FindControl<ItemsControl>("TranscriptItems");
             var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
 
-            Assert.NotNull(modelPicker);
-            Assert.NotNull(variantPicker);
+            Assert.NotNull(runTargetButton);
             Assert.NotNull(transcript);
             Assert.NotNull(contextSize);
-            Assert.True(modelPicker!.IsVisible);
-            Assert.True(variantPicker!.IsVisible);
+            Assert.True(runTargetButton!.IsVisible);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI/GPT 5.4 Mini Fast/balanced");
             Assert.Equal("Context 4.1K (1%)", contextSize!.Text);
             var richMessage = ((IEnumerable<object>)transcript!.ItemsSource!).Single();
             Assert.True(ReadBoolProperty(richMessage, "HasReasoning"));
@@ -188,8 +186,7 @@ Here is wide code.
 
             await WaitForLayoutAsync(2);
 
-            Assert.False(modelPicker.IsVisible);
-            Assert.False(variantPicker.IsVisible);
+            Assert.False(runTargetButton.IsVisible);
             richMessage = ((IEnumerable<object>)transcript.ItemsSource!).Single();
             Assert.False(ReadBoolProperty(richMessage, "HasReasoning"));
             Assert.False(ReadBoolProperty(richMessage, "HasCompactionMarkers"));
@@ -241,6 +238,11 @@ Here is wide code.
 
             var flyout = FlyoutBase.GetAttachedFlyout(diagnosticsButton);
             Assert.NotNull(flyout);
+            var diagnosticsFlyout = Assert.IsType<Flyout>(flyout);
+            Assert.Equal(PlacementMode.RightEdgeAlignedTop, diagnosticsFlyout.Placement);
+            Assert.Equal(8, diagnosticsFlyout.HorizontalOffset);
+            Assert.Equal(FlyoutShowMode.Transient, diagnosticsFlyout.ShowMode);
+            Assert.Null(ToolTip.GetTip(diagnosticsButton!));
             Assert.True(flyout!.IsOpen);
             Assert.Same(diagnosticsButton, flyout.Target);
             Assert.Single(ReadProperty<IEnumerable<object>>(diagnosticsButton.DataContext!, "DiagnosticItems"));
@@ -276,7 +278,17 @@ Here is wide code.
                 .Where(button => button.IsVisible && button.Name == "DiagnosticsFooterButton"));
             var flyout = FlyoutBase.GetAttachedFlyout(diagnosticsButton);
             Assert.NotNull(flyout);
+            var diagnosticsFlyout = Assert.IsType<Flyout>(flyout);
+            Assert.Equal(PlacementMode.RightEdgeAlignedTop, diagnosticsFlyout.Placement);
+            Assert.Equal(8, diagnosticsFlyout.HorizontalOffset);
+            Assert.Equal(FlyoutShowMode.Transient, diagnosticsFlyout.ShowMode);
+            Assert.Null(ToolTip.GetTip(diagnosticsButton));
             Assert.False(flyout!.IsOpen);
+
+            InvokeNonPublicHandler(control, "OnDiagnosticsFlyoutOpenRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerEnteredEvent));
+            await WaitForLayoutAsync(2);
+            Assert.True(flyout.IsOpen);
+            Assert.Same(diagnosticsButton, flyout.Target);
 
             InvokeNonPublicHandler(control, "OnDiagnosticsFlyoutOpenRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerEnteredEvent));
             await WaitForLayoutAsync(2);
@@ -335,7 +347,7 @@ Here is wide code.
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerCardPadding"), control.FindControl<Border>("CommandPaletteCard")!.Padding);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSuggestionPadding"), control.FindControl<Border>("ComposerSuggestionCard")!.Padding);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlDiagnosticsIndicatorPadding"), control.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "DiagnosticsFooterButton").Padding);
-            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerControlMargin"), control.FindControl<ComboBox>("ProviderPicker")!.Margin);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerControlMargin"), control.FindControl<Button>("RunTargetButton")!.Margin);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -516,7 +528,7 @@ Here is wide code.
     }
 
     [Fact]
-    public async Task ComposerToolbarPlacesAttachLeftAndModelSelectorsBeforeStop()
+    public async Task ComposerToolbarPlacesAttachLeftAndRunTargetBeforeStop()
     {
         await _session.Dispatch(async () =>
         {
@@ -536,37 +548,27 @@ Here is wide code.
             await Task.Delay(75);
 
             var attachButton = control.FindControl<Button>("AttachButton");
-            var providerPicker = control.FindControl<ComboBox>("ProviderPicker");
-            var modelPicker = control.FindControl<ComboBox>("ModelPicker");
-            var variantPicker = control.FindControl<ComboBox>("VariantPicker");
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
             var cancelButton = control.FindControl<Button>("CancelButton");
             var submitButton = control.FindControl<Button>("SubmitButton");
 
             Assert.NotNull(attachButton);
-            Assert.NotNull(providerPicker);
-            Assert.NotNull(modelPicker);
-            Assert.NotNull(variantPicker);
+            Assert.NotNull(runTargetButton);
             Assert.NotNull(cancelButton);
             Assert.NotNull(submitButton);
 
             var attachPoint = attachButton!.TranslatePoint(new Point(0, 0), control);
-            var providerPoint = providerPicker!.TranslatePoint(new Point(0, 0), control);
-            var modelPoint = modelPicker!.TranslatePoint(new Point(0, 0), control);
-            var variantPoint = variantPicker!.TranslatePoint(new Point(0, 0), control);
+            var runTargetPoint = runTargetButton!.TranslatePoint(new Point(0, 0), control);
             var cancelPoint = cancelButton!.TranslatePoint(new Point(0, 0), control);
             var submitPoint = submitButton!.TranslatePoint(new Point(0, 0), control);
 
             Assert.NotNull(attachPoint);
-            Assert.NotNull(providerPoint);
-            Assert.NotNull(modelPoint);
-            Assert.NotNull(variantPoint);
+            Assert.NotNull(runTargetPoint);
             Assert.NotNull(cancelPoint);
             Assert.NotNull(submitPoint);
 
-            Assert.True(attachPoint!.Value.X < providerPoint!.Value.X);
-            Assert.True(providerPoint.Value.X < modelPoint!.Value.X);
-            Assert.True(modelPoint.Value.X < variantPoint!.Value.X);
-            Assert.True(variantPoint.Value.X + variantPicker.Bounds.Width <= cancelPoint!.Value.X + 20);
+            Assert.True(attachPoint!.Value.X < runTargetPoint!.Value.X);
+            Assert.True(runTargetPoint.Value.X + runTargetButton.Bounds.Width <= cancelPoint!.Value.X + 20);
             Assert.True(cancelPoint.Value.X < submitPoint!.Value.X);
 
             window.Close();
@@ -576,7 +578,7 @@ Here is wide code.
     }
 
     [Fact]
-    public async Task ComposerShowsAgentSelectorBeforeProviderPicker()
+    public async Task ComposerShowsAgentSelectorBeforeRunTargetSelector()
     {
         await _session.Dispatch(async () =>
         {
@@ -596,12 +598,12 @@ Here is wide code.
             await Task.Delay(75);
 
             var agentPicker = control.FindControl<ComboBox>("AgentPicker");
-            var providerPicker = control.FindControl<ComboBox>("ProviderPicker");
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
 
             Assert.NotNull(agentPicker);
-            Assert.NotNull(providerPicker);
+            Assert.NotNull(runTargetButton);
             Assert.True(agentPicker!.IsVisible);
-            Assert.True(providerPicker!.IsVisible);
+            Assert.True(runTargetButton!.IsVisible);
             Assert.Equal(2, ((IEnumerable<object>)agentPicker.ItemsSource!).Count());
             Assert.Equal("build", Assert.IsType<OpenCodeAgentOption>(agentPicker.SelectedItem).Name);
 
@@ -613,10 +615,10 @@ Here is wide code.
 
             Assert.Equal("plan", fakeSession.LastSelectedAgent);
             var agentPoint = agentPicker.TranslatePoint(new Point(0, 0), control);
-            var providerPoint = providerPicker.TranslatePoint(new Point(0, 0), control);
+            var runTargetPoint = runTargetButton.TranslatePoint(new Point(0, 0), control);
             Assert.NotNull(agentPoint);
-            Assert.NotNull(providerPoint);
-            Assert.True(agentPoint!.Value.X < providerPoint!.Value.X);
+            Assert.NotNull(runTargetPoint);
+            Assert.True(agentPoint!.Value.X < runTargetPoint!.Value.X);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -815,6 +817,40 @@ Here is wide code.
             Assert.Equal(OpenCodeRuntimeActionKind.Compact, fakeSession.LastRuntimeAction);
             Assert.Null(fakeSession.LastCommandInvocation);
             Assert.Equal(string.Empty, composer.Text);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerClearsExactRuntimeActionSlashCommandBeforeActionCompletes()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Compact, "Compact")],
+            };
+            fakeSession.RuntimeActionRelease = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            window.Show();
+            await Task.Delay(75);
+            composer!.Text = "/compact";
+            composer.CaretIndex = composer.Text.Length;
+
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+            await WaitUntilAsync(() => fakeSession.LastRuntimeAction == OpenCodeRuntimeActionKind.Compact, TimeSpan.FromSeconds(2));
+
+            Assert.Equal(string.Empty, composer.Text);
+            fakeSession.RuntimeActionRelease.SetResult(true);
+            await Task.Delay(75);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -2117,6 +2153,12 @@ Here is wide code.
 
             window.Show();
             await Task.Delay(75);
+
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            Assert.NotNull(runTargetButton);
+            Assert.True(runTargetButton!.IsVisible);
+            FlyoutBase.ShowAttachedFlyout(runTargetButton);
+            await WaitForLayoutAsync(2);
 
             var providerPicker = control.FindControl<ComboBox>("ProviderPicker");
             var modelPicker = control.FindControl<ComboBox>("ModelPicker");
@@ -4712,51 +4754,53 @@ Bottom code block
             await Task.Delay(100);
 
             var messages = ReadViewModelMessages(control).ToArray();
-            Assert.Equal(5, messages.Length);
-            Assert.Equal("msg-start", ReadProperty<string>(messages[0], "Id"));
+            Assert.Equal(3, messages.Length);
+            Assert.StartsWith("oca-compacted:", ReadProperty<string>(messages[0], "Id"), StringComparison.Ordinal);
+            Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[0])), "Kind"));
             Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
-            Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[2])), "Kind"));
-            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[3])), "Kind"));
-            Assert.Equal("msg-final", ReadProperty<string>(messages[4], "Id"));
+            Assert.Equal("msg-final", ReadProperty<string>(messages[2], "Id"));
 
-            var firstWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Working");
-            var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[2])), "CompactionSummary");
-            var secondWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[3])), "Working");
+            var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
+            var secondWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Working");
             Assert.Equal("Compacted - Summary preview", ReadProperty<string>(compacted, "DisplayText"));
-            Assert.False(ReadProperty<bool>(firstWorking, "IsExpanded"));
             Assert.False(ReadProperty<bool>(compacted, "IsExpanded"));
 
-            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = firstWorking }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = secondWorking }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
 
-            Assert.True(ReadProperty<bool>(firstWorking, "IsExpanded"));
             Assert.True(ReadProperty<bool>(compacted, "IsExpanded"));
             Assert.True(ReadProperty<bool>(secondWorking, "IsExpanded"));
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Border>(), border =>
                 border.IsVisible
                 && (AutomationProperties.GetName(border) == "Working transcript detail region"
                     || AutomationProperties.GetName(border) == "Compaction summary detail region"));
-            var firstWorkingMessage = Assert.Single(ReadProperty<IEnumerable<object>>(firstWorking, "Messages"));
+            var compactedMessages = ReadProperty<IEnumerable<object>>(compacted, "Messages").ToArray();
+            Assert.Equal(2, compactedMessages.Length);
+            var compactedStartMessage = Assert.Single(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start", StringComparison.Ordinal));
+            Assert.Equal("User", ReadProperty<string>(compactedStartMessage, "Role"));
+            var nestedWorkingMessage = Assert.Single(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
+            var nestedWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(nestedWorkingMessage)), "Working");
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = nestedWorking }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            Assert.True(ReadProperty<bool>(nestedWorking, "IsExpanded"));
+            var firstWorkingMessage = Assert.Single(ReadProperty<IEnumerable<object>>(nestedWorking, "Messages"));
             var firstWorkingTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(firstWorkingMessage, "Blocks")), "Tool");
             Assert.Equal("pre tool output", ReadProperty<string>(firstWorkingTool, "Output"));
             Assert.Equal("Summary preview with full details", ReadProperty<string>(compacted, "FullSummary"));
-            var compactedMessages = ReadProperty<IEnumerable<object>>(compacted, "Messages").ToArray();
-            Assert.Equal(3, compactedMessages.Length);
-            Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-compact", StringComparison.Ordinal));
-            var summaryMessage = Assert.Single(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
-            Assert.Equal("Assistant", ReadProperty<string>(summaryMessage, "Role"));
             Assert.Single(window.GetVisualDescendants()
                 .OfType<Grid>()
-                .Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, summaryMessage)));
-            Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button =>
-                button.IsVisible
-                && ReferenceEquals(button.DataContext, summaryMessage)
-                && AutomationProperties.GetName(button) == "Copy message");
+                .Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, compactedStartMessage)));
             var secondWorkingMessage = Assert.Single(ReadProperty<IEnumerable<object>>(secondWorking, "Messages"));
             var secondWorkingTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(secondWorkingMessage, "Blocks")), "Tool");
             Assert.Equal("post tool output", ReadProperty<string>(secondWorkingTool, "Output"));
+            var compactedRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[0])));
+            var postWorkingRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[1])));
+            var nestedMessageRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, compactedStartMessage)));
+            var finalMessageRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[2])));
+            Assert.True(GetBoundsRelativeTo(compactedRail, control).Left < GetBoundsRelativeTo(postWorkingRail, control).Left);
+            Assert.True(GetBoundsRelativeTo(postWorkingRail, control).Left < GetBoundsRelativeTo(nestedMessageRail, control).Left);
+            Assert.InRange(Math.Abs(GetBoundsRelativeTo(nestedMessageRail, control).Left - GetBoundsRelativeTo(finalMessageRail, control).Left), 0, 1.5);
             Assert.All(
                 window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageGroup"),
                 group => AssertHorizontallyContainedInControl(GetBoundsRelativeTo(group, control), control, "expanded transcript message group"));
@@ -5513,6 +5557,8 @@ console.log("markdown");
         public OpenCodeRuntimeActionKind? LastRuntimeAction { get; private set; }
 
         public Uri? RuntimeActionShareUri { get; set; }
+
+        public TaskCompletionSource<bool>? RuntimeActionRelease { get; set; }
 
         public OpenCodeCompactionRangeReference? LastCompactionRecallReference { get; private set; }
 
@@ -6524,12 +6570,17 @@ var value = {index};
                 "Loaded compacted range."));
         }
 
-        public Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action, CancellationToken cancellationToken = default)
+        public async Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action, CancellationToken cancellationToken = default)
         {
             LastRuntimeAction = action;
+            if (RuntimeActionRelease is not null)
+            {
+                await RuntimeActionRelease.Task.WaitAsync(cancellationToken);
+            }
+
             if (RuntimeActionException is not null)
             {
-                return Task.FromException<OpenCodeRuntimeActionResult>(RuntimeActionException);
+                throw RuntimeActionException;
             }
 
             var result = new OpenCodeRuntimeActionResult(action, $"{action} completed");
@@ -6545,7 +6596,7 @@ var value = {index};
                 result = result with { ShareUri = RuntimeActionShareUri };
             }
 
-            return Task.FromResult(result);
+            return result;
         }
 
         public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)

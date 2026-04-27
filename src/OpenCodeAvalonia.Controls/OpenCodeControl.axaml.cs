@@ -121,6 +121,7 @@ public partial class OpenCodeControl : UserControl
     private readonly ContentPresenter _headerPresenter;
     private readonly ContentPresenter _footerPresenter;
     private readonly Button _attachButton;
+    private readonly Button _runTargetButton;
     private readonly Button _cancelButton;
     private readonly Button _submitButton;
     private readonly ComboBox _agentPicker;
@@ -235,6 +236,7 @@ public partial class OpenCodeControl : UserControl
         _headerPresenter = this.FindControl<ContentPresenter>("HeaderPresenter") ?? throw new InvalidOperationException("HeaderPresenter was not found.");
         _footerPresenter = this.FindControl<ContentPresenter>("FooterPresenter") ?? throw new InvalidOperationException("FooterPresenter was not found.");
         _attachButton = this.FindControl<Button>("AttachButton") ?? throw new InvalidOperationException("AttachButton was not found.");
+        _runTargetButton = this.FindControl<Button>("RunTargetButton") ?? throw new InvalidOperationException("RunTargetButton was not found.");
         _cancelButton = this.FindControl<Button>("CancelButton") ?? throw new InvalidOperationException("CancelButton was not found.");
         _submitButton = this.FindControl<Button>("SubmitButton") ?? throw new InvalidOperationException("SubmitButton was not found.");
         _agentPicker = this.FindControl<ComboBox>("AgentPicker") ?? throw new InvalidOperationException("AgentPicker was not found.");
@@ -1104,10 +1106,18 @@ public partial class OpenCodeControl : UserControl
 
     private void OnDiagnosticsFlyoutOpenRequested(object? sender, RoutedEventArgs e)
     {
-        if (sender is Control control)
+        if (sender is not Control control)
         {
-            FlyoutBase.ShowAttachedFlyout(control);
+            return;
         }
+
+        var flyout = FlyoutBase.GetAttachedFlyout(control);
+        if (flyout?.IsOpen == true)
+        {
+            return;
+        }
+
+        FlyoutBase.ShowAttachedFlyout(control);
     }
 
     private void OnDiagnosticsFlyoutCloseRequested(object? sender, RoutedEventArgs e)
@@ -2044,6 +2054,10 @@ public partial class OpenCodeControl : UserControl
         _footerPresenter.Content = FooterContent;
         _attachButton.IsEnabled = AllowUserInput && _viewModel.HasNoPendingInteraction;
         _agentPicker.IsEnabled = AllowUserInput;
+        _runTargetButton.IsEnabled = AllowUserInput;
+        _providerPicker.IsEnabled = AllowUserInput;
+        _modelPicker.IsEnabled = AllowUserInput;
+        _variantPicker.IsEnabled = AllowUserInput;
         _cancelButton.IsEnabled = _viewModel.CanCancel;
         _submitButton.IsEnabled = _viewModel.CanSubmit && _viewModel.HasNoPendingInteraction;
         _suppressSelectionEvents = true;
@@ -2231,6 +2245,12 @@ public partial class OpenCodeControl : UserControl
             .ToArray();
 
         var historyEntry = CreatePromptHistoryEntry(text, attachments);
+        var clearBeforeDispatch = ShouldClearComposerBeforeDispatch(text);
+        if (clearBeforeDispatch)
+        {
+            ClearSubmittedComposerDraft();
+        }
+
         await SubmitComposerInputAsync(text, attachments).ConfigureAwait(false);
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
@@ -2239,11 +2259,26 @@ public partial class OpenCodeControl : UserControl
                 AddPromptHistoryEntry(historyEntry.Value);
             }
 
-            _composerTextBox.Text = string.Empty;
-            ClearComposerAttachments();
-            ClearComposerSuggestions();
-            ResetPromptHistoryNavigation();
+            if (!clearBeforeDispatch)
+            {
+                ClearSubmittedComposerDraft();
+            }
         });
+    }
+
+    private bool ShouldClearComposerBeforeDispatch(string text)
+    {
+        return TryParseSlashCommandInput(text, out var commandName, out var commandArguments)
+               && string.IsNullOrWhiteSpace(commandArguments)
+               && TryGetEnabledRuntimeActionCommand(commandName, out _, out _);
+    }
+
+    private void ClearSubmittedComposerDraft()
+    {
+        _composerTextBox.Text = string.Empty;
+        ClearComposerAttachments();
+        ClearComposerSuggestions();
+        ResetPromptHistoryNavigation();
     }
 
     private async Task SubmitComposerInputAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)
@@ -2609,6 +2644,11 @@ public partial class OpenCodeControl : UserControl
         }
 
         RunUiAction(() => CopyShareUriAsync(shareUri, "Share URL copied to the clipboard.", CancellationToken.None));
+    }
+
+    private void OnRunTargetClick(object? sender, RoutedEventArgs e)
+    {
+        FlyoutBase.ShowAttachedFlyout(_runTargetButton);
     }
 
     private void OnProviderSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -3423,14 +3463,25 @@ public partial class OpenCodeControl : UserControl
 
     private async Task ExecuteSelectedRuntimeActionTransactionAsync(OpenCodeRuntimeActionKind action)
     {
-        await ExecuteRuntimeActionAsync(action).ConfigureAwait(false);
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        var clearBeforeDispatch = ShouldClearComposerBeforeDispatch(_composerTextBox.Text ?? string.Empty);
+        if (clearBeforeDispatch)
         {
-            _composerTextBox.Text = string.Empty;
-            ClearComposerAttachments();
-            ClearComposerSuggestions();
-            _composerTextBox.Focus();
-        });
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                ClearSubmittedComposerDraft();
+                _composerTextBox.Focus();
+            });
+        }
+
+        await ExecuteRuntimeActionAsync(action).ConfigureAwait(false);
+        if (!clearBeforeDispatch)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                ClearSubmittedComposerDraft();
+                _composerTextBox.Focus();
+            });
+        }
     }
 
     private async Task ExecuteSelectedControlBuiltinCommandTransactionAsync(ControlBuiltinCommandKind kind)

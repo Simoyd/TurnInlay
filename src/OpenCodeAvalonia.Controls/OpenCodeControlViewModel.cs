@@ -264,7 +264,13 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     public OpenCodeModelProviderViewItem? SelectedModelProvider
     {
         get => _selectedModelProvider;
-        set => SetField(ref _selectedModelProvider, value);
+        set
+        {
+            if (SetField(ref _selectedModelProvider, value))
+            {
+                OnPropertyChanged(nameof(RunTargetSummary));
+            }
+        }
     }
 
     public OpenCodeModelOption? SelectedModel
@@ -275,6 +281,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             if (SetField(ref _selectedModel, value))
             {
                 RefreshContextSizeText();
+                OnPropertyChanged(nameof(RunTargetSummary));
             }
         }
     }
@@ -288,8 +295,18 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     public string? SelectedVariant
     {
         get => _selectedVariant;
-        set => SetField(ref _selectedVariant, value);
+        set
+        {
+            if (SetField(ref _selectedVariant, value))
+            {
+                OnPropertyChanged(nameof(RunTargetSummary));
+            }
+        }
     }
+
+    public string RunTargetSummary => CreateRunTargetSummary();
+
+    public bool ShowRunTargetSelector => ShowModelPicker || ShowVariantPicker;
 
     public bool ShowAgentPicker
     {
@@ -300,13 +317,25 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     public bool ShowModelPicker
     {
         get => _showModelPicker;
-        private set => SetField(ref _showModelPicker, value);
+        private set
+        {
+            if (SetField(ref _showModelPicker, value))
+            {
+                OnPropertyChanged(nameof(ShowRunTargetSelector));
+            }
+        }
     }
 
     public bool ShowVariantPicker
     {
         get => _showVariantPicker;
-        private set => SetField(ref _showVariantPicker, value);
+        private set
+        {
+            if (SetField(ref _showVariantPicker, value))
+            {
+                OnPropertyChanged(nameof(ShowRunTargetSelector));
+            }
+        }
     }
 
     public bool ShowSlashCommands
@@ -909,23 +938,25 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         var sourceById = source.ToDictionary(message => message.Id, StringComparer.Ordinal);
         foreach (var message in source)
         {
+            if (boundaryByStart.TryGetValue(message.Id, out var boundary))
+            {
+                if (boundary.CompactionCollapse is { IsComplete: true } compaction)
+                {
+                    AddCompactionProjection(projected, boundary, compaction, source, sourceById, message.CreatedAt);
+                    continue;
+                }
+            }
+
             if (hiddenMessageIds.Contains(message.Id))
             {
                 continue;
             }
 
             projected.Add(message);
-            if (boundaryByStart.TryGetValue(message.Id, out var boundary))
+            if (boundaryByStart.TryGetValue(message.Id, out boundary))
             {
-                if (boundary.CompactionCollapse is { IsComplete: true } compaction)
-                {
-                    AddCompactionProjection(projected, boundary, compaction, sourceById, message.CreatedAt);
-                }
-                else
-                {
-                    var hidden = GetMessagesById(boundary.IntermediateMessageIds, sourceById);
-                    projected.Add(CreateWorkingSpanMessage(boundary.WorkId, "pre", hidden, message.CreatedAt));
-                }
+                var hidden = GetMessagesById(boundary.IntermediateMessageIds, sourceById);
+                projected.Add(CreateWorkingSpanMessage(boundary.WorkId, "pre", hidden, message.CreatedAt));
             }
         }
 
@@ -948,20 +979,11 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         ICollection<OpenCodeMessage> projected,
         OpenCodeTranscriptWorkBoundary boundary,
         OpenCodeTranscriptCompactionCollapse compaction,
+        IReadOnlyList<OpenCodeMessage> source,
         IReadOnlyDictionary<string, OpenCodeMessage> sourceById,
         DateTimeOffset promptCreatedAt)
     {
-        var preCompaction = GetMessagesById(compaction.PreCompactionMessageIds, sourceById);
-        if (preCompaction.Count > 0)
-        {
-            projected.Add(CreateWorkingSpanMessage(boundary.WorkId, "pre", preCompaction, promptCreatedAt));
-        }
-
-        var compactedMessages = GetMessagesById(
-            new[] { compaction.CompactionMessageId, compaction.SummaryMessageId }
-                .Concat(compaction.SyntheticPromptMessageIds)
-                .Concat(compaction.ReplayPromptMessageIds),
-            sourceById);
+        var compactedMessages = CreateCompactedTranscriptMessages(boundary, compaction, source, sourceById, promptCreatedAt);
         projected.Add(CreateCompactionSummaryMessage(boundary.WorkId, compaction, compactedMessages, promptCreatedAt));
 
         var postCompaction = GetMessagesById(compaction.PostCompactionMessageIds, sourceById);
@@ -969,6 +991,66 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             projected.Add(CreateWorkingSpanMessage(boundary.WorkId, "post", postCompaction, promptCreatedAt));
         }
+    }
+
+    private static IReadOnlyList<OpenCodeMessage> CreateCompactedTranscriptMessages(
+        OpenCodeTranscriptWorkBoundary boundary,
+        OpenCodeTranscriptCompactionCollapse compaction,
+        IReadOnlyList<OpenCodeMessage> source,
+        IReadOnlyDictionary<string, OpenCodeMessage> sourceById,
+        DateTimeOffset promptCreatedAt)
+    {
+        var compactionIndex = FindMessageIndex(source, compaction.CompactionMessageId);
+        if (compactionIndex < 0)
+        {
+            return GetCompactionSystemMessages(compaction, sourceById);
+        }
+
+        var preCompactionIds = compaction.PreCompactionMessageIds.ToHashSet(StringComparer.Ordinal);
+        var preCompactionMessages = GetMessagesById(compaction.PreCompactionMessageIds, sourceById);
+        var compacted = new List<OpenCodeMessage>(compactionIndex + 1);
+        for (var index = 0; index < compactionIndex; index++)
+        {
+            var message = source[index];
+            if (preCompactionIds.Contains(message.Id))
+            {
+                continue;
+            }
+
+            compacted.Add(message);
+            if (string.Equals(message.Id, boundary.StartMessageId, StringComparison.Ordinal) && preCompactionMessages.Count > 0)
+            {
+                compacted.Add(CreateWorkingSpanMessage(boundary.WorkId, "pre", preCompactionMessages, promptCreatedAt));
+            }
+        }
+
+        return compacted.Count == 0
+            ? GetCompactionSystemMessages(compaction, sourceById)
+            : compacted.ToReadOnly();
+    }
+
+    private static IReadOnlyList<OpenCodeMessage> GetCompactionSystemMessages(
+        OpenCodeTranscriptCompactionCollapse compaction,
+        IReadOnlyDictionary<string, OpenCodeMessage> sourceById)
+    {
+        return GetMessagesById(
+            new[] { compaction.CompactionMessageId, compaction.SummaryMessageId }
+                .Concat(compaction.SyntheticPromptMessageIds)
+                .Concat(compaction.ReplayPromptMessageIds),
+            sourceById);
+    }
+
+    private static int FindMessageIndex(IReadOnlyList<OpenCodeMessage> source, string messageId)
+    {
+        for (var index = 0; index < source.Count; index++)
+        {
+            if (string.Equals(source[index].Id, messageId, StringComparison.Ordinal))
+            {
+                return index;
+            }
+        }
+
+        return -1;
     }
 
     private static IReadOnlyList<OpenCodeMessage> GetMessagesById(IEnumerable<string> ids, IReadOnlyDictionary<string, OpenCodeMessage> sourceById)
@@ -1242,6 +1324,27 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         return value >= 10
             ? value.ToString("0", CultureInfo.InvariantCulture)
             : value.ToString("0.#", CultureInfo.InvariantCulture);
+    }
+
+    private string CreateRunTargetSummary()
+    {
+        if (SelectedModel is null)
+        {
+            return SelectedModelProvider is null
+                ? "Model"
+                : SelectedModelProvider.DisplayName;
+        }
+
+        var provider = string.IsNullOrWhiteSpace(SelectedModel.ProviderDisplayName)
+            ? SelectedModel.ProviderId
+            : SelectedModel.ProviderDisplayName;
+        var model = string.IsNullOrWhiteSpace(SelectedModel.DisplayName)
+            ? SelectedModel.ModelId
+            : SelectedModel.DisplayName;
+
+        return string.IsNullOrWhiteSpace(SelectedVariant)
+            ? $"{provider}/{model}"
+            : $"{provider}/{model}/{SelectedVariant}";
     }
 
     private void SyncProviderModels(string? providerId)
@@ -1749,6 +1852,12 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 
     public IReadOnlyList<OpenCodeTranscriptBlockViewItem> Blocks => _blocks;
 
+    public int TranscriptBracketColumn => Blocks.Count == 1 && Blocks[0].IsCompactionSummary
+        ? 0
+        : Blocks.Count == 1 && Blocks[0].IsWorking
+            ? 2
+            : 4;
+
     public IReadOnlyList<string> ReasoningSegments => _reasoningSegments;
 
     public IReadOnlyList<OpenCodeToolDetailViewItem> ToolSegments => _toolSegments;
@@ -1830,6 +1939,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(TextSegments));
         OnPropertyChanged(nameof(TextBlocks));
         OnPropertyChanged(nameof(Blocks));
+        OnPropertyChanged(nameof(TranscriptBracketColumn));
         OnPropertyChanged(nameof(ReasoningSegments));
         OnPropertyChanged(nameof(ToolSegments));
         OnPropertyChanged(nameof(CompactionSegments));
