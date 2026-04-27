@@ -316,15 +316,15 @@ public partial class MainWindow : Window
             ControlSurface.PersistenceOptions = OpenCodePersistenceOptions.Disabled;
             ControlSurface.HostBridge = HostBridge;
             ControlSurface.RoutePendingRequestsToHostBridge = false;
-            ControlSurface.AllowUserInput = false;
+            ControlSurface.AllowUserInput = true;
             ControlSurface.Session = fixtureSession;
             _sampleCompactionDebugSession = fixtureSession;
             fixtureSession = null;
 
             _activeSessionId = _sampleCompactionDebugSession.SessionId;
             UpdateNavigationStatus();
-            SetSampleStatus("Fake compaction UI fixture loaded. No prompt was sent to OpenCode or a provider.");
-            AppendDebugEntry("fake compaction UI fixture loaded without runtime startup");
+            SetSampleStatus("Fake compaction UI fixture loaded. You can type local smoke prompts; no prompt is sent to OpenCode or a provider.");
+            AppendDebugEntry("fake compaction UI fixture loaded without runtime startup; local prompts enabled");
             _resetButton.IsEnabled = true;
         }
         catch (Exception ex)
