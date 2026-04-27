@@ -334,11 +334,17 @@ Validation:
 - Host command placeholder posture: remove or internalize public `OpenCodeCommandSource.Host` before host-interface hardening if compatibility allows. Reintroduce it only with a real host command discovery/execution contract covering collision rules, disabled reasons, result routing, and transcript/status behavior. Escalate only if known external consumers depend on the current enum value.
 - Compaction proof posture: split proof levels. Non-compaction `Working` collapse can reduce reconstruction after authoritative turn facts are live-proven through the current-RID custom sidecar. Compaction collapse needs snapshot export/import and negative deterministic tests first. Automatic overflow/replay compaction requires live provider-backed custom sidecar proof before deleting compaction-specific reconstruction or claiming automatic context-pressure compaction works.
 
+## User-Resolved Implementation Scope
+- First slice scope: do both tracks. Start the high-impact route-first authoritative turn/work-boundary custom sidecar seam, and include safe local cleanup/API minimization that does not distract from or block the runtime seam.
+- Artifact proof scope: current-RID app-local dev proof is the required bar for the first implementation slice. Use the one-step custom sidecar workflow and live validation against the sidecar path the sample/debug host launches. Published multi-RID release artifacts, release cache/download behavior, and checksum policy remain out of scope unless a later release task explicitly promotes them.
+- API trimming scope: include public API trimming where it is directly supported by current evidence, especially removing or internalizing unsupported placeholders such as `OpenCodeCommandSource.Host` if compatibility review shows no real external dependency. Keep `StageContextAsync` public but clearly advanced/custom-artifact-gated unless the implementation finds a concrete safe compatibility reason to demote it further in the same pass.
+- Escalation rule: do not ask the user route names, schema field names, fallback mechanics, test selection, or file extraction boundaries. Ask only if implementation discovers a true product/release choice, a compatibility break with known external consumers, required provider spend/credentials, or a need to publish remote artifacts.
+
 ## Work Ledger
 | Status | Work item | Benefit | Risk | Done when |
 | --- | --- | --- | --- | --- |
-| pending | Design authoritative turn/work-boundary/compaction runtime seam | very high | high | route schema, artifact plan, fallback rules, and tests are ready for implementation |
-| pending | Implement sidecar route and delete local boundary reconstruction behind capability gate | very high | high | local reconstruction is reduced, raw fallback remains, live sidecar proof passes |
+| selected | Design authoritative turn/work-boundary/compaction runtime seam | very high | high | route schema, current-RID custom sidecar artifact proof plan, fallback rules, and tests are ready for implementation |
+| selected | Implement sidecar route and delete local boundary reconstruction behind capability gate | very high | high | local reconstruction is reduced, raw fallback remains where still needed, current-RID app-local custom sidecar proof passes |
 | pending | Design session-scoped event cursor/replay seam | very high | high | route/event ordering semantics and reconnect tests are specified |
 | pending | Implement event seam and simplify runtime merge/reconnect logic | very high | high | broad global event filtering and fragile merge logic are reduced with tests |
 | pending | Design compose resolver route | high | medium | draft/attachment/mention semantics are runtime-owned and fallback behavior is documented |
@@ -348,10 +354,10 @@ Validation:
 | pending | Add coherent capability/snapshot routes | medium-high | medium | startup route choreography and snapshot reconstruction shrink |
 | pending | Add tool display descriptors | medium-high | medium | control-specific patch parser can be removed or reduced |
 | pending | Prove custom sidecar artifact readiness per fork-only seam | medium-high enabler | high | app-local/override/release artifact proof and provenance match the exact support claim for each claimed fork-only seam |
-| pending | Run local control dead-code deletion pass | medium | low | unused converters/handlers are removed and focused controls tests pass |
+| selected | Run local control dead-code deletion pass | medium | low | unused converters/handlers are removed and focused controls tests pass without delaying the route-first seam |
 | pending | Run control move-only extraction passes | medium-high | medium-high | giant files are split without public API changes or behavior drift |
 | pending | Reduce sample host debug-container bloat | medium | medium | sample remains a small starter/debug host and tests still pass |
-| pending | Reassess public API placeholders before host interface stage | medium | medium | placeholder API is removed, internalized, or explicitly documented as preview |
+| selected | Reassess public API placeholders before host interface stage | medium | medium | unsupported placeholder API is removed/internalized when compatibility allows, or explicitly documented as advanced/preview when retained |
 
 ## Non-Goals
 - Do not delete fail-closed behavior for unsupported sidecars.
@@ -361,4 +367,4 @@ Validation:
 - Do not collapse host-owned policy/tool mediation into the v1 control unless a separate decision makes that product scope real.
 
 ## Dispatch Guidance
-The next implementation dispatch should not start with small converter cleanup if the goal is maximum reduction. The highest-impact dispatch is a route-first upstream/runtime seam slice for authoritative turn/work-boundary facts, because it unlocks deletion of the most fragile local transcript reconstruction and the custom sidecar workflow now makes route-containing local dev proof realistic. If the next dispatch must avoid upstream sidecar work, choose the local control dead-code and move-only extraction pass as a low-risk cleanup track. Do not dispatch visible-context work as a fork-only `/context/history` or staged-context artifact problem; the sample path uses the normal no-reply message append route through the custom sidecar path.
+The next implementation dispatch should do both selected tracks without turning them into competing goals: lead with the route-first upstream/runtime seam slice for authoritative turn/work-boundary facts, and take safe local cleanup/API-minimization wins when they are evidence-backed and do not delay the seam. The proof target for this first implementation is current-RID app-local custom sidecar validation through the one-step workflow, not published multi-RID release artifacts. Do not dispatch visible-context work as a fork-only `/context/history` or staged-context artifact problem; the sample path uses the normal no-reply message append route through the custom sidecar path.
