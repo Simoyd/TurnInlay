@@ -13,7 +13,7 @@ The currently measured slow tests are tagged with:
 - `Speed=Slow`: excluded from the normal fast iteration command.
 - `Risk=TranscriptScroll`: transcript scroll anchoring, bottom-locking, resize, and huge mixed transcript visual stress.
 - `Risk=TranscriptRendering`: long transcript realization and stable StackPanel rendering.
-- `Risk=RuntimeSidecar`: packaged runtime sidecar startup/create/stream/cancel smoke and live upstream asset reachability checks.
+- `Risk=RuntimeSidecar`: packaged runtime sidecar startup/create/stream/cancel smoke, live upstream asset reachability checks, and every runtime route/event seam that product code expects the supported sidecar to expose.
 - `Risk=RuntimePolling`: event-stream disconnect, fallback polling, and active-run settling.
 - `Risk=ControlRichSurface`: rich control capability/toggle surface rendering.
 
@@ -47,7 +47,7 @@ Run only the slow risk group that matches the changed code.
 | --- | --- |
 | Transcript scroll anchoring, bottom-locking, resize/reflow, detail expansion, huge transcript fixtures | `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` |
 | Long transcript item realization or transcript panel selection | `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"` |
-| Runtime sidecar resolver, upstream asset reachability, packaged runtime startup, session create/submit/cancel smoke | `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` |
+| Runtime sidecar resolver, upstream asset reachability, packaged runtime startup, session create/submit/cancel smoke, or any product feature that calls a runtime route/event added or changed in upstream OpenCode | `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` |
 | Runtime SSE disconnect handling, polling fallback, active run status settling | `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling"` |
 | Rich control capability/toggle display surfaces | `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` |
 
@@ -110,3 +110,17 @@ Also run:
 - The full suite only when the change spans multiple slow risk groups, changes shared test/product infrastructure, or the user explicitly asks for full validation.
 
 Do not use `Speed!=Slow` as the only validation when the touched code can affect one of the tagged slow risk groups.
+
+## Upstream Runtime Artifact Gate
+
+Source-checkout validation is not artifact validation. When a change adds, rebases, or consumes an upstream OpenCode route, event, service, or behavior through `OpenCodeAvalonia.Runtime`, validation must include the supported runnable sidecar path or explicitly document why the feature is disabled for that path.
+
+Required checks for upstream-runtime seams:
+
+- Record the upstream source commit, base tag/release line, and parent gitlink.
+- Record the sidecar artifact provenance: resolver release repository/tag, app-local artifact path, or override artifact path.
+- Prove the running artifact contains the seam with a live `Risk=RuntimeSidecar` test or equivalent command against the default launch path.
+- If the artifact does not contain the seam, validate capability-gated or fail-closed behavior instead of claiming feature success.
+- Do not count Bun/source tests or fake-server tests as proof that the supported packaged sidecar exposes the seam.
+
+When an upstream seam is only available through `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH` or a local source checkout, final validation must say so explicitly and the supported packaged path must not advertise the feature as available.
