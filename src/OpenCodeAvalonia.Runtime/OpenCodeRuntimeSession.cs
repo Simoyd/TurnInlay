@@ -3600,6 +3600,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         _lastAutosaveFingerprint = null;
         TodoItems = Array.Empty<OpenCodeTodoItem>();
         ClearWorkBoundaries();
+        ClearTrackedStagedContexts();
         RebuildCombinedState();
         Capabilities = ApplySessionScopedCapabilities(Capabilities);
         SetState(OpenCodeSessionState.Ready, "Runtime ready");

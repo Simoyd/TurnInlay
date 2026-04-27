@@ -361,6 +361,11 @@ public partial class MainWindow : Window
             AppendDebugEntry($"context staged server-side: bytes={byteCount.ToString(CultureInfo.InvariantCulture)}; no prompt submitted");
             _resetButton.IsEnabled = true;
         }
+        catch (NotSupportedException ex)
+        {
+            SetSampleStatus($"Hidden context staging is not supported by the active OpenCode sidecar. No prompt was submitted. {ex.Message}");
+            AppendDebugEntry($"context staging failed: {ex.Message}");
+        }
         catch (Exception ex)
         {
             SetSampleStatus($"Context staging failed: {ex.Message}");

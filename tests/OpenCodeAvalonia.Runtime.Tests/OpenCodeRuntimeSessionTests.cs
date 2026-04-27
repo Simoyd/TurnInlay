@@ -198,6 +198,51 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ClearStagedContextClearsTrackedStatusAndCallsRuntimeRoute()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
+        var stagedStatusSession = Assert.IsAssignableFrom<IOpenCodeStagedContextStatusSession>(session);
+
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("first hidden context") { Id = "ctx-one" });
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("second hidden context") { Id = "ctx-two" });
+
+        Assert.Equal(2, stagedStatusSession.StagedContextStatus.Count);
+        Assert.Null(server.LastPromptBodyJson);
+
+        await stagedSession.ClearStagedContextAsync("ctx-one");
+
+        Assert.Equal($"/session/{session.SessionId}/context/stage/ctx-one", server.LastStagedContextClearPath);
+        Assert.Equal(1, stagedStatusSession.StagedContextStatus.Count);
+        Assert.True(session.Capabilities.SupportsStagedContext);
+        Assert.Null(server.LastPromptBodyJson);
+
+        await stagedSession.ClearStagedContextAsync();
+
+        Assert.Equal($"/session/{session.SessionId}/context/stage", server.LastStagedContextClearPath);
+        Assert.Equal(OpenCodeStagedContextStatus.Empty, stagedStatusSession.StagedContextStatus);
+        Assert.True(session.Capabilities.SupportsStagedContext);
+        Assert.Null(server.LastPromptBodyJson);
+    }
+
+    [Fact]
+    public async Task ClearStagedContextFailsClosedWhenRuntimeRouteIsMissing()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
+
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("hidden provider context") { Id = "ctx-test" });
+        server.DisableStagedContextRoute();
+
+        var error = await Assert.ThrowsAsync<NotSupportedException>(() => stagedSession.ClearStagedContextAsync("ctx-test"));
+
+        Assert.Contains("staged context", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(session.Capabilities.SupportsStagedContext);
+    }
+
+    [Fact]
     public async Task StageContextFailsClosedWhenRuntimeRouteIsMissing()
     {
         using var server = new FakeOpenCodeServer();
@@ -237,6 +282,7 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Empty(session.Messages);
         Assert.Empty(session.ToolActivities);
         Assert.Empty(session.WorkBoundaries);
+        Assert.Equal(OpenCodeStagedContextStatus.Empty, ((IOpenCodeStagedContextStatusSession)session).StagedContextStatus);
         Assert.False(session.Capabilities.SupportsRuntimeActions);
         Assert.Empty(session.Capabilities.RuntimeActions);
 
@@ -247,6 +293,25 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.NotNull(server.LastPromptBodyJson);
         using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
         Assert.Equal("after new", prompt.RootElement.GetProperty("parts")[0].GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task NewConversationClearsTrackedStagedContextStatus()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
+        var stagedStatusSession = Assert.IsAssignableFrom<IOpenCodeStagedContextStatusSession>(session);
+
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("hidden provider context") { Id = "ctx-reset" });
+
+        Assert.NotEqual(OpenCodeStagedContextStatus.Empty, stagedStatusSession.StagedContextStatus);
+
+        await ((IOpenCodeConversationLifecycleSession)session).StartNewConversationAsync();
+
+        Assert.Equal(string.Empty, session.SessionId);
+        Assert.Equal(OpenCodeStagedContextStatus.Empty, stagedStatusSession.StagedContextStatus);
+        Assert.Null(server.LastPromptBodyJson);
     }
 
     [Fact]
@@ -2458,6 +2523,8 @@ public sealed class OpenCodeRuntimeSessionTests
 
         public string? LastStagedContextBodyJson { get; private set; }
 
+        public string? LastStagedContextClearPath { get; private set; }
+
         public string? LastCommandBodyJson { get; private set; }
 
         public string? LastShellBodyJson { get; private set; }
@@ -3267,7 +3334,36 @@ public sealed class OpenCodeRuntimeSessionTests
                 }
 
                 LastStagedContextBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
-                return JsonResponse(new { id = "ctx-test", sessionID = SessionId, mode = "next_prompt", visibility = "provider_only", consume = "once", parts = Array.Empty<object>(), time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } });
+                var contextId = "ctx-test";
+                if (!string.IsNullOrWhiteSpace(LastStagedContextBodyJson))
+                {
+                    using var body = JsonDocument.Parse(LastStagedContextBodyJson);
+                    if (body.RootElement.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String)
+                    {
+                        contextId = id.GetString() ?? contextId;
+                    }
+                }
+
+                return JsonResponse(new { id = contextId, sessionID = SessionId, mode = "next_prompt", visibility = "provider_only", consume = "once", parts = Array.Empty<object>(), time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } });
+            }
+
+            if (request.Method == HttpMethod.Delete
+                && (path == $"/session/{SessionId}/context/stage"
+                    || path.StartsWith($"/session/{SessionId}/context/stage/", StringComparison.Ordinal)))
+            {
+                lock (_sync)
+                {
+                    if (!_stagedContextRouteSupported)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.NotFound)
+                        {
+                            Content = new StringContent(path),
+                        };
+                    }
+                }
+
+                LastStagedContextClearPath = path;
+                return JsonResponse(new { ok = true });
             }
 
             if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/command")

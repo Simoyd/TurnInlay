@@ -1,4 +1,6 @@
 using System.Net;
+using System.Text;
+using System.Text.Json;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Runtime;
 
@@ -98,6 +100,237 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+
+            try
+            {
+                Directory.Delete(poisonedPathDirectory, recursive: true);
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                Directory.Delete(cacheRoot, recursive: true);
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task SupportedSidecarArtifactExposesStagedContextRoute()
+    {
+        var artifactRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        Assert.False(
+            string.IsNullOrWhiteSpace(artifactRoot),
+            "Set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to a route-containing sidecar artifact root before running staged-context live validation.");
+        Assert.True(
+            Directory.Exists(artifactRoot) || File.Exists(artifactRoot),
+            $"OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT must point at an existing artifact root or executable: '{artifactRoot}'.");
+
+        var repoRoot = FindRepoRoot();
+        var cacheRoot = CreateTemporaryDirectory();
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalCacheRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_CACHE_ROOT");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_CACHE_ROOT", cacheRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+
+            Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var currentAsset), "The live staged-context route test requires the current RID to be in the locked matrix.");
+
+            var resolvedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(CancellationToken.None);
+            Assert.Equal(currentAsset.RuntimeIdentifier, resolvedSidecar.Asset.RuntimeIdentifier);
+            Assert.True(File.Exists(resolvedSidecar.ExecutablePath));
+            AssertPathComesFromArtifactRoot(resolvedSidecar.ExecutablePath, artifactRoot!);
+            Assert.StartsWith("override sidecar", resolvedSidecar.Description);
+            Assert.DoesNotContain(poisonedPathDirectory, resolvedSidecar.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+
+            var configuration = new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = repoRoot,
+                RestoreLatestAutosaveOnStart = false,
+                PreferredModel = new OpenCodeModelSelection("opencode", "gpt-5-nano"),
+            };
+
+            await using var session = await OpenCodeRuntime.StartSessionAsync(configuration);
+            var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
+            var stagedStatusSession = Assert.IsAssignableFrom<IOpenCodeStagedContextStatusSession>(session);
+
+            Assert.Equal(OpenCodeSessionState.Ready, session.State);
+            Assert.True(string.IsNullOrWhiteSpace(session.SessionId));
+            Assert.False(session.Capabilities.SupportsStagedContext);
+            Assert.Equal(OpenCodeStagedContextStatus.Empty, stagedStatusSession.StagedContextStatus);
+            Assert.Empty(session.Messages);
+
+            var payload = BuildAsciiPayload("OCA-STAGED-CONTEXT-LIVE", 4096);
+            var expectedBytes = Encoding.UTF8.GetByteCount(payload);
+            var expectedTokens = (long)Math.Round(payload.Length / 4d, MidpointRounding.AwayFromZero);
+
+            await stagedSession.StageContextAsync(new OpenCodeStagedContext(payload)
+            {
+                Id = "live-staged-context-route",
+                Label = "Live staged context route proof",
+            });
+
+            Assert.False(string.IsNullOrWhiteSpace(session.SessionId));
+            Assert.Equal(OpenCodeSessionState.Ready, session.State);
+            Assert.Null(session.LastError);
+            Assert.True(session.Capabilities.SupportsStagedContext);
+            Assert.Equal(new OpenCodeStagedContextStatus(1, expectedBytes, expectedTokens), stagedStatusSession.StagedContextStatus);
+            Assert.Empty(session.Messages);
+            Assert.DoesNotContain(
+                session.Messages,
+                message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(payload, StringComparison.Ordinal)));
+
+            await stagedSession.ClearStagedContextAsync("live-staged-context-route");
+
+            Assert.True(session.Capabilities.SupportsStagedContext);
+            Assert.Equal(OpenCodeStagedContextStatus.Empty, stagedStatusSession.StagedContextStatus);
+            Assert.Empty(session.Messages);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_CACHE_ROOT", originalCacheRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+
+            try
+            {
+                Directory.Delete(poisonedPathDirectory, recursive: true);
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                Directory.Delete(cacheRoot, recursive: true);
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task SupportedSidecarArtifactInjectsStagedContextIntoNextProviderRequestOnly()
+    {
+        var artifactRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        Assert.False(
+            string.IsNullOrWhiteSpace(artifactRoot),
+            "Set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to a route-containing sidecar artifact root before running staged-context provider validation.");
+        Assert.True(
+            Directory.Exists(artifactRoot) || File.Exists(artifactRoot),
+            $"OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT must point at an existing artifact root or executable: '{artifactRoot}'.");
+
+        var repoRoot = FindRepoRoot();
+        var cacheRoot = CreateTemporaryDirectory();
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalCacheRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_CACHE_ROOT");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_CACHE_ROOT", cacheRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            var resolvedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(CancellationToken.None);
+            AssertPathComesFromArtifactRoot(resolvedSidecar.ExecutablePath, artifactRoot!);
+            Assert.StartsWith("override sidecar", resolvedSidecar.Description);
+
+            var configuration = new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = repoRoot,
+                RestoreLatestAutosaveOnStart = false,
+                PreferredModel = new OpenCodeModelSelection("test", "test-model"),
+            };
+
+            await using var session = await OpenCodeRuntime.StartSessionAsync(configuration);
+            var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
+            var stagedStatusSession = Assert.IsAssignableFrom<IOpenCodeStagedContextStatusSession>(session);
+            var hiddenSentinel = $"OCA-HIDDEN-STAGED-CONTEXT-{Guid.NewGuid():N}";
+            var visiblePrompt = $"OCA visible first prompt {Guid.NewGuid():N}";
+            var secondPrompt = $"OCA visible second prompt {Guid.NewGuid():N}";
+
+            await stagedSession.StageContextAsync(new OpenCodeStagedContext($"Provider-only sentinel: {hiddenSentinel}")
+            {
+                Id = "provider-request-proof",
+                Label = "Provider request proof",
+            });
+
+            Assert.Equal(1, stagedStatusSession.StagedContextStatus.Count);
+
+            await session.SubmitAsync(visiblePrompt);
+
+            var firstProviderBody = await provider.WaitForRequestBodyAsync(
+                body => body.Contains(visiblePrompt, StringComparison.Ordinal)
+                        && body.Contains(hiddenSentinel, StringComparison.Ordinal),
+                TimeSpan.FromSeconds(90));
+
+            Assert.Contains(hiddenSentinel, firstProviderBody, StringComparison.Ordinal);
+            Assert.DoesNotContain(
+                session.Messages,
+                message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(hiddenSentinel, StringComparison.Ordinal)));
+
+            await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(60));
+            await WaitUntilAsync(
+                () => session.Messages.Any(message =>
+                    message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(visiblePrompt, StringComparison.Ordinal))),
+                TimeSpan.FromSeconds(30));
+            Assert.DoesNotContain(
+                session.Messages,
+                message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(hiddenSentinel, StringComparison.Ordinal)));
+            Assert.Equal(OpenCodeStagedContextStatus.Empty, stagedStatusSession.StagedContextStatus);
+
+            await session.SubmitAsync(secondPrompt);
+
+            var secondProviderBody = await provider.WaitForRequestBodyAsync(
+                body => body.Contains(secondPrompt, StringComparison.Ordinal)
+                        && !body.Contains("Generate a title for this conversation", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(90));
+
+            Assert.DoesNotContain(hiddenSentinel, secondProviderBody, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_CACHE_ROOT", originalCacheRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
 
             try
             {
@@ -224,5 +457,256 @@ public sealed class OpenCodeRuntimeSmokeTests
         }
 
         Assert.True(predicate(), "Condition was not met before the timeout elapsed.");
+    }
+
+    private static string BuildAsciiPayload(string sentinelPrefix, int byteCount)
+    {
+        var sentinel = $"{sentinelPrefix}-{Guid.NewGuid():N}";
+        Assert.True(sentinel.Length < byteCount);
+        return sentinel + new string('A', byteCount - sentinel.Length);
+    }
+
+    private static string BuildOpenAICompatibleConfig(Uri baseUri)
+    {
+        var model = new Dictionary<string, object?>
+        {
+            ["id"] = "test-model",
+            ["name"] = "Test Model",
+            ["attachment"] = false,
+            ["reasoning"] = false,
+            ["temperature"] = false,
+            ["tool_call"] = true,
+            ["release_date"] = "2026-04-27",
+            ["limit"] = new Dictionary<string, object?> { ["context"] = 100000, ["output"] = 10000 },
+            ["cost"] = new Dictionary<string, object?> { ["input"] = 0, ["output"] = 0 },
+            ["options"] = new Dictionary<string, object?>(),
+        };
+
+        var config = new Dictionary<string, object?>
+        {
+            ["$schema"] = "https://opencode.ai/config.json",
+            ["enabled_providers"] = new[] { "test" },
+            ["model"] = "test/test-model",
+            ["small_model"] = "test/test-model",
+            ["default_agent"] = "build",
+            ["provider"] = new Dictionary<string, object?>
+            {
+                ["test"] = new Dictionary<string, object?>
+                {
+                    ["name"] = "Test",
+                    ["id"] = "test",
+                    ["env"] = Array.Empty<string>(),
+                    ["npm"] = "@ai-sdk/openai-compatible",
+                    ["models"] = new Dictionary<string, object?> { ["test-model"] = model },
+                    ["options"] = new Dictionary<string, object?>
+                    {
+                        ["apiKey"] = "test-key",
+                        ["baseURL"] = new Uri(baseUri, "v1").ToString().TrimEnd('/'),
+                    },
+                },
+            },
+            ["agent"] = new Dictionary<string, object?>
+            {
+                ["build"] = new Dictionary<string, object?>
+                {
+                    ["model"] = "test/test-model",
+                    ["steps"] = 1,
+                },
+            },
+        };
+
+        return JsonSerializer.Serialize(config);
+    }
+
+    private static void AssertPathComesFromArtifactRoot(string executablePath, string artifactRoot)
+    {
+        var fullExecutablePath = NormalizePath(executablePath);
+        var fullArtifactRoot = NormalizePath(artifactRoot);
+        if (File.Exists(artifactRoot))
+        {
+            Assert.Equal(fullArtifactRoot, fullExecutablePath);
+            return;
+        }
+
+        Assert.StartsWith(fullArtifactRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar, fullExecutablePath, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NormalizePath(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        return OperatingSystem.IsWindows() ? fullPath.ToUpperInvariant() : fullPath;
+    }
+
+    private sealed class OpenAICompatibleCaptureServer : IAsyncDisposable
+    {
+        private readonly HttpListener _listener;
+        private readonly CancellationTokenSource _cts = new();
+        private readonly List<string> _requestBodies = [];
+        private readonly object _sync = new();
+        private readonly Task _loopTask;
+
+        private OpenAICompatibleCaptureServer(HttpListener listener, Uri baseUri)
+        {
+            _listener = listener;
+            BaseUri = baseUri;
+            _loopTask = Task.Run(RunAsync);
+        }
+
+        public Uri BaseUri { get; }
+
+        public static Task<OpenAICompatibleCaptureServer> StartAsync()
+        {
+            var port = GetFreeTcpPort();
+            var uri = new Uri($"http://127.0.0.1:{port}/");
+            var listener = new HttpListener();
+            listener.Prefixes.Add(uri.ToString());
+            listener.Start();
+            return Task.FromResult(new OpenAICompatibleCaptureServer(listener, uri));
+        }
+
+        public async Task<string> WaitForRequestBodyAsync(Func<string, bool> predicate, TimeSpan timeout)
+        {
+            var deadline = DateTime.UtcNow + timeout;
+            while (DateTime.UtcNow < deadline)
+            {
+                lock (_sync)
+                {
+                    var match = _requestBodies.FirstOrDefault(predicate);
+                    if (match is not null)
+                    {
+                        return match;
+                    }
+                }
+
+                await Task.Delay(100);
+            }
+
+            string[] captured;
+            lock (_sync)
+            {
+                captured = _requestBodies.ToArray();
+            }
+
+            throw new Xunit.Sdk.XunitException($"Timed out waiting for matching provider request. Captured {captured.Length} request(s). Last body: {captured.LastOrDefault() ?? "<none>"}");
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _cts.Cancel();
+            _listener.Stop();
+            _listener.Close();
+
+            try
+            {
+                await _loopTask.ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+
+            _cts.Dispose();
+        }
+
+        private async Task RunAsync()
+        {
+            while (!_cts.IsCancellationRequested)
+            {
+                HttpListenerContext context;
+                try
+                {
+                    context = await _listener.GetContextAsync().ConfigureAwait(false);
+                }
+                catch when (_cts.IsCancellationRequested || !_listener.IsListening)
+                {
+                    return;
+                }
+
+                _ = Task.Run(() => HandleAsync(context));
+            }
+        }
+
+        private async Task HandleAsync(HttpListenerContext context)
+        {
+            try
+            {
+                using var reader = new StreamReader(context.Request.InputStream, context.Request.ContentEncoding ?? Encoding.UTF8);
+                var body = await reader.ReadToEndAsync().ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(body))
+                {
+                    lock (_sync)
+                    {
+                        _requestBodies.Add(body);
+                    }
+                }
+
+                if (context.Request.HttpMethod.Equals("GET", StringComparison.OrdinalIgnoreCase)
+                    && context.Request.Url?.AbsolutePath.EndsWith("/models", StringComparison.OrdinalIgnoreCase) == true)
+                {
+                    await WriteJsonAsync(context.Response, "{\"object\":\"list\",\"data\":[{\"id\":\"test-model\",\"object\":\"model\"}]}").ConfigureAwait(false);
+                    return;
+                }
+
+                if (context.Request.HttpMethod.Equals("POST", StringComparison.OrdinalIgnoreCase)
+                    && context.Request.Url?.AbsolutePath.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase) == true)
+                {
+                    await WriteSseChatCompletionAsync(context.Response).ConfigureAwait(false);
+                    return;
+                }
+
+                context.Response.StatusCode = 404;
+                context.Response.Close();
+            }
+            catch
+            {
+                try
+                {
+                    context.Response.StatusCode = 500;
+                    context.Response.Close();
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        private static async Task WriteJsonAsync(HttpListenerResponse response, string json)
+        {
+            var bytes = Encoding.UTF8.GetBytes(json);
+            response.StatusCode = 200;
+            response.ContentType = "application/json";
+            response.ContentEncoding = Encoding.UTF8;
+            response.ContentLength64 = bytes.Length;
+            await response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
+            response.Close();
+        }
+
+        private static async Task WriteSseChatCompletionAsync(HttpListenerResponse response)
+        {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var chunks = new[]
+            {
+                $"data: {{\"id\":\"chatcmpl-oca\",\"object\":\"chat.completion.chunk\",\"created\":{now},\"model\":\"test-model\",\"choices\":[{{\"index\":0,\"delta\":{{\"role\":\"assistant\"}},\"finish_reason\":null}}]}}",
+                $"data: {{\"id\":\"chatcmpl-oca\",\"object\":\"chat.completion.chunk\",\"created\":{now},\"model\":\"test-model\",\"choices\":[{{\"index\":0,\"delta\":{{\"content\":\"provider proof reply\"}},\"finish_reason\":null}}]}}",
+                $"data: {{\"id\":\"chatcmpl-oca\",\"object\":\"chat.completion.chunk\",\"created\":{now},\"model\":\"test-model\",\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"stop\"}}],\"usage\":{{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}}}",
+                "data: [DONE]",
+                string.Empty,
+            };
+            var bytes = Encoding.UTF8.GetBytes(string.Join("\n\n", chunks));
+            response.StatusCode = 200;
+            response.ContentType = "text/event-stream";
+            response.ContentEncoding = Encoding.UTF8;
+            response.ContentLength64 = bytes.Length;
+            await response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
+            response.Close();
+        }
+
+        private static int GetFreeTcpPort()
+        {
+            var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            listener.Stop();
+            return port;
+        }
     }
 }

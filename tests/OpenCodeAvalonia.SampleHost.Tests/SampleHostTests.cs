@@ -140,7 +140,49 @@ public sealed class SampleHostTests : IDisposable
             Assert.Contains("Sample host generated context", stagedSession.LastStagedContext.Label, StringComparison.Ordinal);
             var composer = window.ControlSurface.GetVisualDescendants().OfType<TextBox>().Single(textBox => textBox.Name == "ComposerTextBox");
             Assert.True(string.IsNullOrEmpty(composer.Text));
+            await WaitUntilAsync(
+                () => window.ControlSurface.GetVisualDescendants().OfType<TextBlock>().Any(textBlock =>
+                    textBlock.Name == "ContextSizeTextBlock"
+                    && string.Equals(textBlock.Text, "Context ~512 staged", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(2));
             Assert.Contains(window.DebugLogEntries, entry => entry.Contains("context staged server-side: bytes=2048; no prompt submitted", StringComparison.Ordinal));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SampleHostReportsUnsupportedHiddenContextWithoutSubmittingPrompt()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var storage = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var stagedSession = new StagedContextTestSession(throwUnsupportedOnStage: true);
+            var window = new StagedContextTestWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false }, stagedSession);
+            window.Show();
+            await Task.Delay(50);
+            Assert.True(window.TryConfigureControlForStart(out var errorMessage));
+            Assert.Null(errorMessage);
+            var submitted = false;
+            window.ControlSurface.PromptSubmitted += (_, _) => submitted = true;
+            window.ContextByteCount = 1_024;
+
+            var stageButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "StageContextButton");
+            stageButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+            await WaitUntilAsync(
+                () => window.GetVisualDescendants().OfType<TextBlock>().Any(textBlock =>
+                    textBlock.Name == "SampleStatusText"
+                    && textBlock.Text?.Contains("Hidden context staging is not supported", StringComparison.Ordinal) == true),
+                TimeSpan.FromSeconds(2));
+
+            Assert.False(submitted);
+            Assert.Equal(1, stagedSession.StageContextAsyncCallCount);
+            Assert.Null(stagedSession.LastStagedContext);
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("context staging failed:", StringComparison.Ordinal));
 
             window.Close();
             return true;
@@ -412,8 +454,15 @@ public sealed class SampleHostTests : IDisposable
         }
     }
 
-    private sealed class StagedContextTestSession : IOpenCodeSession, IOpenCodeStagedContextSession
+    private sealed class StagedContextTestSession : IOpenCodeSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession
     {
+        private readonly bool _throwUnsupportedOnStage;
+
+        public StagedContextTestSession(bool throwUnsupportedOnStage = false)
+        {
+            _throwUnsupportedOnStage = throwUnsupportedOnStage;
+        }
+
         public string SessionId { get; } = "ses-staged-context-test";
 
         public string? Title => null;
@@ -440,26 +489,36 @@ public sealed class SampleHostTests : IDisposable
 
         public OpenCodeStagedContext? LastStagedContext { get; private set; }
 
+        public OpenCodeStagedContextStatus StagedContextStatus => LastStagedContext is null
+            ? OpenCodeStagedContextStatus.Empty
+            : new OpenCodeStagedContextStatus(
+                1,
+                System.Text.Encoding.UTF8.GetByteCount(LastStagedContext.Text),
+                (long)Math.Round(LastStagedContext.Text.Length / 4d, MidpointRounding.AwayFromZero));
+
         public int StageContextAsyncCallCount { get; private set; }
 
-        public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed
-        {
-            add { }
-            remove { }
-        }
+        public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed;
 
         public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task StageContextAsync(OpenCodeStagedContext context, CancellationToken cancellationToken = default)
         {
             StageContextAsyncCallCount++;
+            if (_throwUnsupportedOnStage)
+            {
+                throw new NotSupportedException("The active OpenCode runtime does not expose staged context staging.");
+            }
+
             LastStagedContext = context;
+            Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.State));
             return Task.CompletedTask;
         }
 
         public Task ClearStagedContextAsync(string? contextId = null, CancellationToken cancellationToken = default)
         {
             LastStagedContext = null;
+            Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.State));
             return Task.CompletedTask;
         }
 
