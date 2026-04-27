@@ -671,6 +671,28 @@ public partial class OpenCodeControl : UserControl
         await stagedContextSession.StageContextAsync(context, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task AppendVisibleContextAsync(OpenCodeVisibleContext context, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (string.IsNullOrWhiteSpace(context.Text))
+        {
+            throw new ArgumentException("Visible context text is required.", nameof(context));
+        }
+
+        var activeSession = EnsureSession();
+        if (activeSession is not IOpenCodeVisibleContextSession visibleContextSession)
+        {
+            throw new NotSupportedException("The active session does not support visible context history append.");
+        }
+
+        if (!OpenCodeControlSubmissionRules.CanSubmitPrompt(activeSession.State))
+        {
+            throw new InvalidOperationException($"Visible context append is not allowed while the session state is '{activeSession.State}'.");
+        }
+
+        await visibleContextSession.AppendVisibleContextAsync(context, cancellationToken).ConfigureAwait(false);
+    }
+
     public void SetDraftText(string text)
     {
         RunOnUiThread(() => _composerTextBox.Text = text);
@@ -2604,18 +2626,33 @@ public partial class OpenCodeControl : UserControl
     {
         RunUiAction(async () =>
         {
-            if (sender is not Button button
-                || button.CommandParameter is not OpenCodeTranscriptBlockViewItem block
-                || !block.CanCopyText)
+            if (sender is not Button button)
             {
                 return;
             }
 
-            await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(block.MessageId, "copy-text")).ConfigureAwait(false);
+            var text = button.CommandParameter switch
+            {
+                OpenCodeTranscriptBlockViewItem block when block.CanCopyText => block.TextForCopy,
+                OpenCodeGeneratedContextViewItem generatedContext => generatedContext.FullText,
+                _ => null,
+            };
+            var messageId = button.CommandParameter switch
+            {
+                OpenCodeTranscriptBlockViewItem block => block.MessageId,
+                OpenCodeGeneratedContextViewItem generatedContext => generatedContext.MessageId,
+                _ => null,
+            };
+            if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(messageId))
+            {
+                return;
+            }
+
+            await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(messageId, "copy-text")).ConfigureAwait(false);
             var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
             if (clipboard is not null)
             {
-                await clipboard.SetTextAsync(block.TextForCopy).ConfigureAwait(false);
+                await clipboard.SetTextAsync(text).ConfigureAwait(false);
             }
         });
     }

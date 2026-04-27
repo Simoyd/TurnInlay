@@ -106,15 +106,15 @@ public sealed class SampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task SampleHostStagesHiddenContextWithoutSubmittingPromptOrEditingComposer()
+    public async Task SampleHostAppendsVisibleContextWithoutSubmittingPromptOrEditingComposer()
     {
         using var workspace = TemporaryDirectory.Create();
         using var storage = TemporaryDirectory.Create();
 
         await _session.Dispatch(async () =>
         {
-            var stagedSession = new StagedContextTestSession();
-            var window = new StagedContextTestWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false }, stagedSession);
+            var visibleSession = new VisibleContextTestSession();
+            var window = new VisibleContextTestWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false }, visibleSession);
             window.Show();
             await Task.Delay(50);
             Assert.True(window.TryConfigureControlForStart(out var errorMessage));
@@ -127,25 +127,20 @@ public sealed class SampleHostTests : IDisposable
             var stageButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "StageContextButton");
             stageButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 
-            await WaitUntilAsync(() => stagedSession.StageContextAsyncCallCount == 1, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => visibleSession.AppendVisibleContextAsyncCallCount == 1, TimeSpan.FromSeconds(2));
 
             Assert.Same(runtimeConfiguration, window.ControlSurface.RuntimeConfiguration);
-            Assert.Same(stagedSession, window.ControlSurface.Session);
+            Assert.Same(visibleSession, window.ControlSurface.Session);
             Assert.True(window.ControlSurface.AllowUserInput);
             Assert.False(submitted);
-            Assert.Equal("ses-staged-context-test", window.ControlSurface.ActiveSessionId);
-            Assert.NotNull(stagedSession.LastStagedContext);
-            Assert.Contains("sample-host generated ASCII context payload", stagedSession.LastStagedContext!.Text, StringComparison.Ordinal);
-            Assert.Equal(2_048, stagedSession.LastStagedContext.Text.Length);
-            Assert.Contains("Sample host generated context", stagedSession.LastStagedContext.Label, StringComparison.Ordinal);
+            Assert.Equal("ses-visible-context-test", window.ControlSurface.ActiveSessionId);
+            Assert.NotNull(visibleSession.LastVisibleContext);
+            Assert.Contains("sample-host generated ASCII context payload", visibleSession.LastVisibleContext!.Text, StringComparison.Ordinal);
+            Assert.Equal(2_048, visibleSession.LastVisibleContext.Text.Length);
+            Assert.Contains("Sample host generated context", visibleSession.LastVisibleContext.Label, StringComparison.Ordinal);
             var composer = window.ControlSurface.GetVisualDescendants().OfType<TextBox>().Single(textBox => textBox.Name == "ComposerTextBox");
             Assert.True(string.IsNullOrEmpty(composer.Text));
-            await WaitUntilAsync(
-                () => window.ControlSurface.GetVisualDescendants().OfType<TextBlock>().Any(textBlock =>
-                    textBlock.Name == "ContextSizeTextBlock"
-                    && string.Equals(textBlock.Text, "Context ~512 staged", StringComparison.Ordinal)),
-                TimeSpan.FromSeconds(2));
-            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("context staged server-side: bytes=2048; no prompt submitted", StringComparison.Ordinal));
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("visible context appended: bytes=2048; no assistant run started", StringComparison.Ordinal));
 
             window.Close();
             return true;
@@ -153,15 +148,15 @@ public sealed class SampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task SampleHostReportsUnsupportedHiddenContextWithoutSubmittingPrompt()
+    public async Task SampleHostReportsUnsupportedVisibleContextWithoutSubmittingPrompt()
     {
         using var workspace = TemporaryDirectory.Create();
         using var storage = TemporaryDirectory.Create();
 
         await _session.Dispatch(async () =>
         {
-            var stagedSession = new StagedContextTestSession(throwUnsupportedOnStage: true);
-            var window = new StagedContextTestWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false }, stagedSession);
+            var visibleSession = new VisibleContextTestSession(throwUnsupportedOnAppend: true);
+            var window = new VisibleContextTestWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false }, visibleSession);
             window.Show();
             await Task.Delay(50);
             Assert.True(window.TryConfigureControlForStart(out var errorMessage));
@@ -176,13 +171,13 @@ public sealed class SampleHostTests : IDisposable
             await WaitUntilAsync(
                 () => window.GetVisualDescendants().OfType<TextBlock>().Any(textBlock =>
                     textBlock.Name == "SampleStatusText"
-                    && textBlock.Text?.Contains("Hidden context staging is not supported", StringComparison.Ordinal) == true),
+                    && textBlock.Text?.Contains("Visible context history is not supported", StringComparison.Ordinal) == true),
                 TimeSpan.FromSeconds(2));
 
             Assert.False(submitted);
-            Assert.Equal(1, stagedSession.StageContextAsyncCallCount);
-            Assert.Null(stagedSession.LastStagedContext);
-            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("context staging failed:", StringComparison.Ordinal));
+            Assert.Equal(1, visibleSession.AppendVisibleContextAsyncCallCount);
+            Assert.Null(visibleSession.LastVisibleContext);
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("visible context append failed:", StringComparison.Ordinal));
 
             window.Close();
             return true;
@@ -437,11 +432,11 @@ public sealed class SampleHostTests : IDisposable
         }
     }
 
-    private sealed class StagedContextTestWindow : MainWindow
+    private sealed class VisibleContextTestWindow : MainWindow
     {
-        private readonly StagedContextTestSession _session;
+        private readonly VisibleContextTestSession _session;
 
-        public StagedContextTestWindow(SampleHostSettings settings, StagedContextTestSession session)
+        public VisibleContextTestWindow(SampleHostSettings settings, VisibleContextTestSession session)
             : base(settings)
         {
             _session = session;
@@ -454,16 +449,16 @@ public sealed class SampleHostTests : IDisposable
         }
     }
 
-    private sealed class StagedContextTestSession : IOpenCodeSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession
+    private sealed class VisibleContextTestSession : IOpenCodeSession, IOpenCodeVisibleContextSession
     {
-        private readonly bool _throwUnsupportedOnStage;
+        private readonly bool _throwUnsupportedOnAppend;
 
-        public StagedContextTestSession(bool throwUnsupportedOnStage = false)
+        public VisibleContextTestSession(bool throwUnsupportedOnAppend = false)
         {
-            _throwUnsupportedOnStage = throwUnsupportedOnStage;
+            _throwUnsupportedOnAppend = throwUnsupportedOnAppend;
         }
 
-        public string SessionId { get; } = "ses-staged-context-test";
+        public string SessionId { get; } = "ses-visible-context-test";
 
         public string? Title => null;
 
@@ -485,40 +480,26 @@ public sealed class SampleHostTests : IDisposable
 
         public OpenCodeQuestionRequest? PendingQuestion => null;
 
-        public OpenCodeSessionCapabilities Capabilities { get; } = new() { SupportsStagedContext = true };
+        public OpenCodeSessionCapabilities Capabilities { get; } = new() { SupportsVisibleContextHistory = true };
 
-        public OpenCodeStagedContext? LastStagedContext { get; private set; }
+        public OpenCodeVisibleContext? LastVisibleContext { get; private set; }
 
-        public OpenCodeStagedContextStatus StagedContextStatus => LastStagedContext is null
-            ? OpenCodeStagedContextStatus.Empty
-            : new OpenCodeStagedContextStatus(
-                1,
-                System.Text.Encoding.UTF8.GetByteCount(LastStagedContext.Text),
-                (long)Math.Round(LastStagedContext.Text.Length / 4d, MidpointRounding.AwayFromZero));
-
-        public int StageContextAsyncCallCount { get; private set; }
+        public int AppendVisibleContextAsyncCallCount { get; private set; }
 
         public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed;
 
         public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-        public Task StageContextAsync(OpenCodeStagedContext context, CancellationToken cancellationToken = default)
+        public Task AppendVisibleContextAsync(OpenCodeVisibleContext context, CancellationToken cancellationToken = default)
         {
-            StageContextAsyncCallCount++;
-            if (_throwUnsupportedOnStage)
+            AppendVisibleContextAsyncCallCount++;
+            if (_throwUnsupportedOnAppend)
             {
-                throw new NotSupportedException("The active OpenCode runtime does not expose staged context staging.");
+                throw new NotSupportedException("The active OpenCode runtime does not expose visible context history append.");
             }
 
-            LastStagedContext = context;
-            Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.State));
-            return Task.CompletedTask;
-        }
-
-        public Task ClearStagedContextAsync(string? contextId = null, CancellationToken cancellationToken = default)
-        {
-            LastStagedContext = null;
-            Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.State));
+            LastVisibleContext = context;
+            Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Transcript));
             return Task.CompletedTask;
         }
 

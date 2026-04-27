@@ -14,6 +14,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     IOpenCodePromptSubmissionSession,
     IOpenCodeStagedContextSession,
     IOpenCodeStagedContextStatusSession,
+    IOpenCodeVisibleContextSession,
     IOpenCodeSnapshotSession,
     IOpenCodeAgentSession,
     IOpenCodeCommandSession,
@@ -85,6 +86,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private bool _todoRouteUnsupported;
     private bool _stagedContextRouteSupported;
     private bool _stagedContextRouteUnsupported;
+    private bool _visibleContextHistoryRouteSupported = true;
+    private bool _visibleContextHistoryRouteUnsupported;
     private bool _compactionRecallRouteSupported;
     private bool _compactionRecallRouteUnsupported;
     private int _pendingStreamingDeltaCharacters;
@@ -439,6 +442,79 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         NotifyChanged(OpenCodeSessionChangeKind.State);
+    }
+
+    public async Task AppendVisibleContextAsync(OpenCodeVisibleContext context, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(context);
+        if (string.IsNullOrWhiteSpace(context.Text))
+        {
+            throw new ArgumentException("Visible context text is required.", nameof(context));
+        }
+
+        if (State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForApproval or OpenCodeSessionState.WaitingForTool or OpenCodeSessionState.Cancelling)
+        {
+            throw new InvalidOperationException("Visible context history can be appended only when the OpenCode session is idle.");
+        }
+
+        await EnsureActiveSessionAsync(cancellationToken).ConfigureAwait(false);
+        if (_visibleContextHistoryRouteUnsupported)
+        {
+            throw new NotSupportedException("The active OpenCode runtime does not expose visible context history append.");
+        }
+
+        var model = context.Model ?? _preferredModel ?? Capabilities.CurrentModel;
+        var textPart = new Dictionary<string, object?>
+        {
+            ["type"] = "text",
+            ["text"] = context.Text,
+        };
+        if (!string.IsNullOrWhiteSpace(context.Label))
+        {
+            textPart["metadata"] = new Dictionary<string, object?>
+            {
+                ["source"] = "host_visible_context",
+                ["label"] = context.Label,
+            };
+        }
+
+        var body = new Dictionary<string, object?>
+        {
+            ["messageID"] = CreateUpstreamMessageId(),
+            ["parts"] = new[] { textPart },
+            ["noReply"] = true,
+        };
+        if (model is not null)
+        {
+            body["model"] = new Dictionary<string, object?>
+            {
+                ["providerID"] = model.ProviderId,
+                ["modelID"] = model.ModelId,
+            };
+        }
+
+        var variant = string.IsNullOrWhiteSpace(context.Variant) ? model?.Variant : context.Variant;
+        if (!string.IsNullOrWhiteSpace(variant))
+        {
+            body["variant"] = variant;
+        }
+
+        var agent = string.IsNullOrWhiteSpace(context.Agent) ? _preferredAgent : context.Agent;
+        if (!string.IsNullOrWhiteSpace(agent))
+        {
+            body["agent"] = agent;
+        }
+
+        using var document = await SendAndReadOptionalDocumentAsync(HttpMethod.Post, $"/session/{SessionId}/message", body, cancellationToken).ConfigureAwait(false);
+        if (document is null)
+        {
+            MarkVisibleContextHistoryRouteUnsupported();
+            throw new NotSupportedException("The active OpenCode runtime does not expose visible context history append.");
+        }
+
+        MarkVisibleContextHistoryRouteSupported();
+        await ApplyReturnedMessageAsync(document.RootElement, cancellationToken).ConfigureAwait(false);
     }
 
     private void TrackStagedContext(string contextId, string text)
@@ -2968,6 +3044,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsRuntimeActions = HasActiveSession,
             SupportsTaskProgress = HasActiveSession && !_todoRouteUnsupported,
             SupportsStagedContext = HasActiveSession && _stagedContextRouteSupported,
+            SupportsVisibleContextHistory = HasActiveSession && _visibleContextHistoryRouteSupported,
             AvailableModels = new ReadOnlyCollection<OpenCodeModelOption>(models),
             CurrentModel = currentSelection,
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
@@ -2995,6 +3072,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
                 RuntimeActions = Array.Empty<OpenCodeRuntimeActionOption>(),
                 SupportsTaskProgress = false,
                 SupportsStagedContext = false,
+                SupportsVisibleContextHistory = false,
                 TodoItems = Array.Empty<OpenCodeTodoItem>(),
             };
         }
@@ -3007,8 +3085,28 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             RuntimeActions = CreateRuntimeActionOptions(Messages),
             SupportsTaskProgress = !_todoRouteUnsupported,
             SupportsStagedContext = _stagedContextRouteSupported,
+            SupportsVisibleContextHistory = _visibleContextHistoryRouteSupported,
             TodoItems = TodoItems,
         };
+    }
+
+    private async Task ApplyReturnedMessageAsync(JsonElement element, CancellationToken cancellationToken)
+    {
+        await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureInitialized();
+            var parsed = ParseMessageWithPartIds(element);
+            _liveMessages = UpsertLiveMessage(_liveMessages, parsed.Message);
+            _livePartIdsByMessageId[parsed.Message.Id] = parsed.PartIds.ToList();
+            ApplyLiveTranscriptMutation();
+        }
+        finally
+        {
+            _refreshLock.Release();
+        }
+
+        NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities);
     }
 
     private void MarkStagedContextRouteSupported()
@@ -3033,6 +3131,32 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
         _stagedContextRouteSupported = false;
         _stagedContextRouteUnsupported = true;
+        Capabilities = ApplySessionScopedCapabilities(Capabilities);
+        NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
+    }
+
+    private void MarkVisibleContextHistoryRouteSupported()
+    {
+        if (_visibleContextHistoryRouteSupported && !_visibleContextHistoryRouteUnsupported)
+        {
+            return;
+        }
+
+        _visibleContextHistoryRouteSupported = true;
+        _visibleContextHistoryRouteUnsupported = false;
+        Capabilities = ApplySessionScopedCapabilities(Capabilities);
+        NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
+    }
+
+    private void MarkVisibleContextHistoryRouteUnsupported()
+    {
+        if (!_visibleContextHistoryRouteSupported && _visibleContextHistoryRouteUnsupported)
+        {
+            return;
+        }
+
+        _visibleContextHistoryRouteSupported = false;
+        _visibleContextHistoryRouteUnsupported = true;
         Capabilities = ApplySessionScopedCapabilities(Capabilities);
         NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
     }
@@ -4361,6 +4485,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         AddSafeMetadataValue(metadata, safeMetadata, "compaction_replay");
         AddSafeMetadataValue(metadata, safeMetadata, "compaction_replay_source_message_id");
         AddSafeMetadataValue(metadata, safeMetadata, "source_message_id");
+        AddSafeMetadataValue(metadata, safeMetadata, "source");
+        AddSafeMetadataValue(metadata, safeMetadata, "label");
         return safeMetadata;
     }
 
