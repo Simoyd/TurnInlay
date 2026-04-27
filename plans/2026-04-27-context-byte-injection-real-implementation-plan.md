@@ -67,7 +67,7 @@ This is a scoped execution and continuity instruction for the context-byte-injec
 | Official release source commit | `da6683fedcbb57a36c4ba54ba5ad00dd8bc2da65` |
 | Original staged-context fork commit | `e715efaa1b15fa76d57480648ae42700785da842` |
 | Ported upstream source commit | `c130b40e08d244b68303c85526c546d5f66916f4` on branch `avalonia/staged-context-v1.14.24` |
-| Parent gitlink state | parent task worktree points `upstream/opencode` at local port commit `c130b40e08d244b68303c85526c546d5f66916f4`; do not push/merge the parent commit until that upstream commit is reachable from the configured submodule remote or the gitlink is otherwise made fetchable |
+| Parent gitlink state | parent task worktree points `upstream/opencode` at port commit `c130b40e08d244b68303c85526c546d5f66916f4`, now reachable from `origin/avalonia/staged-context-v1.14.24` in the configured submodule remote |
 | Runtime artifact path | `upstream/opencode/packages/opencode/dist/opencode-windows-x64-baseline/bin/opencode.exe` |
 | Runtime artifact SHA-256 | `F02D5CD7FF7A94D7C90B1BF91DDB2E35428D9B192BC61975818394734F72E5E8` |
 | Resolver proof path | `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT=<artifact bin directory>`, `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0`, poisoned `PATH` |
@@ -150,10 +150,11 @@ Goal: make the user-facing button unambiguous.
 ## Validation Results
 - `bun test test/session/staged-context.test.ts`: passed, `1 pass`, `8 expect()` calls.
 - `dotnet build OpenCodeAvalonia.sln`: passed, `0` warnings, `0` errors.
-- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed, `217` tests across Core, Runtime, Controls, and SampleHost fast suites.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed after latest `origin/dev` integration, `218` tests across Core, Runtime, Controls, and SampleHost fast suites.
 - `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeRuntimeSessionTests"`: passed earlier in the implementation pass, `73` tests.
 - `dotnet test tests/OpenCodeAvalonia.SampleHost.Tests/OpenCodeAvalonia.SampleHost.Tests.csproj --filter "FullyQualifiedName~SampleHostStagesHiddenContextWithoutSubmittingPromptOrEditingComposer|FullyQualifiedName~SampleHostReportsUnsupportedHiddenContextWithoutSubmittingPrompt"`: passed earlier in the implementation pass, `2` tests.
-- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SupportedSidecarArtifactExposesStagedContextRoute|FullyQualifiedName~SupportedSidecarArtifactInjectsStagedContextIntoNextProviderRequestOnly"` with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set to the local artifact directory and dev-source launch disabled: passed, `2` tests.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SupportedSidecarArtifactExposesStagedContextRoute|FullyQualifiedName~SupportedSidecarArtifactInjectsStagedContextIntoNextProviderRequestOnly"` with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set to the local artifact directory and dev-source launch disabled: passed after latest `origin/dev` integration, `2` tests.
+- `git push origin HEAD:refs/heads/avalonia/staged-context-v1.14.24` in `upstream/opencode`: passed with hooks enabled after temporarily materializing Windows symlink placeholders as their target declaration content for local typecheck only; no symlink workaround files were committed.
 
 Known upstream Windows caveats from the build/proof pass:
 - `bun install --frozen-lockfile` hit Windows symlink/native rebuild issues; `bun install --frozen-lockfile --ignore-scripts` succeeded for this source-test/build path.
