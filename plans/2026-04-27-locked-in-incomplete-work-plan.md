@@ -1,0 +1,289 @@
+# Locked-In But Incomplete Work Plan
+
+Date: 2026-04-27
+
+## Purpose
+Record work that docs, plans, contracts, or source have locked in as intended or required, but that is not complete yet and is not primarily a code-reduction/deknot task. This is the companion to `plans/2026-04-27-code-reduction-deknot-options-plan.md`.
+
+The point of this plan is completion integrity: agents must not report these areas as done merely because related scaffolding, local proof, fake-server proof, or historical plan checklists exist.
+
+## Dispatch Evidence
+- One broad xhigh audit identified six high-level incomplete categories.
+- Six focused xhigh audits validated details across docs, plans, source, tests, sample host, runtime resolver, and public contracts.
+- No implementation validation was run as part of the research-only agent passes.
+
+## Current Judgment
+The repo is at the start of the host interface stage, but several locked pieces remain incomplete or only locally proven. The most important non-reduction truth gap is still source-vs-artifact: the staged-context source seam and local override artifact are real, but the default official sidecar path does not contain that route. The second biggest gap is release/reference readiness: the repo has a strong debug sample host and tests, not a finished package/release story.
+
+## Locked-In Incomplete Categories
+
+### 1. Default Staged-Context Sidecar Intake
+Status: incomplete.
+
+What is locked in:
+- Hidden provider-only staged context is a real normalized runtime/control seam.
+- The sample host has a `Stage hidden context` helper that must not mutate the composer, submit a prompt, fake diagnostics, or fabricate compaction facts.
+- Unsupported sidecars must fail closed.
+- Runtime source changes that product code depends on require runnable artifact intake, not source gitlink claims.
+
+What is incomplete:
+- The default resolver still targets official `anomalyco/opencode` `v1.14.24`, which does not expose `/session/:sessionID/context/stage` according to current docs/plans.
+- The route-containing proof is a local Windows x64 baseline override artifact through `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`.
+- Cross-RID route-containing artifacts are not proven.
+- Resolver cache/provenance is not ready for a custom default artifact because cache identity is still release/RID oriented.
+- Downloaded sidecar checksum/integrity policy is not implemented beyond recorded local artifact hash notes.
+
+Evidence paths:
+- `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSidecarResolver.cs`
+- `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs`
+- `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs`
+- `samples/OpenCodeAvalonia.SampleHost/MainWindow.axaml.cs`
+- `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSmokeTests.cs`
+- `plans/2026-04-27-context-byte-injection-real-implementation-plan.md`
+- `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`
+
+Done when:
+- A route-containing sidecar is either the documented default/fetchable supported artifact with provenance/cache handling and live validation, or staged context is explicitly locked as override-only until release artifact work is done.
+- Default-path and unsupported-artifact tests clearly distinguish official, custom, app-local, override, and dev-source paths.
+
+Validation required:
+- Default packaged sidecar smoke without `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` if default support is claimed.
+- Override proof tests only when an override artifact is intentionally used.
+- Provider-once proof for the supported artifact path.
+- Unsupported route tests for fail-closed behavior.
+
+### 2. Real Automatic Compaction And Restored Collapse Proof
+Status: incomplete or under-proven.
+
+What is locked in:
+- The control must only collapse transcript content from deterministic runtime-backed facts.
+- Missing, inconsistent, imported-without-facts, historical, ambiguous, disabled-marker, and unmarked replay content must remain raw.
+- Expanded `Working` and `Compacted` rows must reveal original transcript messages through the normal transcript UI, not summary-only substitute content.
+- Compaction recall is optional, read-only, route-gated, and separate from collapse.
+
+What is incomplete or suspect:
+- Current deterministic collapse is OpenCodeAvalonia-side reconstruction over normalized facts, not a first-class upstream turn/compaction seam.
+- Snapshot preservation is documented, but direct proof for exporting/importing a compaction-collapse-bearing session and reprojecting `Compacted`, nested `Working`, final output, and expansion state is thin.
+- Positive overflow replay collapse proof was not found; unmarked overflow remains raw fallback unless deterministic `compaction_replay` metadata exists.
+- Older plan wording still describes a top-level prompt-first compaction projection that does not match current control behavior.
+
+Evidence paths:
+- `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs`
+- `src/OpenCodeAvalonia.Controls/OpenCodeControlViewModel.cs`
+- `src/OpenCodeAvalonia.Core/OpenCodeContracts.cs`
+- `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSessionTests.cs`
+- `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.cs`
+- `tests/OpenCodeAvalonia.Core.Tests/OpenCodeContractsTests.cs`
+- `plans/2026-04-26-compaction-collapse-summary-ui-plan.md`
+- `docs/reference/control-contract.md`
+
+Done when:
+- Tests prove compaction-collapse snapshot export/import reprojects correctly from persisted facts.
+- Negative cases cover missing summary, multiple markers, missing final output, non-ready state, later prompt crossing, and ambiguous overflow behavior.
+- Any claim of automatic context-pressure compaction is backed by real runtime/source/artifact evidence, not sample staged-context proof.
+
+Validation required:
+- Runtime/control/core tests around compaction facts, snapshot roundtrip, raw fallback, and compaction recall.
+- Live artifact proof only if runtime automatic compaction behavior is claimed beyond local deterministic tests.
+
+### 3. Release Packaging, CI, And Runtime Provenance Readiness
+Status: incomplete.
+
+What is locked in:
+- The repo is publicly positioned as a control-first ADE framework foundation.
+- The sample host exists as a runnable debug container and baseline integration proof.
+- Runtime sidecar startup is a supported product path.
+
+What is incomplete:
+- No GitHub Actions workflow exists.
+- Product `.csproj` files do not carry package metadata such as `PackageId`, versioning, repository metadata, package readme/license, symbols, Source Link, or pack policy.
+- `dotnet pack`/package content validation is not established.
+- Cross-platform CI/build/test matrix is not implemented.
+- Sidecar download integrity/signature/checksum stance is not implemented as a release policy.
+- Runtime sidecar packaging and app-local/native asset rules remain under-specified for release consumers.
+
+Evidence paths:
+- `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md`
+- `plans/2026-04-24-reference-integration-epic-closure-plan.md`
+- `.github/`
+- `src/OpenCodeAvalonia.Core/OpenCodeAvalonia.Core.csproj`
+- `src/OpenCodeAvalonia.Runtime/OpenCodeAvalonia.Runtime.csproj`
+- `src/OpenCodeAvalonia.Controls/OpenCodeAvalonia.Controls.csproj`
+- `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSidecarResolver.cs`
+
+Done when:
+- A release-readiness plan or implementation covers package metadata, `dotnet pack`, CI, sidecar provenance/integrity, cross-platform validation, and manual sample smoke expectations.
+- Public README/status wording does not imply release assurances that are only local-history claims.
+
+Validation required:
+- `dotnet build OpenCodeAvalonia.sln`
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`
+- `dotnet pack` for packageable product assemblies once metadata is added.
+- Cross-platform CI or explicit documented lack of CI.
+- Manual or automated runtime sidecar matrix validation.
+
+### 4. Sample/Reference Starter Truth
+Status: incomplete/stale docs.
+
+What is locked in:
+- The sample host is a secondary starter/debug path, not the architecture authority.
+- `SampleOrchestration` remains deferred until repeated glue justifies it.
+- Host apps own workspace identity, persistence policy, approvals policy, shell UI, navigation, and business workflow.
+
+What is incomplete or stale:
+- `docs/architecture/product-boundary.md` still presents `OpenCodeAvalonia.SampleOrchestration` as a planned deliverable and has a sample orchestration boundary section for a component that does not exist.
+- Some website/cold-start docs still say the sample/reference path is planned or in progress when `SampleHost` is landed but `SampleOrchestration` is not.
+- README/sample defaults include machine-specific workspace and a fragile preferred model default for public starter use.
+- The sample `Stage hidden context` button is visible while default official sidecar support is absent, making it useful debug chrome but risky public starter chrome.
+
+Evidence paths:
+- `README.md`
+- `docs/architecture/product-boundary.md`
+- `docs/architecture/current-state.md`
+- `docs/architecture/repo-map.md`
+- `docs/reference/website-content-and-seo-handoff.md`
+- `docs/architecture/cold-start-discovery-feature-considerations.md`
+- `samples/OpenCodeAvalonia.SampleHost/*`
+- `tests/OpenCodeAvalonia.SampleHost.Tests/*`
+
+Done when:
+- Docs consistently say `SampleHost` is landed as a debug-container starter and `SampleOrchestration` is deferred/future criteria.
+- Public starter docs avoid machine-specific defaults or clearly mark them as local operator convenience.
+- The staged-context sample affordance is gated, qualified, or default-supported by artifact intake.
+
+Validation required:
+- Docs truth review across README/current-state/repo-map/product-boundary/website handoff/cold-start docs.
+- Sample host deterministic tests after any sample behavior changes.
+
+### 5. Advanced Host-Provided Session Compatibility
+Status: public but preview/deferred.
+
+What is locked in:
+- Normal embedding should use the black-box control without raw OpenCode runtime objects.
+- `Session` remains a public advanced escape hatch.
+- Host-provided sessions are not disposed by the control and are mutually exclusive with built-in startup in one active instance.
+
+What is incomplete:
+- There is no full compatibility guide for host-provided session implementations.
+- Optional session interfaces are public and broadly used by tests, but minimum support/migration/version expectations are not hardened.
+- Advanced session behavior is not a first-class supported lane with an acceptance suite.
+
+Evidence paths:
+- `docs/reference/control-contract.md`
+- `docs/architecture/product-boundary.md`
+- `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs`
+- `src/OpenCodeAvalonia.Core/OpenCodeContracts.cs`
+- `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.cs`
+
+Done when:
+- Docs state exact support posture for host-provided sessions: what is supported, preview, unsupported, required, and intentionally host-owned.
+- A compatibility test checklist or fixture contract exists if the repo chooses to support custom session implementations beyond internal testing.
+
+Validation required:
+- Control lifecycle/host-session tests.
+- API docs review before host interface stage claims expand.
+
+### 6. Host Slash Commands And Host Tool Mediation Boundary
+Status: intentionally deferred, with one public placeholder risk.
+
+What is locked in:
+- Host-provided slash command execution is design-only in this phase.
+- Host tool override/control mediation is outside v1.
+- Runtime slash commands and shell execution remain runtime-owned through normalized optional session interfaces.
+
+What is incomplete or risky:
+- `OpenCodeCommandSource.Host` is public even though the control filters host commands from current suggestions/execution.
+- Docs reserve collision/source separation and future host command behavior without a concrete executor contract.
+- There is no host tool mediation contract, and docs should keep that as explicitly out-of-scope rather than half-promised.
+
+Evidence paths:
+- `src/OpenCodeAvalonia.Core/OpenCodeContracts.cs`
+- `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs`
+- `docs/reference/control-contract.md`
+- `docs/architecture/product-boundary.md`
+
+Done when:
+- The repo decides whether `OpenCodeCommandSource.Host` remains a deliberate placeholder or is removed/internalized until the host command stage.
+- Docs keep host tool mediation out of v1 unless a future decision changes product scope.
+
+Validation required:
+- Build/API review if enum/API changes.
+- Focused composer command tests if host source handling changes.
+
+### 7. Accessibility Acceptance Criteria
+Status: partially implemented, not maturely locked.
+
+What is locked in:
+- The control has automation names and keyboard affordances for important surfaces.
+- Accessibility is named in feature-idea and control-contract docs.
+
+What is incomplete:
+- No acceptance criteria define what accessibility quality means for the reusable control.
+- No durable validation matrix exists for keyboard-only operation, screen reader labels, focus order, disclosure behavior, command palette navigation, approvals/questions, and transcript actions.
+
+Evidence paths:
+- `docs/reference/control-contract.md`
+- `docs/architecture/power-user-control-feature-ideas.md`
+- `docs/architecture/cold-start-discovery-feature-considerations.md`
+- `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml`
+- `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.cs`
+
+Done when:
+- Accessibility acceptance criteria and focused tests/manual checklist exist before public release claims strengthen.
+
+Validation required:
+- Focused control automation/keyboard tests where feasible.
+- Manual accessibility checklist for Avalonia-specific screen-reader behavior if automated coverage is insufficient.
+
+### 8. Compatibility And Versioning Guidance
+Status: incomplete beyond snapshot schema.
+
+What is locked in:
+- `OpenCodeSessionSnapshot` is versioned.
+- Sidecar artifact compatibility is policy-relevant because fork-only routes may be present or absent depending on artifact.
+- Host-facing contract stability matters for downstream ADE builders.
+
+What is incomplete:
+- There is no broader compatibility/versioning reference covering public API evolution, optional session interfaces, snapshot schema migration, sidecar compatibility, fork-only route gating, and package versioning.
+
+Evidence paths:
+- `src/OpenCodeAvalonia.Core/OpenCodeContracts.cs`
+- `docs/reference/control-contract.md`
+- `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`
+
+Done when:
+- A compatibility/versioning doc exists and is referenced from control contract or current state.
+- Package/release metadata aligns with the compatibility stance.
+
+Validation required:
+- Docs review and package metadata review when packaging work begins.
+
+## Stale Or Contradictory Docs To Fix
+- `docs/architecture/current-state.md` wording around the active context-byte task should stop implying the route port is only in an active worktree if `origin/dev` already points the gitlink at the port commit.
+- `plans/2026-04-26-context-byte-staging-plan.md` should be marked superseded by the real staged-context route plan to avoid reviving draft injection.
+- `plans/2026-04-26-compaction-collapse-summary-ui-plan.md` should distinguish historical intended top-level prompt-first projection from current implemented `Compacted`-first projection for compaction-bearing collapse.
+- `docs/architecture/product-boundary.md` should reframe `SampleOrchestration` as deferred/future criteria, not a current planned component.
+- `docs/reference/website-content-and-seo-handoff.md` and `docs/architecture/cold-start-discovery-feature-considerations.md` should distinguish landed `SampleHost` from deferred `SampleOrchestration`.
+- `docs/reference/control-contract.md` planned sections should be reconciled with implemented names such as `RecallCompactedRangeAsync` and should not leave obsolete planned signals looking active.
+
+## Work Ledger
+| Status | Work item | Type | Done when |
+| --- | --- | --- | --- |
+| pending | Decide and implement staged-context default artifact strategy | runtime/artifact | default support is proven or override-only status is explicitly locked |
+| pending | Add resolver artifact identity/provenance/cache handling for custom sidecars | runtime/release | custom artifact cannot collide with official cached binary |
+| pending | Add default and unsupported staged-context live validation matrix | validation | official/custom/override/dev-source behavior is distinguishable |
+| pending | Add compaction-collapse snapshot restore proof tests | tests | export/import reprojects deterministic `Compacted`/`Working` facts correctly |
+| pending | Add negative compaction-boundary tests | tests | ambiguous/missing/inconsistent facts stay raw |
+| pending | Audit real automatic compaction source/artifact behavior | runtime/research | claims are backed by route/source/artifact evidence |
+| pending | Create release-readiness implementation plan | release | package/CI/provenance/cross-platform/manual-smoke scope is explicit |
+| pending | Add package metadata and `dotnet pack` smoke | release | product assemblies can be packaged with correct metadata |
+| pending | Establish CI or explicitly document no-CI status | release | build/fast tests run durably or limitation is explicit |
+| pending | Reconcile sample/reference docs | docs | SampleHost landed and SampleOrchestration deferred are consistently stated |
+| pending | Gate or qualify staged-context sample chrome | sample/runtime | default users are not led into an unsupported front-door action |
+| pending | Define advanced host-provided session compatibility posture | contracts | supported/preview/unsupported custom-session expectations are explicit |
+| pending | Decide public `OpenCodeCommandSource.Host` posture | contracts | placeholder is removed/internalized or deliberately documented |
+| pending | Define accessibility acceptance criteria | quality | keyboard/screen-reader/focus/disclosure expectations are testable |
+| pending | Write compatibility/versioning guidance | contracts/release | API, snapshot, sidecar, route, and package compatibility posture is documented |
+
+## Dispatch Guidance
+If the next work is host interface planning, dispatch contract-boundary work first: advanced `Session` compatibility, host command placeholder posture, accessibility criteria, and compatibility/versioning. If the next work is product proof, dispatch staged-context default artifact intake first. If the next work is transcript truth, dispatch compaction snapshot/automatic-proof tests before adding more UI behavior.
