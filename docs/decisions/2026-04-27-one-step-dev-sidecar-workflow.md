@@ -27,7 +27,7 @@ Manual one-off sidecar builds are acceptable proof artifacts, but they are not a
 - The pre-build path must not use an ambient `opencode` executable from `PATH`.
 - The generated sidecar must live in repo-local ignored artifacts and/or the sample app output's app-local runtime layout. Do not preserve required dev artifacts in arbitrary out-of-repo folders as the normal workflow.
 - The build output should record enough stamp/provenance data for a future agent to understand why a sidecar was considered current: upstream commit, RID, version/dev identity, build inputs, executable path, and hash when practical.
-- The dev workflow can remain distinct from release packaging. Publishing fork artifacts or repointing the default resolver requires a separate explicit artifact-intake decision.
+- The dev workflow can remain distinct from release packaging. Publishing fork artifacts for downstream/release consumption still requires a separate explicit artifact-intake decision, but the built-in resolver must already reject official sidecars and accept only validated custom fork sidecars.
 
 ## Non-Goals
 - Building all supported RID artifacts on every local `dotnet run`.

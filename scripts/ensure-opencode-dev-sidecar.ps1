@@ -324,12 +324,12 @@ Invoke-Tool $bunPath @("run", "build", "--single", "--baseline", "--skip-install
 
 $builtExecutable = Join-Path (Join-Path (Join-Path $upstreamRoot "packages/opencode/dist") $layout.DistName) (Join-Path "bin" $layout.ExecutableName)
 if (-not (Test-Path -LiteralPath $builtExecutable -PathType Leaf)) {
-    $fallback = Get-ChildItem -LiteralPath (Join-Path $upstreamRoot "packages/opencode/dist") -Filter $layout.ExecutableName -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($null -eq $fallback) {
-        Fail "The OpenCode build completed but did not produce expected executable '$builtExecutable'."
-    }
+    Fail "The OpenCode build completed but did not produce the exact expected current-RID custom sidecar executable '$builtExecutable'. Official or wrong-RID sidecars are not accepted as fallbacks."
+}
 
-    $builtExecutable = $fallback.FullName
+$builtVersion = Invoke-ToolText $builtExecutable @("--version") $repoRoot "Unable to run the built custom sidecar for version validation."
+if ($builtVersion -ne $devVersion) {
+    Fail "The built sidecar reported version '$builtVersion', but the custom sidecar workflow requires '$devVersion'."
 }
 
 New-Item -ItemType Directory -Force -Path $cacheNativeDirectory | Out-Null
@@ -350,6 +350,7 @@ $stamp = [ordered]@{
         root = $cacheRoot
         executablePath = $cacheExecutable
         executableSha256 = $cacheHash
+        version = $builtVersion
     }
 }
 

@@ -45,7 +45,7 @@ internal sealed class OpenCodeServerProcess : IAsyncDisposable
         catch (Exception ex)
         {
             throw new InvalidOperationException(
-                "Failed to resolve the supported packaged OpenCode runtime path. The supported path uses runtime-owned sidecar binaries and does not depend on Bun or the repo-local upstream checkout. Set OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=1 to opt into the development source-launch fallback.",
+                "Failed to resolve a supported custom OpenCodeAvalonia sidecar. Official anomalyco/opencode sidecars, old runtime caches, and ambient PATH executables are not supported fallbacks. Run the Debug sample-host build to produce the repo-recorded custom sidecar, or set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to a validated custom fork artifact.",
                 ex);
         }
 
@@ -56,9 +56,9 @@ internal sealed class OpenCodeServerProcess : IAsyncDisposable
         }
 
         var sourceLaunchFailure = new InvalidOperationException(
-            "The explicit development source-launch fallback was enabled, but no repo-local upstream checkout could be resolved. The runtime no longer falls back to an ambient PATH opencode executable because that bypasses the supported sidecar artifact boundary.");
+            "The explicit development source-launch fallback was enabled, but no repo-local custom fork checkout could be resolved. The runtime never falls back to official sidecars or ambient PATH opencode executables because that bypasses the custom sidecar artifact boundary.");
         throw new AggregateException(
-            "Both the supported packaged runtime path and the explicit development source-launch fallback failed to start.",
+            "Both the custom sidecar path and the explicit custom fork source-launch fallback failed to start.",
             supportedLaunchFailure!,
             sourceLaunchFailure);
     }
@@ -222,7 +222,7 @@ internal sealed class OpenCodeServerProcess : IAsyncDisposable
         }
 
         EnsurePathContains(startInfo, Path.GetDirectoryName(bunPath)!);
-        return (startInfo, $"repo-local upstream checkout '{upstreamRoot}' via bun source run");
+        return (startInfo, $"repo-local custom OpenCode fork checkout '{upstreamRoot}' via bun source run");
     }
 
     private static bool IsDevSourceLaunchEnabled()
@@ -315,9 +315,24 @@ internal sealed class OpenCodeServerProcess : IAsyncDisposable
 
     private static bool IsValidUpstreamRoot(string? candidate)
     {
-        return !string.IsNullOrWhiteSpace(candidate)
-               && File.Exists(Path.Combine(candidate, "package.json"))
-               && File.Exists(Path.Combine(candidate, "bun.lock"));
+        if (string.IsNullOrWhiteSpace(candidate)
+            || !File.Exists(Path.Combine(candidate, "package.json"))
+            || !File.Exists(Path.Combine(candidate, "bun.lock")))
+        {
+            return false;
+        }
+
+        // Dev-source launch is an explicit custom-fork development lane, not a way
+        // to run an official OpenCode checkout when the custom sidecar is missing.
+        var compactionSource = Path.Combine(candidate, "packages", "opencode", "src", "session", "compaction.ts");
+        if (!File.Exists(compactionSource))
+        {
+            return false;
+        }
+
+        var text = File.ReadAllText(compactionSource);
+        return text.Contains("compaction_replay", StringComparison.Ordinal)
+               && text.Contains("compaction_continue", StringComparison.Ordinal);
     }
 
     private static string? ResolveBunPath()

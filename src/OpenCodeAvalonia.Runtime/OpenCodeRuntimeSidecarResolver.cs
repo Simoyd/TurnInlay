@@ -1,27 +1,35 @@
 using System.Collections.ObjectModel;
-using System.Formats.Tar;
-using System.IO.Compression;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace OpenCodeAvalonia.Runtime;
 
 internal static class OpenCodeRuntimeSidecarResolver
 {
-    private const string ReleaseVersion = "1.14.24";
-    private const string ReleaseRepository = "anomalyco/opencode";
-    private static readonly SemaphoreSlim InstallLock = new(1, 1);
+    private const string CustomSidecarVersionPrefix = "1.14.24-avalonia.";
+    private const string CustomReleaseVersion = "1.14.24-avalonia.20260427.1";
+    private const string CustomReleaseRepository = "Simoyd/opencode";
+    private const string ExpectedForkCommit = "5a259e60eb27d570874a9a44c06c82829b2db093";
+    private const string DevSidecarStampFileName = "opencode-dev-sidecar.stamp.json";
+
     private static readonly ReadOnlyCollection<OpenCodeRuntimeSidecarAsset> SupportedAssets =
         new(
         [
-            new("win-x64", "opencode-windows-x64-baseline.zip", "opencode.exe", OpenCodeRuntimeArchiveKind.Zip),
-            new("win-arm64", "opencode-windows-arm64.zip", "opencode.exe", OpenCodeRuntimeArchiveKind.Zip),
-            new("linux-x64", "opencode-linux-x64-baseline.tar.gz", "opencode", OpenCodeRuntimeArchiveKind.TarGz),
-            new("linux-arm64", "opencode-linux-arm64.tar.gz", "opencode", OpenCodeRuntimeArchiveKind.TarGz),
-            new("osx-x64", "opencode-darwin-x64-baseline.zip", "opencode", OpenCodeRuntimeArchiveKind.Zip),
-            new("osx-arm64", "opencode-darwin-arm64.zip", "opencode", OpenCodeRuntimeArchiveKind.Zip),
+            new("win-x64", "opencode-windows-x64-baseline.zip", "opencode.exe"),
+            new("win-arm64", "opencode-windows-arm64.zip", "opencode.exe"),
+            new("linux-x64", "opencode-linux-x64-baseline.tar.gz", "opencode"),
+            new("linux-arm64", "opencode-linux-arm64.tar.gz", "opencode"),
+            new("osx-x64", "opencode-darwin-x64-baseline.zip", "opencode"),
+            new("osx-arm64", "opencode-darwin-arm64.zip", "opencode"),
         ]);
 
-    public static string ReleaseTag => $"v{ReleaseVersion}";
+    public static string ReleaseTag => $"v{CustomReleaseVersion}";
+
+    public static string ExpectedCustomVersionPrefix => CustomSidecarVersionPrefix;
+
+    public static string ExpectedForkSourceCommit => ExpectedForkCommit;
 
     public static IReadOnlyList<OpenCodeRuntimeSidecarAsset> SupportedRuntimeMatrix => SupportedAssets;
 
@@ -41,7 +49,7 @@ internal static class OpenCodeRuntimeSidecarResolver
 
     public static Uri GetAssetDownloadUri(OpenCodeRuntimeSidecarAsset asset)
     {
-        return new Uri($"https://github.com/{ReleaseRepository}/releases/download/{ReleaseTag}/{asset.AssetName}");
+        return new Uri($"https://github.com/{CustomReleaseRepository}/releases/download/{ReleaseTag}/{asset.AssetName}");
     }
 
     public static async Task<OpenCodeResolvedRuntimeSidecar> ResolveAsync(CancellationToken cancellationToken)
@@ -49,23 +57,182 @@ internal static class OpenCodeRuntimeSidecarResolver
         if (!TryGetCurrentAsset(out var asset))
         {
             throw new PlatformNotSupportedException(
-                $"The supported OpenCode runtime path does not yet include a sidecar asset for '{RuntimeInformation.RuntimeIdentifier}'. Supported RIDs: {string.Join(", ", SupportedAssets.Select(item => item.RuntimeIdentifier))}.");
+                $"The custom OpenCodeAvalonia sidecar matrix does not yet include an asset for '{RuntimeInformation.RuntimeIdentifier}'. Supported RIDs: {string.Join(", ", SupportedAssets.Select(item => item.RuntimeIdentifier))}.");
         }
 
         if (TryResolveFromOverride(asset, out var overridePath))
         {
-            EnsureExecutablePermissions(overridePath);
-            return new OpenCodeResolvedRuntimeSidecar(asset, overridePath, $"override sidecar '{overridePath}'");
+            return await ValidateResolvedSidecarAsync(asset, overridePath, "override custom sidecar", cancellationToken).ConfigureAwait(false);
         }
 
         if (TryResolveAppLocal(asset, out var appLocalPath))
         {
-            EnsureExecutablePermissions(appLocalPath);
-            return new OpenCodeResolvedRuntimeSidecar(asset, appLocalPath, $"app-local packaged sidecar '{appLocalPath}'");
+            return await ValidateResolvedSidecarAsync(asset, appLocalPath, "app-local custom sidecar", cancellationToken).ConfigureAwait(false);
         }
 
-        var cachedPath = await EnsureCachedInstallAsync(asset, cancellationToken).ConfigureAwait(false);
-        return new OpenCodeResolvedRuntimeSidecar(asset, cachedPath, $"runtime-owned cached sidecar '{cachedPath}'");
+        // Intentional guardrail: do not download official anomalyco/opencode assets or reuse
+        // the old official 1.14.24 cache. Agents must use the repo-recorded fork sidecar
+        // produced by the sample-host ensure script or an explicitly supplied custom artifact.
+        throw new InvalidOperationException(
+            "No valid custom OpenCodeAvalonia sidecar was found. Official anomalyco/opencode sidecars are unsupported for this repo. Run the Debug sample-host build to create the app-local fork sidecar, or set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to a custom fork sidecar whose --version starts with '1.14.24-avalonia.'.");
+    }
+
+    private static async Task<OpenCodeResolvedRuntimeSidecar> ValidateResolvedSidecarAsync(
+        OpenCodeRuntimeSidecarAsset asset,
+        string executablePath,
+        string sourceDescription,
+        CancellationToken cancellationToken)
+    {
+        EnsureExecutablePermissions(executablePath);
+        var version = await ReadSidecarVersionAsync(executablePath, cancellationToken).ConfigureAwait(false);
+        if (!IsCustomSidecarVersion(version))
+        {
+            throw new InvalidOperationException(
+                $"Rejected OpenCode sidecar '{executablePath}' because it reported version '{version}'. This repo only supports custom fork sidecars whose version starts with '{CustomSidecarVersionPrefix}'; official anomalyco/opencode sidecars are not a fallback.");
+        }
+
+        ValidateDevStampIfPresent(asset, executablePath, version);
+        return new OpenCodeResolvedRuntimeSidecar(
+            asset,
+            executablePath,
+            $"{sourceDescription} '{executablePath}' (version {version})",
+            version);
+    }
+
+    internal static bool IsCustomSidecarVersion(string version)
+    {
+        return version.Trim().StartsWith(CustomSidecarVersionPrefix, StringComparison.Ordinal);
+    }
+
+    private static async Task<string> ReadSidecarVersionAsync(string executablePath, CancellationToken cancellationToken)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = executablePath,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        startInfo.ArgumentList.Add("--version");
+
+        using var process = new Process { StartInfo = startInfo };
+        if (!process.Start())
+        {
+            throw new InvalidOperationException($"Failed to start OpenCode sidecar '{executablePath}' for version validation.");
+        }
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        var outputTask = process.StandardOutput.ReadToEndAsync(linked.Token);
+        var errorTask = process.StandardError.ReadToEndAsync(linked.Token);
+        try
+        {
+            await process.WaitForExitAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            TryKillProcess(process);
+            throw;
+        }
+
+        var output = (await outputTask.ConfigureAwait(false)).Trim();
+        var error = (await errorTask.ConfigureAwait(false)).Trim();
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException(
+                $"OpenCode sidecar '{executablePath}' failed version validation with exit code {process.ExitCode}. Output: {output} {error}".Trim());
+        }
+
+        var version = string.IsNullOrWhiteSpace(output) ? error : output;
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            throw new InvalidOperationException($"OpenCode sidecar '{executablePath}' did not report a version.");
+        }
+
+        return version.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[0];
+    }
+
+    private static void ValidateDevStampIfPresent(OpenCodeRuntimeSidecarAsset asset, string executablePath, string version)
+    {
+        var stampPath = Path.Combine(Path.GetDirectoryName(executablePath) ?? string.Empty, DevSidecarStampFileName);
+        if (!File.Exists(stampPath))
+        {
+            return;
+        }
+
+        using var document = JsonDocument.Parse(File.ReadAllText(stampPath));
+        var root = document.RootElement;
+        var identity = root.GetProperty("identity");
+        var stampedVersion = GetRequiredString(identity, "devVersion", stampPath);
+        var rid = GetRequiredString(identity, "runtimeIdentifier", stampPath);
+        var parentGitlink = GetRequiredString(identity, "parentGitlink", stampPath);
+        var upstreamCommit = GetRequiredString(identity, "upstreamCommit", stampPath);
+        var executableHash = GetStampedExecutableHash(root, stampPath);
+        var actualHash = GetFileSha256(executablePath);
+
+        if (!string.Equals(stampedVersion, version, StringComparison.Ordinal)
+            || !string.Equals(rid, asset.RuntimeIdentifier, StringComparison.Ordinal)
+            || !string.Equals(parentGitlink, ExpectedForkCommit, StringComparison.Ordinal)
+            || !string.Equals(upstreamCommit, ExpectedForkCommit, StringComparison.Ordinal)
+            || !string.Equals(executableHash, actualHash, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"Rejected custom sidecar '{executablePath}' because provenance stamp '{stampPath}' does not match the required fork identity, RID, version, or executable hash.");
+        }
+    }
+
+    private static string GetStampedExecutableHash(JsonElement root, string stampPath)
+    {
+        if (root.TryGetProperty("appLocal", out var appLocal)
+            && appLocal.TryGetProperty("executableSha256", out var appLocalHash)
+            && appLocalHash.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(appLocalHash.GetString()))
+        {
+            return appLocalHash.GetString()!;
+        }
+
+        if (root.TryGetProperty("cache", out var cache)
+            && cache.TryGetProperty("executableSha256", out var cacheHash)
+            && cacheHash.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(cacheHash.GetString()))
+        {
+            return cacheHash.GetString()!;
+        }
+
+        throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' does not include an executable hash.");
+    }
+
+    private static string GetRequiredString(JsonElement element, string propertyName, string stampPath)
+    {
+        if (!element.TryGetProperty(propertyName, out var property)
+            || property.ValueKind != JsonValueKind.String
+            || string.IsNullOrWhiteSpace(property.GetString()))
+        {
+            throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' is missing required field '{propertyName}'.");
+        }
+
+        return property.GetString()!;
+    }
+
+    private static string GetFileSha256(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
+
+    private static void TryKillProcess(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
+        catch
+        {
+        }
     }
 
     private static string? TryGetCurrentRuntimeIdentifier()
@@ -148,139 +315,6 @@ internal static class OpenCodeRuntimeSidecarResolver
         yield return Path.Combine(root, "opencode-runtime", asset.RuntimeIdentifier, asset.ExecutableName);
     }
 
-    private static async Task<string> EnsureCachedInstallAsync(OpenCodeRuntimeSidecarAsset asset, CancellationToken cancellationToken)
-    {
-        var installDirectory = GetInstallDirectory(asset);
-        var installedBinary = Path.Combine(installDirectory, asset.ExecutableName);
-        if (File.Exists(installedBinary))
-        {
-            EnsureExecutablePermissions(installedBinary);
-            return installedBinary;
-        }
-
-        await InstallLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (File.Exists(installedBinary))
-            {
-                EnsureExecutablePermissions(installedBinary);
-                return installedBinary;
-            }
-
-            var parentDirectory = Directory.GetParent(installDirectory)?.FullName
-                ?? throw new InvalidOperationException("Unable to determine the runtime sidecar install root.");
-            Directory.CreateDirectory(parentDirectory);
-
-            var tempRoot = Path.Combine(parentDirectory, $"tmp-{Guid.NewGuid():N}");
-            var archivePath = Path.Combine(parentDirectory, $"{asset.RuntimeIdentifier}-{Guid.NewGuid():N}{GetArchiveExtension(asset)}");
-
-            try
-            {
-                await DownloadAssetAsync(asset, archivePath, cancellationToken).ConfigureAwait(false);
-                Directory.CreateDirectory(tempRoot);
-                ExtractAssetArchive(asset, archivePath, tempRoot);
-
-                var extractedBinary = FindExtractedBinary(tempRoot, asset.ExecutableName);
-                if (extractedBinary is null)
-                {
-                    throw new InvalidOperationException(
-                        $"The downloaded OpenCode asset '{asset.AssetName}' did not contain '{asset.ExecutableName}'.");
-                }
-
-                EnsureExecutablePermissions(extractedBinary);
-                if (Directory.Exists(installDirectory))
-                {
-                    Directory.Delete(installDirectory, recursive: true);
-                }
-
-                Directory.Move(tempRoot, installDirectory);
-            }
-            finally
-            {
-                if (File.Exists(archivePath))
-                {
-                    File.Delete(archivePath);
-                }
-
-                if (Directory.Exists(tempRoot))
-                {
-                    Directory.Delete(tempRoot, recursive: true);
-                }
-            }
-
-            EnsureExecutablePermissions(installedBinary);
-            return installedBinary;
-        }
-        finally
-        {
-            InstallLock.Release();
-        }
-    }
-
-    private static string GetInstallDirectory(OpenCodeRuntimeSidecarAsset asset)
-    {
-        return Path.Combine(GetCacheRoot(), ReleaseVersion, asset.RuntimeIdentifier);
-    }
-
-    private static string GetCacheRoot()
-    {
-        var overrideRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_CACHE_ROOT");
-        if (!string.IsNullOrWhiteSpace(overrideRoot))
-        {
-            return Path.GetFullPath(overrideRoot);
-        }
-
-        var localApplicationData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (string.IsNullOrWhiteSpace(localApplicationData))
-        {
-            localApplicationData = Path.GetTempPath();
-        }
-
-        return Path.Combine(localApplicationData, "OpenCodeAvalonia", "runtime-sidecars");
-    }
-
-    private static string GetArchiveExtension(OpenCodeRuntimeSidecarAsset asset)
-    {
-        return asset.ArchiveKind == OpenCodeRuntimeArchiveKind.Zip ? ".zip" : ".tar.gz";
-    }
-
-    private static async Task DownloadAssetAsync(OpenCodeRuntimeSidecarAsset asset, string archivePath, CancellationToken cancellationToken)
-    {
-        using var client = new HttpClient();
-        using var response = await client.GetAsync(GetAssetDownloadUri(asset), HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-
-        await using var sourceStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        await using var destinationStream = File.Create(archivePath);
-        await sourceStream.CopyToAsync(destinationStream, cancellationToken).ConfigureAwait(false);
-    }
-
-    private static void ExtractAssetArchive(OpenCodeRuntimeSidecarAsset asset, string archivePath, string destinationDirectory)
-    {
-        if (asset.ArchiveKind == OpenCodeRuntimeArchiveKind.Zip)
-        {
-            ZipFile.ExtractToDirectory(archivePath, destinationDirectory, overwriteFiles: true);
-            return;
-        }
-
-        using var archiveStream = File.OpenRead(archivePath);
-        using var gzipStream = new GZipStream(archiveStream, CompressionMode.Decompress);
-        TarFile.ExtractToDirectory(gzipStream, destinationDirectory, overwriteFiles: true);
-    }
-
-    private static string? FindExtractedBinary(string directory, string executableName)
-    {
-        var directPath = Path.Combine(directory, executableName);
-        if (File.Exists(directPath))
-        {
-            return directPath;
-        }
-
-        return Directory
-            .EnumerateFiles(directory, executableName, SearchOption.AllDirectories)
-            .FirstOrDefault();
-    }
-
     private static void EnsureExecutablePermissions(string executablePath)
     {
         if (OperatingSystem.IsWindows())
@@ -303,16 +337,10 @@ internal static class OpenCodeRuntimeSidecarResolver
 internal sealed record OpenCodeResolvedRuntimeSidecar(
     OpenCodeRuntimeSidecarAsset Asset,
     string ExecutablePath,
-    string Description);
+    string Description,
+    string Version);
 
 internal sealed record OpenCodeRuntimeSidecarAsset(
     string RuntimeIdentifier,
     string AssetName,
-    string ExecutableName,
-    OpenCodeRuntimeArchiveKind ArchiveKind);
-
-internal enum OpenCodeRuntimeArchiveKind
-{
-    Zip,
-    TarGz,
-}
+    string ExecutableName);

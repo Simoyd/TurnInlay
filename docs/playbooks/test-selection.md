@@ -121,6 +121,6 @@ Required checks for upstream-runtime seams:
 - Record the sidecar artifact provenance: resolver release repository/tag, app-local artifact path, or override artifact path.
 - Prove the running artifact contains the seam with a live `Risk=RuntimeSidecar` test or equivalent command against the default launch path.
 - If the artifact does not contain the seam, validate capability-gated or fail-closed behavior instead of claiming feature success.
-- Do not count Bun/source tests or fake-server tests as proof that the supported packaged sidecar exposes the seam.
+- Do not count Bun/source tests or fake-server tests as proof that the supported custom sidecar exposes the seam.
 
-When an upstream seam is only available through `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH` or a local source checkout, final validation must say so explicitly and the supported packaged path must not advertise the feature as available.
+When an upstream seam is only available through `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH` or a local source checkout, final validation must say so explicitly and the supported custom sidecar path must not advertise the feature as available.
