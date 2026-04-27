@@ -1234,17 +1234,21 @@ Here is wide code.
             const string mentionDraft = "/review @OpenCodeControl branch";
             composer!.Text = mentionDraft;
             composer.CaretIndex = "/review @OpenCodeControl".Length;
-            await Task.Delay(200);
+            var suggestions = control.FindControl<ItemsControl>("ComposerSuggestionItems");
+            Assert.NotNull(suggestions);
+            await WaitUntilAsync(
+                () => ((IEnumerable<object>)suggestions!.ItemsSource!).Any(row => ReadStringProperty(row, "Title") == "src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs"),
+                TimeSpan.FromSeconds(2));
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitUntilAsync(() => fakeSession.LastCommandInvocation is not null, TimeSpan.FromSeconds(2));
 
             var commandInvocation = Assert.IsType<OpenCodeCommandInvocation>(fakeSession.LastCommandInvocation);
             Assert.Contains(commandInvocation.FileParts, part => part.SourcePath == "src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs");
             Assert.Contains(commandInvocation.FileParts, part => part.Url.StartsWith("data:image/png", StringComparison.Ordinal));
-            Assert.Equal(string.Empty, composer.Text);
-            Assert.False(control.FindControl<ItemsControl>("ComposerAttachmentItems")!.IsVisible);
+            await WaitUntilAsync(() => string.Equals(composer.Text, string.Empty, StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => !control.FindControl<ItemsControl>("ComposerAttachmentItems")!.IsVisible, TimeSpan.FromSeconds(2));
 
             AddComposerAttachmentsForTest(control, new[]
             {
@@ -1253,11 +1257,11 @@ Here is wide code.
             composer.Text = "!dotnet test";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitUntilAsync(() => fakeSession.LastShellCommandInvocation is not null, TimeSpan.FromSeconds(2));
 
             Assert.NotNull(fakeSession.LastShellCommandInvocation);
             Assert.Equal("dotnet test", fakeSession.LastShellCommandInvocation!.Command);
-            Assert.False(control.FindControl<ItemsControl>("ComposerAttachmentItems")!.IsVisible);
+            await WaitUntilAsync(() => !control.FindControl<ItemsControl>("ComposerAttachmentItems")!.IsVisible, TimeSpan.FromSeconds(2));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -4622,8 +4626,12 @@ Bottom code block
             var hiddenMessageRail = Assert.Single(window.GetVisualDescendants()
                 .OfType<Border>()
                 .Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, hiddenMessage)));
+            var hiddenMessageRailBackplate = Assert.Single(window.GetVisualDescendants()
+                .OfType<Border>()
+                .Where(border => border.Name == "TranscriptMessageRailBackplate" && ReferenceEquals(border.DataContext, hiddenMessage)));
             Assert.True(hiddenMessageRail.IsVisible);
             Assert.True(hiddenMessageRail.Bounds.Height > 0, "Expanded working rows should show the original assistant message rail.");
+            AssertRailContrastBackplate(hiddenMessageRail, hiddenMessageRailBackplate, control, "expanded working assistant rail");
             Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button =>
                 button.IsVisible
                 && ReferenceEquals(button.DataContext, hiddenMessage)
@@ -4921,12 +4929,19 @@ Bottom code block
             var postWorkingRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[1])));
             var nestedMessageRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, compactedStartMessage)));
             var nestedAssistantRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, firstWorkingMessage)));
+            var nestedWorkingRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, nestedWorkingMessage)));
+            var nestedAssistantRailBackplate = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRailBackplate" && ReferenceEquals(border.DataContext, firstWorkingMessage)));
+            var nestedWorkingRailBackplate = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRailBackplate" && ReferenceEquals(border.DataContext, nestedWorkingMessage)));
             var finalMessageRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[2])));
             Assert.True(GetBoundsRelativeTo(compactedRail, control).Left < GetBoundsRelativeTo(postWorkingRail, control).Left);
+            Assert.True(GetBoundsRelativeTo(compactedRail, control).Left < GetBoundsRelativeTo(nestedWorkingRail, control).Left);
+            Assert.True(GetBoundsRelativeTo(nestedWorkingRail, control).Left < GetBoundsRelativeTo(nestedAssistantRail, control).Left);
             Assert.True(GetBoundsRelativeTo(postWorkingRail, control).Left < GetBoundsRelativeTo(nestedMessageRail, control).Left);
             Assert.True(GetBoundsRelativeTo(postWorkingRail, control).Left < GetBoundsRelativeTo(nestedAssistantRail, control).Left);
             Assert.True(nestedAssistantRail.IsVisible);
             Assert.True(nestedAssistantRail.Bounds.Height > 0, "Nested working details should show original assistant rails inside the working tier.");
+            AssertRailContrastBackplate(nestedWorkingRail, nestedWorkingRailBackplate, control, "nested working rail");
+            AssertRailContrastBackplate(nestedAssistantRail, nestedAssistantRailBackplate, control, "nested assistant rail");
             Assert.InRange(Math.Abs(GetBoundsRelativeTo(nestedMessageRail, control).Left - GetBoundsRelativeTo(finalMessageRail, control).Left), 0, 1.5);
             Assert.InRange(Math.Abs(GetBoundsRelativeTo(nestedAssistantRail, control).Left - GetBoundsRelativeTo(finalMessageRail, control).Left), 0, 1.5);
             Assert.All(
@@ -7085,6 +7100,17 @@ var value = {index};
         Assert.True(bounds.Top >= -1, $"{label} should not start above the control.");
         Assert.True(bounds.Right <= control.Bounds.Width + 1, $"{label} should not extend beyond the control width.");
         Assert.True(bounds.Bottom <= control.Bounds.Height + 1, $"{label} should not extend beyond the control height.");
+    }
+
+    private static void AssertRailContrastBackplate(Border rail, Border backplate, Control control, string label)
+    {
+        var railBounds = GetBoundsRelativeTo(rail, control);
+        var backplateBounds = GetBoundsRelativeTo(backplate, control);
+        Assert.True(rail.IsVisible, $"{label} should be visible.");
+        Assert.True(backplate.IsVisible, $"{label} contrast backplate should be visible.");
+        Assert.True(railBounds.Width >= 2, $"{label} should use a visible two-pixel color stroke.");
+        Assert.True(backplateBounds.Width > railBounds.Width, $"{label} should have a contrast backplate wider than the color stroke.");
+        Assert.InRange(Math.Abs(backplateBounds.Right - railBounds.Right), 0, 1.5);
     }
 
     private static void AssertHorizontallyContainedInControl(Rect bounds, Control control, string label)
