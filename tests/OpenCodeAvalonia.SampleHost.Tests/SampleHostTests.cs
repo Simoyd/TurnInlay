@@ -106,7 +106,7 @@ public sealed class SampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task SampleHostLoadsLocalCompactionUiFixtureWithoutRuntimeStartup()
+    public async Task SampleHostStagesContextBytesInComposerWithoutSubmittingPrompt()
     {
         using var workspace = TemporaryDirectory.Create();
         using var storage = TemporaryDirectory.Create();
@@ -116,30 +116,26 @@ public sealed class SampleHostTests : IDisposable
             var window = new MainWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
             window.Show();
             await Task.Delay(50);
-            window.FakeContextTokenCount = 250_000;
+            Assert.True(window.TryConfigureControlForStart(out var errorMessage));
+            Assert.Null(errorMessage);
+            var runtimeConfiguration = window.ControlSurface.RuntimeConfiguration;
+            var submitted = false;
+            window.ControlSurface.PromptSubmitted += (_, _) => submitted = true;
+            window.ContextByteCount = 2_048;
 
-            var loadButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "LoadFakeCompactionButton");
-            loadButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-
-            await WaitUntilAsync(() => window.ControlSurface.Session is not null, TimeSpan.FromSeconds(2));
-
-            var fixture = Assert.IsType<SampleCompactionDebugSession>(window.ControlSurface.Session);
-            var boundarySession = Assert.IsAssignableFrom<IOpenCodeTranscriptWorkBoundarySession>(fixture);
-            var boundary = Assert.Single(boundarySession.WorkBoundaries);
-            Assert.Equal(250_000, fixture.FakeContextTokens);
-            Assert.NotNull(boundary.CompactionCollapse);
-            Assert.Equal("fixture only, no runtime compaction", boundary.CompactionCollapse!.SummaryPreview);
-            Assert.Null(window.ControlSurface.RuntimeConfiguration);
-            Assert.False(window.ControlSurface.AllowUserInput);
-            Assert.Equal("Transcript collapse UI fixture", window.ControlSurface.HeaderTitle);
-            Assert.Contains("read-only", window.ControlSurface.PlaceholderText, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains(fixture.Messages.SelectMany(message => message.Diagnostics), diagnostic => diagnostic.Key == "tokens.total" && diagnostic.Value == "250000");
-            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("transcript-collapse UI fixture loaded without runtime startup; input disabled", StringComparison.Ordinal));
+            var stageButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "StageContextButton");
+            stageButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 
             var composer = window.ControlSurface.GetVisualDescendants().OfType<TextBox>().Single(textBox => textBox.Name == "ComposerTextBox");
-            await WaitUntilAsync(() => !composer.IsEnabled, TimeSpan.FromSeconds(2));
-            await Assert.ThrowsAsync<InvalidOperationException>(() => window.ControlSurface.SubmitPromptAsync("This should not become a local fake continuation."));
-            Assert.DoesNotContain(fixture.Messages, message => message.Id.StartsWith("fake-followup-reply-", StringComparison.Ordinal));
+            await WaitUntilAsync(() => composer.Text?.Length == 2_048, TimeSpan.FromSeconds(2));
+
+            Assert.Same(runtimeConfiguration, window.ControlSurface.RuntimeConfiguration);
+            Assert.Null(window.ControlSurface.Session);
+            Assert.True(window.ControlSurface.AllowUserInput);
+            Assert.False(submitted);
+            Assert.Contains("sample-host generated ASCII context payload", composer.Text, StringComparison.Ordinal);
+            Assert.EndsWith("Type your real prompt below this generated context, then press Send in the control:\n", composer.Text, StringComparison.Ordinal);
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("context payload staged in composer: bytes=2048; no prompt submitted", StringComparison.Ordinal));
 
             window.Close();
             return true;
