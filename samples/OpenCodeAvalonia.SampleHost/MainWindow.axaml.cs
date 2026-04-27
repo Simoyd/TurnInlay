@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Text;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
@@ -12,13 +13,15 @@ namespace OpenCodeAvalonia.SampleHost;
 public partial class MainWindow : Window
 {
     private const int MaxDebugEntries = 300;
+    private const long DefaultContextBytes = 800_000;
+    private const long MaximumContextBytes = 10_000_000;
 
     private readonly ObservableCollection<string> _debugEntries = new();
     private readonly bool _autoStartEnabled;
     private readonly OpenCodeModelSelection? _startupModel;
     private readonly TextBox _workspacePathBox;
     private readonly TextBox _storageRootBox;
-    private readonly TextBox _fakeContextTokensBox;
+    private readonly TextBox _contextBytesBox;
     private readonly CheckBox _autosaveCheckBox;
     private readonly CheckBox _hostDialogRoutingCheckBox;
     private readonly TextBlock _sampleStatusText;
@@ -26,10 +29,9 @@ public partial class MainWindow : Window
     private readonly Button _startButton;
     private readonly Button _resetButton;
     private readonly Button _backButton;
-    private readonly Button _loadFakeCompactionButton;
+    private readonly Button _stageContextButton;
     private readonly ListBox _debugLogList;
     private readonly Stack<string> _navigationBackStack = new();
-    private SampleCompactionDebugSession? _sampleCompactionDebugSession;
     private string? _activeSessionId;
     private bool _shutdownStarted;
     private bool _closeAfterShutdown;
@@ -48,7 +50,7 @@ public partial class MainWindow : Window
         ControlSurface = this.FindControl<OpenCodeControl>("OpenCodeSurface") ?? throw new InvalidOperationException("OpenCodeSurface was not found.");
         _workspacePathBox = this.FindControl<TextBox>("WorkspacePathBox") ?? throw new InvalidOperationException("WorkspacePathBox was not found.");
         _storageRootBox = this.FindControl<TextBox>("StorageRootBox") ?? throw new InvalidOperationException("StorageRootBox was not found.");
-        _fakeContextTokensBox = this.FindControl<TextBox>("FakeContextTokensBox") ?? throw new InvalidOperationException("FakeContextTokensBox was not found.");
+        _contextBytesBox = this.FindControl<TextBox>("ContextBytesBox") ?? throw new InvalidOperationException("ContextBytesBox was not found.");
         _autosaveCheckBox = this.FindControl<CheckBox>("AutosaveCheckBox") ?? throw new InvalidOperationException("AutosaveCheckBox was not found.");
         _hostDialogRoutingCheckBox = this.FindControl<CheckBox>("HostDialogRoutingCheckBox") ?? throw new InvalidOperationException("HostDialogRoutingCheckBox was not found.");
         _sampleStatusText = this.FindControl<TextBlock>("SampleStatusText") ?? throw new InvalidOperationException("SampleStatusText was not found.");
@@ -56,7 +58,7 @@ public partial class MainWindow : Window
         _startButton = this.FindControl<Button>("StartButton") ?? throw new InvalidOperationException("StartButton was not found.");
         _resetButton = this.FindControl<Button>("ResetButton") ?? throw new InvalidOperationException("ResetButton was not found.");
         _backButton = this.FindControl<Button>("BackButton") ?? throw new InvalidOperationException("BackButton was not found.");
-        _loadFakeCompactionButton = this.FindControl<Button>("LoadFakeCompactionButton") ?? throw new InvalidOperationException("LoadFakeCompactionButton was not found.");
+        _stageContextButton = this.FindControl<Button>("StageContextButton") ?? throw new InvalidOperationException("StageContextButton was not found.");
         _debugLogList = this.FindControl<ListBox>("DebugLogList") ?? throw new InvalidOperationException("DebugLogList was not found.");
 
         HostBridge = new SampleHostBridge(() => this, AppendDebugEntry);
@@ -65,7 +67,7 @@ public partial class MainWindow : Window
 
         _workspacePathBox.Text = settings.WorkspacePath;
         _storageRootBox.Text = settings.StorageRoot;
-        FakeContextTokenCount = SampleCompactionDebugSession.DefaultFakeContextTokens;
+        ContextByteCount = DefaultContextBytes;
         _autosaveCheckBox.IsChecked = settings.AutosaveEnabled;
         _hostDialogRoutingCheckBox.IsChecked = false;
         _debugLogList.ItemsSource = _debugEntries;
@@ -108,10 +110,10 @@ public partial class MainWindow : Window
         set => _hostDialogRoutingCheckBox.IsChecked = value;
     }
 
-    public long FakeContextTokenCount
+    public long ContextByteCount
     {
-        get => TryParseFakeContextTokenCount(out var tokenCount, out _) ? tokenCount : 0;
-        set => _fakeContextTokensBox.Text = value.ToString("N0", CultureInfo.InvariantCulture);
+        get => TryParseContextByteCount(out var byteCount, out _) ? byteCount : 0;
+        set => _contextBytesBox.Text = value.ToString("N0", CultureInfo.InvariantCulture);
     }
 
     public bool TryConfigureControlForStart(out string? errorMessage, string? existingSessionId = null)
@@ -232,14 +234,13 @@ public partial class MainWindow : Window
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
         _backButton.IsEnabled = false;
-        _loadFakeCompactionButton.IsEnabled = false;
+        _stageContextButton.IsEnabled = false;
         SetSampleStatus("Shutting down control...");
         AppendDebugEntry("host close requested; shutting down control");
 
         try
         {
             await ShutdownControlAsync();
-            await DisposeSampleCompactionDebugSessionAsync();
             AppendDebugEntry("host close shutdown completed");
         }
         catch (Exception ex)
@@ -271,7 +272,6 @@ public partial class MainWindow : Window
         try
         {
             await ResetControlAsync();
-            await DisposeSampleCompactionDebugSessionAsync();
             _activeSessionId = null;
             _navigationBackStack.Clear();
             ApplyPendingConfiguration(pendingConfiguration);
@@ -305,7 +305,6 @@ public partial class MainWindow : Window
         try
         {
             await ResetControlAsync();
-            await DisposeSampleCompactionDebugSessionAsync();
             _activeSessionId = null;
             _navigationBackStack.Clear();
             UpdateNavigationStatus();
@@ -332,66 +331,20 @@ public partial class MainWindow : Window
         AppendDebugEntry("debug log cleared");
     }
 
-    private async void OnLoadFakeCompactionClick(object? sender, RoutedEventArgs e)
+    private void OnStageContextClick(object? sender, RoutedEventArgs e)
     {
-        if (!TryParseFakeContextTokenCount(out var tokenCount, out var errorMessage))
+        if (!TryParseContextByteCount(out var byteCount, out var errorMessage))
         {
-            SetSampleStatus(errorMessage ?? "Fake context token count is invalid.");
-            AppendDebugEntry(errorMessage ?? "transcript-collapse UI fixture rejected");
+            SetSampleStatus(errorMessage ?? "Context byte count is invalid.");
+            AppendDebugEntry(errorMessage ?? "context staging rejected");
             return;
         }
 
-        SetConfigurationEnabled(false);
-        _startButton.IsEnabled = false;
-        _resetButton.IsEnabled = false;
-        _loadFakeCompactionButton.IsEnabled = false;
-        SetSampleStatus($"Loading transcript-collapse UI fixture with {FormatTokenCount(tokenCount)} fake context tokens...");
-        AppendDebugEntry($"transcript-collapse UI fixture requested with tokens.total={tokenCount.ToString(CultureInfo.InvariantCulture)}");
-
-        SampleCompactionDebugSession? fixtureSession = null;
-        try
-        {
-            await ResetControlAsync();
-            await DisposeSampleCompactionDebugSessionAsync();
-            _activeSessionId = null;
-            _navigationBackStack.Clear();
-
-            fixtureSession = SampleCompactionDebugSession.Create(tokenCount);
-            await fixtureSession.InitializeAsync();
-            ControlSurface.RuntimeConfiguration = null;
-            ControlSurface.StorageRoot = null;
-            ControlSurface.PersistenceOptions = OpenCodePersistenceOptions.Disabled;
-            ControlSurface.HostBridge = HostBridge;
-            ControlSurface.RoutePendingRequestsToHostBridge = false;
-            ControlSurface.AllowUserInput = false;
-            ControlSurface.HeaderTitle = "Transcript collapse UI fixture";
-            ControlSurface.PlaceholderText = "Fixture mode is read-only; Restart returns to the live OpenCode runtime";
-            ControlSurface.Session = fixtureSession;
-            _sampleCompactionDebugSession = fixtureSession;
-            fixtureSession = null;
-
-            _activeSessionId = _sampleCompactionDebugSession.SessionId;
-            UpdateNavigationStatus();
-            SetSampleStatus("Transcript-collapse UI fixture loaded. It is read-only and does not prove runtime compaction; use Restart for live OpenCode prompts.");
-            AppendDebugEntry("transcript-collapse UI fixture loaded without runtime startup; input disabled");
-            _resetButton.IsEnabled = true;
-        }
-        catch (Exception ex)
-        {
-            if (fixtureSession is not null)
-            {
-                await fixtureSession.DisposeAsync();
-            }
-
-            SetSampleStatus($"Transcript-collapse UI fixture failed: {ex.Message}");
-            AppendDebugEntry($"transcript-collapse UI fixture failed: {ex.Message}");
-        }
-        finally
-        {
-            SetConfigurationEnabled(true);
-            _startButton.IsEnabled = true;
-            _loadFakeCompactionButton.IsEnabled = true;
-        }
+        var payload = BuildContextPayload(byteCount);
+        ControlSurface.SetDraftText(payload);
+        ControlSurface.FocusComposer();
+        SetSampleStatus($"Staged {FormatByteCount(byteCount)} of generated context in the composer. No prompt was submitted; edit or send manually inside the control.");
+        AppendDebugEntry($"context payload staged in composer: bytes={byteCount.ToString(CultureInfo.InvariantCulture)}; no prompt submitted");
     }
 
     private async void OnBackClick(object? sender, RoutedEventArgs e)
@@ -461,7 +414,6 @@ public partial class MainWindow : Window
         try
         {
             await ResetControlForNavigationAsync();
-            await DisposeSampleCompactionDebugSessionAsync();
             if (!TryConfigureControlForStart(out var errorMessage, sessionId))
             {
                 throw new InvalidOperationException(errorMessage ?? "Sample configuration is invalid.");
@@ -489,10 +441,10 @@ public partial class MainWindow : Window
     {
         _workspacePathBox.IsEnabled = enabled;
         _storageRootBox.IsEnabled = enabled;
-        _fakeContextTokensBox.IsEnabled = enabled;
+        _contextBytesBox.IsEnabled = enabled;
         _autosaveCheckBox.IsEnabled = enabled;
         _hostDialogRoutingCheckBox.IsEnabled = enabled;
-        _loadFakeCompactionButton.IsEnabled = enabled;
+        _stageContextButton.IsEnabled = enabled;
         _backButton.IsEnabled = enabled && _activeSessionId is not null && _navigationBackStack.Count > 0;
     }
 
@@ -596,41 +548,66 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task DisposeSampleCompactionDebugSessionAsync()
+    private bool TryParseContextByteCount(out long byteCount, out string? errorMessage)
     {
-        if (_sampleCompactionDebugSession is null)
-        {
-            return;
-        }
-
-        var session = _sampleCompactionDebugSession;
-        _sampleCompactionDebugSession = null;
-        await session.DisposeAsync();
-    }
-
-    private bool TryParseFakeContextTokenCount(out long tokenCount, out string? errorMessage)
-    {
-        tokenCount = 0;
+        byteCount = 0;
         errorMessage = null;
-        var text = (_fakeContextTokensBox.Text ?? string.Empty).Trim().Replace(",", string.Empty, StringComparison.Ordinal);
-        if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out tokenCount))
+        var text = (_contextBytesBox.Text ?? string.Empty).Trim().Replace(",", string.Empty, StringComparison.Ordinal);
+        if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out byteCount))
         {
-            errorMessage = "Fake context token count must be a whole number.";
+            errorMessage = "Context byte count must be a whole number.";
             return false;
         }
 
-        if (tokenCount is < 1 or > SampleCompactionDebugSession.MaximumFakeContextTokens)
+        if (byteCount is < 1 or > MaximumContextBytes)
         {
-            errorMessage = $"Fake context token count must be between 1 and {SampleCompactionDebugSession.MaximumFakeContextTokens.ToString("N0", CultureInfo.InvariantCulture)}.";
+            errorMessage = $"Context byte count must be between 1 and {MaximumContextBytes.ToString("N0", CultureInfo.InvariantCulture)}.";
             return false;
         }
 
         return true;
     }
 
-    private static string FormatTokenCount(long tokenCount)
+    private static string FormatByteCount(long byteCount)
     {
-        return tokenCount.ToString("N0", CultureInfo.InvariantCulture);
+        return byteCount.ToString("N0", CultureInfo.InvariantCulture) + " bytes";
+    }
+
+    private static string BuildContextPayload(long byteCount)
+    {
+        var targetLength = checked((int)byteCount);
+        var builder = new StringBuilder(targetLength);
+        AppendUntilTarget(builder, targetLength, $"[sample-host generated ASCII context payload: {byteCount.ToString("N0", CultureInfo.InvariantCulture)} bytes; no prompt has been submitted]\n");
+
+        var lineNumber = 1;
+        while (builder.Length < targetLength)
+        {
+            AppendUntilTarget(
+                builder,
+                targetLength,
+                $"context-fill-{lineNumber.ToString("D8", CultureInfo.InvariantCulture)}: abcdefghijklmnopqrstuvwxyz 0123456789 repeated context pressure bytes for the next manual prompt.\n");
+            lineNumber++;
+        }
+
+        const string promptHint = "\nType your real prompt below this generated context, then press Send in the control:\n";
+        if (targetLength > promptHint.Length)
+        {
+            builder.Length = targetLength - promptHint.Length;
+            builder.Append(promptHint);
+        }
+
+        return builder.ToString();
+    }
+
+    private static void AppendUntilTarget(StringBuilder builder, int targetLength, string text)
+    {
+        var remaining = targetLength - builder.Length;
+        if (remaining <= 0)
+        {
+            return;
+        }
+
+        builder.Append(text.AsSpan(0, Math.Min(remaining, text.Length)));
     }
 
     private static string FormatExternalOpenContext(OpenCodeExternalOpenRequest request)
