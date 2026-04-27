@@ -17,8 +17,10 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 5. require the thread to keep using its assigned task worktree until the user asks to merge, end, or explicitly switch
 6. require one owned work unit with a clear boundary
 7. require end-to-end completion inside that boundary, including docs, validation, and a commit to the task branch
-8. require explicit blocker notes if the unit cannot close fully
-9. require the final response to end with one single-sentence state line naming the quality/state and where the work lives
+8. require a flat done ledger or acceptance check for the owned unit before final reporting
+9. require explicit blocker and incomplete-work notes if the unit cannot close fully
+10. require the final response to end with one single-sentence state line naming the quality/state and where the work lives
+11. forbid `No problems`, `complete`, `done`, or equivalent clean wording unless every requested item is implemented, validated, documented, and safely handed off or explicitly out of scope
 
 ## What Every Dispatch Should Avoid
 - Do not paste long implementation checklists when those checklists already exist in a plan.
@@ -30,6 +32,7 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 - Do not share, borrow, or reuse another thread's task worktree for write work; each thread owns its own workspace.
 - Do not create a new independent workspace inside an existing thread. If the user wants separate workspace ownership, they will open a new context and that context will create its own worktree.
 - Do not leave completed work only in a worktree directory; the branch commit is the durable authority.
+- Do not treat a commit or directionally useful progress as completion when requested scope remains unfinished.
 - Do not instruct agents to move into the root checkout or another agent's worktree to check out branches, switch branches, edit, resolve conflicts, merge, commit, or advance a task.
 - Do not instruct agents to push task branches to the server unless the user explicitly requested a push of that specific branch. A bare `push it` should be treated as merge-to-`origin/dev` authorization for the committed task branch, not task-branch push permission.
 - Do not instruct agents to merge back to `dev` unless the user explicitly requested merge-to-dev or gave the bare `push it` instruction after that agent created a task-branch commit.
@@ -49,9 +52,10 @@ If the tool exposes explicit model or reasoning controls, set them deliberately.
 3. execution expectation
 4. boundary or dependency rule
 5. validation expectation
-6. task-branch commit expectation
-7. closeout expectation
-8. final one-sentence state line expectation
+6. done-ledger or acceptance-check expectation
+7. task-branch commit expectation
+8. closeout expectation
+9. final one-sentence state line expectation
 
 For complex work, the prompt should name the plan file that owns the details and instruct the assignee to execute that plan. The plan, not the prompt, should carry detailed sequencing, findings, decisions, and done-when criteria.
 
@@ -66,7 +70,9 @@ For write work, use the thread's assigned exclusive task worktree. If the thread
 
 Commit completed work to the local task branch after validation. Do not leave completed write work only in the task worktree. If validation fails after an otherwise complete change, document the failure and still commit the best complete task state unless a safe commit is blocked by secrets, unrelated user changes, unresolved conflicts, or out-of-scope files. Do not push task branches to the server unless the user explicitly asks to push that specific branch. Do not merge back to remote `dev` unless the user explicitly asks for merge-to-dev or says `push it` with no other context after this agent has created a task-branch commit. If the user says merge to `dev` or gives that bare `push it` instruction, treat the target as remote `origin/dev`, then after the successful remote update and root checkout sync review, remove the completed task worktree and prune stale worktree metadata. Do not clean up the task worktree for any other handoff unless the user explicitly confirms cleanup; state that the task worktree has not been cleaned up.
 
-Work the assigned unit end to end within its owned scope. Inspect the current state, make the necessary repo-local changes inside the task worktree, keep docs current in the same turn, carry the unit through the strongest honest validation you can justify, and commit completed work to the task branch. Do not stop at analysis, scaffolding, TODOs, or partial progress if more real completion is possible inside the scope.
+Work the assigned unit end to end within its owned scope. Inspect the current state, derive a flat done ledger from the user request and active plan, make the necessary repo-local changes inside the task worktree, keep docs current in the same turn, carry the unit through the strongest honest validation you can justify, and commit completed work to the task branch. Do not stop at analysis, scaffolding, TODOs, or partial progress if more real completion is possible inside the scope.
+
+Before final reporting, audit the done ledger against the actual diff, docs, validation output, and git state. Use clean wording such as `Complete`, `Done`, or `No problems` only if every requested item is implemented, validated, documented, and safely handed off or explicitly out of scope. If any requested work remains unfinished, unvalidated, undocumented, unsafe to commit, or uncertain, report `Incomplete` or `Blocked` instead.
 
 If you hit a real blocker or dependency, make it explicit and durable in the repo. Record what is blocked, what was finished, what remains, and the next honest step.
 

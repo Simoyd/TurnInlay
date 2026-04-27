@@ -11,6 +11,8 @@ This note captures how Codex should work in this repository now that normal writ
 - feature and fix edits do not happen directly on `main` or `dev`
 - normal write tasks end with a local task-branch commit after validation
 - completed write work must not be left only in the task worktree
+- clean completion wording is allowed only after the requested scope has passed the completion integrity gate: implementation, docs, validation, and handoff evidence must satisfy the user request or the item must be explicitly out-of-scope
+- incomplete requested work, missing required validation, stale docs, or unsafe handoff must be reported as `Incomplete` or `Blocked`, never as `No problems`
 - task branches are not pushed to the server unless the user explicitly asks to push that specific branch
 - a bare `push it` after the agent has committed work on a task branch means merge that task branch to `origin/dev` through the normal documented procedure, not push the task branch itself
 - upstream OpenCode update requests still start in this repo's task worktree and must end with a parent repo task-branch commit that records the `upstream/opencode` gitlink and docs/plan notes
@@ -30,10 +32,12 @@ This note captures how Codex should work in this repository now that normal writ
 4. enter the thread's assigned exclusive task worktree, or fetch and create one under `C:\Users\operator\source\repos\worktrees` from `origin/dev` only if the thread has no assigned task worktree yet
 5. verify location with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`
 6. create or update a dated plan for nontrivial work
-7. make repo-local changes only inside the task worktree
-8. update durable docs in the same turn
-9. run the strongest honest validation available
-10. commit completed work to the task branch without pushing that task branch; this local commit is part of normal task completion
+7. derive a flat done ledger from the user request, active plan, docs, validation, and handoff requirements
+8. make repo-local changes only inside the task worktree
+9. update durable docs in the same turn
+10. run the strongest honest validation available
+11. commit completed work to the task branch without pushing that task branch; this local commit is part of normal task completion
+12. audit the done ledger before final reporting, and use `Incomplete` or `Blocked` if any requested item remains unfinished or unverified
 
 ## Product Boundary Rule
 Always preserve the repo split:
@@ -94,3 +98,4 @@ Worktrees are required for normal write tasks:
 - if root synchronization is dirty, not on local `dev`, or diverged from `origin/dev`, stop and report instead of switching root branches or resolving root conflicts
 - keep multi-agent state in the active dated plan, not only in chat
 - commit completed work to the task branch so the branch, not the worktree directory, is the authority
+- do not treat branch mechanics as proof of task completion; the completion integrity gate must pass against requested scope before clean final wording is allowed

@@ -4584,11 +4584,12 @@ public sealed class MessageFooterAlignmentGrid : Grid
 {
     private const double WidthChangeTolerance = 0.5;
     private double _contentAlignedWidth = double.NaN;
+    private string? _contentAlignedMessageId;
 
     protected override Size MeasureOverride(Size availableSize)
     {
         var desired = base.MeasureOverride(availableSize);
-        var alignedWidth = ResolveContentAlignedWidth();
+        var alignedWidth = ResolveContentAlignedWidth() ?? GetCachedContentAlignedWidth();
         if (alignedWidth is null)
         {
             return desired;
@@ -4616,9 +4617,15 @@ public sealed class MessageFooterAlignmentGrid : Grid
         return arranged;
     }
 
+    private double? GetCachedContentAlignedWidth()
+    {
+        return double.IsNaN(_contentAlignedWidth) ? null : _contentAlignedWidth;
+    }
+
     private double? ResolveContentAlignedWidth()
     {
-        if (DataContext is not OpenCodeMessageViewItem message)
+        var message = ResolveMessage();
+        if (message is null)
         {
             return null;
         }
@@ -4656,6 +4663,24 @@ public sealed class MessageFooterAlignmentGrid : Grid
 
         var width = maxContentRight - footerOrigin.Value.X;
         return width > 0 ? width : null;
+    }
+
+    private OpenCodeMessageViewItem? ResolveMessage()
+    {
+        if (DataContext is not OpenCodeMessageViewItem message)
+        {
+            _contentAlignedMessageId = null;
+            _contentAlignedWidth = double.NaN;
+            return null;
+        }
+
+        if (!string.Equals(_contentAlignedMessageId, message.Id, StringComparison.Ordinal))
+        {
+            _contentAlignedMessageId = message.Id;
+            _contentAlignedWidth = double.NaN;
+        }
+
+        return message;
     }
 
     private static bool IsMessageContentTarget(Control target, string messageId)

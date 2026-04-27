@@ -65,7 +65,9 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `docs/decisions/2026-04-23-remote-dev-and-root-fast-forward.md` | Decision record for remote `dev` authority, task-branch local commits, and root fast-forward synchronization |
 | `docs/decisions/2026-04-23-worktree-branch-authority.md` | Decision record for task-worktree branch authority, merge-to-`origin/dev`, cleanup, and bare `push it` semantics |
 | `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md` | Decision record for two-workspace upstream OpenCode updates and required parent repo gitlink commits |
+| `docs/decisions/2026-04-27-agent-completion-integrity-gate.md` | Decision record requiring requested-scope completion audits before clean final reporting |
 | `plans/2026-04-22-public-positioning-readme-and-license-plan.md` | Focused execution plan for public positioning, README alignment, and MIT licensing |
+| `plans/2026-04-27-agent-completion-integrity-lock-plan.md` | Implementation record for locking incomplete work as an incomplete/problem state rather than clean completion |
 | `plans/2026-04-23-cold-start-market-discovery-and-readme-optimization-plan.md` | Focused execution plan for cold-start search/discoverability research and README optimization |
 | `plans/2026-04-23-website-content-and-seo-knowledge-transfer-plan.md` | Focused execution plan for website content/SEO strategy and frontend knowledge transfer |
 | `plans/2026-04-24-readme-why-avalonia-positioning-plan.md` | Focused execution record for the README Why Avalonia positioning addition |
