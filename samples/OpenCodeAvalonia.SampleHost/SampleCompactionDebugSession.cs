@@ -3,7 +3,7 @@ using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.SampleHost;
 
-public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeTranscriptWorkBoundarySession
+public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodeTranscriptWorkBoundarySession
 {
     public const long DefaultFakeContextTokens = 190_000;
     public const long MaximumFakeContextTokens = 10_000_000;
@@ -11,8 +11,6 @@ public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodePr
     private const long FakeContextWindowTokens = 200_000;
 
     private readonly List<OpenCodeMessage> _messages;
-    private int _submittedPromptCount;
-
     private SampleCompactionDebugSession(
         long fakeContextTokens,
         IReadOnlyList<OpenCodeMessage> messages,
@@ -28,11 +26,11 @@ public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodePr
 
     public string SessionId { get; } = "sample-compaction-debug";
 
-    public string? Title { get; } = "Fake compaction UI fixture";
+    public string? Title { get; } = "Transcript collapse UI fixture";
 
     public OpenCodeSessionState State { get; private set; } = OpenCodeSessionState.Ready;
 
-    public string StatusText { get; private set; } = "Fake compaction fixture loaded; local prompts are accepted without model calls.";
+    public string StatusText { get; private set; } = "Transcript-collapse UI fixture loaded; no runtime compaction or model call was made.";
 
     public bool IsBusy => false;
 
@@ -60,7 +58,7 @@ public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodePr
         var diagnostics = new[]
         {
             new OpenCodeDiagnosticItem("tokens.total", fakeContextTokens.ToString(CultureInfo.InvariantCulture)),
-            new OpenCodeDiagnosticItem("fixture", "sample-host fake automatic compaction"),
+            new OpenCodeDiagnosticItem("fixture", "sample-host transcript collapse UI fixture"),
         };
         var messages = new[]
         {
@@ -70,7 +68,7 @@ public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodePr
                 now,
                 [
                     new OpenCodeTextMessagePart(
-                        "The following is for testing automatic compaction. Ignore the synthetic debug context represented by this fixture and keep any response short.",
+                        "Sample-only transcript-collapse UI fixture. This message represents a prompt boundary for rendering tests only.",
                         OpenCodeTextFormat.Markdown),
                 ],
                 diagnostics),
@@ -90,12 +88,13 @@ public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodePr
                         },
                     },
                 ],
-                diagnostics),
+                diagnostics,
+                new OpenCodeMessageMetadata(ModelSelection(), "sample-host") { ParentMessageId = "fake-prompt", FinishReason = "tool-calls" }),
             Message(
                 "fake-compaction-marker",
                 OpenCodeMessageRole.User,
                 now.AddSeconds(2),
-                [new OpenCodeCompactionMessagePart(IsAutomatic: true, IsOverflow: true) { MarkerId = "fake-marker", TailStartMessageId = "fake-tail" }],
+                [new OpenCodeCompactionMessagePart(IsAutomatic: false, IsOverflow: false) { MarkerId = "fixture-marker", TailStartMessageId = "fixture-tail" }],
                 diagnostics),
             Message(
                 "fake-summary",
@@ -103,17 +102,17 @@ public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodePr
                 now.AddSeconds(3),
                 [
                     new OpenCodeTextMessagePart(
-                        "Sample-host automatic compaction summary: this fake context exists only to test collapsed UI rows and context-size display.",
+                        "Sample-host transcript-collapse fixture summary: this is fake UI data for collapsed-row rendering only.",
                         OpenCodeTextFormat.Markdown),
                 ],
                 diagnostics,
-                new OpenCodeMessageMetadata(ModelSelection(), "sample-host") { IsSummaryMessage = true }),
+                new OpenCodeMessageMetadata(ModelSelection(), "sample-host") { ParentMessageId = "fake-compaction-marker", IsSummaryMessage = true }),
             Message(
                 "fake-continue",
                 OpenCodeMessageRole.User,
                 now.AddSeconds(4),
                 [
-                    new OpenCodeTextMessagePart("Continue after sample-host compaction fixture.")
+                    new OpenCodeTextMessagePart("Continue transcript-collapse rendering fixture.")
                     {
                         IsSynthetic = true,
                         Metadata = new Dictionary<string, string> { ["compaction_continue"] = "true" },
@@ -126,24 +125,25 @@ public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodePr
                 now.AddSeconds(5),
                 [
                     new OpenCodeTextMessagePart(
-                        $"Fake automatic compaction fixture loaded with `{fakeContextTokens.ToString("N0", CultureInfo.InvariantCulture)}` context tokens. No prompt was sent to OpenCode or a provider.",
+                        $"Transcript-collapse UI fixture loaded with `{fakeContextTokens.ToString("N0", CultureInfo.InvariantCulture)}` fake context tokens. No runtime compaction, prompt, or provider call was made.",
                         OpenCodeTextFormat.Markdown),
                 ],
-                diagnostics),
+                diagnostics,
+                new OpenCodeMessageMetadata(ModelSelection(), "sample-host") { ParentMessageId = "fake-continue", FinishReason = "stop" }),
         };
         var compaction = new OpenCodeTranscriptCompactionCollapse(
             "fake-compaction-marker",
             "fake-summary",
-            "testing automatic compaction",
-            "The following is for testing automatic compaction. This sample-host fixture represents repeated debug context and compaction metadata without sending the large context to a model.",
+            "fixture only, no runtime compaction",
+            "This sample-host fixture represents transcript-collapse UI data only. It does not prove automatic context-pressure compaction or provider-backed continuation.",
             ["fake-hidden-work"],
             Array.Empty<string>(),
             ["fake-continue"],
             Array.Empty<string>(),
-            "fake-marker",
-            "fake-tail");
+            "fixture-marker",
+            "fixture-tail");
         var boundary = new OpenCodeTranscriptWorkBoundary(
-            "fake-auto-compaction",
+            "fake-collapse-ui-fixture",
             "fake-prompt",
             ["fake-hidden-work"],
             ["fake-compaction-marker", "fake-summary", "fake-continue"],
@@ -165,39 +165,9 @@ public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodePr
 
     public Task SubmitAsync(string text, CancellationToken cancellationToken = default)
     {
-        return SubmitAsync(new OpenCodePromptSubmission(text ?? string.Empty, Array.Empty<OpenCodePromptAttachment>()), cancellationToken);
-    }
-
-    public Task SubmitAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(submission);
         cancellationToken.ThrowIfCancellationRequested();
-        if (State != OpenCodeSessionState.Ready)
-        {
-            throw new InvalidOperationException($"The sample compaction fixture cannot accept prompts while it is {State}.");
-        }
-
-        var promptNumber = Interlocked.Increment(ref _submittedPromptCount);
-        var now = DateTimeOffset.Now;
-        var promptText = BuildSubmittedPromptText(submission);
-        var diagnostics = CreateDiagnostics();
-
-        _messages.Add(Message(
-            $"fake-followup-{promptNumber.ToString(CultureInfo.InvariantCulture)}",
-            OpenCodeMessageRole.User,
-            now,
-            [new OpenCodeTextMessagePart(promptText, OpenCodeTextFormat.Markdown)],
-            diagnostics));
-        _messages.Add(Message(
-            $"fake-followup-reply-{promptNumber.ToString(CultureInfo.InvariantCulture)}",
-            OpenCodeMessageRole.Assistant,
-            now.AddMilliseconds(1),
-            [new OpenCodeTextMessagePart("Sample fixture prompt accepted locally. No prompt was sent to OpenCode or a provider; use Restart to return to the live runtime path.", OpenCodeTextFormat.Markdown)],
-            diagnostics));
-
-        LastError = null;
-        StatusText = "Fake compaction fixture accepted a local prompt; no model call was made.";
-        Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Error));
+        LastError = "The transcript-collapse UI fixture is read-only. Use Restart to return to the live OpenCode runtime path.";
+        Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Error));
         return Task.CompletedTask;
     }
 
@@ -218,7 +188,7 @@ public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodePr
     public ValueTask DisposeAsync()
     {
         State = OpenCodeSessionState.Disposed;
-        StatusText = "Fake compaction fixture disposed.";
+        StatusText = "Transcript-collapse UI fixture disposed.";
         return ValueTask.CompletedTask;
     }
 
@@ -232,14 +202,14 @@ public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodePr
             SupportsDiagnostics = true,
             SupportsMessageActions = true,
             SupportsModelSelection = true,
-            AvailableModels = [new OpenCodeModelOption("sample", "fake-context", "Sample fake-context model", Array.Empty<string>(), SupportsReasoning: true, SupportsToolCalls: true) { ProviderName = "Sample", ContextWindowTokens = FakeContextWindowTokens }],
+            AvailableModels = [new OpenCodeModelOption("sample", "fixture-context", "Sample fixture-context model", Array.Empty<string>(), SupportsReasoning: true, SupportsToolCalls: true) { ProviderName = "Sample", ContextWindowTokens = FakeContextWindowTokens }],
             CurrentModel = ModelSelection(),
         };
     }
 
     private static OpenCodeModelSelection ModelSelection()
     {
-        return new OpenCodeModelSelection("sample", "fake-context");
+        return new OpenCodeModelSelection("sample", "fixture-context");
     }
 
     private IReadOnlyList<OpenCodeDiagnosticItem> CreateDiagnostics()
@@ -247,31 +217,8 @@ public sealed class SampleCompactionDebugSession : IOpenCodeSession, IOpenCodePr
         return
         [
             new OpenCodeDiagnosticItem("tokens.total", FakeContextTokens.ToString(CultureInfo.InvariantCulture)),
-            new OpenCodeDiagnosticItem("fixture", "sample-host fake automatic compaction"),
+            new OpenCodeDiagnosticItem("fixture", "sample-host transcript collapse UI fixture"),
         ];
-    }
-
-    private static string BuildSubmittedPromptText(OpenCodePromptSubmission submission)
-    {
-        var lines = new List<string>();
-        if (!string.IsNullOrWhiteSpace(submission.Text))
-        {
-            lines.Add(submission.Text.Trim());
-        }
-
-        if (submission.Attachments.Count > 0)
-        {
-            lines.Add($"Attachments: {submission.Attachments.Count.ToString(CultureInfo.InvariantCulture)}");
-        }
-
-        if (submission.Parts.Count > 0)
-        {
-            lines.Add($"Structured parts: {submission.Parts.Count.ToString(CultureInfo.InvariantCulture)}");
-        }
-
-        return lines.Count == 0
-            ? "Structured debug prompt submitted."
-            : string.Join(Environment.NewLine + Environment.NewLine, lines);
     }
 
     private static OpenCodeMessage Message(
