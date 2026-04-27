@@ -473,8 +473,9 @@ public partial class OpenCodeControl : UserControl
                     throw new InvalidOperationException("The control lifecycle changed while the built-in session was starting. ResetAsync() is required before binding the started session.");
                 }
 
-                _viewModel.SetStartupInProgress(false);
                 BindSession(session, ownsSession: true);
+                _viewModel.SetStartupInProgress(false);
+                ApplyPropertyState();
             }).ConfigureAwait(false);
             session = null;
         }
@@ -4554,6 +4555,110 @@ public sealed class MessageFooterVisibilityConverter : Avalonia.Data.Converters.
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         throw new NotSupportedException();
+    }
+}
+
+public sealed class MessageFooterAlignmentGrid : Grid
+{
+    private const double WidthChangeTolerance = 0.5;
+    private double _contentAlignedWidth = double.NaN;
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var desired = base.MeasureOverride(availableSize);
+        var alignedWidth = ResolveContentAlignedWidth();
+        if (alignedWidth is null)
+        {
+            return desired;
+        }
+
+        var width = Math.Max(desired.Width, alignedWidth.Value);
+        if (!double.IsInfinity(availableSize.Width))
+        {
+            width = Math.Min(width, availableSize.Width);
+        }
+
+        return new Size(width, desired.Height);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        var arranged = base.ArrangeOverride(finalSize);
+        var alignedWidth = ResolveContentAlignedWidth();
+        if (alignedWidth is not null && !AreClose(alignedWidth.Value, _contentAlignedWidth))
+        {
+            _contentAlignedWidth = alignedWidth.Value;
+            InvalidateMeasure();
+        }
+
+        return arranged;
+    }
+
+    private double? ResolveContentAlignedWidth()
+    {
+        if (DataContext is not OpenCodeMessageViewItem message)
+        {
+            return null;
+        }
+
+        var group = this.GetVisualAncestors()
+            .OfType<Grid>()
+            .FirstOrDefault(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, message));
+        if (group is null)
+        {
+            return null;
+        }
+
+        var footerOrigin = this.TranslatePoint(new Point(0, 0), group);
+        if (footerOrigin is null)
+        {
+            return null;
+        }
+
+        var maxContentRight = 0d;
+        foreach (var target in group.GetVisualDescendants().OfType<Control>())
+        {
+            if (!IsMessageContentTarget(target, message.Id))
+            {
+                continue;
+            }
+
+            var targetOrigin = target.TranslatePoint(new Point(0, 0), group);
+            if (targetOrigin is null)
+            {
+                continue;
+            }
+
+            maxContentRight = Math.Max(maxContentRight, targetOrigin.Value.X + target.Bounds.Width);
+        }
+
+        var width = maxContentRight - footerOrigin.Value.X;
+        return width > 0 ? width : null;
+    }
+
+    private static bool IsMessageContentTarget(Control target, string messageId)
+    {
+        return target.IsVisible
+               && target.DataContext is OpenCodeTranscriptBlockViewItem block
+               && string.Equals(block.MessageId, messageId, StringComparison.Ordinal)
+               && IsContentTargetName(target.Name);
+    }
+
+    private static bool IsContentTargetName(string? name)
+    {
+        return name is "TranscriptTextBlock"
+            or "WorkingDetailToggleButton"
+            or "CompactionSummaryToggleButton"
+            or "ToolDetailToggleButton"
+            or "ToolDetailBubble"
+            or "CompactionMarkerBlock"
+            or "ChildSessionBlock"
+            or "FilePartBlock";
+    }
+
+    private static bool AreClose(double left, double right)
+    {
+        return Math.Abs(left - right) <= WidthChangeTolerance;
     }
 }
 
