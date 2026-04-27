@@ -26,10 +26,10 @@
           <Button x:Name="BackButton" Grid.Row="0" Grid.Column="8" MinWidth="72" Click="OnBackClick" Content="Back" />
           <TextBlock x:Name="SampleStatusText" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="9" Opacity="0.85" Text="Idle" TextWrapping="Wrap" />
           <TextBlock x:Name="NavigationStatusText" Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="9" Opacity="0.75" Text="Host-owned navigation: root session" TextWrapping="Wrap" />
-          <TextBlock Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" Text="Fake context" />
+          <TextBlock Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" Text="Fixture tokens" />
           <TextBox x:Name="FakeContextTokensBox" Grid.Row="3" Grid.Column="1" MaxWidth="160" HorizontalAlignment="Left" PlaceholderText="Token count" />
-          <Button x:Name="LoadFakeCompactionButton" Grid.Row="3" Grid.Column="2" Grid.ColumnSpan="2" Click="OnLoadFakeCompactionClick" Content="Load fake compaction" />
-          <TextBlock Grid.Row="3" Grid.Column="4" Grid.ColumnSpan="5" Opacity="0.7" Text="Sample-only UI fixture: binds fake compaction facts and fake tokens.total diagnostics; follow-up prompts are accepted locally without provider calls." TextWrapping="Wrap" />
+          <Button x:Name="LoadFakeCompactionButton" Grid.Row="3" Grid.Column="2" Grid.ColumnSpan="2" Click="OnLoadFakeCompactionClick" Content="Load collapse UI fixture" />
+          <TextBlock Grid.Row="3" Grid.Column="4" Grid.ColumnSpan="5" Opacity="0.7" Text="Sample-only read-only fixture: renders normalized transcript-collapse UI facts and fake tokens.total diagnostics; it does not prove runtime compaction or provider continuation." TextWrapping="Wrap" />
         </Grid>
       </StackPanel>
     </Border>

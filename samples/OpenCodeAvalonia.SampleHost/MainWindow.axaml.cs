@@ -190,6 +190,8 @@ public partial class MainWindow : Window
         ControlSurface.HostBridge = HostBridge;
         ControlSurface.RoutePendingRequestsToHostBridge = pendingConfiguration.RoutePendingRequestsToHostBridge;
         ControlSurface.AllowUserInput = true;
+        ControlSurface.HeaderTitle = null;
+        ControlSurface.PlaceholderText = "Type a smoke-test prompt for the active workspace";
         WorkspacePath = pendingConfiguration.RuntimeConfiguration.WorkspacePath;
         if (!string.IsNullOrWhiteSpace(pendingConfiguration.StorageRoot))
         {
@@ -266,6 +268,8 @@ public partial class MainWindow : Window
             UpdateNavigationStatus();
             SetConfigurationEnabled(true);
             _startButton.IsEnabled = true;
+            ControlSurface.HeaderTitle = null;
+            ControlSurface.PlaceholderText = "Type a smoke-test prompt for the active workspace";
             SetSampleStatus("Reset complete. Adjust sample settings and use Restart to start again.");
             AppendDebugEntry("control reset completed");
         }
@@ -290,7 +294,7 @@ public partial class MainWindow : Window
         if (!TryParseFakeContextTokenCount(out var tokenCount, out var errorMessage))
         {
             SetSampleStatus(errorMessage ?? "Fake context token count is invalid.");
-            AppendDebugEntry(errorMessage ?? "fake compaction fixture rejected");
+            AppendDebugEntry(errorMessage ?? "transcript-collapse UI fixture rejected");
             return;
         }
 
@@ -298,8 +302,8 @@ public partial class MainWindow : Window
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
         _loadFakeCompactionButton.IsEnabled = false;
-        SetSampleStatus($"Loading fake compaction UI fixture with {FormatTokenCount(tokenCount)} context tokens...");
-        AppendDebugEntry($"fake compaction fixture requested with tokens.total={tokenCount.ToString(CultureInfo.InvariantCulture)}");
+        SetSampleStatus($"Loading transcript-collapse UI fixture with {FormatTokenCount(tokenCount)} fake context tokens...");
+        AppendDebugEntry($"transcript-collapse UI fixture requested with tokens.total={tokenCount.ToString(CultureInfo.InvariantCulture)}");
 
         SampleCompactionDebugSession? fixtureSession = null;
         try
@@ -316,15 +320,17 @@ public partial class MainWindow : Window
             ControlSurface.PersistenceOptions = OpenCodePersistenceOptions.Disabled;
             ControlSurface.HostBridge = HostBridge;
             ControlSurface.RoutePendingRequestsToHostBridge = false;
-            ControlSurface.AllowUserInput = true;
+            ControlSurface.AllowUserInput = false;
+            ControlSurface.HeaderTitle = "Transcript collapse UI fixture";
+            ControlSurface.PlaceholderText = "Fixture mode is read-only; Restart returns to the live OpenCode runtime";
             ControlSurface.Session = fixtureSession;
             _sampleCompactionDebugSession = fixtureSession;
             fixtureSession = null;
 
             _activeSessionId = _sampleCompactionDebugSession.SessionId;
             UpdateNavigationStatus();
-            SetSampleStatus("Fake compaction UI fixture loaded. You can type local smoke prompts; no prompt is sent to OpenCode or a provider.");
-            AppendDebugEntry("fake compaction UI fixture loaded without runtime startup; local prompts enabled");
+            SetSampleStatus("Transcript-collapse UI fixture loaded. It is read-only and does not prove runtime compaction; use Restart for live OpenCode prompts.");
+            AppendDebugEntry("transcript-collapse UI fixture loaded without runtime startup; input disabled");
             _resetButton.IsEnabled = true;
         }
         catch (Exception ex)
@@ -334,8 +340,8 @@ public partial class MainWindow : Window
                 await fixtureSession.DisposeAsync();
             }
 
-            SetSampleStatus($"Fake compaction fixture failed: {ex.Message}");
-            AppendDebugEntry($"fake compaction fixture failed: {ex.Message}");
+            SetSampleStatus($"Transcript-collapse UI fixture failed: {ex.Message}");
+            AppendDebugEntry($"transcript-collapse UI fixture failed: {ex.Message}");
         }
         finally
         {
