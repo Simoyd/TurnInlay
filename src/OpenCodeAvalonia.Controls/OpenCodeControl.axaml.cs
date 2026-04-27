@@ -4468,7 +4468,7 @@ public sealed class MessageHorizontalAlignmentConverter : Avalonia.Data.Converte
 
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
-        return IsUserRole(value) ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        return IsUserRole(value) ? HorizontalAlignment.Right : HorizontalAlignment.Left;
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
