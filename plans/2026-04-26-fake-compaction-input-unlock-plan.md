@@ -28,6 +28,10 @@ Date: 2026-04-26
 - First `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` attempt passed for Core, Controls, and SampleHost projects, but one unrelated runtime autosave test timed out during the combined run.
 - `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "LatestAutosaveRestoresIntoFreshSessionFromStorageRoot"` passed on exact rerun.
 - A second `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` run passed cleanly.
+- During merge-to-`origin/dev` closeout, latest `origin/dev` merged cleanly into `ai/fake-compaction-input` at `76f0a5e` with no conflicts.
+- Post-merge `dotnet test tests/OpenCodeAvalonia.SampleHost.Tests/OpenCodeAvalonia.SampleHost.Tests.csproj --filter "SampleHostLoadsFakeCompactionFixtureWithoutRuntimeStartup"` passed.
+- Post-merge `dotnet build OpenCodeAvalonia.sln` passed.
+- First post-merge `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` attempt hit a timing-sensitive runtime streaming test failure; the exact failed test passed on rerun, and a final fast-suite rerun passed cleanly.
 
 ## Non-Goals
 - Do not make the fake fixture send prompts to OpenCode or a provider.
