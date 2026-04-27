@@ -671,6 +671,13 @@ public sealed record OpenCodeStagedContext(string Text)
     public bool ConsumeOnNextPrompt { get; init; } = true;
 }
 
+public sealed record OpenCodeStagedContextStatus(int Count, long ByteCount, long EstimatedTokenCount)
+{
+    public static OpenCodeStagedContextStatus Empty { get; } = new(0, 0, 0);
+
+    public bool HasPendingContext => Count > 0 && (ByteCount > 0 || EstimatedTokenCount > 0);
+}
+
 public sealed record OpenCodeFileMentionOption(string Path, string Display, bool IsDirectory);
 
 public sealed record OpenCodeCommandInvocation(string Name, string Arguments)
@@ -778,6 +785,11 @@ public interface IOpenCodeStagedContextSession
     Task StageContextAsync(OpenCodeStagedContext context, CancellationToken cancellationToken = default);
 
     Task ClearStagedContextAsync(string? contextId = null, CancellationToken cancellationToken = default);
+}
+
+public interface IOpenCodeStagedContextStatusSession
+{
+    OpenCodeStagedContextStatus StagedContextStatus { get; }
 }
 
 public interface IOpenCodeAgentSession

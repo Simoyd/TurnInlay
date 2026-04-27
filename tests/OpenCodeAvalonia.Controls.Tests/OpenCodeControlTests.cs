@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using System.Collections.Specialized;
 using System.Globalization;
 using System.Reflection;
+using System.Text;
 using OpenCodeAvalonia.Core;
 using ShapeEllipse = Avalonia.Controls.Shapes.Ellipse;
 using ShapePath = Avalonia.Controls.Shapes.Path;
@@ -3130,6 +3131,40 @@ Here is wide code.
     }
 
     [Fact]
+    public async Task ContextFooterIncludesPendingStagedContextEstimate()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+            var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
+            Assert.Equal("Context 4.1K (1%)", contextSize?.Text);
+
+            await control.StageContextAsync(new OpenCodeStagedContext(new string('x', 8_000)) { Label = "Hidden" });
+            await WaitUntilAsync(() => contextSize?.Text?.Contains("staged", StringComparison.Ordinal) == true, TimeSpan.FromSeconds(2));
+
+            Assert.Equal("Context 6.1K (+~2K staged) (1%)", contextSize!.Text);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PromptSubmittedEventRaisedFromBackgroundCallerRunsOnUiThread()
     {
         await _session.Dispatch(async () =>
@@ -6014,7 +6049,7 @@ Bottom code block
         }, CancellationToken.None);
     }
 
-    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeStagedContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeSessionNavigationSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeSessionNavigationSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession
     {
         private const string MarkdownSample = """
 # Build Plan
@@ -6084,6 +6119,8 @@ console.log("markdown");
         public OpenCodePromptSubmission? LastPromptSubmission { get; private set; }
 
         public OpenCodeStagedContext? LastStagedContext { get; private set; }
+
+        public OpenCodeStagedContextStatus StagedContextStatus { get; private set; } = OpenCodeStagedContextStatus.Empty;
 
         public string? LastSubmittedText { get; private set; }
 
@@ -6985,6 +7022,7 @@ var value = {index};
         {
             SubmitAsyncCallCount++;
             LastSubmittedText = text;
+            StagedContextStatus = OpenCodeStagedContextStatus.Empty;
             return SubmitException is null
                 ? Task.CompletedTask
                 : Task.FromException(SubmitException);
@@ -6995,6 +7033,7 @@ var value = {index};
             SubmitAsyncCallCount++;
             LastPromptSubmission = submission;
             LastSubmittedText = submission.Text;
+            StagedContextStatus = OpenCodeStagedContextStatus.Empty;
             return SubmitException is null
                 ? Task.CompletedTask
                 : Task.FromException(SubmitException);
@@ -7004,12 +7043,19 @@ var value = {index};
         {
             StageContextAsyncCallCount++;
             LastStagedContext = context;
+            StagedContextStatus = new OpenCodeStagedContextStatus(
+                1,
+                Encoding.UTF8.GetByteCount(context.Text),
+                (long)Math.Round(context.Text.Length / 4d, MidpointRounding.AwayFromZero));
+            RaiseChanged(OpenCodeSessionChangeKind.State);
             return Task.CompletedTask;
         }
 
         public Task ClearStagedContextAsync(string? contextId = null, CancellationToken cancellationToken = default)
         {
             LastStagedContext = null;
+            StagedContextStatus = OpenCodeStagedContextStatus.Empty;
+            RaiseChanged(OpenCodeSessionChangeKind.State);
             return Task.CompletedTask;
         }
 
