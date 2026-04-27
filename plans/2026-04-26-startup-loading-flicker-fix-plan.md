@@ -37,3 +37,4 @@ Date: 2026-04-26
 ## Validation Results
 - Passed: `dotnet test "tests\\OpenCodeAvalonia.Controls.Tests\\OpenCodeAvalonia.Controls.Tests.csproj" --filter "FullyQualifiedName~StartAsyncShowsStartupOverlayUntilBuiltInSessionBinds"`
 - Passed: `dotnet test "OpenCodeAvalonia.sln" --filter "Speed!=Slow"`
+- During merge-to-`origin/dev` closeout, latest `origin/dev` integration exposed a deterministic fixed-delay assumption in `DecisionReviewRecordsQuestionSubmitAndDismissWithoutHostBridgePolicyChanges`; the test now waits for the expected async decision-review row and the exact rerun passes.

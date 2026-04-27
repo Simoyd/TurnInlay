@@ -1668,7 +1668,9 @@ Here is wide code.
 
             var submitButton = control.FindControl<Button>("QuestionSubmitButton");
             submitButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitUntilAsync(
+                () => ((IEnumerable<object>)reviewItems.ItemsSource!).Any(row => ReadStringProperty(row, "Status") == "Answered" && ReadStringProperty(row, "Kind") == "Question"),
+                TimeSpan.FromSeconds(2));
             rows = ((IEnumerable<object>)reviewItems.ItemsSource!).ToArray();
             Assert.Contains(rows, row => ReadStringProperty(row, "Status") == "Answered" && ReadStringProperty(row, "Kind") == "Question");
             Assert.NotNull(fakeSession.LastQuestionResponse);
@@ -1679,7 +1681,9 @@ Here is wide code.
             await Task.Delay(75);
             var dismissButton = control.FindControl<Button>("QuestionRejectButton");
             dismissButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitUntilAsync(
+                () => ((IEnumerable<object>)reviewItems.ItemsSource!).Any(row => ReadStringProperty(row, "Status") == "Dismissed" && ReadStringProperty(row, "Kind") == "Question"),
+                TimeSpan.FromSeconds(2));
             rows = ((IEnumerable<object>)reviewItems.ItemsSource!).ToArray();
             Assert.Contains(rows, row => ReadStringProperty(row, "Status") == "Dismissed" && ReadStringProperty(row, "Kind") == "Question");
 
