@@ -2473,6 +2473,9 @@ Here is wide code.
 
             started.SetResult(fakeSession);
             await startTask;
+            Assert.False(powerIcon!.IsVisible);
+            Assert.True(spinner!.IsVisible);
+            Assert.Equal("Starting OpenCode", title!.Text);
             await WaitUntilAsync(() => overlay.Opacity == 0 && !overlay.IsHitTestVisible, TimeSpan.FromSeconds(2));
             Assert.True(chromeRoot.IsEnabled);
             Assert.True(chromeRoot.IsHitTestVisible);

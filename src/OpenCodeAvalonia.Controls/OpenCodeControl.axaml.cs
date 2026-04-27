@@ -473,8 +473,9 @@ public partial class OpenCodeControl : UserControl
                     throw new InvalidOperationException("The control lifecycle changed while the built-in session was starting. ResetAsync() is required before binding the started session.");
                 }
 
-                _viewModel.SetStartupInProgress(false);
                 BindSession(session, ownsSession: true);
+                _viewModel.SetStartupInProgress(false);
+                ApplyPropertyState();
             }).ConfigureAwait(false);
             session = null;
         }

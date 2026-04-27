@@ -430,13 +430,14 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
     public bool ShowStartupOverlay => IsStarting || State == OpenCodeSessionState.Uninitialized;
 
-    public bool ShowStartupPowerIcon => ShowStartupOverlay && !IsStarting;
+    public bool ShowStartupPowerIcon => ShowStartupOverlay && !IsStarting && State == OpenCodeSessionState.Uninitialized;
 
-    public bool ShowStartupProgress => IsStarting;
+    public bool ShowStartupProgress => IsStarting || State != OpenCodeSessionState.Uninitialized;
 
-    public string StartupOverlayTitle => IsStarting ? "Starting OpenCode" : "OpenCode is off";
+    public string StartupOverlayTitle => IsStarting || State != OpenCodeSessionState.Uninitialized ? "Starting OpenCode" : "OpenCode is off";
 
     public string StartupOverlayDetail => IsStarting
+        || State != OpenCodeSessionState.Uninitialized
         ? "Preparing the runtime and connecting the control."
         : "Call StartAsync() when the host is ready to bring this session online.";
 
