@@ -12,6 +12,7 @@ namespace OpenCodeAvalonia.Runtime;
 public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     IOpenCodePromptSubmissionSession,
     IOpenCodeStagedContextSession,
+    IOpenCodeStagedContextStatusSession,
     IOpenCodeSnapshotSession,
     IOpenCodeAgentSession,
     IOpenCodeCommandSession,
@@ -53,8 +54,10 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly object _pollingSync = new();
     private readonly object _refreshSync = new();
     private readonly object _workBoundarySync = new();
+    private readonly object _stagedContextSync = new();
     private readonly List<OpenCodeMessage> _restoredMessagePrefix = [];
     private readonly List<string> _submittedPromptMessageIds = [];
+    private readonly Dictionary<string, StagedContextMeasurement> _stagedContexts = new(StringComparer.Ordinal);
     private HttpClient? _httpClient;
     private OpenCodeServerProcess? _serverProcess;
     private Task? _eventLoopTask;
@@ -151,6 +154,22 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     public OpenCodeQuestionRequest? PendingQuestion { get; private set; }
 
     public OpenCodeSessionCapabilities Capabilities { get; private set; }
+
+    public OpenCodeStagedContextStatus StagedContextStatus
+    {
+        get
+        {
+            lock (_stagedContextSync)
+            {
+                return _stagedContexts.Count == 0
+                    ? OpenCodeStagedContextStatus.Empty
+                    : new OpenCodeStagedContextStatus(
+                        _stagedContexts.Count,
+                        _stagedContexts.Values.Sum(static context => context.ByteCount),
+                        _stagedContexts.Values.Sum(static context => context.EstimatedTokenCount));
+            }
+        }
+    }
 
     public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed;
 
@@ -313,6 +332,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             await SendAsync(HttpMethod.Post, $"/session/{SessionId}/prompt_async", body, cancellationToken).ConfigureAwait(false);
             TrackSubmittedPromptMessage(promptMessageId);
+            ClearTrackedStagedContexts();
             QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State);
             EnsurePollingLoop();
         }
@@ -367,7 +387,9 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             body["id"] = context.Id;
         }
 
-        await SendAsync(HttpMethod.Post, $"/session/{SessionId}/context/stage", body, cancellationToken).ConfigureAwait(false);
+        using var staged = await SendAndReadDocumentAsync(HttpMethod.Post, $"/session/{SessionId}/context/stage", body, cancellationToken).ConfigureAwait(false);
+        TrackStagedContext(GetOptionalString(staged.RootElement, "id") ?? context.Id ?? Guid.NewGuid().ToString("N"), context.Text);
+        NotifyChanged(OpenCodeSessionChangeKind.State);
     }
 
     public async Task ClearStagedContextAsync(string? contextId = null, CancellationToken cancellationToken = default)
@@ -378,6 +400,49 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             ? $"/session/{SessionId}/context/stage"
             : $"/session/{SessionId}/context/stage/{Uri.EscapeDataString(contextId)}";
         await SendAsync(HttpMethod.Delete, path, null, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(contextId))
+        {
+            ClearTrackedStagedContexts();
+        }
+        else
+        {
+            RemoveTrackedStagedContext(contextId);
+        }
+
+        NotifyChanged(OpenCodeSessionChangeKind.State);
+    }
+
+    private void TrackStagedContext(string contextId, string text)
+    {
+        var measurement = new StagedContextMeasurement(
+            Encoding.UTF8.GetByteCount(text),
+            EstimateTokenCount(text));
+
+        lock (_stagedContextSync)
+        {
+            _stagedContexts[contextId] = measurement;
+        }
+    }
+
+    private void ClearTrackedStagedContexts()
+    {
+        lock (_stagedContextSync)
+        {
+            _stagedContexts.Clear();
+        }
+    }
+
+    private void RemoveTrackedStagedContext(string contextId)
+    {
+        lock (_stagedContextSync)
+        {
+            _stagedContexts.Remove(contextId);
+        }
+    }
+
+    private static long EstimateTokenCount(string text)
+    {
+        return Math.Max(0, (long)Math.Round((text?.Length ?? 0) / 4d, MidpointRounding.AwayFromZero));
     }
 
     internal static string CreateUpstreamMessageId()
@@ -4500,6 +4565,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         Dictionary<string, List<string>> PartIdsByMessageId);
 
     private sealed record ParsedMessage(OpenCodeMessage Message, IReadOnlyList<string> PartIds);
+
+    private sealed record StagedContextMeasurement(long ByteCount, long EstimatedTokenCount);
 
     private sealed record UpstreamSessionInfo(string Id, string? Title, Uri? ShareUri, string? RevertMessageId);
 

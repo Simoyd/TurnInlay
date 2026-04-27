@@ -72,6 +72,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     private bool _showRuntimeActions;
     private bool _showTaskProgress;
     private long? _contextTokenCount;
+    private OpenCodeStagedContextStatus _stagedContextStatus = OpenCodeStagedContextStatus.Empty;
     private string _contextSizeText = "Context --";
     private bool _showDiagnostics;
     private bool _showReasoning;
@@ -473,6 +474,13 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             CanSubmit = allowUserInput && OpenCodeControlSubmissionRules.CanSubmitPrompt(session.State);
             State = session.State;
             SyncThinkingIndicator(session.State, session.StatusText);
+        }
+
+        if (scope.HasFlag(OpenCodeControlSyncScope.State)
+            || scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+            || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
+        {
+            SyncStagedContext(session);
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Title))
@@ -1311,20 +1319,37 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         ShowTaskProgress = toggles.ShowTaskProgress && session.Capabilities.SupportsTaskProgress && TodoItems.Count > 0;
     }
 
+    private void SyncStagedContext(IOpenCodeSession session)
+    {
+        _stagedContextStatus = session is IOpenCodeStagedContextStatusSession stagedContextSession
+            ? stagedContextSession.StagedContextStatus
+            : OpenCodeStagedContextStatus.Empty;
+        RefreshContextSizeText();
+    }
+
     private void RefreshContextSizeText()
     {
-        if (_contextTokenCount is null)
+        var stagedTokenEstimate = _stagedContextStatus.EstimatedTokenCount;
+        if (_contextTokenCount is null && stagedTokenEstimate <= 0)
         {
             ContextSizeText = "Context --";
             return;
         }
 
-        var text = $"Context {FormatTokenCount(_contextTokenCount.Value)}";
+        var totalTokenCount = (_contextTokenCount ?? 0) + stagedTokenEstimate;
+        var text = _contextTokenCount is null
+            ? $"Context ~{FormatTokenCount(stagedTokenEstimate)} staged"
+            : $"Context {FormatTokenCount(totalTokenCount)}";
+        if (_contextTokenCount is not null && stagedTokenEstimate > 0)
+        {
+            text = $"{text} (+~{FormatTokenCount(stagedTokenEstimate)} staged)";
+        }
+
         var contextWindow = SelectedModel?.ContextWindowTokens;
         if (contextWindow is > 0)
         {
-            var percentage = Math.Clamp((int)Math.Round(_contextTokenCount.Value * 100d / contextWindow.Value, MidpointRounding.AwayFromZero), 0, 100);
-            if (_contextTokenCount.Value > 0 && percentage == 0)
+            var percentage = Math.Clamp((int)Math.Round(totalTokenCount * 100d / contextWindow.Value, MidpointRounding.AwayFromZero), 0, 100);
+            if (totalTokenCount > 0 && percentage == 0)
             {
                 percentage = 1;
             }

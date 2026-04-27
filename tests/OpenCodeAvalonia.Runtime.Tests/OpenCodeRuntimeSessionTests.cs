@@ -159,6 +159,9 @@ public sealed class OpenCodeRuntimeSessionTests
         using var server = new FakeOpenCodeServer();
         await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
         var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
+        var stagedStatusSession = Assert.IsAssignableFrom<IOpenCodeStagedContextStatusSession>(session);
+
+        Assert.Equal(OpenCodeStagedContextStatus.Empty, stagedStatusSession.StagedContextStatus);
 
         await stagedSession.StageContextAsync(new OpenCodeStagedContext("hidden provider context")
         {
@@ -182,11 +185,14 @@ public sealed class OpenCodeRuntimeSessionTests
             Assert.Equal("Test context", part.GetProperty("label").GetString());
         }
 
+        Assert.Equal(new OpenCodeStagedContextStatus(1, 23, 6), stagedStatusSession.StagedContextStatus);
+
         await session.SubmitAsync("visible user prompt");
 
         Assert.NotNull(server.LastPromptBodyJson);
         using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
         Assert.Equal("visible user prompt", prompt.RootElement.GetProperty("parts")[0].GetProperty("text").GetString());
+        Assert.Equal(OpenCodeStagedContextStatus.Empty, stagedStatusSession.StagedContextStatus);
     }
 
     [Fact]
