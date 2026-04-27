@@ -2,8 +2,11 @@
 
 Date: 2026-04-27
 
+## Supersession Note
+This plan is superseded for the sample/debug context-button requirement by `plans/2026-04-27-visible-context-history-remediation-plan.md`. It remains a historical record for the hidden/provider-only staged-context interpretation, but the corrected requirement is visible normal conversation/history context injection, not default packaging of the fork-only `/context/stage` sidecar route.
+
 ## Status
-- Status: active implementation plan, not complete
+- Status: superseded for the sample context-button requirement
 - Owner: next implementation agent thread
 - Branch: to be created by the implementing agent from latest `origin/dev`
 - Scope: make `Stage hidden context` work through the normal OpenCodeAvalonia runtime launch path without `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`
