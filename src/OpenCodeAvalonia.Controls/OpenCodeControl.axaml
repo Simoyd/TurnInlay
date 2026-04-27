@@ -218,6 +218,20 @@
       <Setter Property="Background" Value="#242B36" />
       <Setter Property="BorderBrush" Value="#303846" />
     </Style>
+    <Style Selector="Button.inlineSelector">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="5,2" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.inlineSelector:pointerover">
+      <Setter Property="Background" Value="#17202C" />
+      <Setter Property="BorderBrush" Value="#273344" />
+    </Style>
     <Style Selector="ComboBox">
       <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI, Inter, Arial" />
       <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
@@ -227,6 +241,19 @@
       <Setter Property="CornerRadius" Value="10" />
       <Setter Property="MinHeight" Value="{DynamicResource OpenCodeControlSelectorMinHeight}" />
       <Setter Property="Padding" Value="{DynamicResource OpenCodeControlSelectorPadding}" />
+    </Style>
+    <Style Selector="ComboBox.inlineSelector">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="4,0" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="ComboBox.inlineSelector:pointerover">
+      <Setter Property="Background" Value="#17202C" />
+      <Setter Property="BorderBrush" Value="#273344" />
     </Style>
     <Style Selector="TextBox">
       <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI, Inter, Arial" />
@@ -953,9 +980,10 @@
 
                 <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                   <ComboBox x:Name="AgentPicker"
+                            Classes="inlineSelector"
                             Margin="{DynamicResource OpenCodeControlComposerControlMargin}"
                             automation:AutomationProperties.Name="Agent selector"
-                            Width="130"
+                            Width="96"
                             IsVisible="{Binding ShowAgentPicker}"
                             ItemsSource="{Binding AvailablePrimaryAgents}"
                             SelectionChanged="OnAgentSelectionChanged">
@@ -965,39 +993,72 @@
                       </DataTemplate>
                     </ComboBox.ItemTemplate>
                   </ComboBox>
-                  <ComboBox x:Name="ProviderPicker"
-                            Margin="{DynamicResource OpenCodeControlComposerControlMargin}"
-                            automation:AutomationProperties.Name="Provider selector"
-                            Width="150"
-                            IsVisible="{Binding ShowModelPicker}"
-                            ItemsSource="{Binding AvailableModelProviders}"
-                            SelectionChanged="OnProviderSelectionChanged">
-                    <ComboBox.ItemTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding DisplayName}" />
-                      </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                  </ComboBox>
-                  <ComboBox x:Name="ModelPicker"
-                            Margin="{DynamicResource OpenCodeControlComposerControlMargin}"
-                            automation:AutomationProperties.Name="Model selector"
-                            Width="210"
-                            IsVisible="{Binding ShowModelPicker}"
-                            ItemsSource="{Binding AvailableModels}"
-                            SelectionChanged="OnModelSelectionChanged">
-                    <ComboBox.ItemTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding DisplayName}" />
-                      </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                  </ComboBox>
-                  <ComboBox x:Name="VariantPicker"
-                            Margin="{DynamicResource OpenCodeControlComposerControlMargin}"
-                            automation:AutomationProperties.Name="Variant selector"
-                            Width="135"
-                            IsVisible="{Binding ShowVariantPicker}"
-                            ItemsSource="{Binding AvailableVariants}"
-                             SelectionChanged="OnVariantSelectionChanged" />
+                  <Button x:Name="RunTargetButton"
+                          Classes="inlineSelector"
+                          Margin="{DynamicResource OpenCodeControlComposerControlMargin}"
+                          Click="OnRunTargetClick"
+                          IsVisible="{Binding ShowRunTargetSelector}"
+                          automation:AutomationProperties.Name="Run target selector">
+                    <Button.Content>
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" MaxWidth="260">
+                        <TextBlock Text="{Binding RunTargetSummary}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="1" Text="v" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" />
+                      </Grid>
+                    </Button.Content>
+                    <primitives:FlyoutBase.AttachedFlyout>
+                      <Flyout Placement="TopEdgeAlignedRight">
+                        <Border Width="360"
+                                Padding="10"
+                                Background="#111821"
+                                BorderBrush="#2B3A4F"
+                                BorderThickness="1"
+                                CornerRadius="14"
+                                automation:AutomationProperties.Name="Run target picker">
+                          <StackPanel Spacing="8">
+                            <TextBlock Text="Run target" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" />
+                            <Grid ColumnDefinitions="82,*" ColumnSpacing="8" RowDefinitions="Auto,Auto,Auto" RowSpacing="7">
+                              <TextBlock Grid.Row="0" VerticalAlignment="Center" Text="Provider" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" IsVisible="{Binding ShowModelPicker}" />
+                              <ComboBox x:Name="ProviderPicker"
+                                        Grid.Row="0"
+                                        Grid.Column="1"
+                                        automation:AutomationProperties.Name="Provider selector"
+                                        IsVisible="{Binding ShowModelPicker}"
+                                        ItemsSource="{Binding AvailableModelProviders}"
+                                        SelectionChanged="OnProviderSelectionChanged">
+                                <ComboBox.ItemTemplate>
+                                  <DataTemplate>
+                                    <TextBlock Text="{Binding DisplayName}" />
+                                  </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                              </ComboBox>
+                              <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="Model" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" IsVisible="{Binding ShowModelPicker}" />
+                              <ComboBox x:Name="ModelPicker"
+                                        Grid.Row="1"
+                                        Grid.Column="1"
+                                        automation:AutomationProperties.Name="Model selector"
+                                        IsVisible="{Binding ShowModelPicker}"
+                                        ItemsSource="{Binding AvailableModels}"
+                                        SelectionChanged="OnModelSelectionChanged">
+                                <ComboBox.ItemTemplate>
+                                  <DataTemplate>
+                                    <TextBlock Text="{Binding DisplayName}" />
+                                  </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                              </ComboBox>
+                              <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="Variant" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" IsVisible="{Binding ShowVariantPicker}" />
+                              <ComboBox x:Name="VariantPicker"
+                                        Grid.Row="2"
+                                        Grid.Column="1"
+                                        automation:AutomationProperties.Name="Variant selector"
+                                        IsVisible="{Binding ShowVariantPicker}"
+                                        ItemsSource="{Binding AvailableVariants}"
+                                        SelectionChanged="OnVariantSelectionChanged" />
+                            </Grid>
+                          </StackPanel>
+                        </Border>
+                      </Flyout>
+                    </primitives:FlyoutBase.AttachedFlyout>
+                  </Button>
                   <Button x:Name="CancelButton" Classes="danger" Margin="{DynamicResource OpenCodeControlComposerControlMargin}" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
                   <Button x:Name="SubmitButton" Classes="primary" Margin="{DynamicResource OpenCodeControlComposerTerminalControlMargin}" Click="OnSubmitClick" Content="Send" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Submit prompt" />
                 </WrapPanel>

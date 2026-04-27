@@ -158,17 +158,15 @@ Here is wide code.
             window.Show();
             await Task.Delay(75);
 
-            var modelPicker = control.FindControl<ComboBox>("ModelPicker");
-            var variantPicker = control.FindControl<ComboBox>("VariantPicker");
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
             var transcript = control.FindControl<ItemsControl>("TranscriptItems");
             var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
 
-            Assert.NotNull(modelPicker);
-            Assert.NotNull(variantPicker);
+            Assert.NotNull(runTargetButton);
             Assert.NotNull(transcript);
             Assert.NotNull(contextSize);
-            Assert.True(modelPicker!.IsVisible);
-            Assert.True(variantPicker!.IsVisible);
+            Assert.True(runTargetButton!.IsVisible);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI/GPT 5.4 Mini Fast/balanced");
             Assert.Equal("Context 4.1K (1%)", contextSize!.Text);
             var richMessage = ((IEnumerable<object>)transcript!.ItemsSource!).Single();
             Assert.True(ReadBoolProperty(richMessage, "HasReasoning"));
@@ -188,8 +186,7 @@ Here is wide code.
 
             await WaitForLayoutAsync(2);
 
-            Assert.False(modelPicker.IsVisible);
-            Assert.False(variantPicker.IsVisible);
+            Assert.False(runTargetButton.IsVisible);
             richMessage = ((IEnumerable<object>)transcript.ItemsSource!).Single();
             Assert.False(ReadBoolProperty(richMessage, "HasReasoning"));
             Assert.False(ReadBoolProperty(richMessage, "HasCompactionMarkers"));
@@ -335,7 +332,7 @@ Here is wide code.
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerCardPadding"), control.FindControl<Border>("CommandPaletteCard")!.Padding);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSuggestionPadding"), control.FindControl<Border>("ComposerSuggestionCard")!.Padding);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlDiagnosticsIndicatorPadding"), control.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "DiagnosticsFooterButton").Padding);
-            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerControlMargin"), control.FindControl<ComboBox>("ProviderPicker")!.Margin);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerControlMargin"), control.FindControl<Button>("RunTargetButton")!.Margin);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -516,7 +513,7 @@ Here is wide code.
     }
 
     [Fact]
-    public async Task ComposerToolbarPlacesAttachLeftAndModelSelectorsBeforeStop()
+    public async Task ComposerToolbarPlacesAttachLeftAndRunTargetBeforeStop()
     {
         await _session.Dispatch(async () =>
         {
@@ -536,37 +533,27 @@ Here is wide code.
             await Task.Delay(75);
 
             var attachButton = control.FindControl<Button>("AttachButton");
-            var providerPicker = control.FindControl<ComboBox>("ProviderPicker");
-            var modelPicker = control.FindControl<ComboBox>("ModelPicker");
-            var variantPicker = control.FindControl<ComboBox>("VariantPicker");
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
             var cancelButton = control.FindControl<Button>("CancelButton");
             var submitButton = control.FindControl<Button>("SubmitButton");
 
             Assert.NotNull(attachButton);
-            Assert.NotNull(providerPicker);
-            Assert.NotNull(modelPicker);
-            Assert.NotNull(variantPicker);
+            Assert.NotNull(runTargetButton);
             Assert.NotNull(cancelButton);
             Assert.NotNull(submitButton);
 
             var attachPoint = attachButton!.TranslatePoint(new Point(0, 0), control);
-            var providerPoint = providerPicker!.TranslatePoint(new Point(0, 0), control);
-            var modelPoint = modelPicker!.TranslatePoint(new Point(0, 0), control);
-            var variantPoint = variantPicker!.TranslatePoint(new Point(0, 0), control);
+            var runTargetPoint = runTargetButton!.TranslatePoint(new Point(0, 0), control);
             var cancelPoint = cancelButton!.TranslatePoint(new Point(0, 0), control);
             var submitPoint = submitButton!.TranslatePoint(new Point(0, 0), control);
 
             Assert.NotNull(attachPoint);
-            Assert.NotNull(providerPoint);
-            Assert.NotNull(modelPoint);
-            Assert.NotNull(variantPoint);
+            Assert.NotNull(runTargetPoint);
             Assert.NotNull(cancelPoint);
             Assert.NotNull(submitPoint);
 
-            Assert.True(attachPoint!.Value.X < providerPoint!.Value.X);
-            Assert.True(providerPoint.Value.X < modelPoint!.Value.X);
-            Assert.True(modelPoint.Value.X < variantPoint!.Value.X);
-            Assert.True(variantPoint.Value.X + variantPicker.Bounds.Width <= cancelPoint!.Value.X + 20);
+            Assert.True(attachPoint!.Value.X < runTargetPoint!.Value.X);
+            Assert.True(runTargetPoint.Value.X + runTargetButton.Bounds.Width <= cancelPoint!.Value.X + 20);
             Assert.True(cancelPoint.Value.X < submitPoint!.Value.X);
 
             window.Close();
@@ -576,7 +563,7 @@ Here is wide code.
     }
 
     [Fact]
-    public async Task ComposerShowsAgentSelectorBeforeProviderPicker()
+    public async Task ComposerShowsAgentSelectorBeforeRunTargetSelector()
     {
         await _session.Dispatch(async () =>
         {
@@ -596,12 +583,12 @@ Here is wide code.
             await Task.Delay(75);
 
             var agentPicker = control.FindControl<ComboBox>("AgentPicker");
-            var providerPicker = control.FindControl<ComboBox>("ProviderPicker");
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
 
             Assert.NotNull(agentPicker);
-            Assert.NotNull(providerPicker);
+            Assert.NotNull(runTargetButton);
             Assert.True(agentPicker!.IsVisible);
-            Assert.True(providerPicker!.IsVisible);
+            Assert.True(runTargetButton!.IsVisible);
             Assert.Equal(2, ((IEnumerable<object>)agentPicker.ItemsSource!).Count());
             Assert.Equal("build", Assert.IsType<OpenCodeAgentOption>(agentPicker.SelectedItem).Name);
 
@@ -613,10 +600,10 @@ Here is wide code.
 
             Assert.Equal("plan", fakeSession.LastSelectedAgent);
             var agentPoint = agentPicker.TranslatePoint(new Point(0, 0), control);
-            var providerPoint = providerPicker.TranslatePoint(new Point(0, 0), control);
+            var runTargetPoint = runTargetButton.TranslatePoint(new Point(0, 0), control);
             Assert.NotNull(agentPoint);
-            Assert.NotNull(providerPoint);
-            Assert.True(agentPoint!.Value.X < providerPoint!.Value.X);
+            Assert.NotNull(runTargetPoint);
+            Assert.True(agentPoint!.Value.X < runTargetPoint!.Value.X);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -2117,6 +2104,12 @@ Here is wide code.
 
             window.Show();
             await Task.Delay(75);
+
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            Assert.NotNull(runTargetButton);
+            Assert.True(runTargetButton!.IsVisible);
+            FlyoutBase.ShowAttachedFlyout(runTargetButton);
+            await WaitForLayoutAsync(2);
 
             var providerPicker = control.FindControl<ComboBox>("ProviderPicker");
             var modelPicker = control.FindControl<ComboBox>("ModelPicker");

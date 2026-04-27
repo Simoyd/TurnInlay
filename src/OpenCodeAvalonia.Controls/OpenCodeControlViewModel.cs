@@ -264,7 +264,13 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     public OpenCodeModelProviderViewItem? SelectedModelProvider
     {
         get => _selectedModelProvider;
-        set => SetField(ref _selectedModelProvider, value);
+        set
+        {
+            if (SetField(ref _selectedModelProvider, value))
+            {
+                OnPropertyChanged(nameof(RunTargetSummary));
+            }
+        }
     }
 
     public OpenCodeModelOption? SelectedModel
@@ -275,6 +281,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             if (SetField(ref _selectedModel, value))
             {
                 RefreshContextSizeText();
+                OnPropertyChanged(nameof(RunTargetSummary));
             }
         }
     }
@@ -288,8 +295,18 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     public string? SelectedVariant
     {
         get => _selectedVariant;
-        set => SetField(ref _selectedVariant, value);
+        set
+        {
+            if (SetField(ref _selectedVariant, value))
+            {
+                OnPropertyChanged(nameof(RunTargetSummary));
+            }
+        }
     }
+
+    public string RunTargetSummary => CreateRunTargetSummary();
+
+    public bool ShowRunTargetSelector => ShowModelPicker || ShowVariantPicker;
 
     public bool ShowAgentPicker
     {
@@ -300,13 +317,25 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     public bool ShowModelPicker
     {
         get => _showModelPicker;
-        private set => SetField(ref _showModelPicker, value);
+        private set
+        {
+            if (SetField(ref _showModelPicker, value))
+            {
+                OnPropertyChanged(nameof(ShowRunTargetSelector));
+            }
+        }
     }
 
     public bool ShowVariantPicker
     {
         get => _showVariantPicker;
-        private set => SetField(ref _showVariantPicker, value);
+        private set
+        {
+            if (SetField(ref _showVariantPicker, value))
+            {
+                OnPropertyChanged(nameof(ShowRunTargetSelector));
+            }
+        }
     }
 
     public bool ShowSlashCommands
@@ -1242,6 +1271,27 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         return value >= 10
             ? value.ToString("0", CultureInfo.InvariantCulture)
             : value.ToString("0.#", CultureInfo.InvariantCulture);
+    }
+
+    private string CreateRunTargetSummary()
+    {
+        if (SelectedModel is null)
+        {
+            return SelectedModelProvider is null
+                ? "Model"
+                : SelectedModelProvider.DisplayName;
+        }
+
+        var provider = string.IsNullOrWhiteSpace(SelectedModel.ProviderDisplayName)
+            ? SelectedModel.ProviderId
+            : SelectedModel.ProviderDisplayName;
+        var model = string.IsNullOrWhiteSpace(SelectedModel.DisplayName)
+            ? SelectedModel.ModelId
+            : SelectedModel.DisplayName;
+
+        return string.IsNullOrWhiteSpace(SelectedVariant)
+            ? $"{provider}/{model}"
+            : $"{provider}/{model}/{SelectedVariant}";
     }
 
     private void SyncProviderModels(string? providerId)
