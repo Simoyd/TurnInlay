@@ -44,6 +44,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - Upstream source changes that product runtime code depends on require runnable artifact intake. The source submodule commit and parent gitlink are not enough: the supported sidecar artifact must be updated/proven to contain the change, or the feature must be disabled/capability-gated for sidecars that lack it. This policy is locked by `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`.
 - The supported runtime launch paths are the packaged sidecar resolver and the explicit dev-only repo-local source launch behind `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=1`; runtime startup must not fall back to an ambient `opencode` executable from `PATH` because that bypasses artifact provenance.
 - Final responses after branch, worktree, commit, push, merge, or blocked write work must end with one single-sentence state line that tells the user the quality/state and where the work currently lives.
+- Completion integrity is now a locked repo workflow requirement: agents must audit requested scope before reporting completion, and incomplete requested work, stale docs, missing required validation, or missing safe handoff must be reported as incomplete or blocked rather than as `No problems`.
 
 ## Fundamental Guardrails
 1. Docs must stay current on every substantive response.
@@ -71,6 +72,9 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 
 9. Avoid stray top-level notes.
    Durable docs belong under `docs/` and plans belong under `plans/`.
+
+10. Incomplete requested work is a problem state.
+    Moving in the right direction, scaffolding part of a solution, or finishing branch mechanics does not make a task complete when requested scope, docs, validation, or safe handoff remains unfinished.
 
 ## Worktree-First Agent Workflow
 
@@ -115,17 +119,31 @@ When the user asks to update upstream OpenCode, `upstream/opencode`, the OpenCod
 - Before merging a parent task branch that references a new upstream submodule commit to `origin/dev`, verify that the upstream commit is reachable from the configured submodule remote. If it is not reachable and pushing that upstream commit has not been explicitly authorized, stop and report the blocker instead of publishing an unfetchable gitlink.
 - Do not push upstream branches, fork branches, or task branches unless the user explicitly authorizes that push or the documented merge-to-`origin/dev` procedure authorizes the parent repo update.
 
+### 1B. Completion Integrity Gate
+Before any agent reports `complete`, `done`, `No problems`, or equivalent clean handoff wording for write work, it must audit the requested scope against actual evidence.
+
+- Derive a flat done ledger from the user's request, active plan, affected docs, validation expectations, and branch/handoff requirements. For nontrivial work, keep that ledger in the active dated plan or todo list rather than only in chat.
+- Each user-requested item must end in exactly one honest state: implemented and validated, explicitly out of scope by user instruction, blocked by a named dependency, or incomplete with the remaining work named.
+- Do not mark a plan checklist item complete until its implementation, durable docs, required validation, and local task-branch commit evidence are all present, unless the checklist item itself is only an earlier planning/research step.
+- Partial implementation, TODO-only scaffolding, unrun required validation, stale durable docs, uncommitted completed work, unresolved acceptance criteria, unsafe commit blockers, or uncertainty about whether scope is satisfied are incomplete/problem states.
+- If validation cannot be run, distinguish `not run`, `blocked`, `timed out`, `failed`, and `not applicable`; do not collapse them into success wording.
+- If a task is too large to close in the current turn, keep working while feasible. If it still cannot close, report `Incomplete` or `Blocked`, name what was finished and what remains, and say where the partial state lives.
+- Subagent findings are evidence, not completion proof. The coordinating agent owns the final audit against current diff, docs, validation output, and git state.
+- Never use `No problems` when any requested scope remains incomplete, any required validation is missing without an explicit acceptable reason, docs are stale for a substantive change, or the work cannot be safely committed/pushed according to the active workflow.
+
 ### 2. Final Response State Line
 - Every final response that reports branch, worktree, commit, push, merge, cleanup, blocked, incomplete, or handoff state must make its very last line a single sentence that states the current quality/state and where the work lives now.
 - The state line must be one sentence only; do not put bullets, extra notes, caveats, or another sentence after it.
 - Larger status, validation details, changed files, blockers, and nuance may appear earlier in the response, but the final line must be enough for a client showing only the last few lines.
+- Clean state wording such as `Complete`, `Done`, or `No problems` is allowed only after the Completion Integrity Gate passes for all requested scope.
 - For completed local task-branch work, include that the work is committed, the task branch, and the worktree path or commit hash.
 - For authorized merge-to-dev or bare `push it` closeout, include that the work was pushed to `origin/dev`, whether cleanup completed, and the final remote commit hash when available.
-- For blocked or incomplete work, include the blocking nuance and whether the current state is committed, uncommitted in a worktree, pushed to `origin/dev`, or awaiting user input.
-- Example local handoff: No problems; the work is committed on branch `ai/example` at commit `abc1234` in worktree `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-example`.
-- Example pushed handoff: No problems; the work is pushed to `origin/dev` at commit `abc1234` and the task worktree was cleaned up.
+- For blocked or incomplete work, start from `Blocked` or `Incomplete`, include the blocking nuance or remaining work, and say whether the current state is committed, uncommitted in a worktree, pushed to `origin/dev`, or awaiting user input.
+- Example local handoff: Complete; the work is committed on branch `ai/example` at commit `abc1234` in worktree `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-example`.
+- Example pushed handoff: Complete; the work is pushed to `origin/dev` at commit `abc1234` and the task worktree was cleaned up.
 - Example nuanced handoff: There are validation nuances around the sample host smoke path, but the work is committed on branch `ai/example` at commit `abc1234` in worktree `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-example`.
 - Example blocked handoff: Blocked on the provider credential decision; the partial work is uncommitted in worktree `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-example` on branch `ai/example`.
+- Example incomplete handoff: Incomplete because sample-host proof tests are still failing; the partial work is committed on branch `ai/example` at commit `abc1234` in worktree `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-example`.
 
 ### 3. Merge To Remote Dev And Close Worktree
 When the user says “merge to dev”, says `push it` with no other context after this agent has created a task-branch commit, or otherwise clearly asks to integrate the task branch into `dev`, treat `dev` as remote `origin/dev` unless the user explicitly says otherwise:
@@ -208,6 +226,7 @@ See `docs/architecture/product-boundary.md` and `docs/reference/control-contract
 - Prefer `2` to `3` agents for normal parallel work.
 - Use up to `6` total agents only for clearly separated, bounded tracks.
 - Keep the coordinating integration agent responsible for synthesis, durable docs, and final boundary decisions.
+- Keep the coordinating integration agent responsible for the Completion Integrity Gate; subagent reports do not authorize clean completion wording by themselves.
 
 ## Canonical Repo Layout
 If starting from the current empty baseline, use this structure.
@@ -248,9 +267,11 @@ Before any multi-file task or any task that changes product boundaries:
 3. create or update a dated plan in `plans/YYYY-MM-DD-<slug>.md`
    Any plan that claims OpenCode CLI/TUI parity must include a short parity-intake section before implementation, naming the upstream route/event/source of truth, the normalized OpenCodeAvalonia contract, the capability/toggle gate, the app/TUI code that must not be copied, and the tests that prove delegation rather than porting.
 4. list assumptions and unknowns
-5. implement or investigate
-6. update durable docs in the same turn
-7. validate and commit completed work to the task branch without pushing that task branch; the local task-branch commit is part of completing the write task
+5. record a flat done ledger or checklist for the requested scope, including docs, validation, and handoff requirements
+6. implement or investigate
+7. update durable docs in the same turn
+8. validate and commit completed work to the task branch without pushing that task branch; the local task-branch commit is part of completing the write task
+9. run the Completion Integrity Gate before final reporting
 
 When more than one task worktree or agent is active, keep a flat checklist in the active dated plan with:
 
@@ -277,7 +298,9 @@ Every real dispatch should:
 4. for write work, require the thread's exclusive task worktree, creating one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev` only if the thread does not already have one, and prohibit edits in the protected root checkout, other workspaces, or directly on `main`/`dev`
 5. assign one owned work unit with a clear boundary
 6. require end-to-end completion inside that boundary, including docs, validation, and a task-branch commit
-7. leave blockers and residual risk explicit if the unit cannot close fully
+7. require an explicit done ledger or acceptance check for that owned unit
+8. leave blockers, incomplete work, and residual risk explicit if the unit cannot close fully
+9. forbid `No problems`, `complete`, `done`, or equivalent clean wording unless every requested item is implemented, validated, documented, and safely handed off or explicitly out of scope
 
 Prompts should point to durable files rather than copying detailed plans, findings, acceptance criteria, or product decisions into the prompt body. The referenced files are the authority; the prompt is only the routing slip.
 
