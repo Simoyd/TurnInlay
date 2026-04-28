@@ -3,7 +3,7 @@
 Date: 2026-04-28
 
 ## Status
-- Status: implemented in plan/docs; docs-only validation passed; local commit pending
+- Status: implemented in plan/docs; docs-only validation passed; committed to local task branch
 - Owner: current agent thread
 - Branch: `ai/manual-blocker-ledger`
 - Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-manual-blocker-ledger`
@@ -43,7 +43,7 @@ Remove non-current scopes from the active post-route plan so future agents stop 
 | Stop generic prompts from pulling descoped items by default | done | `docs/playbooks/head-down-implementation-skill.md` and `docs/playbooks/implementation-gap-check-skill.md` now gate release/API/accessibility lanes on active-plan scope |
 | Align current-state and plan index | done | `AGENTS.md`, `docs/architecture/current-state.md`, and `plans/README.md` updated |
 | Validate docs diff | done | `git diff --check` passed; targeted grep found descoped terms only in hard-descope/future-only routing text |
-| Commit local task branch | ready | Commit follows this validation as workflow handoff evidence |
+| Commit local task branch | done | Local task-branch git history is the handoff evidence |
 
 ## Validation Plan
 - `git diff --check`
