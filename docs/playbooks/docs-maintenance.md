@@ -1,0 +1,43 @@
+# Docs Maintenance Playbook
+
+Use this playbook when repo docs become noisy, stale, or contradictory.
+
+## Principles
+- Docs are code: keep them in Git, update them with behavior changes, and validate diffs before commit.
+- Keep current truth separate from historical execution records.
+- Prefer short current-state summaries plus dated plans over long mixed chronology pages.
+- Use Diataxis as the default information architecture: reference, explanation, how-to/playbook, and tutorial/sample material should not blur together.
+- Avoid pre-announcing future work as current capability.
+- Use active voice, descriptive links, and exact file paths.
+
+## Where Content Goes
+| Content | Location |
+| --- | --- |
+| Current live repo truth | `docs/architecture/current-state.md` |
+| Product and sample boundary | `docs/architecture/product-boundary.md` |
+| Exact public API/contract | `docs/reference/control-contract.md` |
+| Release, compatibility, accessibility posture | `docs/reference/` |
+| Durable decisions | `docs/decisions/` |
+| Repeatable commands/workflows | `docs/playbooks/` |
+| Dated implementation or review record | `plans/` |
+
+## Supersession Rules
+- Do not rewrite historical plans wholesale unless they are still presented as active authority.
+- Add a short `Supersession Note` near the top of a stale plan when old guidance is likely to mislead agents.
+- Name the current authority file in the note.
+- If a front-door doc links to a stale plan, either update the link or label it as historical.
+
+## First-RC Sidecar Wording
+Use this canonical wording when relevant:
+
+```text
+First RC is single/current-RID only: it supports a validated custom `1.14.24-avalonia.*` sidecar supplied through the app-local or override path for the host's current RID, preserves RID-aware resolver/provenance seams for future multi-RID packaging, and does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix.
+```
+
+## Review Checklist
+- Does the doc describe current behavior, future work, or historical evidence?
+- Is the sidecar/RID claim current-RID, release-grade, or explicitly future work?
+- Are official OpenCode sidecars correctly rejected for the built-in path?
+- Does a historical plan need a supersession note?
+- Are release/accessibility/compatibility claims backed by recorded validation?
+- Does the doc belong in `reference`, `architecture`, `decisions`, `playbooks`, or `plans`?

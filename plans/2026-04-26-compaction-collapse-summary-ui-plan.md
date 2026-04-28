@@ -2,6 +2,11 @@
 
 Date: 2026-04-26
 
+## Supersession Note
+This plan records the pre-`/turns` local deterministic compaction-collapse implementation. Current built-in runtime projection should prefer authoritative route facts when `SupportsAuthoritativeWorkBoundaries` is capability-proven through the custom sidecar.
+
+Direct route-backed compaction snapshot export/import proof remains incomplete and is tracked in `plans/2026-04-28-post-route-boundary-gap-check-plan.md`.
+
 ## Status
 - Status: implemented locally on `ai/compaction-collapse-summary-plan`; deterministic non-overflow compaction collapse now lands through normalized runtime facts, expandable `Working` rows, expandable `Compacted - <summary preview>` rows, snapshot facts, docs, and tests.
 - Owner: current OpenCodeAvalonia task thread.

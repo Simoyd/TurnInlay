@@ -2,6 +2,11 @@
 
 Date: 2026-04-27
 
+## Supersession Note
+This plan is historical for runtime policy. Its official packaged-sidecar validation language is superseded by the custom-sidecar-only policy in `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md` and the first-RC current-RID sidecar scope in `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md`.
+
+Visible context remains the supported sample/debug direction, but current proof must use the validated custom sidecar path, not official `anomalyco/opencode` binaries or ambient `PATH` executables.
+
 ## Status
 - Status: implemented, validated, and landed on `origin/dev`
 - Owner: completed visible-context implementation thread; current investigation only updates the record after the later audit refresh

@@ -24,4 +24,5 @@ This note defines the current acceptance bar for the reusable control before pub
 ## Current Status
 - The control already includes many automation names and keyboard affordances, but this acceptance matrix is new and not yet fully automated.
 - Screen-reader announcement quality remains a manual validation gap.
+- First-RC accessibility claims should be limited to the platform and current-RID runtime path actually validated. Current-RID runtime readiness does not imply equivalent screen-reader or keyboard quality across unvalidated operating systems.
 - Accessibility should be reported as incomplete for public release until the automated checks and manual platform checklist are executed and recorded.

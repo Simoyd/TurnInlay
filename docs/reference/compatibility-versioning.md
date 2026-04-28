@@ -22,13 +22,16 @@ This note records the current compatibility posture for OpenCodeAvalonia consume
 - The built-in resolver supports only custom `1.14.24-avalonia.*` sidecars.
 - Official `anomalyco/opencode` sidecars, old official runtime caches, and ambient `PATH` executables are unsupported fallbacks.
 - App-local dev sidecars use provenance stamps when present; release-grade multi-RID custom artifacts, checksum/signature policy, and cache/download identity remain incomplete.
+- For the first RC, compatibility is scoped to a validated custom sidecar for the host's current RID, selected through the existing app-local or override resolver path.
+- RID-specific probing and provenance fields are preserved as compatibility seams for future multi-RID packaging, but RC consumers should not expect package-managed sidecar acquisition or a published multi-RID artifact matrix.
 - Fork-only or future route seams must be capability-gated and fail closed unless the selected custom sidecar artifact is proven to expose them through the supported launch path.
 
 ## Packages
 - Product assemblies currently use pre-release package metadata.
-- NuGet packages do not bundle a runnable OpenCode sidecar yet; host/sample workflows must provide a validated app-local or override custom sidecar.
+- NuGet packages do not bundle a runnable OpenCode sidecar for the first RC; host/sample workflows must provide a validated app-local or override custom sidecar for the current RID.
 - Package versioning and sidecar versioning are related but distinct: a package can expose a contract that remains unavailable until a compatible custom sidecar is selected and validated.
 
 ## Current Status
 - Compatibility guidance is now documented, but stable-package compatibility is not claimed.
 - CI and pack smoke are present as readiness scaffolding, while release publication and sidecar integrity remain incomplete.
+- First RC does not claim stable runtime compatibility until package version, sidecar version, and route capability expectations are pinned together.

@@ -17,7 +17,7 @@ The goal is straightforward: become the best cross-platform open-source foundati
 Pre-release.
 
 Core assemblies, tests, runtime-owned sidecar startup, explicit markdown/rendering support, the baseline black-box control path, and a barebones debug-container sample host are already landed.
-The route-first `/turns` seam for authoritative work-boundary collapse is landed for the current-RID dev sidecar path. Remaining pre-release work includes additional route-first runtime seams, stronger compaction/snapshot proof, published multi-RID sidecar and integrity posture, accessibility/manual validation, host-session compatibility hardening, deeper API minimization, and any follow-up sample refinement found during manual smoke testing.
+The route-first `/turns` seam for authoritative work-boundary collapse is landed for the current-RID dev sidecar path. First RC is single/current-RID only for sidecar support; it will not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Remaining pre-release work includes additional route-first runtime seams, stronger compaction/snapshot proof, release-sidecar integrity posture, accessibility/manual validation, host-session compatibility hardening, deeper API minimization, and any follow-up sample refinement found during manual smoke testing.
 
 ## Why This Exists
 
@@ -114,7 +114,7 @@ That path is there to help teams get moving faster, but it is not meant to defin
 
 - working black-box control path
 - runtime-owned custom sidecar startup with app-local dev-sidecar support and fail-closed behavior when no supported custom sidecar is available
-- locked cross-platform RID matrix for Windows, Linux, and macOS
+- RID-aware resolver seams for Windows, Linux, and macOS, with first-RC runtime proof limited to the selected current-RID custom sidecar
 - transcript rendering, composer input, status, cancellation, approvals, and question handling
 - tool activity visibility, retry and error handling, diagnostics, and message actions
 - explicit markdown rendering with safe text/code-block handling, copy affordances, and lightweight syntax highlighting
@@ -180,9 +180,9 @@ dotnet test OpenCodeAvalonia.sln
 
 ## Run The Sample Host
 
-Without arguments, the sample defaults to `C:\Users\operator\source\repos\chat`.
+Pass `--workspace` to choose the target workspace. The local no-argument debug default is repo-owner smoke-test convenience, not a public starter default.
 
-The sample-host `dotnet run` path ensures the repo-recorded fork sidecar before launch: it initializes/verifies `upstream/opencode`, builds the current-RID dev sidecar with Bun when the cache is missing or stale, writes provenance under ignored `artifacts/opencode-sidecars/dev/`, and copies the executable into the app-local `runtimes/<rid>/native` layout. The built-in runtime now accepts only custom `1.14.24-avalonia.*` sidecars; official `anomalyco/opencode` binaries, old official caches, and ambient `opencode` executables from `PATH` are rejected instead of used as fallbacks.
+The sample-host `dotnet run` path ensures the repo-recorded fork sidecar before launch: it initializes/verifies `upstream/opencode`, builds the current-RID dev sidecar with Bun when the cache is missing or stale, writes provenance under ignored `artifacts/opencode-sidecars/dev/`, and copies the executable into the app-local `runtimes/<rid>/native` layout. The built-in runtime now accepts only custom `1.14.24-avalonia.*` sidecars; official `anomalyco/opencode` binaries, old official caches, and ambient `opencode` executables from `PATH` are rejected instead of used as fallbacks. First-RC sidecar support is current-RID only; multi-RID sidecar publication is future release work.
 
 ```bash
 dotnet run --project samples/OpenCodeAvalonia.SampleHost/OpenCodeAvalonia.SampleHost.csproj -- --workspace "<path-to-workspace>"
@@ -202,9 +202,12 @@ The sample host owns workspace and storage choices. It auto-starts the embedded 
 - `docs/architecture/product-boundary.md`
 - `docs/reference/control-contract.md`
 - `docs/architecture/repo-map.md`
+- `docs/README.md`
+- `docs/reference/release-readiness.md`
+- `docs/reference/compatibility-versioning.md`
+- `docs/reference/accessibility-acceptance.md`
 - `docs/architecture/upstream-opencode-investigation.md`
-- `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md`
-- `plans/2026-04-23-host-integration-readiness-review.md`
+- `plans/README.md`
 
 ## License
 

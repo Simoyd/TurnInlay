@@ -2,6 +2,11 @@
 
 Date: 2026-04-27
 
+## Supersession Note
+This plan is historical for current runtime/artifact policy. Its official resolver/package wording is superseded by the custom-sidecar-only policy, the one-step current-RID dev sidecar workflow, and the route-first `/turns` implementation record.
+
+Visible-context `/context/history` remains source history, not the supported sample path; the sample path uses visible no-reply message append through the custom sidecar path.
+
 ## Status
 - Status: implemented and validated; pending parent task-branch commit
 - Owner: current implementation agent thread

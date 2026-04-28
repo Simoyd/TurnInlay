@@ -1,6 +1,6 @@
 # Website Content And SEO Handoff
 
-Last updated: 2026-04-27
+Last updated: 2026-04-28
 
 ## Purpose
 This note is a knowledge-transfer package for whoever builds the public website later.
@@ -41,6 +41,8 @@ Website copy should stay aligned with these files:
 - `docs/architecture/current-state.md`
 - `docs/architecture/product-boundary.md`
 - `docs/reference/control-contract.md`
+- `docs/reference/release-readiness.md`
+- `docs/reference/compatibility-versioning.md`
 - `docs/architecture/repo-map.md`
 - `docs/architecture/cold-start-discovery-feature-considerations.md`
 
@@ -374,11 +376,11 @@ Purpose:
 
 Must include:
 - runtime startup
-- sidecar packaging story
+- sidecar packaging story, with first RC clearly scoped to a validated current-RID custom sidecar supplied through app-local or override paths
 - transport model
 - fallback behavior
 - snapshots, autosave, and stable resume
-- supported RID matrix
+- RID-aware resolver seams, without claiming first-RC multi-RID sidecar publication, download, bundling, or validation
 
 ### Proof And Current State
 Purpose:

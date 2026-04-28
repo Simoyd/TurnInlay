@@ -2,6 +2,11 @@
 
 Date: 2026-04-27
 
+## Supersession Note
+This plan records the hidden/provider-only staged-context interpretation of the context button. The sample/debug requirement was later corrected to visible normal conversation/history context injection in `plans/2026-04-27-visible-context-history-remediation-plan.md`, and the current sidecar policy is custom-sidecar-only.
+
+Use this file only as historical evidence or for an explicitly revived advanced provider-only staged-context task.
+
 ## User Requirement
 The requested feature is a button that makes the current conversation's context bigger. In concrete product terms, the button should stage a large generated context payload into the active OpenCode session so the next manual prompt can use it, without making the payload visible in the composer, without submitting a prompt, and without fabricating transcript, diagnostic, or compaction facts.
 

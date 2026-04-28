@@ -128,6 +128,8 @@ If a validation command fails, fix and rerun it by exact test name. If a command
 | pending | implementation agent | parent repo | Commit finished work locally | `git status`, `git log -1` | unsafe/unrelated changes | task branch contains complete handoff commit |
 
 ## Prompt For Implementation Agent
+This prompt is historical and must not be used for the sample/debug context button. Use it only if the user explicitly revives provider-only staged context as an advanced custom-artifact task, and update it first for the custom-sidecar-only and first-RC current-RID policies.
+
 Use the prompt below verbatim for the implementation agent.
 
 ```text

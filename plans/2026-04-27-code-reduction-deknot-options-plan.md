@@ -2,6 +2,11 @@
 
 Date: 2026-04-27
 
+## Supersession Note
+The P1 authoritative turn/work-boundary route-first slice is now landed for the current-RID dev sidecar path through `plans/2026-04-28-route-first-turn-boundary-seam-plan.md`.
+
+Use this plan for remaining reduction priorities, especially session-scoped events, compose resolution, command/action resolution, capability snapshots, tool display descriptors, and control/API cleanup. Do not treat `/turns` as still pending.
+
 ## Purpose
 Create the current durable reduction plan after a fresh six-category audit, six focused xhigh deep dives, a follow-up six-agent refresh after `origin/dev` landed the visible-context history path, and a second six-agent refresh after the custom sidecar workflow was fixed. The goal is not to polish around the edges. The goal is to remove duplicated local semantics, shrink bloated control/runtime code, and stop preserving compensating layers that only exist because runtime facts were unavailable through the supported custom sidecar path.
 

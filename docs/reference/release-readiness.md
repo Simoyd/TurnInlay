@@ -7,6 +7,11 @@ This note records the current pre-release packaging and validation stance.
 - The sample host is intentionally not packable; it remains a debug-container starter and manual smoke path.
 - Packages include the root `README.md` and `NOTICE` for context and upstream attribution.
 
+## First RC Scope
+- First RC is single/current-RID only: it supports a validated custom `1.14.24-avalonia.*` sidecar supplied through the app-local or override path for the host's current RID.
+- First RC preserves RID-aware resolver/provenance seams for future multi-RID packaging, but it does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix.
+- The one-step Debug sample sidecar workflow is a development convenience and proof path, not release artifact distribution.
+
 ## CI
 - `.github/workflows/ci.yml` runs restore, Release build, fast tests, and product pack smoke on Windows.
 - Slow risk groups, live custom-sidecar proof, and multi-platform/manual sample smoke are not part of this first CI workflow.
@@ -15,7 +20,7 @@ This note records the current pre-release packaging and validation stance.
 - NuGet packages do not bundle a runtime sidecar yet.
 - Built-in startup requires a custom `1.14.24-avalonia.*` sidecar supplied through the supported app-local or override path.
 - Official OpenCode sidecars, old official runtime caches, and ambient `PATH` executables are rejected as fallbacks.
-- Published multi-RID custom sidecar release, checksum/signature policy, and release cache/download identity remain incomplete.
+- Published multi-RID custom sidecar release, checksum/signature policy, and release cache/download identity remain future release work and are not required for the first single/current-RID RC.
 
 ## Required Before Stronger Release Claims
 - Successful local `dotnet build OpenCodeAvalonia.sln`.
@@ -23,4 +28,4 @@ This note records the current pre-release packaging and validation stance.
 - Successful local `dotnet pack OpenCodeAvalonia.sln -c Release` without sample packages.
 - Targeted slow/risk tests for touched runtime/control areas.
 - Live current-RID custom sidecar proof for any runtime route/event claim.
-- Published multi-RID custom sidecar artifacts and integrity policy before downstream release-sidecar claims.
+- Published multi-RID custom sidecar artifacts and integrity policy before claiming automatic downstream multi-RID sidecar availability.
