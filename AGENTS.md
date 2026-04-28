@@ -56,6 +56,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - The repo-wide docs optimization record now lives in `plans/2026-04-28-repo-wide-docs-optimization-plan.md`; `docs/architecture/current-state.md` is intentionally a short current-truth dashboard, `docs/architecture/repo-map.md` is path wayfinding only, and `plans/README.md` owns current plan routing plus high-risk historical-plan warnings.
 - Manual decisions, unavailable resources, policy blockers, and bypass/fallback behavior must now be recorded in the active plan's `Manual Blocker And Bypass Ledger` for every nontrivial work unit. This is locked by `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` and implemented through `plans/2026-04-28-manual-blocker-and-parallel-workflow-plan.md`.
 - Windows task-worktree cleanup with initialized `upstream/opencode` submodules and Bun `node_modules` requires the safe sequence in `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md`: cleanup must target the completed task worktree, not the protected root checkout, and long-path-safe deletion is allowed only for the already-merged task worktree after reachability and cleanliness checks.
+- Routine worktree, commit, upstream submodule publication, and merge-to-`origin/dev` operations now have repo-local workflow scripts. Use `docs/playbooks/agent-workflow-scripts.md` and `docs/decisions/2026-04-28-agent-workflow-scripts.md`; script blockers are authoritative process blockers to report or fix, not prompts to bypass the workflow manually.
 - Final responses after branch, worktree, commit, push, merge, or blocked write work must end with one single-sentence state line that tells the user the quality/state and where the work currently lives.
 - Completion integrity is now a locked repo workflow requirement: agents must audit requested scope before reporting completion, and incomplete requested work, stale docs, missing required validation, or missing safe handoff must be reported as incomplete or blocked rather than as `No problems`.
 
@@ -115,6 +116,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - The only routine cross-workspace exceptions are the post-merge root synchronization check and completed task-worktree removal described below. Root synchronization is limited to status, branch, fetch, ancestry, fast-forward, and recorded-gitlink submodule update operations and must not include checkout, edits, conflict resolution, or normal commits.
 - Never make feature or fix edits directly on `main` or `dev`.
 - For every write task, fetch remote refs and create a dedicated Git worktree under `C:\Users\operator\source\repos\worktrees` from the latest `origin/dev` only when the current thread does not already have an assigned task worktree.
+- Prefer `scripts/agent-start-task-worktree.ps1 -TaskSlug <slug>` from the protected root checkout for task-worktree creation so the exact parent, branch name, fetch, base ref, and clean-state checks run consistently. The script must not be used from an existing task worktree to create a second sibling task worktree.
 - When verifying the parent directory for task-worktree creation, verify only `C:\Users\operator\source\repos\worktrees`. Do not request, read, list, or use `C:\Users\operator\source\repos` for this purpose.
 - A task worktree is exclusive to the agent thread that created or was assigned it. No other thread should enter it for write work or use it as a scratch workspace.
 - Once a thread has an assigned task worktree, continue all follow-up reads, edits, patches, shell commands, tests, docs updates, and commits for that thread inside that same worktree until the user asks to merge, end, or explicitly switch.
@@ -125,6 +127,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - Use a short task branch name such as `ai/<task-name>`.
 - The worktree directory is an execution sandbox, not the authority. The task branch commit is the authority and handoff surface.
 - Normal write tasks end with a local commit on the task branch after validation. Do not leave completed write work only in the task worktree.
+- Prefer `scripts/agent-commit-task.ps1` for local task-branch commits after reviewing status/diff; it applies root/branch/conflict/staged-secret-name guards and prints the commit/worktree summary agents must report.
 - Do not ask whether routine completed write work should be committed. Commit it locally to the task branch as part of completion.
 - Do not push task branches to the server. Keep task-branch commits local unless the user explicitly asks to push that specific task branch. A bare `push it` is not explicit branch-push permission; it means merge the committed task branch to `origin/dev` through the normal documented merge-to-dev procedure.
 - If a safe task-branch commit cannot be made because the worktree contains secrets, unrelated user changes, unresolved conflicts, or out-of-scope files, stop and report the blocker instead of committing those changes.
@@ -140,6 +143,7 @@ When the user asks to update upstream OpenCode, `upstream/opencode`, the OpenCod
 
 - Start from the current thread's assigned OpenCodeAvalonia task worktree, or create one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev` if the thread has none.
 - If upstream inspection or source edits are needed, initialize or update `upstream/opencode` inside that same task worktree. Do not use the protected root checkout's submodule directory or another agent's initialized upstream checkout.
+- Prefer `scripts/agent-opencode-submodule.ps1 -Action Init`, `PrepareBranch`, `PublishCurrent`, and `VerifyGitlink` for upstream submodule workflow checks and publication. The script proves source commit fetchability only; runtime-consuming seams still need sidecar proof or fail-closed capability gating.
 - If the update only advances `upstream/opencode` to an existing upstream commit or release, commit the changed submodule gitlink plus the rationale and validation notes on this repo's task branch.
 - If the update edits upstream OpenCode source, commit the upstream source change first inside the task worktree's `upstream/opencode` checkout, then commit the parent repo gitlink plus docs/plan updates on this repo's task branch.
 - If the update edits upstream OpenCode source, publish the submodule commit through a task-scoped `avalonia/...` branch on `Simoyd/opencode` according to `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md`; this narrow upstream branch push is pre-authorized for gitlink fetchability and does not authorize pushing the parent task branch.
@@ -194,6 +198,8 @@ Do not silently bypass requirements. If a fallback is used, name it, say what it
 
 ### 3. Merge To Remote Dev And Close Worktree
 When the user says “merge to dev”, says `push it` with no other context after this agent has created a task-branch commit, or otherwise clearly asks to integrate the task branch into `dev`, treat `dev` as remote `origin/dev` unless the user explicitly says otherwise:
+
+- Prefer `scripts/agent-merge-to-dev.ps1` for the safe-path closeout. It performs the standard preflight, optional `origin/dev` integration, changed-gitlink reachability check, validation or explicit prior-validation evidence capture, fast-forward push to `origin/dev`, protected-root sync when safe, task-worktree cleanup, worktree prune, and local task-branch deletion. If it reports `[agent-workflow:blocked]`, stop, record the stage/reason/details, and fix or report the blocker instead of bypassing the guard manually.
 
 - Perform merge and conflict-resolution work from inside the thread's existing task worktree.
 - Do not edit, patch, resolve conflicts, or commit from the root checkout.
@@ -315,6 +321,7 @@ If starting from the current empty baseline, use this structure.
 Before any multi-file task or any task that changes product boundaries:
 
 1. enter the thread's assigned exclusive task worktree, or fetch and create one under `C:\Users\operator\source\repos\worktrees` from `origin/dev` only if this thread does not already have one
+   Prefer `scripts/agent-start-task-worktree.ps1` for this step.
 2. inspect current repo truth
 3. create or update a dated plan in `plans/YYYY-MM-DD-<slug>.md`
    Any plan that claims OpenCode CLI/TUI parity must include a short parity-intake section before implementation, naming the upstream route/event/source of truth, the normalized OpenCodeAvalonia contract, the capability/toggle gate, the app/TUI code that must not be copied, and the tests that prove delegation rather than porting.

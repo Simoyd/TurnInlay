@@ -1,0 +1,167 @@
+# Agent Workflow Scripts
+
+Use these scripts for the repeatable Git workflow operations that agents otherwise perform by hand. They are intentionally conservative: a blocked output means stop, fix the named state, or report the blocker.
+
+## Start A Write Task
+
+Run from the protected root checkout only when the thread does not already have an assigned task worktree. The script blocks when launched from a task-worktree copy because one thread must not bootstrap a second sibling task worktree.
+
+```powershell
+scripts/agent-start-task-worktree.ps1 -TaskSlug workflow-tooling
+```
+
+Expected result:
+
+```text
+[agent-workflow:ok] Task worktree is ready.
+[agent-workflow:summary] branch: ai/workflow-tooling
+[agent-workflow:summary] worktree: C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-workflow-tooling
+```
+
+Then do all reads, edits, validation, docs updates, and commits from that task worktree.
+
+## Commit A Task Branch
+
+Commit explicit files:
+
+```powershell
+scripts/agent-commit-task.ps1 -Message "Add workflow automation scripts" -Paths @("scripts/agent-start-task-worktree.ps1", "docs/playbooks/agent-workflow-scripts.md")
+```
+
+If the index already contains staged changes, `-Paths` blocks by default so explicit path commits do not accidentally include unrelated staged content. Use `-IncludePreStaged` only after reviewing the pre-staged diff and confirming it belongs in the same commit.
+
+Commit all task-worktree changes only after reviewing status/diff:
+
+```powershell
+scripts/agent-commit-task.ps1 -Message "Add workflow automation scripts" -All
+```
+
+The script refuses to run from the protected root checkout, refuses `dev`/`main` branches, refuses unresolved conflicts, refuses empty commits, and blocks staged secret-looking filenames such as `.env`, `credentials.*`, `secrets.*`, `*.pem`, `*.pfx`, and private key names.
+
+The secret check is a guardrail, not a full content audit. Agents still own the normal diff review before committing.
+
+Before committing, record validation honestly in the active plan or final response. You can pass a short note into the commit summary without implying the script ran validation:
+
+```powershell
+scripts/agent-commit-task.ps1 -Message "Add workflow automation scripts" -All -ValidationEvidence "Parser checks passed; docs-only validation pending final audit"
+```
+
+## Upstream OpenCode Work
+
+Initialize and verify the submodule in the assigned parent task worktree:
+
+```powershell
+scripts/agent-opencode-submodule.ps1 -Action Init
+```
+
+Prepare a task-scoped upstream branch before upstream source edits:
+
+```powershell
+scripts/agent-opencode-submodule.ps1 -Action PrepareBranch -BranchName avalonia/my-runtime-seam
+```
+
+After editing, validating, and committing inside `upstream/opencode`, publish the upstream branch for parent gitlink fetchability:
+
+```powershell
+scripts/agent-opencode-submodule.ps1 -Action PublishCurrent
+```
+
+`PublishCurrent` refuses detached `HEAD` publication and does not run `git submodule update`, because updating during publication can reset a valid upstream source commit back to the parent-recorded gitlink. The submodule must already be initialized, clean, committed, and on the exact `avalonia/...` branch being published.
+
+After publishing upstream source, leave `upstream/opencode` at the published commit, stage the parent gitlink plus parent docs/plan/code changes, and commit the parent OpenCodeAvalonia task branch. The upstream publication is not a complete handoff without the parent gitlink commit.
+
+Before merging a parent branch with a changed gitlink to `origin/dev`, verify the parent gitlink is reachable:
+
+```powershell
+scripts/agent-opencode-submodule.ps1 -Action VerifyGitlink
+```
+
+This script does not build or prove the supported sidecar artifact. If parent runtime/control code depends on the upstream source change, run the supported current-RID sidecar validation path or capability-gate/fail-closed behavior separately and record that proof.
+
+## Merge To `origin/dev`
+
+After the task branch is committed and the user has authorized merge-to-dev or a bare `push it`, run from the assigned task worktree:
+
+```powershell
+scripts/agent-merge-to-dev.ps1
+```
+
+Default validation is:
+
+```text
+dotnet build OpenCodeAvalonia.sln
+dotnet test OpenCodeAvalonia.sln --filter Speed!=Slow
+```
+
+Use a custom validation command only when the active plan justifies a narrower or stronger command:
+
+```powershell
+scripts/agent-merge-to-dev.ps1 -ValidationCommand "scripts/dotnet-test-measured.ps1" -ValidationArguments @("OpenCodeAvalonia.sln", "--filter", "Risk=RuntimeSidecar")
+```
+
+Use `-SkipValidation` only when validation already ran after the final integration point and pass the evidence explicitly:
+
+```powershell
+scripts/agent-merge-to-dev.ps1 -SkipValidation -PriorValidationEvidence "dotnet build and Risk=RuntimeSidecar passed after origin/dev integration"
+```
+
+Skipping validation without `-PriorValidationEvidence` is blocked.
+
+The default build plus fast suite is only the baseline. Before merge, apply `docs/playbooks/test-selection.md`: if touched code affects a tagged slow risk group, run the matching slow/risk validation before merge or use a custom validation command that covers it.
+
+If the parent branch changed `upstream/opencode`, pass the runtime artifact posture explicitly:
+
+```powershell
+scripts/agent-merge-to-dev.ps1 -SidecarProofState Proven
+```
+
+Allowed values are `NotApplicable`, `Proven`, `CapabilityGated`, or `Blocked`. The script blocks `Blocked`, but agents still own deciding whether a changed gitlink is runtime-consuming and whether the proof is sufficient under the active plan.
+
+The script performs this safe path:
+
+1. Verify it is running from a clean task worktree under `C:\Users\operator\source\repos\worktrees`.
+2. Fetch `origin` and integrate `origin/dev` if needed.
+3. Verify changed `upstream/opencode` gitlinks are reachable from `https://github.com/Simoyd/opencode.git`.
+4. Run validation unless explicitly skipped.
+5. Push `HEAD:dev` without pushing the task branch.
+6. Fast-forward the protected root checkout only when it is clean on local `dev`.
+7. Align initialized root submodules to recorded gitlinks when needed.
+8. Deinitialize task-worktree submodules, remove the completed task worktree, prune worktree metadata, and delete the local task branch when reachability is proven.
+
+If the remote push already succeeded but root sync or cleanup was interrupted, do not rerun validation/push. Use the recovery script with the task worktree, branch, and expected `origin/dev` commit:
+
+```powershell
+scripts/agent-recover-merge-closeout.ps1 -TaskWorktree "C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-example" -TaskBranch ai/example -ExpectedOriginDevCommit abc1234
+```
+
+## Blocked Output
+
+When a script fails, copy the blocked output into the active plan or final response. The minimum useful report is:
+
+- stage
+- reason
+- command and working directory when present
+- task branch and task worktree
+- parent commit or dirty state
+- submodule branch/commit and remote when relevant
+- whether validation, push, root sync, or cleanup was attempted
+- next honest action
+
+Do not continue manually past a failed guard unless you are fixing the named state in the assigned task worktree and then rerunning the script.
+
+If `agent-merge-to-dev.ps1` blocks during `integrate-origin-dev`, the conflict-resolution policy in `AGENTS.md` still applies: investigate both `origin/dev` and the task branch with the required high-reasoning branch-intent review before resolving conflicts inside the task worktree.
+
+## Final Reporting Cheat Sheet
+
+Carry these fields from script output into status/final reporting:
+
+- local handoff: task branch, task worktree, commit hash, remaining status, validation evidence, and manual blocker/bypass ledger state
+- upstream submodule work: upstream branch, upstream commit, parent branch, parent commit, gitlink reachability, sidecar proof state, and validation evidence
+- merge-to-dev closeout: final `origin/dev` commit, validation evidence, sidecar proof state, root-sync result, cleanup result, and whether the local task branch/worktree were removed
+- blocked handoff: blocked stage, reason, command/working directory when present, branch/worktree, dirty state, push/root-sync/cleanup attempt state, next honest action, and whether any partial work is committed
+
+When a script summary says a proof is not supplied, do not convert that into completion language. Either supply the missing evidence elsewhere in the same final response or report the work as incomplete/blocked.
+
+## Limits
+
+These scripts deliberately do not automate judgment-heavy work: conflict resolution, product decisions, manual accessibility proof, provider credentials, sidecar release publication, secret-content review, or validation repair.

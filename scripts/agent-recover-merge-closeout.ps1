@@ -1,0 +1,168 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$TaskWorktree,
+
+    [Parameter(Mandatory = $true)]
+    [string]$TaskBranch,
+
+    [string]$ExpectedOriginDevCommit,
+
+    [string]$WorktreeParent = "C:\Users\operator\source\repos\worktrees",
+
+    [string]$ProtectedRoot = "C:\Users\operator\source\repos\OpenCodeAvalonia"
+)
+
+. (Join-Path $PSScriptRoot "agent-workflow-common.ps1")
+trap {
+    if ($_.Exception.Message -notlike "Agent workflow blocked at *") {
+        Write-Host "[agent-workflow:blocked] stage: script-error"
+        Write-Host "[agent-workflow:blocked] reason: $($_.Exception.Message)"
+    }
+    exit 1
+}
+
+function Assert-RecoveryCoordinator {
+    param([string]$Root)
+
+    if (-not (Test-Path -LiteralPath $Root -PathType Container)) {
+        Stop-Workflow "recovery-coordinator" "Protected root checkout is unavailable; cannot coordinate idempotent closeout recovery." @{
+            protectedRoot = $Root
+        }
+    }
+
+    $rootGit = Get-WorkflowRepoRoot $Root
+    if (-not (Test-PathEqual $rootGit $Root)) {
+        Stop-Workflow "recovery-coordinator" "Protected root path is not its own Git top-level." @{
+            protectedRoot = $Root
+            actualGitRoot = $rootGit
+        }
+    }
+}
+
+function Sync-RecoveryRoot {
+    param([string]$Root)
+
+    $rootBranch = Get-WorkflowBranch $Root
+    $rootStatus = Get-WorkflowStatusShort $Root
+    Invoke-WorkflowGit @("fetch", "origin") $Root "recovery-root-fetch" "Unable to fetch origin in protected root." | Out-Null
+    if ($rootBranch -ne "dev" -or -not [string]::IsNullOrWhiteSpace($rootStatus)) {
+        return "skipped: branch=$rootBranch status=$rootStatus"
+    }
+
+    if (-not (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", "dev", "origin/dev") $Root)) {
+        return "skipped: local dev not ancestor of origin/dev"
+    }
+
+    Invoke-WorkflowGit @("merge", "--ff-only", "origin/dev") $Root "recovery-root-ff" "Unable to fast-forward protected root local dev." | Out-Null
+    $submoduleStatus = Invoke-WorkflowGit @("submodule", "status", "--", "upstream/opencode") $Root "recovery-root-submodule-status" "Unable to inspect protected root submodule status."
+    if ($submoduleStatus.StartsWith("+") -or $submoduleStatus.StartsWith("-")) {
+        Invoke-WorkflowGit @("submodule", "update", "--init", "--", "upstream/opencode") $Root "recovery-root-submodule-update" "Unable to align protected root upstream/opencode." | Out-Null
+    }
+
+    return "fast-forwarded"
+}
+
+function Remove-RecoveryWorktree {
+    param(
+        [string]$Root,
+        [string]$Branch,
+        [string]$CoordinatorRoot
+    )
+
+    if (-not (Test-Path -LiteralPath $Root -PathType Container)) {
+        Write-WorkflowStep "Task worktree path is already absent; pruning metadata only."
+        Invoke-WorkflowGit @("worktree", "prune") $CoordinatorRoot "recovery-prune" "Unable to prune worktree metadata." | Out-Null
+        return "already absent; pruned metadata"
+    }
+
+    $taskGitRoot = Get-WorkflowRepoRoot $Root
+    if (-not (Test-PathEqual $taskGitRoot $Root)) {
+        Stop-Workflow "recovery-task-root" "Task worktree path is not its own Git top-level; refusing cleanup." @{
+            taskWorktree = $Root
+            actualGitRoot = $taskGitRoot
+        }
+    }
+
+    $status = Get-WorkflowStatusShort $Root
+    if (-not [string]::IsNullOrWhiteSpace($status)) {
+        Stop-Workflow "recovery-task-status" "Task worktree is not clean; refusing closeout recovery cleanup." @{
+            taskWorktree = $Root
+            status = $status
+        }
+    }
+
+    if (-not (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", "HEAD", "origin/dev") $Root)) {
+        Stop-Workflow "recovery-reachability" "Task worktree HEAD is not reachable from origin/dev; refusing cleanup." @{
+            taskWorktree = $Root
+            branch = $Branch
+        }
+    }
+
+    $submoduleRoot = Get-WorkflowSubmodulePath $Root
+    if (Test-Path -LiteralPath (Join-Path $submoduleRoot ".git")) {
+        $submoduleTracked = Invoke-WorkflowGit @("status", "--short", "--untracked-files=no") $submoduleRoot "recovery-submodule-status" "Unable to inspect upstream/opencode tracked status before cleanup."
+        if (-not [string]::IsNullOrWhiteSpace($submoduleTracked)) {
+            Stop-Workflow "recovery-submodule-status" "upstream/opencode has tracked source changes; refusing cleanup." @{
+                submoduleRoot = $submoduleRoot
+                status = $submoduleTracked
+            }
+        }
+
+        Invoke-WorkflowGit @("-C", $Root, "submodule", "deinit", "-f", "--", "upstream/opencode") $CoordinatorRoot "recovery-submodule-deinit" "Unable to deinitialize upstream/opencode in the task worktree." | Out-Null
+    }
+
+    $git = Resolve-WorkflowGit
+    $removeResult = Invoke-WorkflowNativeResult $git (@("-c", "core.safecrlf=false", "worktree", "remove", $Root)) $CoordinatorRoot
+    if ($removeResult.ExitCode -ne 0) {
+        if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
+            $normalizedTaskRoot = (ConvertTo-FullPath $Root).Replace('/', '\')
+            Invoke-WorkflowNative "cmd" @("/c", "rmdir", "/s", "/q", "\\?\$normalizedTaskRoot") $CoordinatorRoot "recovery-longpath-remove" "Unable to remove completed task worktree with Windows long-path-safe fallback." | Out-Null
+        }
+        else {
+            Stop-Workflow "recovery-worktree-remove" "Normal worktree removal failed and no platform fallback is available." @{
+                command = $removeResult.Command
+                output = $removeResult.Output
+            }
+        }
+    }
+
+    Invoke-WorkflowGit @("worktree", "prune") $CoordinatorRoot "recovery-prune" "Unable to prune worktree metadata." | Out-Null
+    return "removed; pruned metadata"
+}
+
+Assert-WorkflowBranchName $TaskBranch "ai/"
+$taskRoot = ConvertTo-FullPath $TaskWorktree
+if (-not (Test-PathUnder $taskRoot $WorktreeParent)) {
+    Stop-Workflow "recovery-path" "Task worktree path is not under the configured worktree parent." @{
+        taskWorktree = $taskRoot
+        worktreeParent = $WorktreeParent
+    }
+}
+
+Assert-RecoveryCoordinator $ProtectedRoot
+Invoke-WorkflowGit @("fetch", "origin") $ProtectedRoot "recovery-fetch" "Unable to fetch origin before closeout recovery." | Out-Null
+$originDev = Invoke-WorkflowGit @("rev-parse", "origin/dev") $ProtectedRoot "recovery-origin-dev" "Unable to read origin/dev."
+if (-not [string]::IsNullOrWhiteSpace($ExpectedOriginDevCommit) -and -not $originDev.StartsWith($ExpectedOriginDevCommit, [System.StringComparison]::OrdinalIgnoreCase)) {
+    Stop-Workflow "recovery-origin-dev" "origin/dev does not match the expected commit for this recovery." @{
+        expected = $ExpectedOriginDevCommit
+        actual = $originDev
+    }
+}
+
+$rootSync = Sync-RecoveryRoot $ProtectedRoot
+$cleanup = Remove-RecoveryWorktree $taskRoot $TaskBranch $ProtectedRoot
+if (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/heads/$TaskBranch") $ProtectedRoot) {
+    if (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", $TaskBranch, "origin/dev") $ProtectedRoot) {
+        Invoke-WorkflowGit @("branch", "-d", $TaskBranch) $ProtectedRoot "recovery-branch-delete" "Unable to delete local task branch after recovery cleanup." | Out-Null
+    }
+}
+
+Write-WorkflowSuccess "Merge closeout recovery finished."
+Write-WorkflowSummary @{
+    originDevCommit = $originDev.Substring(0, 12)
+    taskBranch = $TaskBranch
+    taskWorktree = $taskRoot
+    rootSync = $rootSync
+    cleanup = $cleanup
+}
