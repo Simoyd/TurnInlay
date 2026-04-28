@@ -1,5 +1,10 @@
 # Deknot Closure Implementation Plan
 
+## Supersession Note
+This plan records the pre-route-boundary deknot closure state. Its statements that no authoritative turn/work-boundary route exists are superseded by `plans/2026-04-28-route-first-turn-boundary-seam-plan.md` and the current post-route gap view in `plans/2026-04-28-post-route-boundary-gap-check-plan.md`.
+
+Use this file as historical execution context, not as current evidence that the `/session/{sessionID}/turns` seam is still blocked.
+
 Date: 2026-04-27
 
 ## Purpose

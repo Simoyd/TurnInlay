@@ -2,6 +2,11 @@
 
 Date: 2026-04-28
 
+## Supersession Note
+This plan records the gap state before the route-first turn-boundary seam landed. For the current post-route-boundary gap view, use `plans/2026-04-28-post-route-boundary-gap-check-plan.md`.
+
+The authoritative turn/work-boundary gap described below was later materially closed for the current-RID development path by `plans/2026-04-28-route-first-turn-boundary-seam-plan.md`. The remaining route-first gaps are session-scoped event replay, compose resolution, command/action resolution, capability/session snapshot, tool display descriptors, and stronger validation/release proof.
+
 ## Purpose
 Record the post-land implementation gap check for the work governed by:
 

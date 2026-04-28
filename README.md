@@ -17,7 +17,7 @@ The goal is straightforward: become the best cross-platform open-source foundati
 Pre-release.
 
 Core assemblies, tests, runtime-owned sidecar startup, explicit markdown/rendering support, the baseline black-box control path, and a barebones debug-container sample host are already landed.
-Remaining pre-release work includes route-first runtime seams behind custom-sidecar artifact proof, stronger compaction/snapshot proof, published multi-RID sidecar and integrity posture, accessibility/manual validation, host-session compatibility hardening, deeper API minimization, and any follow-up sample refinement found during manual smoke testing.
+The route-first `/turns` seam for authoritative work-boundary collapse is landed for the current-RID dev sidecar path. Remaining pre-release work includes additional route-first runtime seams, stronger compaction/snapshot proof, published multi-RID sidecar and integrity posture, accessibility/manual validation, host-session compatibility hardening, deeper API minimization, and any follow-up sample refinement found during manual smoke testing.
 
 ## Why This Exists
 
@@ -120,7 +120,7 @@ That path is there to help teams get moving faster, but it is not meant to defin
 - explicit markdown rendering with safe text/code-block handling, copy affordances, and lightweight syntax highlighting
 - connected-provider model selection, variant selection, reasoning display, and compaction markers
 - snapshot export/import and opt-in autosave-based stable resume
-- incremental transcript syncing, virtualization, and bounded render caches
+- incremental transcript syncing, a measured stable transcript surface, and bounded render caches
 - barebones sample host for manual control smoke testing
 - automated build and test validation in the current repo state
 
