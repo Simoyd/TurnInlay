@@ -40,6 +40,8 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     private const int MaxMarkdownRenderCacheEntries = 128;
     private const string DefaultTitleText = "OpenCode";
     private const string SyntheticWorkingMessagePrefix = "oca-working:";
+    private const string SyntheticCompactionEventMessagePrefix = "oca-compaction-event:";
+    private const string SyntheticOriginalPromptMessagePrefix = "oca-original-prompt:";
     private readonly Dictionary<string, OpenCodeMessageViewItem> _messagesById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OpenCodeMessageRenderCacheEntry> _messageRenderCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LinkedListNode<string>> _messageRenderCacheNodes = new(StringComparer.Ordinal);
@@ -626,7 +628,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
         foreach (var detail in Messages.SelectMany(GetExpandableTranscriptDetails))
         {
-            if (detail.HasOperatorExpansionState)
+            if (detail.PersistsExpansionState && detail.HasOperatorExpansionState)
             {
                 statesByKey[detail.ExpansionKey] = new OpenCodeTranscriptDetailExpansionState(
                     detail.ExpansionKey,
@@ -727,11 +729,70 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     public void SetTranscriptDetailExpansion(IOpenCodeExpandableTranscriptDetail detail, bool isExpanded)
     {
         ArgumentNullException.ThrowIfNull(detail);
+        if (detail is OpenCodeCompactionSummaryViewItem compactionSummary)
+        {
+            SetCompactionSummaryExpansion(compactionSummary, isExpanded);
+            return;
+        }
+
+        if (!isExpanded)
+        {
+            detail.ResetVolatileState();
+        }
+
         detail.RestoreExpansionState(isExpanded, hasOperatorExpansionState: true);
-        _detailExpansionOverrides[detail.ExpansionKey] = new OpenCodeTranscriptDetailExpansionState(
-            detail.ExpansionKey,
-            isExpanded,
-            DateTimeOffset.UtcNow);
+        if (detail.PersistsExpansionState)
+        {
+            _detailExpansionOverrides[detail.ExpansionKey] = new OpenCodeTranscriptDetailExpansionState(
+                detail.ExpansionKey,
+                isExpanded,
+                DateTimeOffset.UtcNow);
+        }
+    }
+
+    private void SetCompactionSummaryExpansion(OpenCodeCompactionSummaryViewItem target, bool isExpanded)
+    {
+        foreach (var summary in Messages
+                     .SelectMany(message => message.Blocks)
+                     .Select(block => block.CompactionSummary)
+                     .Where(summary => summary is not null)
+                     .Select(summary => summary!))
+        {
+            if (!ReferenceEquals(summary, target) && summary.IsExpanded)
+            {
+                ResetNestedExpansionState(summary.Messages);
+                summary.ResetVolatileState();
+                summary.RestoreExpansionState(false, hasOperatorExpansionState: false);
+            }
+        }
+
+        if (!isExpanded)
+        {
+            ResetNestedExpansionState(target.Messages);
+            target.ResetVolatileState();
+        }
+
+        target.RestoreExpansionState(isExpanded, hasOperatorExpansionState: true);
+        _detailExpansionOverrides.Remove(target.ExpansionKey);
+    }
+
+    private void ResetNestedExpansionState(IReadOnlyList<OpenCodeMessageViewItem> messages)
+    {
+        foreach (var nested in messages)
+        {
+            foreach (var tool in nested.ToolSegments)
+            {
+                _detailExpansionOverrides.Remove(tool.ExpansionKey);
+                tool.RestoreExpansionState(tool.IsExpandedByDefault, hasOperatorExpansionState: false);
+            }
+
+            foreach (var detail in GetExpandableTranscriptDetails(nested))
+            {
+                _detailExpansionOverrides.Remove(detail.ExpansionKey);
+                detail.ResetVolatileState();
+                detail.RestoreExpansionState(false, hasOperatorExpansionState: false);
+            }
+        }
     }
 
     public OpenCodeModelOption? GetDefaultModelForProvider(string providerId)
@@ -1067,6 +1128,18 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         var compactedMessages = CreateCompactedTranscriptMessages(boundary, compaction, source, sourceById, promptCreatedAt);
         projected.Add(CreateCompactionSummaryMessage(boundary.WorkId, compaction, compactedMessages, promptCreatedAt));
 
+        var compactionEventMessages = GetMessagesById([compaction.CompactionMessageId, compaction.SummaryMessageId], sourceById);
+        if (compactionEventMessages.Count > 0)
+        {
+            projected.Add(CreateCompactionEventMessage(boundary.WorkId, compactionEventMessages, promptCreatedAt));
+        }
+
+        if (compaction.ReplayPromptMessageIds.Count == 0
+            && TryCreateOriginalPromptMessage(boundary.WorkId, sourceById.GetValueOrDefault(boundary.StartMessageId), promptCreatedAt) is { } originalPrompt)
+        {
+            projected.Add(originalPrompt);
+        }
+
         var postCompaction = GetMessagesById(compaction.PostCompactionMessageIds, sourceById);
         if (postCompaction.Count > 0)
         {
@@ -1171,6 +1244,45 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             OpenCodeMessageActionAvailability.None);
     }
 
+    private static OpenCodeMessage CreateCompactionEventMessage(string workId, IReadOnlyList<OpenCodeMessage> eventMessages, DateTimeOffset promptCreatedAt)
+    {
+        return new OpenCodeMessage(
+            $"{SyntheticCompactionEventMessagePrefix}{workId}",
+            OpenCodeMessageRole.Assistant,
+            promptCreatedAt.AddTicks(3),
+            [new OpenCodeCompactionEventMessagePart(eventMessages.ToArray())],
+            new OpenCodeMessageMetadata(null, null),
+            Array.Empty<OpenCodeDiagnosticItem>(),
+            OpenCodeMessageActionAvailability.None);
+    }
+
+    private static OpenCodeMessage? TryCreateOriginalPromptMessage(string workId, OpenCodeMessage? prompt, DateTimeOffset promptCreatedAt)
+    {
+        if (prompt is null)
+        {
+            return null;
+        }
+
+        var text = string.Join(
+            Environment.NewLine,
+            prompt.Parts.OfType<OpenCodeTextMessagePart>()
+                .Select(part => part.Text)
+                .Where(static value => !string.IsNullOrWhiteSpace(value)));
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        return new OpenCodeMessage(
+            $"{SyntheticOriginalPromptMessagePrefix}{workId}",
+            OpenCodeMessageRole.User,
+            promptCreatedAt.AddTicks(4),
+            [new OpenCodeOriginalPromptMessagePart(prompt.Id, text)],
+            new OpenCodeMessageMetadata(null, null),
+            Array.Empty<OpenCodeDiagnosticItem>(),
+            OpenCodeMessageActionAvailability.Copy);
+    }
+
     private void ApplyExpansionOverridesToMessages()
     {
         foreach (var message in Messages)
@@ -1188,7 +1300,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
             foreach (var detail in GetExpandableTranscriptDetails(message))
             {
-                if (_detailExpansionOverrides.TryGetValue(detail.ExpansionKey, out var state))
+                if (detail.PersistsExpansionState && _detailExpansionOverrides.TryGetValue(detail.ExpansionKey, out var state))
                 {
                     detail.RestoreExpansionState(state.IsExpanded, hasOperatorExpansionState: true);
                     continue;
@@ -1223,7 +1335,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
     private static IEnumerable<IOpenCodeExpandableTranscriptDetail> GetExpandableTranscriptDetails(OpenCodeMessageViewItem message)
     {
-        return message.Blocks.SelectMany(block => new IOpenCodeExpandableTranscriptDetail?[] { block.Working, block.CompactionSummary, block.GeneratedContext })
+        return message.Blocks.SelectMany(block => new IOpenCodeExpandableTranscriptDetail?[] { block.Working, block.CompactionSummary, block.CompactionEvent, block.GeneratedContext, block.Reasoning })
             .Where(detail => detail is not null)
             .Select(detail => detail!);
     }
@@ -1642,9 +1754,11 @@ internal enum OpenCodeTranscriptBlockKind
 {
     Working,
     CompactionSummary,
+    CompactionEvent,
     GeneratedContext,
     Text,
     Reasoning,
+    OriginalPrompt,
     Tool,
     Compaction,
     ChildSession,
@@ -1661,8 +1775,10 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         string? textForCopy,
         OpenCodeWorkingSpanViewItem? working,
         OpenCodeCompactionSummaryViewItem? compactionSummary,
+        OpenCodeCompactionEventViewItem? compactionEvent,
         OpenCodeGeneratedContextViewItem? generatedContext,
-        string? reasoningText,
+        OpenCodeReasoningViewItem? reasoning,
+        OpenCodeOriginalPromptViewItem? originalPrompt,
         OpenCodeToolDetailViewItem? tool,
         OpenCodeCompactionMarkerViewItem? compaction,
         OpenCodeSessionReference? childSession,
@@ -1676,8 +1792,10 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         TextForCopy = textForCopy;
         Working = working;
         CompactionSummary = compactionSummary;
+        CompactionEvent = compactionEvent;
         GeneratedContext = generatedContext;
-        ReasoningText = reasoningText;
+        Reasoning = reasoning;
+        OriginalPrompt = originalPrompt;
         Tool = tool;
         Compaction = compaction;
         ChildSession = childSession;
@@ -1699,9 +1817,13 @@ internal sealed class OpenCodeTranscriptBlockViewItem
 
     public OpenCodeCompactionSummaryViewItem? CompactionSummary { get; }
 
+    public OpenCodeCompactionEventViewItem? CompactionEvent { get; }
+
     public OpenCodeGeneratedContextViewItem? GeneratedContext { get; }
 
-    public string? ReasoningText { get; }
+    public OpenCodeReasoningViewItem? Reasoning { get; }
+
+    public OpenCodeOriginalPromptViewItem? OriginalPrompt { get; }
 
     public OpenCodeToolDetailViewItem? Tool { get; }
 
@@ -1717,11 +1839,15 @@ internal sealed class OpenCodeTranscriptBlockViewItem
 
     public bool IsCompactionSummary => Kind == OpenCodeTranscriptBlockKind.CompactionSummary;
 
+    public bool IsCompactionEvent => Kind == OpenCodeTranscriptBlockKind.CompactionEvent;
+
     public bool IsGeneratedContext => Kind == OpenCodeTranscriptBlockKind.GeneratedContext;
 
     public bool IsText => Kind == OpenCodeTranscriptBlockKind.Text;
 
     public bool IsReasoning => Kind == OpenCodeTranscriptBlockKind.Reasoning;
+
+    public bool IsOriginalPrompt => Kind == OpenCodeTranscriptBlockKind.OriginalPrompt;
 
     public bool IsTool => Kind == OpenCodeTranscriptBlockKind.Tool;
 
@@ -1740,56 +1866,70 @@ internal sealed class OpenCodeTranscriptBlockViewItem
             return this;
         }
 
-        return new OpenCodeTranscriptBlockViewItem(Key, MessageId, Kind, TextBlocks, TextForCopy, Working, CompactionSummary, GeneratedContext, ReasoningText, Tool, Compaction, ChildSession, File, true);
+        return new OpenCodeTranscriptBlockViewItem(Key, MessageId, Kind, TextBlocks, TextForCopy, Working, CompactionSummary, CompactionEvent, GeneratedContext, Reasoning, OriginalPrompt, Tool, Compaction, ChildSession, File, true);
     }
 
     public static OpenCodeTranscriptBlockViewItem CreateWorking(string workId, OpenCodeWorkingSpanViewItem working)
     {
-        return new OpenCodeTranscriptBlockViewItem($"{workId}:working", workId, OpenCodeTranscriptBlockKind.Working, Array.Empty<OpenCodeTextBlockViewItem>(), null, working, null, null, null, null, null, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem($"{workId}:working", workId, OpenCodeTranscriptBlockKind.Working, Array.Empty<OpenCodeTextBlockViewItem>(), null, working, null, null, null, null, null, null, null, null, null, false);
     }
 
     public static OpenCodeTranscriptBlockViewItem CreateCompactionSummary(string messageId, OpenCodeCompactionSummaryViewItem summary)
     {
-        return new OpenCodeTranscriptBlockViewItem($"{messageId}:compaction-summary", messageId, OpenCodeTranscriptBlockKind.CompactionSummary, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, summary, null, null, null, null, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:compaction-summary", messageId, OpenCodeTranscriptBlockKind.CompactionSummary, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, summary, null, null, null, null, null, null, null, null, false);
+    }
+
+    public static OpenCodeTranscriptBlockViewItem CreateCompactionEvent(string messageId, OpenCodeCompactionEventViewItem compactionEvent)
+    {
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:compaction-event", messageId, OpenCodeTranscriptBlockKind.CompactionEvent, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, compactionEvent, null, null, null, null, null, null, null, false);
     }
 
     public static OpenCodeTranscriptBlockViewItem CreateGeneratedContext(string messageId, int ordinal, OpenCodeGeneratedContextViewItem generatedContext)
     {
-        return new OpenCodeTranscriptBlockViewItem($"{messageId}:generated-context:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.GeneratedContext, Array.Empty<OpenCodeTextBlockViewItem>(), generatedContext.FullText, null, null, generatedContext, null, null, null, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:generated-context:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.GeneratedContext, Array.Empty<OpenCodeTextBlockViewItem>(), generatedContext.FullText, null, null, null, generatedContext, null, null, null, null, null, null, false);
     }
 
     public static OpenCodeTranscriptBlockViewItem CreateText(string messageId, int ordinal, IReadOnlyList<OpenCodeTextBlockViewItem> textBlocks, string text)
     {
-        return new OpenCodeTranscriptBlockViewItem($"{messageId}:text:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.Text, textBlocks, text, null, null, null, null, null, null, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:text:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.Text, textBlocks, text, null, null, null, null, null, null, null, null, null, null, false);
     }
 
-    public static OpenCodeTranscriptBlockViewItem CreateReasoning(string messageId, int ordinal, string text)
+    public static OpenCodeTranscriptBlockViewItem CreateReasoning(string messageId, int ordinal, OpenCodeReasoningViewItem reasoning)
     {
-        return new OpenCodeTranscriptBlockViewItem($"{messageId}:reasoning:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.Reasoning, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, text, null, null, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:reasoning:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.Reasoning, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, reasoning, null, null, null, null, null, false);
+    }
+
+    public static OpenCodeTranscriptBlockViewItem CreateOriginalPrompt(string messageId, OpenCodeOriginalPromptViewItem originalPrompt)
+    {
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:original-prompt", messageId, OpenCodeTranscriptBlockKind.OriginalPrompt, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, originalPrompt, null, null, null, null, false);
     }
 
     public static OpenCodeTranscriptBlockViewItem CreateTool(string messageId, OpenCodeToolDetailViewItem tool)
     {
-        return new OpenCodeTranscriptBlockViewItem(tool.ExpansionKey, messageId, OpenCodeTranscriptBlockKind.Tool, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, tool, null, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem(tool.ExpansionKey, messageId, OpenCodeTranscriptBlockKind.Tool, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, null, tool, null, null, null, false);
     }
 
     public static OpenCodeTranscriptBlockViewItem CreateCompaction(string messageId, int ordinal, OpenCodeCompactionMarkerViewItem compaction)
     {
-        return new OpenCodeTranscriptBlockViewItem($"{messageId}:compaction:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.Compaction, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, compaction, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:compaction:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.Compaction, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, null, null, compaction, null, null, false);
     }
 
     public static OpenCodeTranscriptBlockViewItem CreateChildSession(string messageId, OpenCodeSessionReference childSession)
     {
-        return new OpenCodeTranscriptBlockViewItem($"{messageId}:child:{childSession.SessionId}", messageId, OpenCodeTranscriptBlockKind.ChildSession, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, null, childSession, null, false);
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:child:{childSession.SessionId}", messageId, OpenCodeTranscriptBlockKind.ChildSession, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, null, null, null, childSession, null, false);
     }
 
     public static OpenCodeTranscriptBlockViewItem CreateFile(string messageId, int ordinal, OpenCodeExternalTargetViewItem file)
     {
-        return new OpenCodeTranscriptBlockViewItem($"{messageId}:file:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.File, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, null, null, file, false);
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:file:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.File, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, null, null, null, null, file, false);
     }
 }
 
 internal sealed record OpenCodeWorkingSpanMessagePart(IReadOnlyList<OpenCodeMessage> Messages) : OpenCodeMessagePart;
+
+internal sealed record OpenCodeCompactionEventMessagePart(IReadOnlyList<OpenCodeMessage> Messages) : OpenCodeMessagePart;
+
+internal sealed record OpenCodeOriginalPromptMessagePart(string SourceMessageId, string Text) : OpenCodeMessagePart;
 
 internal sealed record OpenCodeCompactionSummaryMessagePart(
     string SummaryPreview,
@@ -1829,7 +1969,11 @@ internal interface IOpenCodeExpandableTranscriptDetail
 
     bool HasOperatorExpansionState { get; }
 
+    bool PersistsExpansionState { get; }
+
     void RestoreExpansionState(bool isExpanded, bool hasOperatorExpansionState);
+
+    void ResetVolatileState();
 }
 
 internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpandableTranscriptDetail
@@ -1865,6 +2009,8 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
 
     public bool HasOperatorExpansionState => _hasOperatorExpansionState;
 
+    public bool PersistsExpansionState => true;
+
     public string ToggleGlyph => IsExpanded ? "v" : ">";
 
     public void RestoreExpansionState(bool isExpanded, bool hasOperatorExpansionState)
@@ -1872,25 +2018,37 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
         _hasOperatorExpansionState = hasOperatorExpansionState;
         IsExpanded = isExpanded;
     }
+
+    public void ResetVolatileState()
+    {
+    }
 }
 
 internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCodeExpandableTranscriptDetail
 {
     private bool _isExpanded;
     private bool _hasOperatorExpansionState;
+    private IReadOnlyList<OpenCodeMessageViewItem> _messages = Array.Empty<OpenCodeMessageViewItem>();
+    private int _recallGeneration;
+    private bool _isRecallLoading;
+    private string? _recallErrorText;
+    private string? _recallNoticeText;
+    private bool _fallbackLoaded;
 
     public OpenCodeCompactionSummaryViewItem(
         string expansionKey,
         string summaryPreview,
         string fullSummary,
         OpenCodeCompactionRangeReference? reference,
-        IReadOnlyList<OpenCodeMessageViewItem> messages)
+        IReadOnlyList<OpenCodeMessage> localMessages,
+        Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeMessageViewItem>> messageFactory)
     {
         ExpansionKey = expansionKey;
         SummaryPreview = summaryPreview;
         FullSummary = fullSummary;
         Reference = reference;
-        Messages = messages;
+        LocalMessages = localMessages;
+        MessageFactory = messageFactory;
     }
 
     public string ExpansionKey { get; }
@@ -1901,13 +2059,248 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public OpenCodeCompactionRangeReference? Reference { get; }
 
-    public IReadOnlyList<OpenCodeMessageViewItem> Messages { get; }
+    private IReadOnlyList<OpenCodeMessage> LocalMessages { get; }
 
-    public bool HasMessages => Messages.Count > 0;
+    private Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeMessageViewItem>> MessageFactory { get; }
+
+    public IReadOnlyList<OpenCodeMessageViewItem> Messages => IsExpanded ? EnsureMessages() : Array.Empty<OpenCodeMessageViewItem>();
+
+    public bool HasMessages => LocalMessages.Count > 0 || _messages.Count > 0;
+
+    public bool HasLocalMessages => LocalMessages.Count > 0;
 
     public bool CanRecall => Reference is not null;
 
+    public bool IsRecallLoading
+    {
+        get => _isRecallLoading;
+        private set => SetField(ref _isRecallLoading, value);
+    }
+
+    public string? RecallErrorText
+    {
+        get => _recallErrorText;
+        private set
+        {
+            if (SetField(ref _recallErrorText, value))
+            {
+                OnPropertyChanged(nameof(HasRecallError));
+            }
+        }
+    }
+
+    public string? RecallNoticeText
+    {
+        get => _recallNoticeText;
+        private set
+        {
+            if (SetField(ref _recallNoticeText, value))
+            {
+                OnPropertyChanged(nameof(HasRecallNotice));
+            }
+        }
+    }
+
+    public bool HasRecallError => !string.IsNullOrWhiteSpace(RecallErrorText);
+
+    public bool HasRecallNotice => !string.IsNullOrWhiteSpace(RecallNoticeText);
+
+    public bool ShowEmptyRecallState => IsExpanded && !IsRecallLoading && !HasRecallError && !HasMessages && _fallbackLoaded;
+
+    public string EmptyRecallText => "No earlier messages were archived for this compaction.";
+
+    public bool CanRetryRecall => CanRecall && !HasLocalMessages && !IsRecallLoading;
+
+    public bool ShouldRequestFallbackRecall => IsExpanded && CanRecall && !HasLocalMessages && !IsRecallLoading && !_fallbackLoaded && !HasRecallError;
+
     public string DisplayText => $"Compacted - {SummaryPreview}";
+
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        private set
+        {
+            if (SetField(ref _isExpanded, value))
+            {
+                OnPropertyChanged(nameof(ToggleGlyph));
+                OnPropertyChanged(nameof(Messages));
+                OnPropertyChanged(nameof(ShowEmptyRecallState));
+                OnPropertyChanged(nameof(ShouldRequestFallbackRecall));
+            }
+        }
+    }
+
+    public bool HasOperatorExpansionState => _hasOperatorExpansionState;
+
+    public bool PersistsExpansionState => false;
+
+    public string ToggleGlyph => IsExpanded ? "v" : ">";
+
+    public int BeginFallbackRecall()
+    {
+        _recallGeneration++;
+        _fallbackLoaded = false;
+        RecallErrorText = null;
+        RecallNoticeText = null;
+        IsRecallLoading = true;
+        RaiseRecallStateChanged();
+        return _recallGeneration;
+    }
+
+    public bool ApplyFallbackRecall(int generation, OpenCodeCompactedTranscriptRange range)
+    {
+        if (generation != _recallGeneration || !IsExpanded || HasLocalMessages)
+        {
+            return false;
+        }
+
+        _messages = MessageFactory(range.Messages);
+        _fallbackLoaded = true;
+        IsRecallLoading = false;
+        RecallErrorText = null;
+        RecallNoticeText = string.IsNullOrWhiteSpace(range.Notice)
+            ? range.IsComplete ? "Loaded compacted range." : "Loaded partial compacted range."
+            : range.Notice.Trim();
+        RaiseRecallStateChanged();
+        return true;
+    }
+
+    public bool ApplyFallbackRecallFailure(int generation, string message)
+    {
+        if (generation != _recallGeneration || !IsExpanded || HasLocalMessages)
+        {
+            return false;
+        }
+
+        _messages = Array.Empty<OpenCodeMessageViewItem>();
+        _fallbackLoaded = false;
+        IsRecallLoading = false;
+        RecallErrorText = string.IsNullOrWhiteSpace(message) ? "Compacted range recall is unavailable." : message.Trim();
+        RecallNoticeText = null;
+        RaiseRecallStateChanged();
+        return true;
+    }
+
+    public void RestoreExpansionState(bool isExpanded, bool hasOperatorExpansionState)
+    {
+        _hasOperatorExpansionState = hasOperatorExpansionState;
+        IsExpanded = isExpanded;
+    }
+
+    public void ResetVolatileState()
+    {
+        _recallGeneration++;
+        _messages = Array.Empty<OpenCodeMessageViewItem>();
+        _fallbackLoaded = false;
+        IsRecallLoading = false;
+        RecallErrorText = null;
+        RecallNoticeText = null;
+        RaiseRecallStateChanged();
+    }
+
+    private IReadOnlyList<OpenCodeMessageViewItem> EnsureMessages()
+    {
+        if (_messages.Count == 0 && LocalMessages.Count > 0)
+        {
+            _messages = MessageFactory(LocalMessages);
+        }
+
+        return _messages;
+    }
+
+    private void RaiseRecallStateChanged()
+    {
+        OnPropertyChanged(nameof(Messages));
+        OnPropertyChanged(nameof(HasMessages));
+        OnPropertyChanged(nameof(ShowEmptyRecallState));
+        OnPropertyChanged(nameof(CanRetryRecall));
+        OnPropertyChanged(nameof(ShouldRequestFallbackRecall));
+    }
+}
+
+internal sealed class OpenCodeCompactionEventViewItem : ViewModelBase, IOpenCodeExpandableTranscriptDetail
+{
+    private readonly IReadOnlyList<OpenCodeMessage> _sourceMessages;
+    private readonly Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeMessageViewItem>> _messageFactory;
+    private IReadOnlyList<OpenCodeMessageViewItem> _messages = Array.Empty<OpenCodeMessageViewItem>();
+    private bool _isExpanded;
+    private bool _hasOperatorExpansionState;
+
+    public OpenCodeCompactionEventViewItem(string expansionKey, IReadOnlyList<OpenCodeMessage> sourceMessages, Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeMessageViewItem>> messageFactory)
+    {
+        ExpansionKey = expansionKey;
+        _sourceMessages = sourceMessages;
+        _messageFactory = messageFactory;
+    }
+
+    public string ExpansionKey { get; }
+
+    public string DisplayText => "Compaction";
+
+    public IReadOnlyList<OpenCodeMessageViewItem> Messages => IsExpanded ? EnsureMessages() : Array.Empty<OpenCodeMessageViewItem>();
+
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        private set
+        {
+            if (SetField(ref _isExpanded, value))
+            {
+                OnPropertyChanged(nameof(ToggleGlyph));
+                OnPropertyChanged(nameof(Messages));
+            }
+        }
+    }
+
+    public bool HasOperatorExpansionState => _hasOperatorExpansionState;
+
+    public bool PersistsExpansionState => false;
+
+    public string ToggleGlyph => IsExpanded ? "v" : ">";
+
+    public void RestoreExpansionState(bool isExpanded, bool hasOperatorExpansionState)
+    {
+        _hasOperatorExpansionState = hasOperatorExpansionState;
+        IsExpanded = isExpanded;
+    }
+
+    public void ResetVolatileState()
+    {
+        _messages = Array.Empty<OpenCodeMessageViewItem>();
+        OnPropertyChanged(nameof(Messages));
+    }
+
+    private IReadOnlyList<OpenCodeMessageViewItem> EnsureMessages()
+    {
+        if (_messages.Count == 0 && _sourceMessages.Count > 0)
+        {
+            _messages = _messageFactory(_sourceMessages);
+        }
+
+        return _messages;
+    }
+}
+
+internal sealed class OpenCodeReasoningViewItem : ViewModelBase, IOpenCodeExpandableTranscriptDetail
+{
+    private bool _isExpanded;
+    private bool _hasOperatorExpansionState;
+
+    public OpenCodeReasoningViewItem(string messageId, int ordinal, string text)
+    {
+        MessageId = messageId;
+        Text = text;
+        ExpansionKey = $"v1:reasoning|message:{messageId}|part:{ordinal.ToString(CultureInfo.InvariantCulture)}";
+        CopyTarget = new OpenCodeToolCopyTargetViewItem(messageId, "copy-reasoning", text);
+    }
+
+    public string MessageId { get; }
+
+    public string Text { get; }
+
+    public string ExpansionKey { get; }
+
+    public OpenCodeToolCopyTargetViewItem CopyTarget { get; }
 
     public bool IsExpanded
     {
@@ -1923,6 +2316,8 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public bool HasOperatorExpansionState => _hasOperatorExpansionState;
 
+    public bool PersistsExpansionState => false;
+
     public string ToggleGlyph => IsExpanded ? "v" : ">";
 
     public void RestoreExpansionState(bool isExpanded, bool hasOperatorExpansionState)
@@ -1930,6 +2325,29 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
         _hasOperatorExpansionState = hasOperatorExpansionState;
         IsExpanded = isExpanded;
     }
+
+    public void ResetVolatileState()
+    {
+    }
+}
+
+internal sealed class OpenCodeOriginalPromptViewItem
+{
+    public OpenCodeOriginalPromptViewItem(string messageId, string sourceMessageId, string text)
+    {
+        MessageId = messageId;
+        SourceMessageId = sourceMessageId;
+        Text = text;
+        CopyTarget = new OpenCodeToolCopyTargetViewItem(messageId, "copy-original-prompt", text);
+    }
+
+    public string MessageId { get; }
+
+    public string SourceMessageId { get; }
+
+    public string Text { get; }
+
+    public OpenCodeToolCopyTargetViewItem CopyTarget { get; }
 }
 
 internal sealed class OpenCodeGeneratedContextViewItem : ViewModelBase, IOpenCodeExpandableTranscriptDetail
@@ -1982,12 +2400,18 @@ internal sealed class OpenCodeGeneratedContextViewItem : ViewModelBase, IOpenCod
 
     public bool HasOperatorExpansionState => _hasOperatorExpansionState;
 
+    public bool PersistsExpansionState => true;
+
     public string ToggleGlyph => IsExpanded ? "v" : ">";
 
     public void RestoreExpansionState(bool isExpanded, bool hasOperatorExpansionState)
     {
         _hasOperatorExpansionState = hasOperatorExpansionState;
         IsExpanded = isExpanded;
+    }
+
+    public void ResetVolatileState()
+    {
     }
 
     private static string FormatByteCount(long bytes)
@@ -3000,6 +3424,8 @@ internal sealed class OpenCodeMessageRenderState
 {
     private const string SyntheticWorkingMessagePrefix = "oca-working:";
     private const string SyntheticCompactionSummaryMessagePrefix = "oca-compacted:";
+    private const string SyntheticCompactionEventMessagePrefix = "oca-compaction-event:";
+    private const string SyntheticOriginalPromptMessagePrefix = "oca-original-prompt:";
     private const string HostVisibleContextMetadataSource = "host_visible_context";
     private const int LargeGeneratedContextCollapseThreshold = 16 * 1024;
     private const int GeneratedContextPreviewLength = 640;
@@ -3121,15 +3547,13 @@ internal sealed class OpenCodeMessageRenderState
             var reference = markerId is null
                 ? null
                 : new OpenCodeCompactionRangeReference(markerId, summaryPart.RecallTailStartMessageId, summaryPart.SourceMessageId);
-            var compactedMessages = summaryPart.Messages
-                .Select(compactedMessage => CreateNestedMessageViewItem(
-                    compactedMessage,
-                    options,
-                    getMarkdownParseResult,
-                    restoreToolExpansionOverride,
-                    restoreTranscriptDetailExpansionOverride))
-                .ToArray();
-            var summary = new OpenCodeCompactionSummaryViewItem($"v1:compaction-summary|message:{message.Id}", summaryPart.SummaryPreview, summaryPart.FullSummary, reference, compactedMessages);
+            var summary = new OpenCodeCompactionSummaryViewItem(
+                $"v1:compaction-summary|message:{message.Id}",
+                summaryPart.SummaryPreview,
+                summaryPart.FullSummary,
+                reference,
+                summaryPart.Messages,
+                nestedMessages => CreateNestedMessageViewItems(nestedMessages, options, getMarkdownParseResult, restoreToolExpansionOverride, restoreTranscriptDetailExpansionOverride));
             restoreTranscriptDetailExpansionOverride(summary);
             return new OpenCodeMessageRenderState(
                 fingerprint,
@@ -3147,6 +3571,56 @@ internal sealed class OpenCodeMessageRenderState
                 Array.Empty<OpenCodeDiagnosticViewItem>(),
                 OpenCodeMessageActionAvailability.None,
                 summaryPart.FullSummary,
+                null);
+        }
+
+        if (IsSyntheticCompactionEventMessage(message))
+        {
+            var eventPart = message.Parts.OfType<OpenCodeCompactionEventMessagePart>().First();
+            var compactionEvent = new OpenCodeCompactionEventViewItem(
+                $"v1:compaction-event|message:{message.Id}",
+                eventPart.Messages,
+                nestedMessages => CreateNestedMessageViewItems(nestedMessages, options, getMarkdownParseResult, restoreToolExpansionOverride, restoreTranscriptDetailExpansionOverride));
+            restoreTranscriptDetailExpansionOverride(compactionEvent);
+            return new OpenCodeMessageRenderState(
+                fingerprint,
+                nameof(OpenCodeMessageRole.Assistant),
+                string.Empty,
+                false,
+                Array.Empty<string>(),
+                Array.Empty<OpenCodeTextBlockViewItem>(),
+                [OpenCodeTranscriptBlockViewItem.CreateCompactionEvent(message.Id, compactionEvent)],
+                Array.Empty<string>(),
+                Array.Empty<OpenCodeToolDetailViewItem>(),
+                Array.Empty<OpenCodeCompactionMarkerViewItem>(),
+                Array.Empty<OpenCodeSessionReference>(),
+                Array.Empty<OpenCodeExternalTargetViewItem>(),
+                Array.Empty<OpenCodeDiagnosticViewItem>(),
+                OpenCodeMessageActionAvailability.None,
+                "Compaction",
+                null);
+        }
+
+        if (IsSyntheticOriginalPromptMessage(message))
+        {
+            var promptPart = message.Parts.OfType<OpenCodeOriginalPromptMessagePart>().First();
+            var originalPrompt = new OpenCodeOriginalPromptViewItem(message.Id, promptPart.SourceMessageId, promptPart.Text);
+            return new OpenCodeMessageRenderState(
+                fingerprint,
+                nameof(OpenCodeMessageRole.User),
+                message.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture),
+                false,
+                [promptPart.Text],
+                Array.Empty<OpenCodeTextBlockViewItem>(),
+                [OpenCodeTranscriptBlockViewItem.CreateOriginalPrompt(message.Id, originalPrompt)],
+                Array.Empty<string>(),
+                Array.Empty<OpenCodeToolDetailViewItem>(),
+                Array.Empty<OpenCodeCompactionMarkerViewItem>(),
+                Array.Empty<OpenCodeSessionReference>(),
+                Array.Empty<OpenCodeExternalTargetViewItem>(),
+                Array.Empty<OpenCodeDiagnosticViewItem>(),
+                OpenCodeMessageActionAvailability.Copy,
+                promptPart.Text,
                 null);
         }
 
@@ -3216,7 +3690,9 @@ internal sealed class OpenCodeMessageRenderState
                 case OpenCodeReasoningMessagePart reasoningPart when options.ShowReasoning && !string.IsNullOrWhiteSpace(reasoningPart.Text):
                     FlushPendingTextParts();
                     reasoningSegments.Add(reasoningPart.Text);
-                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateReasoning(message.Id, reasoningOrdinal++, reasoningPart.Text));
+                    var reasoning = new OpenCodeReasoningViewItem(message.Id, reasoningOrdinal, reasoningPart.Text);
+                    restoreTranscriptDetailExpansionOverride(reasoning);
+                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateReasoning(message.Id, reasoningOrdinal++, reasoning));
                     break;
                 case OpenCodeToolMessagePart toolPart:
                     FlushPendingTextParts();
@@ -3347,6 +3823,23 @@ internal sealed class OpenCodeMessageRenderState
         return viewItem;
     }
 
+    private static IReadOnlyList<OpenCodeMessageViewItem> CreateNestedMessageViewItems(
+        IReadOnlyList<OpenCodeMessage> messages,
+        OpenCodeMessageRenderOptions options,
+        Func<string, OpenCodeMarkdownParseResult> getMarkdownParseResult,
+        Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride,
+        Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride)
+    {
+        return messages
+            .Select(message => CreateNestedMessageViewItem(
+                message,
+                options,
+                getMarkdownParseResult,
+                restoreToolExpansionOverride,
+                restoreTranscriptDetailExpansionOverride))
+            .ToArray();
+    }
+
     private static string ResolveDisplayRole(
         OpenCodeMessageRole role,
         int textBlockCount,
@@ -3371,6 +3864,8 @@ internal sealed class OpenCodeMessageRenderState
         hash.Add(message.Id, StringComparer.Ordinal);
         hash.Add(IsSyntheticWorkingMessage(message));
         hash.Add(IsSyntheticCompactionSummaryMessage(message));
+        hash.Add(IsSyntheticCompactionEventMessage(message));
+        hash.Add(IsSyntheticOriginalPromptMessage(message));
         hash.Add((int)message.Role);
         hash.Add(message.CreatedAt.UtcTicks);
         hash.Add(CultureInfo.CurrentCulture.Name, StringComparer.Ordinal);
@@ -3454,9 +3949,22 @@ internal sealed class OpenCodeMessageRenderState
                     hash.Add(summary.SourceMessageId, StringComparer.Ordinal);
                     foreach (var compactedMessage in summary.Messages)
                     {
-                        hash.Add(ComputeFingerprint(compactedMessage, options));
+                        hash.Add(compactedMessage.Id, StringComparer.Ordinal);
                     }
 
+                    break;
+                case OpenCodeCompactionEventMessagePart compactionEvent:
+                    hash.Add(9);
+                    foreach (var eventMessage in compactionEvent.Messages)
+                    {
+                        hash.Add(eventMessage.Id, StringComparer.Ordinal);
+                    }
+
+                    break;
+                case OpenCodeOriginalPromptMessagePart originalPrompt:
+                    hash.Add(10);
+                    hash.Add(originalPrompt.SourceMessageId, StringComparer.Ordinal);
+                    hash.Add(originalPrompt.Text, StringComparer.Ordinal);
                     break;
             }
         }
@@ -3482,6 +3990,16 @@ internal sealed class OpenCodeMessageRenderState
     private static bool IsSyntheticCompactionSummaryMessage(OpenCodeMessage message)
     {
         return message.Id.StartsWith(SyntheticCompactionSummaryMessagePrefix, StringComparison.Ordinal);
+    }
+
+    private static bool IsSyntheticCompactionEventMessage(OpenCodeMessage message)
+    {
+        return message.Id.StartsWith(SyntheticCompactionEventMessagePrefix, StringComparison.Ordinal);
+    }
+
+    private static bool IsSyntheticOriginalPromptMessage(OpenCodeMessage message)
+    {
+        return message.Id.StartsWith(SyntheticOriginalPromptMessagePrefix, StringComparison.Ordinal);
     }
 
     private static OpenCodeCompactionMarkerViewItem CreateCompactionMarker(

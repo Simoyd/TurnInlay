@@ -468,6 +468,21 @@
                             </Button>
                             </StackPanel>
 
+                          <StackPanel IsVisible="{Binding IsCompactionEvent}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
+                             <Button x:Name="CompactionEventToggleButton"
+                                     Classes="toolDetailToggle"
+                                     CommandParameter="{Binding CompactionEvent}"
+                                     Click="OnTranscriptDetailToggleClick"
+                                     PointerPressed="OnTranscriptDetailTogglePointerPressed"
+                                     KeyDown="OnTranscriptDetailToggleKeyDown"
+                                     automation:AutomationProperties.Name="Compaction event details">
+                               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}" DataContext="{Binding CompactionEvent}">
+                                 <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ToggleGlyph}" />
+                                 <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" />
+                               </Grid>
+                             </Button>
+                            </StackPanel>
+
                           <StackPanel IsVisible="{Binding IsGeneratedContext}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
                              <Button x:Name="GeneratedContextToggleButton"
                                      Classes="toolDetailToggle"
@@ -564,14 +579,39 @@
                           </Grid>
                         </StackPanel>
 
-                        <Expander IsVisible="{Binding IsReasoning}"
-                                  Header="Reasoning trace"
-                                  Expanded="OnTranscriptDetailExpanderExpansionChanged"
-                                  Collapsed="OnTranscriptDetailExpanderExpansionChanged"
-                                  PointerPressed="OnTranscriptDetailExpanderPointerPressed"
-                                  KeyDown="OnTranscriptDetailExpanderKeyDown">
-                          <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ReasoningText}" TextWrapping="Wrap" />
-                        </Expander>
+                        <StackPanel IsVisible="{Binding IsReasoning}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
+                          <Button x:Name="ReasoningDetailToggleButton"
+                                  Classes="toolDetailToggle"
+                                  CommandParameter="{Binding Reasoning}"
+                                  Click="OnTranscriptDetailToggleClick"
+                                  PointerPressed="OnTranscriptDetailTogglePointerPressed"
+                                  KeyDown="OnTranscriptDetailToggleKeyDown"
+                                  automation:AutomationProperties.Name="Reasoning trace details">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}" DataContext="{Binding Reasoning}">
+                              <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ToggleGlyph}" />
+                              <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Reasoning trace" />
+                            </Grid>
+                          </Button>
+                          <Border x:Name="ReasoningDetailBubble" IsVisible="{Binding Reasoning.IsExpanded}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="#17202A" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="8">
+                            <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}" DataContext="{Binding Reasoning}">
+                              <DockPanel>
+                                <TextBlock DockPanel.Dock="Left" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Reasoning trace" />
+                                <Button Classes="ghost" DockPanel.Dock="Right" Click="OnCopyToolFieldClick" CommandParameter="{Binding CopyTarget}" Content="Copy reasoning" automation:AutomationProperties.Name="Copy reasoning trace" />
+                              </DockPanel>
+                              <TextBlock FontSize="13" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Text}" TextWrapping="Wrap" />
+                            </StackPanel>
+                          </Border>
+                        </StackPanel>
+
+                        <Border x:Name="OriginalPromptBlock" IsVisible="{Binding IsOriginalPrompt}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#1A202A" BorderBrush="#26303D" BorderThickness="1" CornerRadius="10" HorizontalAlignment="Right">
+                          <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}" DataContext="{Binding OriginalPrompt}">
+                            <DockPanel>
+                              <TextBlock DockPanel.Dock="Left" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Original prompt" />
+                              <Button Classes="ghost" DockPanel.Dock="Right" Click="OnCopyToolFieldClick" CommandParameter="{Binding CopyTarget}" Content="Copy" automation:AutomationProperties.Name="Copy original prompt" />
+                            </DockPanel>
+                            <TextBlock FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding Text}" TextWrapping="Wrap" />
+                          </StackPanel>
+                        </Border>
 
                         <StackPanel IsVisible="{Binding IsTool}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
                           <Button x:Name="ToolDetailToggleButton"
@@ -680,9 +720,8 @@
                         </StackPanel>
 
                         <Border x:Name="CompactionMarkerBlock" IsVisible="{Binding IsCompaction}" Padding="{DynamicResource OpenCodeControlCompactionRowPadding}" Background="Transparent" CornerRadius="6">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}" DataContext="{Binding Compaction}">
+                        <Grid ColumnDefinitions="*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}" DataContext="{Binding Compaction}">
                           <TextBlock FontStyle="Italic" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" />
-                          <Button Grid.Column="1" Classes="ghost" IsVisible="{Binding CanRecall}" CommandParameter="{Binding Reference}" Click="OnRecallCompactionClick" Content="Show compacted range" automation:AutomationProperties.Name="Show compacted transcript range" />
                         </Grid>
                       </Border>
 
@@ -714,14 +753,27 @@
                            </Grid>
                             <Grid Grid.Column="0" Grid.ColumnSpan="6" Grid.Row="1" IsVisible="{Binding IsCompactionSummary}" ClipToBounds="False">
                              <StackPanel x:Name="CompactionSummaryDetailRegion" IsVisible="{Binding CompactionSummary.IsExpanded}" Spacing="{DynamicResource OpenCodeControlTranscriptChildBlockSpacing}" ClipToBounds="False" automation:AutomationProperties.Name="Compaction summary detail region">
-                               <ItemsControl ItemsSource="{Binding CompactionSummary.Messages}"
-                                             ItemTemplate="{Binding #TranscriptItems.ItemTemplate}"
-                                             HorizontalAlignment="Stretch"
-                                             ClipToBounds="False" />
-                               <Grid ColumnDefinitions="12,6,12,6,12,*">
-                                 <Button Grid.Column="5" Classes="ghost" HorizontalAlignment="Left" IsVisible="{Binding CompactionSummary.CanRecall}" CommandParameter="{Binding CompactionSummary.Reference}" Click="OnRecallCompactionClick" Content="Show compacted range" automation:AutomationProperties.Name="Show compacted transcript range" />
-                               </Grid>
-                             </StackPanel>
+                                <TextBlock IsVisible="{Binding CompactionSummary.IsRecallLoading}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Loading compacted range..." />
+                                <TextBlock IsVisible="{Binding CompactionSummary.HasRecallNotice}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding CompactionSummary.RecallNoticeText}" TextWrapping="Wrap" />
+                                <TextBlock IsVisible="{Binding CompactionSummary.ShowEmptyRecallState}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding CompactionSummary.EmptyRecallText}" TextWrapping="Wrap" />
+                                <StackPanel IsVisible="{Binding CompactionSummary.HasRecallError}" Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}">
+                                  <TextBlock FontSize="12" Foreground="#FFB7C8" Text="{Binding CompactionSummary.RecallErrorText}" TextWrapping="Wrap" />
+                                  <Button Classes="ghost" Click="OnRetryCompactionRecallClick" CommandParameter="{Binding CompactionSummary}" Content="Retry" IsVisible="{Binding CompactionSummary.CanRetryRecall}" automation:AutomationProperties.Name="Retry compacted transcript recall" />
+                                </StackPanel>
+                                <ItemsControl ItemsSource="{Binding CompactionSummary.Messages}"
+                                              ItemTemplate="{Binding #TranscriptItems.ItemTemplate}"
+                                              HorizontalAlignment="Stretch"
+                                              ClipToBounds="False" />
+                              </StackPanel>
+                            </Grid>
+                            <Grid Grid.Column="0" Grid.ColumnSpan="6" Grid.Row="1" IsVisible="{Binding IsCompactionEvent}" ClipToBounds="False">
+                             <ItemsControl x:Name="CompactionEventDetailRegion"
+                                           IsVisible="{Binding CompactionEvent.IsExpanded}"
+                                           ItemsSource="{Binding CompactionEvent.Messages}"
+                                           ItemTemplate="{Binding #TranscriptItems.ItemTemplate}"
+                                           HorizontalAlignment="Stretch"
+                                           ClipToBounds="False"
+                                           automation:AutomationProperties.Name="Compaction event detail region" />
                            </Grid>
                           </Grid>
                     </DataTemplate>

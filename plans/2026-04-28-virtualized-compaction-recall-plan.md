@@ -2,11 +2,11 @@
 
 Date: 2026-04-28
 
-Status: ready for implementation after parallel pre-implementation analysis.
+Status: implemented for the current 95% UI pass; local validation passed with a recorded dev-sidecar build nuance.
 
-Branch: `ai/compaction-virtualized-recall`
+Branch: `ai/virtualized-compaction-recall`
 
-Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-compaction-virtualized-recall`
+Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-virtualized-compaction-recall`
 
 Analysis branch: `ai/compaction-ui-analysis`
 
@@ -182,8 +182,32 @@ Older compaction topology appears inside expanded local compacted detail when pr
 - Reasoning trace matches dense tool disclosure style with muted output-style expanded text and copy.
 - Docs match implementation.
 
+## Implementation Done Ledger
+
+| Item | Status | Evidence | Remaining risk |
+| --- | --- | --- | --- |
+| Reasoning trace dense disclosure and copy affordance | Implemented | `Reasoning trace` now uses dense one-line transcript toggle grammar with visible `Copy reasoning`; focused scroll-anchor test updated and passing. | Visual polish beyond automated structure remains manual/post-RC review. |
+| Compaction model cleanup and lazy local detail | Implemented | `OpenCodeCompactionSummaryViewItem` keeps raw local messages and realizes nested view items only while expanded; compacted summary fingerprints no longer recursively hash all archived messages. | Full Avalonia item virtualization remains explicitly out of scope. |
+| Removal of normal `Show compacted range` UI | Implemented | Normal compaction marker and expanded summary UI no longer render `Show compacted range`; focused test asserts no visible button. | Public host-invoked `RecallCompactedRangeAsync(...)` remains for compatibility and still appends when called directly. |
+| Local-detail-first compacted expansion | Implemented | Expanding a row with local archived messages realizes local nested detail and does not call fake session recall. | No live-provider repeated-compaction manual proof in this pass. |
+| Row-local fallback `compacted_range` recall without transcript append | Implemented | Expanded no-local compaction rows can call `IOpenCodeCompactionRecallSession`, hydrate only row-local messages, and show loading/notice/empty/error/retry state. | Focused no-local fake-session test coverage is thinner than local-detail coverage; live sidecar/provider proof remains future/manual. |
+| Single-open, reset, stale-result behavior | Implemented | Opening a `Compacted` row closes other expanded `Compacted` rows, clears volatile fallback/nested state, and recall generation checks ignore late closed/switched results. | Race behavior is implemented with generation guards but not exhaustively stress-tested. |
+| Collapsed `Compaction` event row | Implemented | Projection emits a collapsed `Compaction` event row that expands to original compaction marker/user message plus assistant summary and is not snapshot-persisted. | Only focused controls coverage. |
+| Display-only `Original prompt` projection | Implemented | Projection emits a user-style `Original prompt` row when no replay prompt exists, with copy target and no retry. | Exact prompt formatting follows text-part join behavior. |
+| Docs | Implemented | This plan, `docs/reference/control-contract.md`, and `docs/architecture/current-state.md` updated. | None known. |
+| Validation | Passed with nuance | `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false`, focused controls tests, exact reruns for earlier failures, and `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed. | Plain Debug build attempted dev-sidecar refresh and failed on Bun long-path symlink install; record as validation nuance. |
+
+## Validation Record
+
+- `dotnet build OpenCodeAvalonia.sln` failed after product/test compile because `samples/OpenCodeAvalonia.SampleHost` Debug sidecar refresh invoked Bun under initialized `upstream/opencode` and hit `ENAMETOOLONG` while symlinking `@babel/helper-create-class-features-plugin@7.28.6` dependencies. This is a dev-sidecar dependency-install path issue, not a C# compile failure.
+- `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~CompactionRecallAffordanceLoadsReadOnlyRange|FullyQualifiedName~ReasoningTraceExpansionPausesTranscriptAutoFollow|FullyQualifiedName~TranscriptProjectsCompactionBoundaryAsExpandableWorkingAndSummaryRows" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~ImportSnapshotPreservesAuthoritativeWorkBoundaryCapability" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed on exact rerun after an earlier fast-suite parallel failure.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptProjectsOverflowReplayCompactionBoundaryAsSummaryRow" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed after expected projection-count test update.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed: Core 10, Runtime 85, SampleHost 11, Controls 129.
+
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| None | None | None | None | None | Not needed | Clear | Continue |
+| Plain Debug sample-host sidecar refresh hit Bun `ENAMETOOLONG` | Plain `dotnet build OpenCodeAvalonia.sln` without properties | Windows/Bun long-path dependency install remediation or an already-valid dev sidecar | The failure is in the repo-recorded upstream submodule dependency install during sidecar refresh, outside the compaction UI code path | Used `-p:OpenCodeAvaloniaEnsureDevSidecar=false` for compile/test validation; did not claim dev-sidecar refresh success | Not requested/accepted yet | Open validation nuance | Report honestly; keep product validation separate from dev-sidecar install proof |

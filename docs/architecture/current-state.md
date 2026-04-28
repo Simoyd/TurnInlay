@@ -42,7 +42,7 @@ Primary decisions: `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy
 ## Implemented Capabilities
 
 - `OpenCodeAvalonia.sln` includes product, sample, and test projects for the first-wave control/runtime foundation.
-- `OpenCodeControl` is an embeddable `UserControl` with black-box startup/reset/shutdown lifecycle, transcript, composer, status, cancellation, approvals, questions, diagnostics, markdown, reasoning, compaction markers, message actions, copy/open affordances, and external-open requests.
+- `OpenCodeControl` is an embeddable `UserControl` with black-box startup/reset/shutdown lifecycle, transcript, composer, status, cancellation, approvals, questions, diagnostics, markdown, dense reasoning disclosure with copy, compaction markers, local-first compaction recall fallback, message actions, copy/open affordances, and external-open requests.
 - The built-in runtime uses HTTP plus SSE, lazy upstream session creation, existing-session attach, autosave restore, bounded snapshot import/export, active-run polling fallback, model/variant/agent/command/file capability metadata, and custom sidecar resolution.
 - The composer supports structured prompt submissions, file/image attachments, `@` file/subagent mentions, runtime `/` commands, control-local slash built-ins including `/new`, and one-shot runtime-owned `!` shell commands without becoming an embedded terminal.
 - Runtime-backed session actions such as compact, summarize, undo/redo, fork, share, and unshare are capability-gated and execute through normalized runtime-action contracts rather than upstream app-shell code.
@@ -56,7 +56,7 @@ Contract detail lives in `docs/reference/control-contract.md`.
 ## Current Gaps
 
 - Remaining route-first seams are incomplete: session-scoped event replay, compose resolution, command/action resolution, capability/session snapshot envelopes, and tool display descriptors.
-- Overflow compaction raw rendering is fixed for complete `/turns` facts: replay prompts marked with compaction metadata stay inside compaction facts and the control projects `Compacted - <summary preview>` instead of raw `Compacted - context overflow` groups. Compaction snapshot export/import reprojection proof remains incomplete.
+- Overflow compaction raw rendering is fixed for complete `/turns` facts: replay prompts marked with compaction metadata stay inside compaction facts and the control projects `Compacted - <summary preview>` instead of raw `Compacted - context overflow` groups. The current compaction UI is local-detail-first and lazily realizes expanded archived detail; backend `compacted_range` recall is row-local fallback only and no normal UI appends recalled messages to the top-level transcript. Compaction snapshot export/import reprojection proof remains incomplete.
 - Release-grade sidecar distribution, multi-RID publication, package-managed acquisition, CI/release evidence, non-Windows validation, speech features, and stable API minimization are future-plan scope, not current post-route engineering work.
 - Provider-overflow proof is deferred as later user/manual live compaction proof and is not required for current route-backed compaction snapshot tests.
 - Accessibility remains a repo value: obvious accessibility improvements should be included when adjacent to touched UI, but formal Windows accessibility validation and evidence are deferred until after first RC.

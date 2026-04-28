@@ -4006,19 +4006,23 @@ Folders in the parent directory
             await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
             Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to start at bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
 
-            var reasoningExpander = window.GetVisualDescendants()
-                .OfType<Expander>()
-                .FirstOrDefault(expander => Equals(expander.Header, "Reasoning trace"));
-            Assert.NotNull(reasoningExpander);
-            Assert.False(reasoningExpander!.IsExpanded);
+            var reasoningButton = window.GetVisualDescendants()
+                .OfType<Button>()
+                .FirstOrDefault(button => button.Name == "ReasoningDetailToggleButton");
+            Assert.NotNull(reasoningButton);
+            var reasoning = ReadViewModelMessages(control)
+                .SelectMany(ReadTranscriptBlocks)
+                .Where(block => IsTranscriptBlockKind(block, "Reasoning"))
+                .Select(block => ReadProperty<object>(block, "Reasoning"))
+                .Single();
+            Assert.False(ReadProperty<bool>(reasoning, "IsExpanded"));
             var offsetBeforeExpansion = scrollViewer.Offset.Y;
             var extentBeforeExpansion = scrollViewer.Extent.Height;
 
-            InvokeNonPublicHandler(control, "BeginTranscriptDetailExpanderInteraction", reasoningExpander);
-            reasoningExpander.IsExpanded = true;
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = reasoning }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitForLayoutAsync(6);
 
-            Assert.True(reasoningExpander.IsExpanded);
+            Assert.True(ReadProperty<bool>(reasoning, "IsExpanded"));
             fakeSession.AppendAssistantMessage("msg-after-reasoning-inspection", CreateMultilineText("new output while reasoning is open", 30));
             await WaitForLayoutAsync(6);
 
@@ -5413,27 +5417,37 @@ Bottom code block
             Assert.False(control.Resources.TryGetResource("OpenCodeControlTranscriptNestedRegionMargin", null, out _));
 
             var messages = ReadViewModelMessages(control).ToArray();
-            Assert.Equal(3, messages.Length);
+            Assert.Equal(5, messages.Length);
             Assert.StartsWith("oca-compacted:", ReadProperty<string>(messages[0], "Id"), StringComparison.Ordinal);
             Assert.Equal("Assistant", ReadProperty<string>(messages[0], "Role"));
             Assert.False(ReadBoolProperty(messages[0], "ShowHeader"));
             Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[0])), "Kind"));
-            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
-            Assert.Equal("Assistant", ReadProperty<string>(messages[1], "Role"));
-            Assert.False(ReadBoolProperty(messages[1], "ShowHeader"));
-            Assert.Equal("msg-final", ReadProperty<string>(messages[2], "Id"));
+            Assert.Equal("CompactionEvent", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
+            Assert.Equal("OriginalPrompt", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[2])), "Kind"));
+            Assert.Equal("User", ReadProperty<string>(messages[2], "Role"));
+            Assert.False(ReadBoolProperty(messages[2], "CanRetry"));
+            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[3])), "Kind"));
+            Assert.Equal("Assistant", ReadProperty<string>(messages[3], "Role"));
+            Assert.False(ReadBoolProperty(messages[3], "ShowHeader"));
+            Assert.Equal("msg-final", ReadProperty<string>(messages[4], "Id"));
 
             var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
-            var secondWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Working");
+            var compactionEvent = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "CompactionEvent");
+            var originalPrompt = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[2])), "OriginalPrompt");
+            var secondWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[3])), "Working");
             Assert.Equal("Compacted - Summary preview", ReadProperty<string>(compacted, "DisplayText"));
             Assert.False(ReadProperty<bool>(compacted, "IsExpanded"));
+            Assert.Equal("Start work", ReadProperty<string>(originalPrompt, "Text"));
 
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compactionEvent }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = secondWorking }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
 
             Assert.True(ReadProperty<bool>(compacted, "IsExpanded"));
+            Assert.True(ReadProperty<bool>(compactionEvent, "IsExpanded"));
             Assert.True(ReadProperty<bool>(secondWorking, "IsExpanded"));
+            Assert.Null(fakeSession.LastCompactionRecallReference);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Border>(), border =>
                 border.IsVisible
                 && (AutomationProperties.GetName(border) == "Working transcript detail region"
@@ -5454,6 +5468,8 @@ Bottom code block
             Assert.Equal("pre tool output", ReadProperty<string>(firstWorkingTool, "Output"));
             Assert.Equal("Assistant", ReadProperty<string>(firstWorkingMessage, "Role"));
             Assert.Equal("Summary preview with full details", ReadProperty<string>(compacted, "FullSummary"));
+            var compactionEventMessages = ReadProperty<IEnumerable<object>>(compactionEvent, "Messages").ToArray();
+            Assert.Equal(["msg-compact", "msg-summary"], compactionEventMessages.Select(message => ReadProperty<string>(message, "Id")).ToArray());
             Assert.Single(window.GetVisualDescendants()
                 .OfType<Grid>()
                 .Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, compactedStartMessage)));
@@ -5461,13 +5477,13 @@ Bottom code block
             var secondWorkingTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(secondWorkingMessage, "Blocks")), "Tool");
             Assert.Equal("post tool output", ReadProperty<string>(secondWorkingTool, "Output"));
             var compactedRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[0])));
-            var postWorkingRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[1])));
+            var postWorkingRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[3])));
             var nestedMessageRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, compactedStartMessage)));
             var nestedAssistantRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, firstWorkingMessage)));
             var nestedWorkingRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, nestedWorkingMessage)));
             var nestedAssistantRailBackplate = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRailBackplate" && ReferenceEquals(border.DataContext, firstWorkingMessage)));
             var nestedWorkingRailBackplate = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRailBackplate" && ReferenceEquals(border.DataContext, nestedWorkingMessage)));
-            var finalMessageRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[2])));
+            var finalMessageRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[4])));
             var compactedGroup = Assert.Single(window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, messages[0])));
             var compactionDetailRegion = Assert.Single(window.GetVisualDescendants().OfType<StackPanel>().Where(element => element.Name == "CompactionSummaryDetailRegion" && IsTranscriptBlockKind(element.DataContext, "CompactionSummary")));
             var workingDetailRegions = window.GetVisualDescendants().OfType<ItemsControl>().Where(element => element.Name == "WorkingTranscriptDetailRegion" && IsTranscriptBlockKind(element.DataContext, "Working")).ToArray();
@@ -5479,8 +5495,7 @@ Bottom code block
                 .OfType<Button>()
                 .Where(button => IsEffectivelyVisible(button) && Equals(button.Content, "Show compacted range"))
                 .ToArray();
-            var compactedRangeButton = Assert.Single(compactedRangeButtons);
-            Assert.True(IsTranscriptBlockKind(compactedRangeButton.DataContext, "CompactionSummary"));
+            Assert.Empty(compactedRangeButtons);
             Assert.True(GetBoundsRelativeTo(compactedRail, control).Left < GetBoundsRelativeTo(postWorkingRail, control).Left);
             Assert.True(GetBoundsRelativeTo(compactedRail, control).Left < GetBoundsRelativeTo(nestedWorkingRail, control).Left);
             Assert.True(GetBoundsRelativeTo(nestedWorkingRail, control).Left < GetBoundsRelativeTo(nestedAssistantRail, control).Left);
@@ -5501,7 +5516,8 @@ Bottom code block
             Assert.NotNull(snapshot.TranscriptPresentationState);
             var expansionKeys = snapshot.TranscriptPresentationState!.DetailExpansionStates.Select(state => state.DetailKey).ToArray();
             Assert.Contains(expansionKeys, key => key.StartsWith("v1:working|", StringComparison.Ordinal));
-            Assert.Contains(expansionKeys, key => key.StartsWith("v1:compaction-summary|", StringComparison.Ordinal));
+            Assert.DoesNotContain(expansionKeys, key => key.StartsWith("v1:compaction-summary|", StringComparison.Ordinal));
+            Assert.DoesNotContain(expansionKeys, key => key.StartsWith("v1:compaction-event|", StringComparison.Ordinal));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -5541,10 +5557,11 @@ Bottom code block
             await Task.Delay(100);
 
             var messages = ReadViewModelMessages(control).ToArray();
-            Assert.Equal(3, messages.Length);
+            Assert.Equal(4, messages.Length);
             Assert.StartsWith("oca-compacted:", ReadProperty<string>(messages[0], "Id"), StringComparison.Ordinal);
-            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
-            Assert.Equal("msg-final", ReadProperty<string>(messages[2], "Id"));
+            Assert.Equal("CompactionEvent", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
+            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[2])), "Kind"));
+            Assert.Equal("msg-final", ReadProperty<string>(messages[3], "Id"));
 
             var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
             Assert.Equal("Compacted - Overflow summary", ReadProperty<string>(compacted, "DisplayText"));

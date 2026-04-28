@@ -1187,7 +1187,14 @@ public partial class OpenCodeControl : UserControl
 
     private void OnTranscriptDetailToggleClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Button { CommandParameter: IOpenCodeExpandableTranscriptDetail detail } button)
+        if (sender is not Button button)
+        {
+            return;
+        }
+
+        var detail = button.CommandParameter as IOpenCodeExpandableTranscriptDetail
+            ?? button.DataContext as IOpenCodeExpandableTranscriptDetail;
+        if (detail is null)
         {
             return;
         }
@@ -1200,8 +1207,41 @@ public partial class OpenCodeControl : UserControl
         }
 
         _viewModel.SetTranscriptDetailExpansion(detail, !detail.IsExpanded);
+        if (detail is OpenCodeCompactionSummaryViewItem { IsExpanded: true } summary)
+        {
+            TryStartCompactionFallbackRecall(summary);
+        }
+
         QueueTranscriptDetailAnchorRestore(control, _transcriptDetailAnchorGeneration, 0);
         _pendingTranscriptDetailExpanderInteraction = null;
+    }
+
+    private void TryStartCompactionFallbackRecall(OpenCodeCompactionSummaryViewItem summary)
+    {
+        if (summary.ShouldRequestFallbackRecall)
+        {
+            RunUiAction(() => RecallCompactedRangeForRowAsync(summary));
+        }
+    }
+
+    private async Task RecallCompactedRangeForRowAsync(OpenCodeCompactionSummaryViewItem summary)
+    {
+        var generation = await Dispatcher.UIThread.InvokeAsync(summary.BeginFallbackRecall);
+        if (_activeSession is not IOpenCodeCompactionRecallSession recallSession || summary.Reference is null)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => summary.ApplyFallbackRecallFailure(generation, "Compacted range recall is unavailable for this session."));
+            return;
+        }
+
+        try
+        {
+            var range = await recallSession.RecallCompactedRangeAsync(summary.Reference, CancellationToken.None).ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(() => summary.ApplyFallbackRecall(generation, range));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => summary.ApplyFallbackRecallFailure(generation, ex.Message));
+        }
     }
 
     private void OnToolDetailToggleClick(object? sender, RoutedEventArgs e)
@@ -2736,6 +2776,14 @@ public partial class OpenCodeControl : UserControl
         }
 
         RunUiAction(() => RecallCompactedRangeAsync(reference));
+    }
+
+    private void OnRetryCompactionRecallClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { CommandParameter: OpenCodeCompactionSummaryViewItem summary })
+        {
+            RunUiAction(() => RecallCompactedRangeForRowAsync(summary));
+        }
     }
 
     private void OnShareConfirmClick(object? sender, RoutedEventArgs e)
@@ -4727,6 +4775,9 @@ public sealed class MessageFooterAlignmentGrid : Grid
         return name is "TranscriptTextBlock"
             or "WorkingDetailToggleButton"
             or "CompactionSummaryToggleButton"
+            or "CompactionEventToggleButton"
+            or "ReasoningDetailToggleButton"
+            or "OriginalPromptBlock"
             or "ToolDetailToggleButton"
             or "ToolDetailBubble"
             or "CompactionMarkerBlock"
