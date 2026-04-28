@@ -15,6 +15,7 @@ This index is the human-facing entry point for repo docs. It keeps current autho
 | Compatibility posture | `docs/reference/compatibility-versioning.md` |
 | Accessibility acceptance | `docs/reference/accessibility-acceptance.md` |
 | Current plan index | `plans/README.md` |
+| Manual blocker/bypass workflow | `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` |
 
 ## Authority Hierarchy
 When docs disagree, use this order:
@@ -50,3 +51,4 @@ Use the Diataxis split as the default organization guide:
 - Do not pre-announce future features as shipped behavior.
 - Keep release claims tied to recorded validation evidence.
 - Keep `repo-map.md` as path wayfinding; do not duplicate the full plan archive outside `plans/README.md`.
+- For nontrivial active work, keep manual blockers, unavailable resources, product decisions, and bypass/fallback use in the active plan's `Manual Blocker And Bypass Ledger`.

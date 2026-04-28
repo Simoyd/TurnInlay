@@ -34,6 +34,7 @@ See `docs/architecture/product-boundary.md` for the normative product/sample spl
 - `dotnet run --project samples/OpenCodeAvalonia.SampleHost` is the one-step development smoke loop. In Debug builds it can initialize/verify `upstream/opencode`, build or refresh the current-RID dev sidecar, cache it under ignored `artifacts/opencode-sidecars/dev/`, copy it into `runtimes/<rid>/native`, and write provenance stamps.
 - Upstream source changes that product runtime code depends on still require runnable custom-sidecar proof or fail-closed capability gating. A submodule gitlink alone is not runtime availability proof.
 - The parent repo currently records `upstream/opencode` on the `avalonia/2026-04-28-turn-boundary-seam` lineage, including the additive generic `GET /session/{sessionID}/turns` route.
+- Nontrivial work units must record missing manual decisions/resources and any bypass/fallback behavior in the active plan's `Manual Blocker And Bypass Ledger`; clean completion requires that ledger to be clear or explicitly resolved.
 
 Primary decisions: `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md`, `docs/decisions/2026-04-27-one-step-dev-sidecar-workflow.md`, `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`, and `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md`.
 

@@ -20,6 +20,7 @@ Use this playbook when repo docs become noisy, stale, or contradictory.
 | Durable decisions | `docs/decisions/` |
 | Repeatable commands/workflows | `docs/playbooks/` |
 | Dated implementation or review record | `plans/` |
+| Manual blockers, unavailable resources, and bypass/fallback state for active work | active dated plan under `plans/`, using the ledger from `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` |
 
 ## Supersession Rules
 - Do not rewrite historical plans wholesale unless they are still presented as active authority.
@@ -49,3 +50,4 @@ First RC is single/current-RID only: it supports a validated custom `1.14.24-ava
 - Are release/accessibility/compatibility claims backed by recorded validation?
 - Does the doc belong in `reference`, `architecture`, `decisions`, `playbooks`, or `plans`?
 - Does `repo-map.md` stay path-focused while `plans/README.md` owns plan archive routing?
+- For nontrivial active work, does the plan include a `Manual Blocker And Bypass Ledger`, and does status text say whether it is clear?

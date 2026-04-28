@@ -10,6 +10,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Code-reduction options, with `/turns` now treated as landed for current-RID dev | `plans/2026-04-27-code-reduction-deknot-options-plan.md` |
 | Locked incomplete non-reduction work, with later supersession notes applied | `plans/2026-04-27-locked-in-incomplete-work-plan.md` |
 | Repo-wide docs optimization | `plans/2026-04-28-repo-wide-docs-optimization-plan.md` |
+| Manual blocker/bypass workflow | `plans/2026-04-28-manual-blocker-and-parallel-workflow-plan.md` |
 
 ## Current First-RC Posture
 - First RC is single/current-RID only for sidecar support.
@@ -43,6 +44,8 @@ High-risk historical areas that need visible caution before reuse:
 ## Adding Plans
 - Create a dated plan for nontrivial work.
 - Include a flat done ledger.
+- Include a `Manual Blocker And Bypass Ledger` from `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md`, even when clear.
 - Record validation and blockers honestly.
+- Record unavailable manual resources, product decisions, external mutation blockers, and any bypass/fallback used or proposed.
 - Add a supersession note later if the plan becomes stale enough to mislead future agents.
 - Update this index when a new plan becomes current routing authority or when an older plan is hazardous enough to need explicit caution.

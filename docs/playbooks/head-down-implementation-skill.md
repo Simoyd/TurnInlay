@@ -12,6 +12,7 @@ This is a prompting skill, not new product authority. Repo files remain the sour
 - Keep the coordinating agent responsible for synthesis, implementation decisions, docs, validation, commits, and completion integrity.
 - Treat subagent reports as evidence, not completion proof.
 - Prefer `Blocked` or `Incomplete` over clean completion wording when any requested scope, docs, validation, or safe handoff remains unresolved.
+- Require explicit manual blocker/bypass ledger reporting so missing credentials, unavailable artifacts, manual validation, and fallback paths do not disappear inside layered work.
 
 ## Required Repo Guardrails
 - Tell the assignee to read `AGENTS.md` in full first and reread it after every compact, compaction, resume, or context loss.
@@ -21,6 +22,7 @@ This is a prompting skill, not new product authority. Repo files remain the sour
 - Forbid out-of-repo mutations even if the user authorizes them.
 - Require docs updates in the same turn when repo truth changes.
 - Require validation according to `docs/playbooks/test-selection.md`.
+- Require the active plan to include the `Manual Blocker And Bypass Ledger` from `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md`.
 - Require a local task-branch commit for completed write work unless a safe commit is blocked.
 - Forbid task-branch pushes and merges to `origin/dev` unless explicitly authorized.
 - Require the final response to end with one single-sentence state line naming quality/state and where the work lives.
@@ -52,9 +54,9 @@ This prompt is procedural only. It does not replace repo authority. Derive exact
 
 Use the thread's assigned exclusive task worktree. If this thread has no assigned task worktree yet, fetch and create one under C:\Users\operator\source\repos\worktrees from origin/dev. Do not edit in the protected root checkout, another agent's worktree, or directly on main/dev. Do not mutate files outside this repo's authorized checkout or the assigned task worktree, even if asked. If external mutation is required, report Blocked and provide a prompt for a separate outside-repo operator.
 
-Create or update a dated active implementation plan under plans/ with a flat done ledger covering requested scope, docs, validation, and task-branch handoff. Keep the ledger current through every phase. Do not report Complete, Done, or No problems unless the Completion Integrity Gate passes against the user request, active plans, docs, validation output, and git state.
+Create or update a dated active implementation plan under plans/ with a flat done ledger covering requested scope, docs, validation, and task-branch handoff, plus a Manual Blocker And Bypass Ledger. Keep both ledgers current through every phase. Every substantive status report must say whether the manual blocker/bypass ledger is clear or name the open resource/decision/fallback items. Do not report Complete, Done, or No problems unless the Completion Integrity Gate passes against the user request, active plans, docs, validation output, git state, and manual blocker/bypass ledger.
 
-You must use <N> gpt-5.5 xhigh agents in each phase below. Dispatch them as focused research or implementation-review agents before integrating the phase. The coordinating agent remains responsible for synthesis, implementation decisions, docs, validation, commits, and final completion integrity. Subagent findings are evidence, not completion proof.
+You must use <N> gpt-5.5 xhigh agents in each phase below. Dispatch read-only agents as focused research or implementation-review agents before integrating the phase. For write-capable parallel implementation, use separate agent threads with separate task worktrees and task branches, each with a bounded file scope and its own ledger state. Those branches may be temporarily broken while work is in progress, but each handoff must be committed/validated, incomplete, or blocked. The coordinating agent remains responsible for synthesis, implementation decisions, branch integration, docs, validation, commits, manual blocker/bypass reconciliation, and final completion integrity. Subagent findings are evidence, not completion proof.
 
 Phase 1: Current-State Rebaseline And Slice Design
 
@@ -67,7 +69,7 @@ Agent 4: Audit docs and product-boundary truth for stale or contradictory claims
 Agent 5: Audit public API, compatibility, release, or host-boundary risk.
 Agent 6: Build the validation strategy from docs/playbooks/test-selection.md, including fast tests, affected risk groups, live proof, pack/CI checks, and timeout needs where applicable.
 
-After Phase 1, update the active plan with integrated implementation order, assumptions, blockers, acceptance criteria, source-vs-artifact matrices when relevant, and the flat done ledger.
+After Phase 1, update the active plan with integrated implementation order, assumptions, blockers, acceptance criteria, source-vs-artifact matrices when relevant, the flat done ledger, and the manual blocker/bypass ledger.
 
 Phase 2: Highest-Benefit Core Implementation
 
@@ -93,7 +95,7 @@ Agent 4: Implement or explicitly defer <secondary area 4> based on current proof
 Agent 5: Implement or explicitly defer <secondary area 5> based on current proof.
 Agent 6: Review capability gates, unsupported behavior, docs, tests, and fallback deletion safety.
 
-Do not delete fallback or advertise support for any seam unless the required artifact/runtime proof exists. If proof is source-only or fake-server-only, keep fallback and mark the work incomplete, blocked, or dev-source-only as appropriate.
+Do not delete fallback or advertise support for any seam unless the required artifact/runtime proof exists. If proof is source-only, fake-server-only, dev-source-only, or capability-gated, record that in the manual blocker/bypass ledger and mark the work incomplete, blocked, or explicitly accepted narrower scope as appropriate.
 
 Phase 4: Cleanup, API, Sample, And Docs Deknot
 
@@ -119,7 +121,7 @@ Agent 4: Close or explicitly block/defer docs truth reconciliation.
 Agent 5: Close or explicitly block/defer compatibility, host-boundary, or API guidance.
 Agent 6: Close or explicitly block/defer accessibility and validation criteria.
 
-If any area remains too large or blocked, mark it explicitly as Incomplete or Blocked in the active plan with remaining work and evidence.
+If any area remains too large, manually blocked, or dependent on a fallback/bypass, mark it explicitly as Incomplete or Blocked in the active plan with remaining work, evidence, and a manual blocker/bypass ledger row.
 
 Phase 6: Final Integration, Validation, And Handoff
 
@@ -132,7 +134,7 @@ Agent 4: Review public API and product-boundary risks.
 Agent 5: Review validation output and identify missing required proof.
 Agent 6: Review git state, generated files, secrets risk, unrelated changes, and safe commit readiness.
 
-Integrate the Phase 6 findings. Run the Completion Integrity Gate. Commit the final completed state to the local task branch unless a safe commit is blocked by secrets, unrelated user changes, unresolved conflicts, or out-of-scope files. Do not push the task branch. Do not merge to origin/dev unless the user explicitly asks for merge-to-dev or says push it after your task-branch commit.
+Integrate the Phase 6 findings. Reconcile the manual blocker/bypass ledger. Run the Completion Integrity Gate. Commit the final completed state to the local task branch unless a safe commit is blocked by secrets, unrelated user changes, unresolved conflicts, or out-of-scope files. Do not push the task branch. Do not merge to origin/dev unless the user explicitly asks for merge-to-dev or says push it after your task-branch commit.
 
 Final reporting must include the branch, worktree, commit hash if committed, validation status, completed scope, incomplete or blocked items if any, and the required one-sentence final state line naming the quality/state and where the work lives.
 ```

@@ -53,6 +53,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - The latest locked-in but incomplete non-reduction work plan lives in `plans/2026-04-27-locked-in-incomplete-work-plan.md`; it tracks provider-only staged-context sidecar artifact posture, real compaction/snapshot proof, release readiness, sample/reference truth, advanced host-session compatibility, host interface API minimization, host command/tool boundary posture, accessibility criteria, and compatibility/versioning guidance.
 - The post-route-boundary implementation gap check now lives in `plans/2026-04-28-post-route-boundary-gap-check-plan.md`; it records that the authoritative `/turns` turn/work-boundary seam is closed for the current-RID dev slice, while event replay, compose resolution, command/action resolution, capability/session snapshot, tool display descriptors, compaction snapshot proof, release-grade sidecar readiness, API minimization, validation coverage, historical-plan cleanup, sample starter polish, and accessibility/compatibility execution remain incomplete or pre-release. The earlier pre-route gap view remains at `plans/2026-04-28-implementation-gap-check-plan.md`, and the reusable prompt pattern is documented in `docs/playbooks/implementation-gap-check-skill.md`.
 - The repo-wide docs optimization record now lives in `plans/2026-04-28-repo-wide-docs-optimization-plan.md`; `docs/architecture/current-state.md` is intentionally a short current-truth dashboard, `docs/architecture/repo-map.md` is path wayfinding only, and `plans/README.md` owns current plan routing plus high-risk historical-plan warnings.
+- Manual decisions, unavailable resources, policy blockers, and bypass/fallback behavior must now be recorded in the active plan's `Manual Blocker And Bypass Ledger` for every nontrivial work unit. This is locked by `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` and implemented through `plans/2026-04-28-manual-blocker-and-parallel-workflow-plan.md`.
 - Final responses after branch, worktree, commit, push, merge, or blocked write work must end with one single-sentence state line that tells the user the quality/state and where the work currently lives.
 - Completion integrity is now a locked repo workflow requirement: agents must audit requested scope before reporting completion, and incomplete requested work, stale docs, missing required validation, or missing safe handoff must be reported as incomplete or blocked rather than as `No problems`.
 
@@ -88,6 +89,9 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 
 11. Incomplete requested work is a problem state.
     Moving in the right direction, scaffolding part of a solution, or finishing branch mechanics does not make a task complete when requested scope, docs, validation, or safe handoff remains unfinished.
+
+12. Manual blockers and bypasses must be durable.
+    If a required credential, tool, sidecar artifact, provider account, manual validation step, external mutation, product decision, or policy change is missing, record it in the active plan's `Manual Blocker And Bypass Ledger` and carry it into status/final reporting until resolved or explicitly accepted as changed scope.
 
 ## Absolute Filesystem Write Boundary
 - This repo's agents may only mutate files in this repository's authorized checkout, the current thread's assigned task worktree, and submodule checkouts under that assigned worktree when the upstream-update policy explicitly applies.
@@ -154,9 +158,23 @@ Before any agent reports `complete`, `done`, `No problems`, or equivalent clean 
 - Do not mark a plan checklist item complete until its implementation, durable docs, required validation, and local task-branch commit evidence are all present, unless the checklist item itself is only an earlier planning/research step.
 - Partial implementation, TODO-only scaffolding, unrun required validation, stale durable docs, uncommitted completed work, unresolved acceptance criteria, unsafe commit blockers, or uncertainty about whether scope is satisfied are incomplete/problem states.
 - If validation cannot be run, distinguish `not run`, `blocked`, `timed out`, `failed`, and `not applicable`; do not collapse them into success wording.
+- Before status or final reporting for any nontrivial work unit, check the active plan's `Manual Blocker And Bypass Ledger`. Report `Manual blocker/bypass ledger: clear.` when it is clear, or report the exact open item count and concrete resource/decision/fallback when it is not clear.
+- Clean completion wording is allowed only when the manual blocker/bypass ledger is clear or every non-clear row is explicitly out of scope or accepted by the user as changed scope.
+- Source-only proof, fake-server proof, local fixtures, dev-only paths, capability gates, skipped tests, fallback behavior, or bypasses do not satisfy a requested runtime/artifact/provider/manual-proof requirement unless the plan records that narrowed proof as explicitly accepted scope.
 - If a task is too large to close in the current turn, keep working while feasible. If it still cannot close, report `Incomplete` or `Blocked`, name what was finished and what remains, and say where the partial state lives.
 - Subagent findings are evidence, not completion proof. The coordinating agent owns the final audit against current diff, docs, validation output, and git state.
 - Never use `No problems` when any requested scope remains incomplete, any required validation is missing without an explicit acceptable reason, docs are stale for a substantive change, or the work cannot be safely committed/pushed according to the active workflow.
+
+### 1C. Manual Blocker And Bypass Ledger
+Every nontrivial active plan must include this table, even when clear:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
+
+Use this ledger for missing credentials, missing tools, provider/quota/cost needs, absent custom sidecar artifacts, manual accessibility checks, release publication/signing credentials, out-of-repo mutations, product-policy decisions, and any fallback/bypass that would otherwise make completion ambiguous.
+
+Do not silently bypass requirements. If a fallback is used, name it, say what it proves and does not prove, and keep the work `Incomplete` or `Blocked` unless the user explicitly accepts the changed scope.
 
 ### 2. Final Response State Line
 - Every final response that reports branch, worktree, commit, push, merge, cleanup, blocked, incomplete, or handoff state must make its very last line a single sentence that states the current quality/state and where the work lives now.
@@ -253,6 +271,7 @@ See `docs/architecture/product-boundary.md` and `docs/reference/control-contract
 - If the tooling exposes explicit controls, set the model and reasoning level deliberately instead of relying on inheritance.
 - Prefer `2` to `3` agents for normal parallel work.
 - Use up to `6` total agents only for clearly separated, bounded tracks.
+- Read-only subagents may share the coordinator's current repo state for audits. Write-capable parallel implementation requires separate agent threads with separate task worktrees and task branches; each branch may be temporarily broken during implementation, but each handoff must be committed/validated, incomplete, or blocked with its own ledger state.
 - Keep the coordinating integration agent responsible for synthesis, durable docs, and final boundary decisions.
 - Keep the coordinating integration agent responsible for the Completion Integrity Gate; subagent reports do not authorize clean completion wording by themselves.
 
@@ -296,6 +315,7 @@ Before any multi-file task or any task that changes product boundaries:
    Any plan that claims OpenCode CLI/TUI parity must include a short parity-intake section before implementation, naming the upstream route/event/source of truth, the normalized OpenCodeAvalonia contract, the capability/toggle gate, the app/TUI code that must not be copied, and the tests that prove delegation rather than porting.
 4. list assumptions and unknowns
 5. record a flat done ledger or checklist for the requested scope, including docs, validation, and handoff requirements
+   Also add the `Manual Blocker And Bypass Ledger` from `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` and keep it current through every status report.
 6. implement or investigate
 7. update durable docs in the same turn
 8. validate and commit completed work to the task branch without pushing that task branch; the local task-branch commit is part of completing the write task
@@ -310,6 +330,9 @@ When more than one task worktree or agent is active, keep a flat checklist in th
 - verification
 - blocker
 - done-when
+- manual decision/resource need
+- bypass/fallback used or proposed
+- user confirmation state
 
 Do not leave important multi-agent state only in chat.
 
@@ -327,9 +350,10 @@ Every real dispatch should:
 5. assign one owned work unit with a clear boundary
 6. require end-to-end completion inside that boundary, including docs, validation, and a task-branch commit
 7. require an explicit done ledger or acceptance check for that owned unit
-8. leave blockers, incomplete work, and residual risk explicit if the unit cannot close fully
-9. require a clear `Blocked` report plus a prompt for a separate outside-repo agent or operator when the requested work requires mutation outside this repo's allowed boundary
-10. forbid `No problems`, `complete`, `done`, or equivalent clean wording unless every requested item is implemented, validated, documented, and safely handed off or explicitly out of scope
+8. require the `Manual Blocker And Bypass Ledger` for nontrivial work, including an explicit `clear` statement or concrete open items in status/final reporting
+9. leave blockers, incomplete work, bypass/fallback use, and residual risk explicit if the unit cannot close fully
+10. require a clear `Blocked` report plus a prompt for a separate outside-repo agent or operator when the requested work requires mutation outside this repo's allowed boundary
+11. forbid `No problems`, `complete`, `done`, or equivalent clean wording unless every requested item is implemented, validated, documented, safely handed off, explicitly out of scope, and has no unresolved manual blocker/bypass ledger row
 
 Prompts should point to durable files rather than copying detailed plans, findings, acceptance criteria, or product decisions into the prompt body. The referenced files are the authority; the prompt is only the routing slip.
 

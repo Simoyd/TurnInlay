@@ -18,10 +18,11 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 6. require one owned work unit with a clear boundary
 7. require end-to-end completion inside that boundary, including docs, validation, and a commit to the task branch
 8. require a flat done ledger or acceptance check for the owned unit before final reporting
-9. require explicit blocker and incomplete-work notes if the unit cannot close fully
-10. require the final response to end with one single-sentence state line naming the quality/state and where the work lives
-11. require `Blocked` reporting plus a prompt for a separate outside-repo agent or operator when requested work needs mutation outside the allowed repo/worktree boundary
-12. forbid `No problems`, `complete`, `done`, or equivalent clean wording unless every requested item is implemented, validated, documented, and safely handed off or explicitly out of scope
+9. require a `Manual Blocker And Bypass Ledger` for nontrivial work, with either `clear` status or concrete open resource/decision/fallback rows in every substantive status/final report
+10. require explicit blocker, bypass/fallback, and incomplete-work notes if the unit cannot close fully
+11. require the final response to end with one single-sentence state line naming the quality/state and where the work lives
+12. require `Blocked` reporting plus a prompt for a separate outside-repo agent or operator when requested work needs mutation outside the allowed repo/worktree boundary
+13. forbid `No problems`, `complete`, `done`, or equivalent clean wording unless every requested item is implemented, validated, documented, safely handed off, explicitly out of scope, and free of unresolved manual blocker/bypass rows
 
 ## What Every Dispatch Should Avoid
 - Do not paste long implementation checklists when those checklists already exist in a plan.
@@ -34,6 +35,7 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 - Do not create a new independent workspace inside an existing thread. If the user wants separate workspace ownership, they will open a new context and that context will create its own worktree.
 - Do not leave completed work only in a worktree directory; the branch commit is the durable authority.
 - Do not treat a commit or directionally useful progress as completion when requested scope remains unfinished.
+- Do not hide missing credentials, missing sidecar artifacts, skipped manual validation, or fallback/bypass behavior in chat only; require the active plan ledger to record it.
 - Do not instruct agents to move into the root checkout or another agent's worktree to check out branches, switch branches, edit, resolve conflicts, merge, commit, or advance a task.
 - Do not instruct agents to mutate files outside this repo's authorized checkout or the assigned task worktree; user permission is not an override.
 - Do not instruct agents to clean up user-profile caches, sidecar caches, global tool config, sibling repos, temp handoff folders, or other out-of-repo paths from this repo context.
@@ -57,9 +59,10 @@ If the tool exposes explicit model or reasoning controls, set them deliberately.
 4. boundary or dependency rule
 5. validation expectation
 6. done-ledger or acceptance-check expectation
-7. task-branch commit expectation
-8. closeout expectation
-9. final one-sentence state line expectation
+7. manual blocker/bypass ledger expectation
+8. task-branch commit expectation
+9. closeout expectation
+10. final one-sentence state line expectation
 
 For complex work, the prompt should name the plan file that owns the details and instruct the assignee to execute that plan. The plan, not the prompt, should carry detailed sequencing, findings, decisions, and done-when criteria.
 
@@ -74,9 +77,11 @@ For write work, use the thread's assigned exclusive task worktree. If the thread
 
 Commit completed work to the local task branch after validation. Do not leave completed write work only in the task worktree. If validation fails after an otherwise complete change, document the failure and still commit the best complete task state unless a safe commit is blocked by secrets, unrelated user changes, unresolved conflicts, or out-of-scope files. Do not push task branches to the server unless the user explicitly asks to push that specific branch. Do not merge back to remote `dev` unless the user explicitly asks for merge-to-dev or says `push it` with no other context after this agent has created a task-branch commit. If the user says merge to `dev` or gives that bare `push it` instruction, treat the target as remote `origin/dev`, then after the successful remote update and root checkout sync review, remove the completed task worktree and prune stale worktree metadata. Do not clean up the task worktree for any other handoff unless the user explicitly confirms cleanup; state that the task worktree has not been cleaned up.
 
-Work the assigned unit end to end within its owned scope. Inspect the current state, derive a flat done ledger from the user request and active plan, make the necessary repo-local changes inside the task worktree, keep docs current in the same turn, carry the unit through the strongest honest validation you can justify, and commit completed work to the task branch. Do not stop at analysis, scaffolding, TODOs, or partial progress if more real completion is possible inside the scope.
+Work the assigned unit end to end within its owned scope. Inspect the current state, derive a flat done ledger from the user request and active plan, add or update the active plan's `Manual Blocker And Bypass Ledger`, make the necessary repo-local changes inside the task worktree, keep docs current in the same turn, carry the unit through the strongest honest validation you can justify, and commit completed work to the task branch. Do not stop at analysis, scaffolding, TODOs, or partial progress if more real completion is possible inside the scope.
 
-Before final reporting, audit the done ledger against the actual diff, docs, validation output, and git state. Use clean wording such as `Complete`, `Done`, or `No problems` only if every requested item is implemented, validated, documented, and safely handed off or explicitly out of scope. If any requested work remains unfinished, unvalidated, undocumented, unsafe to commit, or uncertain, report `Incomplete` or `Blocked` instead.
+For nontrivial work, every substantive status and final report must say either `Manual blocker/bypass ledger: clear.` or name the open manual/resource/policy/bypass items. If a credential, provider account, tool install, custom sidecar artifact, manual validation, external mutation, or product decision is needed and unavailable, record it in that ledger. If you use a fallback, dev-only path, source-only proof, fake-server proof, local fixture, skipped test, or capability gate, record what it proves and what it does not prove. Do not call the requested item complete unless the real requirement is satisfied or the user explicitly accepts the narrower scope.
+
+Before final reporting, audit the done ledger and manual blocker/bypass ledger against the actual diff, docs, validation output, and git state. Use clean wording such as `Complete`, `Done`, or `No problems` only if every requested item is implemented, validated, documented, safely handed off, explicitly out of scope, and has no unresolved manual blocker/bypass row. If any requested work remains unfinished, unvalidated, undocumented, unsafe to commit, blocked on a manual resource, or uncertain, report `Incomplete` or `Blocked` instead.
 
 If you hit a real blocker or dependency, make it explicit and durable in the repo. Record what is blocked, what was finished, what remains, and the next honest step.
 
