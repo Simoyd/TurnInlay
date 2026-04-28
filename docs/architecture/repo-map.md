@@ -73,7 +73,9 @@ This note is the short wayfinding guide for the current repository layout and cu
 | `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md` | Decision record requiring source-dependent runtime work to prove or capability-gate the runnable sidecar artifact |
 | `docs/decisions/2026-04-27-one-step-dev-sidecar-workflow.md` | Decision record locking the intended `dotnet run --project samples/OpenCodeAvalonia.SampleHost` dev loop with smart fork-sidecar build/cache and loud tool-failure behavior |
 | `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md` | Decision record making the custom fork sidecar the only supported built-in sidecar path and rejecting official OpenCode fallback binaries |
+| `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` | Decision record and playbook for publishing task-scoped `upstream/opencode` branches to `Simoyd/opencode` so parent gitlinks are fetchable, including anti-stall rules and failure-reporting requirements |
 | `plans/2026-04-22-public-positioning-readme-and-license-plan.md` | Focused execution plan for public positioning, README alignment, and MIT licensing |
+| `plans/2026-04-28-upstream-submodule-process-lock-plan.md` | Execution record for locking the upstream submodule publication workflow into AGENTS, current-state, and decision docs |
 | `plans/2026-04-27-agent-completion-integrity-lock-plan.md` | Implementation record for locking incomplete work as an incomplete/problem state rather than clean completion |
 | `plans/2026-04-27-external-write-boundary-lock-plan.md` | Execution record for closing the external sidecar cache cleanup and hardening the no-out-of-repo-write boundary |
 | `plans/2026-04-23-cold-start-market-discovery-and-readme-optimization-plan.md` | Focused execution plan for cold-start search/discoverability research and README optimization |
