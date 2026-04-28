@@ -25,6 +25,15 @@ This plan does not implement the remaining gaps. It is a durable review and next
 - Accessibility: do not descope accessibility as a repo value. Keep obvious accessibility improvements in normal UI work, but defer formal Windows accessibility validation and acceptance evidence until after first RC.
 - SampleHost: no upgrade in this plan. Keep it as a debug host for one control while the first publishable control remains the priority; sample-host starter work happens later.
 
+## Latest Origin Dev Rebaseline
+- Merged latest `origin/dev` into `ai/manual-blocker-ledger` after commits `e4b9956` and `f8ed611` landed.
+- New plan `plans/2026-04-28-compaction-overflow-raw-rendering-plan.md` records the completed overflow compaction raw-rendering fix.
+- Parent `upstream/opencode` gitlink now points at upstream commit `22e515ae8b2b64d766ae2fd198aa0b68eb50c71b`, published on `Simoyd/opencode` branch `avalonia/2026-04-28-compact-overflow-replay-boundary`.
+- The landed fix corrects `/turns` overflow replay classification so replay prompts marked with `metadata.compaction_replay` stay inside compaction facts even when they are not synthetic provider input.
+- New runtime/control tests prove overflow replay metadata reaches `ReplayPromptMessageIds` and the control projects a valid overflow compaction boundary into `Compacted - <summary preview>` instead of raw `Compacted - context overflow` transcript groups.
+- Rebaseline result: overflow raw rendering is closed for complete route facts and current-RID custom sidecar proof, but snapshot export/import reprojection of compaction-collapse facts remains incomplete.
+- Local sidecar-startup check after the merge: the worktree initially had no initialized `upstream/opencode` submodule or built dev sidecar, matching the sample-host startup error `Failed to resolve a supported custom OpenCodeAvalonia sidecar`. Running `dotnet build samples/OpenCodeAvalonia.SampleHost/OpenCodeAvalonia.SampleHost.csproj -c Debug -v:minimal` initialized/built/copied the current-RID custom sidecar, smoke-tested `opencode --version` as `1.14.24-avalonia.dev`, and restored the app-local sidecar path.
+
 ## Current Hard Descope
 This section reflects the 2026-04-28 follow-up direction and narrows this plan. Only these items are hard-descoped from the post-route/reduction plan:
 
@@ -62,6 +71,7 @@ Still not 100% complete:
 - The other route-first seams from the original code-reduction plan remain deferred.
 - Release-grade sidecar, package, CI, stable API, non-Windows, and speech claims are hard-descoped from this current plan and must move to future plans if ever requested.
 - Provider-overflow live proof and formal Windows accessibility/manual proof are deferred until later discussion; SampleHost upgrade is explicitly not part of this plan.
+- Overflow compaction raw rendering is no longer a current gap when complete `/turns` facts are present.
 - Some validation is sufficient for the route slice but not strong enough for broader runtime-sidecar claims; current follow-up validation should stay Windows/current-RID and engineering-focused.
 - Historical docs now need supersession cleanup because older gap/deknot plans still describe the route-boundary seam as blocked.
 
@@ -96,6 +106,8 @@ Expected done state:
 
 Current evidence:
 - The route plan records a passing focused live sidecar test with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` pointing at the app-local `win-x64` native directory.
+- The overflow compaction plan records a passing `CustomSidecarArtifactExposesAuthoritativeTurnBoundaries` run against the corrected current-RID dev sidecar artifact.
+- After merging latest `origin/dev`, the local Debug sample-host build successfully rebuilt/copied the current-RID `1.14.24-avalonia.dev` sidecar and smoke-tested `opencode --version`.
 - `dotnet build OpenCodeAvalonia.sln` after the final parent gitlink commit reports cached and app-local `win-x64` `1.14.24-avalonia.dev` sidecars current.
 - `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSmokeTests.cs` contains live sidecar proof but several `Risk=RuntimeSidecar` tests return early when `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is unset.
 - Published multi-RID custom sidecars, cache/download identity, and checksum/signature policy are future/release work and intentionally out of this plan.
@@ -110,8 +122,8 @@ Why not complete:
 Next closure step:
 - Add or run a non-skipping Windows/current-RID app-local sidecar smoke for the current gitlink, then run the relevant `Risk=RuntimeSidecar` command for engineering confidence only.
 
-### 3. Compaction Snapshot Proof Remains Incomplete; Provider Overflow Is Later User/Manual Proof
-Status: incomplete.
+### 3. Overflow Compaction Projection Is Fixed; Snapshot Reprojection Remains Incomplete
+Status: partially complete.
 
 Expected done state:
 - Snapshot export/import roundtrips route-backed compaction-collapse facts and reprojects `Compacted -> Working -> original message groups -> final output` exactly.
@@ -120,6 +132,9 @@ Expected done state:
 Current evidence:
 - Route-backed compaction-collapse facts are implemented for complete `/turns` facts and control projection is documented in `docs/reference/control-contract.md`.
 - Control tests cover projection and expansion-key export surfaces, and runtime snapshot tests preserve authoritative-boundary capability for simpler non-compaction facts.
+- `plans/2026-04-28-compaction-overflow-raw-rendering-plan.md` records the completed overflow raw-rendering correction.
+- `RuntimeBuildsOverflowCompactionBoundaryFromReplayMetadata` proves replay metadata reaches `ReplayPromptMessageIds` for overflow compaction facts.
+- `TranscriptProjectsOverflowReplayCompactionBoundaryAsSummaryRow` proves complete overflow compaction facts render as a compact `Compacted - <summary preview>` row and hide raw `Compacted - context overflow`/replay prompt text.
 - Live provider overflow replay remains unclaimed until a later user/manual compaction proof is requested.
 
 Missing proof:
@@ -128,7 +143,7 @@ Missing proof:
 - No live provider-overflow proof is required for the current acceptance target.
 
 Why not complete:
-- The route seam can expose compaction facts, but persisted restore proof is a separate engineering surface. Live provider-pressure behavior is closer to user/manual compaction testing than routine agent validation.
+- The route seam now handles overflow replay facts correctly and the control projection is proven for complete facts, but persisted restore/reprojection is a separate engineering surface. Live provider-pressure behavior is closer to user/manual compaction testing than routine agent validation.
 
 Next closure step:
 - Add focused runtime/control snapshot roundtrip tests for route-backed compaction facts before making stronger restore claims. Do not require provider credentials for this slice.
@@ -183,6 +198,8 @@ Expected done state:
 
 Current evidence:
 - Recorded commands include upstream Bun tests/typecheck, `dotnet build`, focused Core/Runtime/Controls tests, fast suite, and focused live route proof.
+- The overflow compaction plan adds focused upstream, Runtime, Controls, fast-suite, build, and current-RID sidecar proof for the replay-classification fix.
+- The current merge revalidation rebuilt the Debug sample-host sidecar path successfully; no product source changed on this branch beyond merged `origin/dev` and docs/plan updates.
 - The planned `Risk=RuntimeSidecar` command was not recorded as a full suite run.
 - `Risk=TranscriptRendering` was approximated by `FullyQualifiedName~Transcript`, not the trait command.
 - `Risk=TranscriptScroll` was not recorded; whether it is required depends on whether route-backed projection is considered a material row/scroll behavior change.
@@ -248,7 +265,7 @@ Next closure step:
 | incomplete | Capability/session snapshot | Startup/refresh still choreographs multiple calls and local capability projection | Coherent runtime envelope, fallback tests, sidecar proof |
 | incomplete | Tool display descriptors | `apply_patch` parsing remains Avalonia-local | Runtime descriptor facts, fallback tests, sidecar proof |
 | under-proven | Runtime sidecar validation | Focused current-RID proof recorded; exact Windows/current-RID risk/no-env proof absent | Full relevant Windows/current-RID risk group and optional no-env proof |
-| incomplete | Compaction snapshot restore proof | Route-backed facts exist; direct collapse-bearing snapshot roundtrip absent | Runtime/control snapshot roundtrip tests with compaction facts |
+| partially complete | Compaction and overflow projection | Overflow replay raw rendering fixed and proven for complete route facts; direct collapse-bearing snapshot roundtrip absent | Runtime/control snapshot roundtrip tests with compaction facts |
 | accepted pre-release posture | Provider-only staged context | Public advanced custom-artifact seam remains | No action in this plan unless it blocks a route-first seam; future API stabilization owns keep/demote decisions |
 | future-only | Public API minimization | Several advanced/deferred surfaces remain public | Do not work in this plan; future API stabilization after major features/reduction/review |
 | incomplete | Historical docs supersession | Older plans still carry stale route/official-sidecar wording | Targeted banners/front-door links updated |
@@ -260,7 +277,7 @@ Next closure step:
 ## Recommended Next Order
 1. Add supersession banners to `plans/2026-04-28-implementation-gap-check-plan.md`, `plans/2026-04-27-deknot-closure-implementation-plan.md`, and hazardous visible-context/staged-context historical sections so future agents do not revive stale route or official-sidecar assumptions.
 2. Run/record exact Windows/current-RID engineering risk validation for `Risk=RuntimeSidecar` and `Risk=TranscriptRendering`; run `Risk=TranscriptScroll` if route-backed collapse is considered scroll-material.
-3. Add direct compaction-collapse snapshot export/import reprojection tests.
+3. Add direct compaction-collapse snapshot export/import reprojection tests; do not reopen overflow raw rendering unless a new failure appears with complete route facts.
 4. Choose and implement the next route-first seam: session event replay is the likely next correctness win; compose/command/tool descriptor seams are likely next code-reduction wins.
 5. Keep provider credentials out of the current scope; route-backed compaction snapshot tests are enough until a later user/manual live compaction proof is requested.
 6. Keep SampleHost framed as a one-control debug/proof host; no starter upgrade in this plan.
@@ -270,6 +287,7 @@ Next closure step:
 - This is a docs/review change only.
 - Minimum validation is git diff/status review.
 - No product build or test is required for this plan-only gap check.
+- Rebaseline validation after merging latest `origin/dev`: `dotnet build samples/OpenCodeAvalonia.SampleHost/OpenCodeAvalonia.SampleHost.csproj -c Debug -v:minimal` passed and rebuilt/copied the current-RID custom sidecar; `git diff --check` passed with normal line-ending warnings only; `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~Compaction"` passed 3 tests; initial parallel Controls compaction test run hit a file-lock race on `OpenCodeAvalonia.Runtime.dll`, and the sequential rerun `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Compaction"` passed 6 tests.
 
 ## Completion Integrity Note
 This gap check is complete only as a review artifact once committed. It does not close the gaps listed above. Future agents must treat each gap as incomplete until implementation, docs, validation, artifact proof, and safe handoff evidence are present.

@@ -55,7 +55,7 @@ Contract detail lives in `docs/reference/control-contract.md`.
 ## Current Gaps
 
 - Remaining route-first seams are incomplete: session-scoped event replay, compose resolution, command/action resolution, capability/session snapshot envelopes, and tool display descriptors.
-- Compaction snapshot export/import reprojection proof remains incomplete beyond current route-backed projection and snapshot preservation behavior.
+- Overflow compaction raw rendering is fixed for complete `/turns` facts: replay prompts marked with compaction metadata stay inside compaction facts and the control projects `Compacted - <summary preview>` instead of raw `Compacted - context overflow` groups. Compaction snapshot export/import reprojection proof remains incomplete.
 - Release-grade sidecar distribution, multi-RID publication, package-managed acquisition, CI/release evidence, non-Windows validation, speech features, and stable API minimization are future-plan scope, not current post-route engineering work.
 - Provider-overflow proof is deferred as later user/manual live compaction proof and is not required for current route-backed compaction snapshot tests.
 - Accessibility remains a repo value: obvious accessibility improvements should be included when adjacent to touched UI, but formal Windows accessibility validation and evidence are deferred until after first RC.
