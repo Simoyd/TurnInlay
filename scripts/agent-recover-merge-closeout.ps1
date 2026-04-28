@@ -113,7 +113,7 @@ function Remove-RecoveryWorktree {
     }
 
     $git = Resolve-WorkflowGit
-    $removeResult = Invoke-WorkflowNativeResult $git (@("-c", "core.safecrlf=false", "worktree", "remove", $Root)) $CoordinatorRoot
+    $removeResult = Invoke-WorkflowNativeResult $git (@("-c", "core.safecrlf=false", "worktree", "remove", $Root)) $CoordinatorRoot -StayInWorkingDirectory
     if ($removeResult.ExitCode -ne 0) {
         if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
             $normalizedTaskRoot = (ConvertTo-FullPath $Root).Replace('/', '\')

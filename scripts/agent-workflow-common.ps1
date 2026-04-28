@@ -106,7 +106,8 @@ function Invoke-WorkflowNativeResult {
     param(
         [string]$FilePath,
         [string[]]$Arguments,
-        [string]$WorkingDirectory
+        [string]$WorkingDirectory,
+        [switch]$StayInWorkingDirectory
     )
 
     $previousLocation = Get-Location
@@ -124,7 +125,9 @@ function Invoke-WorkflowNativeResult {
     }
     finally {
         $ErrorActionPreference = $previousErrorActionPreference
-        Set-Location $previousLocation
+        if (-not $StayInWorkingDirectory) {
+            Set-Location $previousLocation
+        }
     }
 }
 

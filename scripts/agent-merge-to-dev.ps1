@@ -183,7 +183,7 @@ function Remove-CompletedTaskWorktree {
     }
 
     $git = Resolve-WorkflowGit
-    $removeResult = Invoke-WorkflowNativeResult $git (@("-c", "core.safecrlf=false", "worktree", "remove", $TaskRoot)) $CoordinatorRoot
+    $removeResult = Invoke-WorkflowNativeResult $git (@("-c", "core.safecrlf=false", "worktree", "remove", $TaskRoot)) $CoordinatorRoot -StayInWorkingDirectory
     $removedNormally = ($removeResult.ExitCode -eq 0)
 
     if (-not $removedNormally -and [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
