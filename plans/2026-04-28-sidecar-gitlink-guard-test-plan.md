@@ -58,7 +58,7 @@ How it happened:
 | Add fast gitlink guard test | Complete | `SidecarGitlinkMatchesResolverExpectedCommit` compares the parent gitlink to `ExpectedForkSourceCommit` without initializing/building/running the submodule or sidecar |
 | Validate fast guard | Complete | `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SidecarGitlinkMatchesResolverExpectedCommit"` passed: 1/1 |
 | Validate adjacent runtime-sidecar tests | Complete | `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Risk=RuntimeSidecar&Speed!=Slow"` passed: 3/3 |
-| Commit local task branch | Pending final local commit | Commit hash is recorded in final handoff after this plan update is included in the task-branch commit |
+| Commit local task branch | Complete | Local task-branch commit `a62e175` includes the resolver pin, guard test, and plan evidence; final handoff records the branch tip |
 
 ## Manual Blocker And Bypass Ledger
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
