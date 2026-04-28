@@ -84,7 +84,7 @@ Six focused research agents audited the current repo state before implementation
 | completed | Release readiness slice | coordinator + Phase 5 agents | csproj/docs/.github | Added product package metadata, sample non-packability, CI workflow, and release-readiness posture as far as scope allows | `dotnet pack OpenCodeAvalonia.sln -c Release` passed; output created product packages only in pack output | Published release artifacts remain incomplete | Release state is honest and validated where applicable. |
 | completed | Accessibility criteria | coordinator + Phase 5 agents | docs/tests/control | Added accessibility acceptance criteria and manual checklist | Focused transcript controls tests and fast suite passed | Manual AT automation limits | Criteria documented; unautomated checks explicit. |
 | completed | Compatibility/versioning guidance | coordinator + Phase 5 agents | docs/reference | Added API/snapshot/sidecar/package compatibility guidance and linked it from contract docs | Docs review, build, fast tests | None for docs guidance | Guidance exists and is referenced. |
-| ready_to_commit | Final validation and completion integrity | coordinator + six review agents | full diff | Phase 6 review, validation, commit | Build/tests/pack passed; six-agent review completed and focused rechecks cleared blocking doc/CI findings | Unsafe diff or commit failure | Safe local task-branch commit or honest incomplete/blocked handoff. |
+| completed | Final validation and completion integrity | coordinator + six review agents | full diff | Phase 6 review, validation, commit | Build/tests/pack passed; six-agent review completed and focused rechecks cleared blocking doc/CI findings; local task-branch commit created | None for this bounded slice | Safe local task-branch commit exists; remaining blocked/incomplete items are recorded explicitly. |
 
 ## Validation Plan
 | Change area | Commands |
@@ -125,3 +125,8 @@ Six focused research agents audited the current repo state before implementation
 - Artifact posture review: no blocking findings; no runtime seam is claimed without custom-sidecar artifact proof and fallbacks remain preserved.
 - Sample rename review: no blocking findings; sample-host button name, field, handler, and tests are aligned.
 - Completion-gate review: initially found stale accessibility wording and exact CI pack command validation gap; coordinator corrected/validated both and focused recheck found no remaining blockers.
+
+## Local Handoff
+- The bounded deknot/readiness slice is committed locally on branch `ai/deknot-closure` in this task worktree.
+- This branch has not been pushed or merged to `origin/dev`.
+- Remaining blocked/incomplete items above are deliberately out of this bounded commit rather than hidden success claims.
