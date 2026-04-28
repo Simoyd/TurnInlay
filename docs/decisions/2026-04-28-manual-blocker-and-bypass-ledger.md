@@ -11,6 +11,8 @@ Agents must not quietly route around a requested requirement because a credentia
 
 The ledger is mandatory even when the agent believes a fallback is reasonable. A fallback is not completion unless the plan records that the fallback is explicitly accepted, validated, documented, and either matches the requested behavior or the user has accepted the narrower scope.
 
+Manual QA from the user can resolve a ledger item only through the explicit checkpoint protocol in `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md`. Casual conversation is not enough; direct acceptance of the named claim and scope is required.
+
 ## Required Ledger Shape
 Active plans for nontrivial work must include this table, even when it is empty:
 
@@ -25,6 +27,7 @@ If any row is not `None`, the coordinator must carry it into every substantive s
 - Do not use a fallback, bypass, capability gate, source-only path, dev-only path, skipped test, or local fixture as silent completion evidence.
 - Do not downgrade a requirement from `blocked` to `done` because the workaround is directionally useful.
 - Do not hide manual blockers in chat only. Put them in the active dated plan.
+- Do not infer manual QA acceptance from casual mentions or from the user continuing the conversation. Ask the checkpoint directly and record the answer.
 - If a required external mutation is outside this repo's write boundary, stop and record it as blocked with a handoff prompt for an outside-repo operator.
 - If a needed credential or provider account is absent or fails, record the exact failing command/stage and what credential or provider state is needed.
 - If a required sidecar artifact is missing, build or refresh the supported current-RID custom sidecar through the repo workflow when possible. If that fails, record the failure instead of accepting official sidecars or ambient executables.
@@ -48,6 +51,8 @@ The coordinator owns integration. It must review each implementation branch, rec
 This repo has repeatedly hit layered-work failure modes where an agent made a reasonable local fallback, source-only proof, fake fixture, or docs note because the real runtime artifact, sidecar workflow, or manual validation boundary was not available yet. The fallback was useful, but later agents could mistake it for completion.
 
 The ledger makes that boundary explicit and reviewable. It also gives the user a concrete decision queue instead of forcing them to infer which gaps are engineering work and which are manual/resource decisions.
+
+The companion manual QA checkpoint decision lets user QA count as real evidence without weakening the ledger. It prevents both failure modes: silently treating unscoped QA as proof, and ignoring accepted user proof because the agent cannot personally reproduce a provider-backed scenario.
 
 ## Consequences
 - Active plans become the durable place to look for manual blockers and bypasses.

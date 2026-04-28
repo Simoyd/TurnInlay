@@ -55,6 +55,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - Accessibility remains a repo value and control-quality expectation, but formal accessibility validation is deferred until after first RC; agents should still include obvious accessibility improvements when adjacent to touched UI. This is locked by `docs/decisions/2026-04-28-accessibility-post-rc-validation-policy.md`.
 - The repo-wide docs optimization record now lives in `plans/2026-04-28-repo-wide-docs-optimization-plan.md`; `docs/architecture/current-state.md` is intentionally a short current-truth dashboard, `docs/architecture/repo-map.md` is path wayfinding only, and `plans/README.md` owns current plan routing plus high-risk historical-plan warnings.
 - Manual decisions, unavailable resources, policy blockers, and bypass/fallback behavior must now be recorded in the active plan's `Manual Blocker And Bypass Ledger` for every nontrivial work unit. This is locked by `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` and implemented through `plans/2026-04-28-manual-blocker-and-parallel-workflow-plan.md`.
+- User manual QA can be accepted as validation evidence only through an explicit manual QA acceptance checkpoint that names the claim, covered scope, uncovered scope, and asks for direct user acceptance. This is locked by `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md`; agents must not infer acceptance from casual mentions, and must not keep defensive fallback code solely because they personally lack provider/runtime access after scoped manual QA is accepted.
 - Windows task-worktree cleanup with initialized `upstream/opencode` submodules and Bun `node_modules` requires the safe sequence in `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md`: cleanup must target the completed task worktree, not the protected root checkout, and long-path-safe deletion is allowed only for the already-merged task worktree after reachability and cleanliness checks.
 - Final responses after branch, worktree, commit, push, merge, or blocked write work must end with one single-sentence state line that tells the user the quality/state and where the work currently lives.
 - Completion integrity is now a locked repo workflow requirement: agents must audit requested scope before reporting completion, and incomplete requested work, stale docs, missing required validation, or missing safe handoff must be reported as incomplete or blocked rather than as `No problems`.
@@ -163,6 +164,7 @@ Before any agent reports `complete`, `done`, `No problems`, or equivalent clean 
 - Before status or final reporting for any nontrivial work unit, check the active plan's `Manual Blocker And Bypass Ledger`. Report `Manual blocker/bypass ledger: clear.` when it is clear, or report the exact open item count and concrete resource/decision/fallback when it is not clear.
 - Clean completion wording is allowed only when the manual blocker/bypass ledger is clear or every non-clear row is explicitly out of scope or accepted by the user as changed scope.
 - Source-only proof, fake-server proof, local fixtures, dev-only paths, capability gates, skipped tests, fallback behavior, or bypasses do not satisfy a requested runtime/artifact/provider/manual-proof requirement unless the plan records that narrowed proof as explicitly accepted scope.
+- Conversational user QA satisfies a manual/provider/runtime proof requirement only after an explicit manual QA acceptance checkpoint is asked and directly accepted. The checkpoint must record the specific claim, covered scenarios, uncovered scenarios, and whether unaccepted cases fail closed, remain deferred, or stay blocked.
 - If a task is too large to close in the current turn, keep working while feasible. If it still cannot close, report `Incomplete` or `Blocked`, name what was finished and what remains, and say where the partial state lives.
 - Subagent findings are evidence, not completion proof. The coordinating agent owns the final audit against current diff, docs, validation output, and git state.
 - Never use `No problems` when any requested scope remains incomplete, any required validation is missing without an explicit acceptable reason, docs are stale for a substantive change, or the work cannot be safely committed/pushed according to the active workflow.
@@ -175,6 +177,8 @@ Every nontrivial active plan must include this table, even when clear:
 | None | None | None | None | None | Not needed | Clear | Continue |
 
 Use this ledger for missing credentials, missing tools, provider/quota/cost needs, absent custom sidecar artifacts, manual accessibility checks, release publication/signing credentials, out-of-repo mutations, product-policy decisions, and any fallback/bypass that would otherwise make completion ambiguous.
+
+Use an explicit manual QA acceptance checkpoint when the user offers manual/provider/runtime validation as the evidence that resolves a ledger item. Do not infer acceptance when the user misses, ignores, or ambiguously answers the checkpoint; ask again later when it is blocking or continue unrelated work.
 
 Do not silently bypass requirements. If a fallback is used, name it, say what it proves and does not prove, and keep the work `Incomplete` or `Blocked` unless the user explicitly accepts the changed scope.
 
@@ -321,6 +325,7 @@ Before any multi-file task or any task that changes product boundaries:
 4. list assumptions and unknowns
 5. record a flat done ledger or checklist for the requested scope, including docs, validation, and handoff requirements
    Also add the `Manual Blocker And Bypass Ledger` from `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` and keep it current through every status report.
+   If manual QA is proposed as validation evidence, add an explicit checkpoint following `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md` before treating that proof as accepted.
 6. implement or investigate
 7. update durable docs in the same turn
 8. validate and commit completed work to the task branch without pushing that task branch; the local task-branch commit is part of completing the write task

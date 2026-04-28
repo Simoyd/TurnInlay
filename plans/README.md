@@ -12,6 +12,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Locked incomplete non-reduction work, with later supersession notes applied | `plans/2026-04-27-locked-in-incomplete-work-plan.md` |
 | Repo-wide docs optimization | `plans/2026-04-28-repo-wide-docs-optimization-plan.md` |
 | Manual blocker/bypass workflow | `plans/2026-04-28-manual-blocker-and-parallel-workflow-plan.md` |
+| Manual QA acceptance checkpoints | `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md` |
 | Sidecar gitlink guard/fix | `plans/2026-04-28-sidecar-gitlink-guard-test-plan.md` |
 | Windows worktree/submodule cleanup policy | `plans/2026-04-28-windows-submodule-worktree-cleanup-policy-plan.md` |
 | Accessibility validation posture | `docs/decisions/2026-04-28-accessibility-post-rc-validation-policy.md` |
@@ -53,6 +54,7 @@ High-risk historical areas that need visible caution before reuse:
 - Create a dated plan for nontrivial work.
 - Include a flat done ledger.
 - Include a `Manual Blocker And Bypass Ledger` from `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md`, even when clear.
+- If user manual QA is used as validation evidence, ask and record the explicit checkpoint from `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md`.
 - Record validation and blockers honestly.
 - Record unavailable manual resources, product decisions, external mutation blockers, and any bypass/fallback used or proposed.
 - Add a supersession note later if the plan becomes stale enough to mislead future agents.
