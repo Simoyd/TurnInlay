@@ -17,6 +17,7 @@ This index is the human-facing entry point for repo docs. It keeps current autho
 | Current plan index | `plans/README.md` |
 | Manual blocker/bypass workflow | `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` |
 | Accessibility validation policy | `docs/decisions/2026-04-28-accessibility-post-rc-validation-policy.md` |
+| Windows worktree/submodule cleanup | `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` |
 
 ## Authority Hierarchy
 When docs disagree, use this order:
