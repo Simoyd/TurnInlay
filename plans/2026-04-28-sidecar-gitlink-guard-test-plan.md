@@ -33,6 +33,12 @@ How it happened:
 - The current stale-pin issue is fixed by updating the resolver pin to `22e515ae8b2b64d766ae2fd198aa0b68eb50c71b` or whatever `git rev-parse HEAD:upstream/opencode` reports at implementation time.
 - The fix is committed locally on the task branch and not pushed unless the user explicitly asks to merge/push.
 
+## Implementation Result
+- Implementation-time `git rev-parse HEAD:upstream/opencode`: `22e515ae8b2b64d766ae2fd198aa0b68eb50c71b`.
+- `OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit` now pins that exact commit.
+- `SidecarGitlinkMatchesResolverExpectedCommit` compares the parent-recorded gitlink to the resolver pin with no submodule initialization, sidecar build, or sidecar execution.
+- No product boundary, public control contract, repo layout, or durable sidecar artifact policy changed in this slice.
+
 ## Implementation Notes
 - Preferred test location: `tests/OpenCodeAvalonia.Runtime.Tests/`.
 - Use the existing repo-root discovery helper pattern in `OpenCodeRuntimeSmokeTests` or a small local equivalent.
@@ -48,11 +54,11 @@ How it happened:
 ## Done Ledger
 | Item | Status | Evidence |
 | --- | --- | --- |
-| Fix resolver expected commit to current parent gitlink | Pending | Update `OpenCodeRuntimeSidecarResolver.cs` after checking `git rev-parse HEAD:upstream/opencode` |
-| Add fast gitlink guard test | Pending | Runtime test compares gitlink to `ExpectedForkSourceCommit` without sidecar build/run |
-| Validate fast guard | Pending | Targeted `dotnet test` command passes |
-| Validate adjacent runtime-sidecar tests | Pending | Targeted non-slow RuntimeSidecar tests pass or any failure is documented |
-| Commit local task branch | Pending | Local commit hash recorded in final handoff |
+| Fix resolver expected commit to current parent gitlink | Complete | `OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit` is `22e515ae8b2b64d766ae2fd198aa0b68eb50c71b`, matching `git rev-parse HEAD:upstream/opencode` |
+| Add fast gitlink guard test | Complete | `SidecarGitlinkMatchesResolverExpectedCommit` compares the parent gitlink to `ExpectedForkSourceCommit` without initializing/building/running the submodule or sidecar |
+| Validate fast guard | Complete | `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SidecarGitlinkMatchesResolverExpectedCommit"` passed: 1/1 |
+| Validate adjacent runtime-sidecar tests | Complete | `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Risk=RuntimeSidecar&Speed!=Slow"` passed: 3/3 |
+| Commit local task branch | Pending final local commit | Commit hash is recorded in final handoff after this plan update is included in the task-branch commit |
 
 ## Manual Blocker And Bypass Ledger
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |

@@ -11,7 +11,7 @@ internal static class OpenCodeRuntimeSidecarResolver
     private const string CustomSidecarVersionPrefix = "1.14.24-avalonia.";
     private const string CustomReleaseVersion = "1.14.24-avalonia.20260427.1";
     private const string CustomReleaseRepository = "Simoyd/opencode";
-    private const string ExpectedForkCommit = "6946c54e5d8160ecc16620770cd7dfbfd57590b6";
+    private const string ExpectedForkCommit = "22e515ae8b2b64d766ae2fd198aa0b68eb50c71b";
     private const string DevSidecarStampFileName = "opencode-dev-sidecar.stamp.json";
 
     private static readonly ReadOnlyCollection<OpenCodeRuntimeSidecarAsset> SupportedAssets =

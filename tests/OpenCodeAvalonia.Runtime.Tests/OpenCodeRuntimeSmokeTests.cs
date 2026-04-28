@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -619,6 +620,18 @@ public sealed class OpenCodeRuntimeSmokeTests
 
     [Fact]
     [Trait("Risk", "RuntimeSidecar")]
+    public async Task SidecarGitlinkMatchesResolverExpectedCommit()
+    {
+        var repoRoot = FindRepoRoot();
+        var recordedGitlink = await ReadRecordedOpencodeGitlinkAsync(repoRoot);
+
+        Assert.True(
+            string.Equals(recordedGitlink, OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, StringComparison.Ordinal),
+            $"Resolver ExpectedForkSourceCommit '{OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit}' must match parent repo gitlink '{recordedGitlink}' from `git rev-parse HEAD:upstream/opencode`.");
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
     public async Task ResolverFailsClosedWhenNoCustomSidecarIsAvailable()
     {
         var cacheRoot = CreateTemporaryDirectory();
@@ -667,6 +680,45 @@ public sealed class OpenCodeRuntimeSmokeTests
         }
 
         throw new InvalidOperationException("Could not locate the repository root.");
+    }
+
+    private static async Task<string> ReadRecordedOpencodeGitlinkAsync(string repoRoot)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = "git",
+            WorkingDirectory = repoRoot,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        startInfo.ArgumentList.Add("rev-parse");
+        startInfo.ArgumentList.Add("HEAD:upstream/opencode");
+
+        using var process = new Process { StartInfo = startInfo };
+        try
+        {
+            process.Start();
+        }
+        catch (Exception exception)
+        {
+            throw new InvalidOperationException("Failed to start `git rev-parse HEAD:upstream/opencode` for the sidecar gitlink guard test.", exception);
+        }
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var outputTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
+        var errorTask = process.StandardError.ReadToEndAsync(timeout.Token);
+        await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+
+        var output = (await outputTask.ConfigureAwait(false)).Trim();
+        var error = (await errorTask.ConfigureAwait(false)).Trim();
+        Assert.True(
+            process.ExitCode == 0,
+            $"`git rev-parse HEAD:upstream/opencode` failed with exit code {process.ExitCode}. Output: {output} Error: {error}".Trim());
+        Assert.False(string.IsNullOrWhiteSpace(output), "`git rev-parse HEAD:upstream/opencode` returned an empty gitlink.");
+
+        return output;
     }
 
     private static string CreateTemporaryDirectory()
