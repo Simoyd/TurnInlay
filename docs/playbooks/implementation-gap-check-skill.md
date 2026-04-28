@@ -17,6 +17,7 @@ This is a prompting skill, not product authority. Repo docs, plans, code, tests,
 - Require specific reasoning for every gap: name the expected done state, the current evidence, and the missing proof.
 - Do not let subagent reports become completion proof. The coordinator owns synthesis and the final gap ledger.
 - Do not ask the user to decide routine route names, test selection, or file extraction boundaries. Ask only when a real product/release/compatibility choice is discovered.
+- If the active plan hard-descopes release, CI, accessibility, non-Windows, stable API, speech, provider-overflow, or polished-starter work, do not report those as current gaps. Report them as future-only unless current implementation work truly depends on them; if it does, record a manual blocker/bypass ledger item and hard-stop instead of working around it.
 
 ## Required Repo Guardrails
 - Read `AGENTS.md` in full first and reread it after every compact, compaction, resume, or context loss.
@@ -45,15 +46,15 @@ Focus on stale or contradictory docs, historical plans that now need supersessio
 
 Agent 4: Validation review.
 
-Focus on test-selection policy, commands actually run, CI evidence, package validation, live artifact proof, manual checks, and skipped tests.
+Focus on test-selection policy, commands actually run, live artifact proof, and skipped tests. Include CI evidence, package validation, and manual checks only when the active plan includes release/readiness scope.
 
 Agent 5: Control/API/sample review.
 
-Focus on public API minimization, sample/reference boundary, debug chrome, sample defaults, direct control tests, and behavior drift.
+Focus on public API impact, sample/reference boundary, debug chrome, sample defaults, direct control tests, and behavior drift. Treat public API minimization as current scope only when the active plan explicitly includes API stabilization.
 
 Agent 6: Artifact/provenance review.
 
-Focus on source-vs-artifact matrices, submodule state, custom sidecar proof, release multi-RID proof, checksums/integrity, and unsupported artifact fail-closed behavior.
+Focus on source-vs-artifact matrices, submodule state, custom sidecar proof, and unsupported artifact fail-closed behavior. Include release multi-RID proof and checksums/integrity only when the active plan explicitly includes release-sidecar scope.
 
 ## Reusable Prompt
 

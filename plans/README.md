@@ -32,7 +32,8 @@ Older files under `plans/` preserve execution evidence. When they conflict with 
 | Compaction collapse | `docs/reference/control-contract.md` and `plans/2026-04-28-post-route-boundary-gap-check-plan.md` | Fake fixture, prompt-first, and pre-`/turns` plans are historical. |
 | Sidecar policy | `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md` and `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md` | Any official-sidecar, old cache, ambient `PATH`, or multi-RID first-RC claim is stale. |
 | Sample host | `docs/architecture/product-boundary.md` and `docs/architecture/current-state.md` | Sample plans are debug/proof records, not product architecture authority. |
-| Release readiness | `docs/reference/release-readiness.md` | Stronger release claims still need recorded CI, pack, sidecar, slow-risk, and manual evidence. |
+| Current post-route engineering | `plans/2026-04-28-post-route-boundary-gap-check-plan.md` | CI/release, non-Windows, speech, stable API, accessibility, provider-overflow, and polished-starter work are hard-descoped from the current plan. |
+| Future release readiness | `docs/reference/release-readiness.md` | Stronger release claims still need recorded CI, pack, sidecar, slow-risk, and manual evidence, but that is future-plan scope. |
 
 High-risk historical areas that need visible caution before reuse:
 

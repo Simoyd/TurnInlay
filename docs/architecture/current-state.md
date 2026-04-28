@@ -56,9 +56,8 @@ Contract detail lives in `docs/reference/control-contract.md`.
 
 - Remaining route-first seams are incomplete: session-scoped event replay, compose resolution, command/action resolution, capability/session snapshot envelopes, and tool display descriptors.
 - Compaction snapshot export/import reprojection proof remains incomplete beyond current route-backed projection and snapshot preservation behavior.
-- Release-grade sidecar distribution remains incomplete: multi-RID artifact publication, release cache/download identity, checksums/signatures, and package-managed acquisition are not claimed for first RC.
-- Public API minimization and classification remain incomplete for advanced/pre-release surfaces such as host-provided `Session`, `StageContextAsync`, optional session interfaces, host command placeholders, and list methods.
-- Accessibility and compatibility docs exist, but full automated/manual validation and stable-package compatibility are not claimed.
+- Release-grade sidecar distribution, multi-RID publication, package-managed acquisition, CI/release evidence, non-Windows validation, speech features, stable API minimization, accessibility execution, and provider-overflow proof are future-plan scope, not current post-route engineering work.
+- Public API minimization and classification are intentionally deferred until after route-first seams, reduction, major features, and review; current advanced/pre-release surfaces remain documented but are not being stabilized in the current plan.
 - `SampleHost` remains a debug/proof sample. Starter polish and any separate sample orchestration helper are future work, not current product authority.
 - Historical-plan supersession cleanup is ongoing; use `plans/README.md` before relying on old dated plans.
 
@@ -68,7 +67,7 @@ The current gap ledger is `plans/2026-04-28-post-route-boundary-gap-check-plan.m
 
 - Standard validation remains `dotnet build OpenCodeAvalonia.sln` plus `dotnet test OpenCodeAvalonia.sln`, with the gated test-selection workflow in `docs/playbooks/test-selection.md` for fast and risk-targeted slow suites.
 - The route-first `/turns` slice has recorded current-RID live custom-sidecar proof in `plans/2026-04-28-route-first-turn-boundary-seam-plan.md`.
-- Product packaging/CI scaffolding exists, but stronger release claims still need exact-commit CI evidence, pack content inspection, relevant slow risk groups, current-RID live sidecar provenance, and manual accessibility evidence.
+- Product packaging/CI scaffolding exists, but release and accessibility evidence are not part of the current post-route plan. Current validation closure should focus on Windows/current-RID engineering risk groups and sidecar provenance for the seams being changed.
 - Docs-only cleanup should at minimum run whitespace/link/stale-wording checks. Product build/tests are not required for wording-only changes unless commands, validation policy, or contract claims change.
 
 ## Current Reading Order

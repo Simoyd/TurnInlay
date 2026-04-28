@@ -17,10 +17,27 @@ This plan does not implement the remaining gaps. It is a durable review and next
 - Asked the user confidence questions where the review found product/proof posture choices instead of routine engineering facts.
 
 ## User Confidence Answers Integrated
-- Sidecar proof confusion: treat the recorded current-RID `win-x64` app-local/override live sidecar proof in `plans/2026-04-28-route-first-turn-boundary-seam-plan.md` as sufficient for this route-boundary slice, while keeping broader `Risk=RuntimeSidecar`, no-env default app-local proof, and release multi-RID sidecar readiness as remaining validation/release gaps.
-- `StageContextAsync` confusion: keep it public for now as an advanced pre-release/custom-artifact seam, and require explicit API classification before stronger release/stability claims instead of forcing removal in this gap check.
+- Sidecar proof confusion: treat the recorded current-RID `win-x64` app-local/override live sidecar proof in `plans/2026-04-28-route-first-turn-boundary-seam-plan.md` as sufficient for this route-boundary slice. Later hard-descope below narrows follow-up validation to Windows/current-RID engineering proof only; release multi-RID sidecar readiness is future-plan scope.
+- `StageContextAsync` confusion: keep it public for now as an advanced pre-release/custom-artifact seam. Later hard-descope below defers API classification/minimization until after route-first seams, reduction, major features, and review.
 - Collapse toggle: route-backed `Working` and `Compacted` collapse remains core transcript presentation for now when capability-proven; advanced styling/host customization can come later and is not a current blocker.
 - Sample direction: keep `SampleHost` as a debug/proof sample. Do not spend this gap check trying to convert it into a polished minimal starter.
+
+## Current Hard Descope
+This section reflects the 2026-04-28 follow-up direction and narrows this plan. These items are not current work for the post-route/reduction plan:
+
+- No text-to-speech or speech-to-text work.
+- No non-Windows validation, packaging, sidecar, accessibility, or platform-readiness work.
+- No CI/release-readiness, release publication, NuGet release, package-signing, checksum/signature, or release-grade sidecar distribution work.
+- No stable API decision pass, API minimization, or stable compatibility gate. API stabilization happens later after refactoring, reduction, major feature implementation, and review.
+- No live provider-overflow proof for automatic provider compaction unless a later plan explicitly opts in and records provider credentials/quota/cost as a manual blocker.
+- No polished starter conversion for `SampleHost`; it remains debug/proof unless a later plan explicitly changes that.
+
+If a future agent believes any current route-seam or compaction/snapshot task requires one of those descoped items, that is not a workaround opportunity. It must be recorded as a `Manual Blocker And Bypass Ledger` item and hard-stopped until the user confirms a new plan/scope.
+
+## Manual Blocker And Bypass Ledger
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue with Windows/current-RID engineering-only route, validation, and compaction/snapshot work |
 
 ## Current Completion Judgment
 The latest landed work materially closes the highest-priority authoritative turn/work-boundary seam for the current-RID development path.
@@ -35,8 +52,8 @@ Completed or materially improved:
 
 Still not 100% complete:
 - The other route-first seams from the original code-reduction plan remain deferred.
-- Release-grade sidecar, package, CI, accessibility, API-minimization, and sample-starter claims remain incomplete or pre-release only.
-- Some validation is sufficient for the route slice but not strong enough for release or broad runtime-sidecar claims.
+- Release-grade sidecar, package, CI, accessibility, stable API, non-Windows, speech, and sample-starter claims are hard-descoped from this current plan and must move to future plans if ever requested.
+- Some validation is sufficient for the route slice but not strong enough for broader runtime-sidecar claims; current follow-up validation should stay Windows/current-RID and engineering-focused.
 - Historical docs now need supersession cleanup because older gap/deknot plans still describe the route-boundary seam as blocked.
 
 ## Major Remaining Gaps
@@ -62,57 +79,55 @@ Why not complete:
 Next closure step:
 - Pick the next highest-value seam from event replay, compose resolver, command/action resolver, capability snapshot, or tool descriptors and repeat the source-vs-artifact workflow.
 
-### 2. Runtime Sidecar Proof Is Slice-Sufficient But Not Full Runtime/Release Proof
-Status: under-proven for broader claims.
+### 2. Runtime Sidecar Proof Is Slice-Sufficient; Current Follow-Up Is Windows/Current-RID Only
+Status: engineering validation remains for Windows/current-RID runtime confidence.
 
 Expected done state:
-- The supported launch path proves the route through the relevant runtime risk group, and release claims are backed by published multi-RID custom artifacts and integrity policy.
+- The supported Windows/current-RID launch path proves relevant runtime routes through the required runtime risk group.
 
 Current evidence:
 - The route plan records a passing focused live sidecar test with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` pointing at the app-local `win-x64` native directory.
 - `dotnet build OpenCodeAvalonia.sln` after the final parent gitlink commit reports cached and app-local `win-x64` `1.14.24-avalonia.dev` sidecars current.
 - `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSmokeTests.cs` contains live sidecar proof but several `Risk=RuntimeSidecar` tests return early when `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is unset.
-- `docs/reference/release-readiness.md` and `docs/reference/compatibility-versioning.md` still say published multi-RID custom sidecars, cache/download identity, and checksum/signature policy are incomplete.
+- Published multi-RID custom sidecars, cache/download identity, and checksum/signature policy are future/release work and intentionally out of this plan.
 
 Missing proof:
 - Full `Risk=RuntimeSidecar` run with environment/provenance recorded.
 - Optional no-env default app-local resolver smoke if the next claim is default sample-host launch proof rather than slice proof.
-- Published multi-RID sidecar artifacts and integrity policy before release-sidecar claims.
 
 Why not complete:
-- The current evidence is enough for the route-boundary current-RID dev slice, but not for stronger runtime/release claims.
+- The current evidence is enough for the route-boundary current-RID dev slice, but the exact Windows/current-RID risk-group validation has not been recorded as a follow-up closure slice.
 
 Next closure step:
-- Add or run a non-skipping app-local sidecar smoke for the current gitlink, then run full `Risk=RuntimeSidecar` when claiming runtime-wide confidence.
+- Add or run a non-skipping Windows/current-RID app-local sidecar smoke for the current gitlink, then run the relevant `Risk=RuntimeSidecar` command for engineering confidence only.
 
-### 3. Compaction Snapshot And Provider Overflow Proof Remain Incomplete
+### 3. Compaction Snapshot Proof Remains Incomplete; Provider Overflow Is Out Of Scope
 Status: incomplete.
 
 Expected done state:
 - Snapshot export/import roundtrips route-backed compaction-collapse facts and reprojects `Compacted -> Working -> original message groups -> final output` exactly.
-- Automatic provider overflow/replay is live-proven through a packaged custom sidecar or explicitly remains unclaimed.
+- Automatic provider overflow/replay remains explicitly unclaimed and outside this plan.
 
 Current evidence:
 - Route-backed compaction-collapse facts are implemented for complete `/turns` facts and control projection is documented in `docs/reference/control-contract.md`.
 - Control tests cover projection and expansion-key export surfaces, and runtime snapshot tests preserve authoritative-boundary capability for simpler non-compaction facts.
-- The docs still state live provider overflow replay remains unclaimed.
+- Live provider overflow replay remains unclaimed by design for this plan.
 
 Missing proof:
 - Direct compaction-collapse-bearing snapshot export/import reprojection test.
 - Negative tests for ambiguous or incomplete compaction facts after import.
-- Live provider overflow harness if the product wants to claim automatic provider compaction behavior.
 
 Why not complete:
-- The route seam can expose compaction facts, but persisted restore and live provider-pressure behavior are separate proof surfaces.
+- The route seam can expose compaction facts, but persisted restore proof is a separate engineering surface. Live provider-pressure behavior is a future opt-in plan only.
 
 Next closure step:
 - Add focused runtime/control snapshot roundtrip tests for route-backed compaction facts before making stronger restore claims.
 
-### 4. Public API Minimization Is Still A Pre-Release Decision Surface
-Status: incomplete.
+### 4. Public API Minimization Is Hard-Deferred
+Status: out of current plan.
 
 Expected done state:
-- Public members and optional interfaces are classified as recommended, advanced preview, internal candidate, or deferred before stronger release claims.
+- No current done state in this plan. API classification/minimization happens later after route-first seams, reduction, major features, and review.
 
 Current evidence:
 - `StageContextAsync` remains public and is documented as advanced provider-only/custom-artifact behavior.
@@ -121,13 +136,13 @@ Current evidence:
 - Host-provided `Session` remains an advanced preview/deferred escape hatch without a third-party compatibility fixture.
 
 Missing proof:
-- API classification and explicit compatibility decision before any stable package or stronger public API claim.
+- None for this plan. API classification is future scope.
 
 Why not complete:
-- Keeping `StageContextAsync` public is acceptable for pre-release, but it is still an API posture decision, not a closed minimization pass.
+- The user explicitly deferred stable API and minimization decisions until after refactoring, reduction, major features, and review.
 
 Next closure step:
-- Add an API inventory/classification plan that marks `StageContextAsync` as advanced preview for now and evaluates host command/list/session surfaces before stable packaging.
+- Do not open API minimization inside this plan. Create a future API stabilization plan only when requested.
 
 ### 5. Docs Truth Needs Post-Route Supersession Cleanup
 Status: incomplete.
@@ -161,19 +176,18 @@ Current evidence:
 - The planned `Risk=RuntimeSidecar` command was not recorded as a full suite run.
 - `Risk=TranscriptRendering` was approximated by `FullyQualifiedName~Transcript`, not the trait command.
 - `Risk=TranscriptScroll` was not recorded; whether it is required depends on whether route-backed projection is considered a material row/scroll behavior change.
-- CI run evidence, pack content inspection, and manual accessibility checks are not recorded for this landed route work.
+- CI run evidence, pack content inspection, manual accessibility checks, and release evidence are out of scope for this plan.
 
 Missing proof:
 - `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` with provenance recorded.
 - `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"`.
 - `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` if collapse projection is treated as scroll-material.
-- Release/package/accessibility validation only if making release claims.
 
 Why not complete:
-- The validation supports the route slice but does not close broader release/readiness validation gaps.
+- The validation supports the route slice but the exact Windows/current-RID engineering risk commands should still be recorded for the next validation closure slice.
 
 Next closure step:
-- Run and record the exact risk trait commands in the next validation closure slice.
+- Run and record the exact Windows/current-RID engineering risk trait commands in the next validation closure slice.
 
 ### 7. SampleHost Remains A Debug/Proof Sample By Design
 Status: incomplete only for polished starter claims.
@@ -195,53 +209,48 @@ Why not complete:
 Next closure step:
 - Keep docs explicit that SampleHost is a debug/proof path; defer minimal starter work until requested.
 
-### 8. Accessibility, Compatibility, CI, And Package Readiness Remain Pre-Release
-Status: incomplete for release claims.
+### 8. Accessibility, Stable Compatibility, CI, Release, Non-Windows, And Speech Are Future-Only
+Status: hard-descoped from this plan.
 
 Expected done state:
-- Manual accessibility results, stable compatibility gates, CI run evidence, pack content inspection, sidecar integrity, and release notes are tied to a release process.
+- No current done state. These belong to future plans only.
 
 Current evidence:
-- `docs/reference/accessibility-acceptance.md`, `docs/reference/compatibility-versioning.md`, and `docs/reference/release-readiness.md` exist and are honest about pre-release state.
-- CI workflow and package metadata exist, but successful Actions run evidence and full package content inspection are not recorded in this gap check.
+- Reference docs exist for later release/accessibility/compatibility posture, but this plan must not turn those docs into current work.
 
 Missing proof:
-- Manual assistive-technology execution.
-- Stable API compatibility acceptance.
-- CI run link/status from the exact pushed commit.
-- Release package and sidecar integrity evidence.
+- None for this plan. Missing proof in these areas is not a blocker because the areas are out of scope.
 
 Why not complete:
-- Route-boundary implementation was not a release-hardening pass.
+- The user explicitly does not want these scopes in this plan.
 
 Next closure step:
-- Treat release/readiness as a separate closure lane rather than conflating it with route-seam success.
+- Do not schedule these in this plan. If a future task needs them, create a separate future plan and record any manual blocker before work starts.
 
 ## Updated Work Ledger
 | Status | Work item | Current state | Done when |
 | --- | --- | --- | --- |
-| completed for current-RID dev slice | Authoritative turn/work-boundary seam | `/turns` route, parent gitlink, runtime mapping, control gating, fail-closed behavior, fast/focused/live proof recorded | Broader release proof remains separate |
+| completed for current-RID dev slice | Authoritative turn/work-boundary seam | `/turns` route, parent gitlink, runtime mapping, control gating, fail-closed behavior, fast/focused/live proof recorded | Broader release proof is future-plan scope, not current work |
 | incomplete | Session-scoped event replay | Still broad event stream plus local filtering/reconnect/polling | Cursor/replay seam, tests, sidecar proof, fallback deletion review |
 | incomplete | Compose resolver | Prompt parts/attachments/mentions/MIME remain local | Route-backed resolver, diagnostics contract, tests, sidecar proof |
 | incomplete | Command/action resolver | Slash/action/source/disabled semantics remain control-owned | Runtime resolver/preview facts, wrong-route tests, sidecar proof |
 | incomplete | Capability/session snapshot | Startup/refresh still choreographs multiple calls and local capability projection | Coherent runtime envelope, fallback tests, sidecar proof |
 | incomplete | Tool display descriptors | `apply_patch` parsing remains Avalonia-local | Runtime descriptor facts, fallback tests, sidecar proof |
-| under-proven | Runtime sidecar validation | Focused current-RID proof recorded; full risk/no-env/release proof absent | Full risk group, optional no-env proof, release artifacts if claimed |
+| under-proven | Runtime sidecar validation | Focused current-RID proof recorded; exact Windows/current-RID risk/no-env proof absent | Full relevant Windows/current-RID risk group and optional no-env proof |
 | incomplete | Compaction snapshot restore proof | Route-backed facts exist; direct collapse-bearing snapshot roundtrip absent | Runtime/control snapshot roundtrip tests with compaction facts |
-| advanced preview | Provider-only staged context | Public advanced custom-artifact seam remains | API inventory confirms keep/demote before stable release |
-| incomplete | Public API minimization | Several advanced/deferred surfaces remain public | API classification and compatibility decision |
+| accepted pre-release posture | Provider-only staged context | Public advanced custom-artifact seam remains | No action in this plan unless it blocks a route-first seam; future API stabilization owns keep/demote decisions |
+| future-only | Public API minimization | Several advanced/deferred surfaces remain public | Do not work in this plan; future API stabilization after major features/reduction/review |
 | incomplete | Historical docs supersession | Older plans still carry stale route/official-sidecar wording | Targeted banners/front-door links updated |
 | debug-by-design | Sample starter polish | SampleHost remains debug/proof sample per user direction | Separate minimal starter only if later requested |
-| incomplete | Accessibility/release compatibility | Docs exist; execution evidence absent | Manual/CI/package/sidecar release checks recorded |
+| future-only | Accessibility/release/non-Windows/speech/stable compatibility | Docs may exist as future/reference posture; current plan does not attempt them | Separate future plan only if explicitly requested |
 
 ## Recommended Next Order
 1. Add supersession banners to `plans/2026-04-28-implementation-gap-check-plan.md`, `plans/2026-04-27-deknot-closure-implementation-plan.md`, and hazardous visible-context/staged-context historical sections so future agents do not revive stale route or official-sidecar assumptions.
-2. Run/record exact risk validation for `Risk=RuntimeSidecar` and `Risk=TranscriptRendering`; run `Risk=TranscriptScroll` if route-backed collapse is considered scroll-material.
+2. Run/record exact Windows/current-RID engineering risk validation for `Risk=RuntimeSidecar` and `Risk=TranscriptRendering`; run `Risk=TranscriptScroll` if route-backed collapse is considered scroll-material.
 3. Add direct compaction-collapse snapshot export/import reprojection tests.
-4. Add API classification for advanced pre-release surfaces, especially `StageContextAsync`, host command placeholders, optional list methods, and host-provided `Session`.
-5. Choose and implement the next route-first seam: session event replay is the likely next correctness win; compose/command/tool descriptor seams are likely next code-reduction wins.
-6. Keep SampleHost framed as debug/proof unless a separate minimal starter is explicitly requested.
-7. Treat release-grade sidecar, package, CI, accessibility, and compatibility execution as a separate release-readiness closure lane.
+4. Choose and implement the next route-first seam: session event replay is the likely next correctness win; compose/command/tool descriptor seams are likely next code-reduction wins.
+5. Keep SampleHost framed as debug/proof unless a separate minimal starter is explicitly requested.
+6. Keep API stabilization, CI/release, non-Windows, speech, accessibility, multi-RID, and provider-overflow proof out of this plan. If any of those becomes necessary to complete another item, hard-stop and record a manual blocker/bypass ledger item instead of working around it.
 
 ## Validation Notes For This Gap Check
 - This is a docs/review change only.
