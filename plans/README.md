@@ -13,6 +13,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Repo-wide docs optimization | `plans/2026-04-28-repo-wide-docs-optimization-plan.md` |
 | Manual blocker/bypass workflow | `plans/2026-04-28-manual-blocker-and-parallel-workflow-plan.md` |
 | Manual QA acceptance checkpoints | `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md` |
+| Agent workflow scripts | `plans/2026-04-28-agent-workflow-tooling-plan.md` plus `docs/playbooks/agent-workflow-scripts.md` |
 | Sidecar gitlink guard/fix | `plans/2026-04-28-sidecar-gitlink-guard-test-plan.md` |
 | Windows worktree/submodule cleanup policy | `plans/2026-04-28-windows-submodule-worktree-cleanup-policy-plan.md` |
 | Accessibility validation posture | `docs/decisions/2026-04-28-accessibility-post-rc-validation-policy.md` |
@@ -38,6 +39,7 @@ Older files under `plans/` preserve execution evidence. When they conflict with 
 | Overflow compaction rendering | `plans/2026-04-28-compaction-overflow-raw-rendering-plan.md` plus the post-route gap ledger | Raw overflow rendering is closed for complete route facts; snapshot reprojection remains separate. |
 | Sidecar policy | `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md` and `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md` | Any official-sidecar, old cache, ambient `PATH`, or multi-RID first-RC claim is stale. |
 | Worktree cleanup with submodules | `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` | Cleanup must target the completed task worktree, not the protected root checkout; Windows long-path deletion is only for already-merged task worktrees after safety checks. |
+| Script-backed agent workflow operations | `docs/playbooks/agent-workflow-scripts.md` and `docs/decisions/2026-04-28-agent-workflow-scripts.md` | Scripts are guardrails around the existing policy; blocked output is not permission to bypass the workflow manually. |
 | Sidecar gitlink guard | `plans/2026-04-28-sidecar-gitlink-guard-test-plan.md` | The current failure is resolver-pin drift after a submodule gitlink advance, not a cache/root-checkout problem. |
 | Sample host | `docs/architecture/product-boundary.md` and `docs/architecture/current-state.md` | Sample plans are debug/proof records, not product architecture authority. |
 | Current post-route engineering | `plans/2026-04-28-post-route-boundary-gap-check-plan.md` | CI/release, non-Windows, speech, and stable API work are hard-descoped; provider-overflow is later user/manual live compaction proof, formal accessibility validation is post-RC, and SampleHost starter polish is later. |
