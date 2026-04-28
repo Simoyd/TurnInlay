@@ -62,14 +62,14 @@ OpenCodeAvalonia will consume the route through `OpenCodeRuntimeSession`, map it
 | --- | --- |
 | Upstream base/githash before work | `5a259e60eb27d570874a9a44c06c82829b2db093` on the recorded `avalonia/staged-context-v1.14.24` lineage |
 | Intended upstream branch | `avalonia/2026-04-28-turn-boundary-seam` |
-| Upstream commit after implementation | `b226ddcb39e163f055542ac2c4ead897158fcbf5` |
-| Parent gitlink after implementation | pending parent commit; worktree gitlink currently points at `b226ddcb39e163f055542ac2c4ead897158fcbf5` |
-| Supported artifact for this slice | current-RID app-local dev sidecar built by `scripts/ensure-opencode-dev-sidecar.ps1` / sample-host Debug build |
+| Upstream commit after implementation | `6946c54e5d8160ecc16620770cd7dfbfd57590b6` |
+| Parent gitlink after implementation | interim parent commit `907008dbffd36a116ac827e655291c92736b1cca` recorded the first gitlink `b226ddcb39e163f055542ac2c4ead897158fcbf5`; final parent commit will record gitlink `6946c54e5d8160ecc16620770cd7dfbfd57590b6` plus review hardening |
+| Supported artifact for this slice | current-RID `win-x64` app-local dev sidecar built/verified by `scripts/ensure-opencode-dev-sidecar.ps1` / sample-host Debug build |
 | Release artifact claim | not applicable; published multi-RID release artifacts remain incomplete |
 | Runtime cache/install identity | repo-local ignored `artifacts/opencode-sidecars/dev/1.14.24-avalonia.dev/<rid>` plus app-local `runtimes/<rid>/native` copy |
-| Capability gate | `OpenCodeSessionCapabilities.SupportsAuthoritativeWorkBoundaries` set only after `/session/{id}/turns` parses successfully |
-| Unsupported-artifact behavior | route unavailable or invalid => capability false, no authoritative collapse, raw/fallback transcript visible |
-| Live sidecar validation command | pending current-RID dev sidecar build/proof after parent commit records the new gitlink |
+| Capability gate | `OpenCodeSessionCapabilities.SupportsAuthoritativeWorkBoundaries` set only after `/session/{id}/turns` parses successfully for the active runtime/session |
+| Unsupported-artifact behavior | 404 route unavailable => capability false and no authoritative collapse; malformed/inconsistent route facts fail closed for that refresh, keep raw transcript visible, and can recover on a later valid response |
+| Live sidecar validation command | `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT=samples/OpenCodeAvalonia.SampleHost/bin/Debug/net8.0/runtimes/win-x64/native dotnet test tests\OpenCodeAvalonia.Runtime.Tests\OpenCodeAvalonia.Runtime.Tests.csproj --no-build --filter "FullyQualifiedName~CustomSidecarArtifactExposesAuthoritativeTurnBoundaries"` passed |
 
 ## Flat Done Ledger
 | Status | Phase | Work item | Evidence / blocker | Done when |
@@ -77,16 +77,16 @@ OpenCodeAvalonia will consume the route through `OpenCodeRuntimeSession`, map it
 | completed | 1 | Read repo authority and create exclusive task worktree | Worktree `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-route-boundary-seam-20260428` on `ai/route-boundary-seam-20260428` | Authority docs read and worktree verified |
 | completed | 1 | Initialize upstream submodule in task worktree | `upstream/opencode` at `5a259e60e` with origin `https://github.com/Simoyd/opencode.git` | Submodule initialized and clean before edits |
 | completed | 1 | Run six research lanes | Agent reports integrated above | Chosen seam and validation plan recorded |
-| in_progress | 1 | Active plan and ledger | This file | Plan updated after every phase |
-| completed | 2 | Implement upstream `GET /session/{id}/turns` | Upstream route and tests committed at `b226ddcb39e163f055542ac2c4ead897158fcbf5` | Additive route, source validation, upstream commit |
-| completed | 2 | Publish upstream task branch | `origin/avalonia/2026-04-28-turn-boundary-seam` contains `b226ddcb39e163f055542ac2c4ead897158fcbf5` | `avalonia/2026-04-28-turn-boundary-seam` pushed and exact commit reachable from `Simoyd/opencode` |
-| completed | 2 | Implement runtime client/capability/fail-closed support | Runtime maps route facts, disables capability on missing/inconsistent route, and focused fake-server runtime tests pass | Fake-server tests prove route present/missing/invalid behavior |
+| completed | 1 | Active plan and ledger | This file updated with implementation, artifact proof, validation, and final remaining handoff state | Plan updated after every phase |
+| completed | 2 | Implement upstream `GET /session/{id}/turns` | Upstream route and tests committed at `b226ddcb39e163f055542ac2c4ead897158fcbf5`, then hardened final-output detection at `6946c54e5d8160ecc16620770cd7dfbfd57590b6` | Additive route, source validation, upstream commit |
+| completed | 2 | Publish upstream task branch | `origin/avalonia/2026-04-28-turn-boundary-seam` contains `6946c54e5d8160ecc16620770cd7dfbfd57590b6` | `avalonia/2026-04-28-turn-boundary-seam` pushed and exact commit reachable from `Simoyd/opencode` |
+| completed | 2 | Implement runtime client/capability/fail-closed support | Runtime maps route facts, permanently disables only missing route support, treats malformed/inconsistent facts as recoverable fail-closed current-refresh state, and focused fake-server runtime tests pass | Fake-server tests prove route present/missing/malformed/inconsistent/recovery behavior |
 | completed | 2 | Implement core/control contract and projection gating | Added `SupportsAuthoritativeWorkBoundaries`; control ignores work-boundary facts unless the capability is true; focused transcript tests pass | Public API stays small and control fallback tests pass |
-| pending | 2 | Build/prove current-RID sidecar | pending | Running custom sidecar exposes route through supported resolver path, or blocked/incomplete state recorded |
-| pending | 3 | Evaluate secondary seams | pending | Event/capability/compose/command/tool descriptor follow-ons implemented only if directly enabled or explicitly deferred |
-| pending | 4 | Cleanup and docs deknot | pending | Dead fallback/code deletion only with evidence; current-state/repo-map/control-contract updated |
-| pending | 5 | Locked-in incomplete work closure | pending | Remaining relevant gaps closed, blocked, or explicitly deferred with evidence |
-| pending | 6 | Final validation and completion integrity gate | pending | Validation matrix recorded; safe local parent commit created or blocker reported |
+| completed | 2 | Build/prove current-RID sidecar | `dotnet build OpenCodeAvalonia.sln` verified cached and app-local `win-x64` `1.14.24-avalonia.dev` sidecar; live proof test passed against app-local artifact | Running custom sidecar exposes route through supported resolver path, or blocked/incomplete state recorded |
+| completed | 3 | Evaluate secondary seams | Phase 3 review deferred session event cursor replay, compose resolver, command/action resolver, capability snapshot, and tool descriptors as separate future seams | Event/capability/compose/command/tool descriptor follow-ons implemented only if directly enabled or explicitly deferred |
+| completed | 4 | Cleanup and docs deknot | Removed dead local prompt/work-boundary reconstruction helpers and fields; updated current-state, repo-map, control-contract, upstream investigation, and this plan | Dead fallback/code deletion only with evidence; current-state/repo-map/control-contract updated |
+| completed | 5 | Locked-in incomplete work closure | Relevant route-boundary gap closed for current-RID dev sidecar; release-grade multi-RID sidecar, event replay, compose/command/action/capability/tool-descriptor seams remain separately deferred | Remaining relevant gaps closed, blocked, or explicitly deferred with evidence |
+| in_progress | 6 | Final validation and completion integrity gate | Validation matrix recorded below; final local parent commit still pending | Validation matrix recorded; safe local parent commit created or blocker reported |
 
 ## Validation Plan
 - Upstream targeted source validation in `upstream/opencode`, adjusted to actual files added.
@@ -105,7 +105,16 @@ OpenCodeAvalonia will consume the route through `OpenCodeRuntimeSession`, map it
 - `dotnet test tests\OpenCodeAvalonia.Core.Tests\OpenCodeAvalonia.Core.Tests.csproj --no-build`: passed, 10 tests.
 - `dotnet test tests\OpenCodeAvalonia.Runtime.Tests\OpenCodeAvalonia.Runtime.Tests.csproj --no-build --filter "FullyQualifiedName~OpenCodeRuntimeSessionTests"`: passed, 78 tests after rerunning two initially failing tests by exact name after the route-fixture fix.
 - `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --no-build --filter "FullyQualifiedName~Transcript"`: passed, 34 tests.
-- `dotnet build OpenCodeAvalonia.sln`: blocked before the parent gitlink commit because the sample-host Debug sidecar hook correctly rejects a dirty upstream submodule; this is expected until the parent commit records `b226ddcb39e163f055542ac2c4ead897158fcbf5`.
+- `dotnet build OpenCodeAvalonia.sln`: blocked before the parent gitlink commit because the sample-host Debug sidecar hook correctly rejects a dirty upstream submodule; this was expected until the parent commit recorded a clean upstream gitlink.
+- Interim parent commit `907008dbffd36a116ac827e655291c92736b1cca` recorded the new submodule gitlink so the sidecar ensure hook could validate the parent-recorded upstream commit.
+- `dotnet build OpenCodeAvalonia.sln`: first post-cleanup run failed because the new smoke test referenced `WorkBoundaries` through base `IOpenCodeSession`; fixed by casting to `IOpenCodeTranscriptWorkBoundarySession`.
+- `dotnet build OpenCodeAvalonia.sln`: passed with 0 warnings and 0 errors; sidecar hook reported cached and app-local `win-x64` `1.14.24-avalonia.dev` sidecars current at `samples/OpenCodeAvalonia.SampleHost\bin\Debug\net8.0\runtimes\win-x64\native\opencode.exe`.
+- `dotnet test tests\OpenCodeAvalonia.Runtime.Tests\OpenCodeAvalonia.Runtime.Tests.csproj --no-build --filter "FullyQualifiedName~CustomSidecarArtifactExposesAuthoritativeTurnBoundaries"` with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` pointing at the app-local `win-x64` native directory: passed, 1 test.
+- `dotnet test tests\OpenCodeAvalonia.Core.Tests\OpenCodeAvalonia.Core.Tests.csproj --no-build`: passed, 10 tests.
+- `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --no-build --filter "FullyQualifiedName~Transcript"`: passed, 34 tests.
+- `dotnet test tests\OpenCodeAvalonia.Runtime.Tests\OpenCodeAvalonia.Runtime.Tests.csproj --no-build --filter "FullyQualifiedName~OpenCodeRuntimeSessionTests"`: initially failed two route-boundary tests after local fallback removal; root cause was transient invalid `/turns` reads permanently disabling the route. Runtime now treats invalid route facts as recoverable fail-closed state, and the rerun passed, 79 tests.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed with Core 10, Runtime 79, Controls 128, and SampleHost 11 tests.
+- Final review found additional blockers: tool-call assistant messages could be treated as final upstream turn output, `/turns` string-array fields accepted malformed entries, invalid JSON could fault refresh instead of fail closed, unrelated user messages could be hidden if listed as intermediate ids, and imported snapshots lost authoritative-boundary capability. These are fixed in the current diff and require rerun validation before final commit.
 
 ## Completion Integrity Rule
 Do not report this work complete unless implementation, docs, validation, upstream branch publication, sidecar proof or honest fail-closed state, and local parent task-branch commit evidence are all present. If sidecar proof, upstream publication, validation, docs, or safe commit is missing, report `Incomplete` or `Blocked` with the exact remaining work.

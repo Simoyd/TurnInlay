@@ -494,6 +494,108 @@ public sealed class OpenCodeRuntimeSmokeTests
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
+    public async Task CustomSidecarArtifactExposesAuthoritativeTurnBoundaries()
+    {
+        var artifactRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        if (string.IsNullOrWhiteSpace(artifactRoot))
+        {
+            return;
+        }
+
+        var repoRoot = FindRepoRoot();
+        var cacheRoot = CreateTemporaryDirectory();
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalCacheRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_CACHE_ROOT");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_CACHE_ROOT", cacheRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var currentAsset), "The live authoritative-turn route test requires the current RID to be in the locked matrix.");
+
+            var resolvedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(CancellationToken.None);
+            Assert.Equal(currentAsset.RuntimeIdentifier, resolvedSidecar.Asset.RuntimeIdentifier);
+            Assert.True(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion(resolvedSidecar.Version));
+            AssertPathComesFromArtifactRoot(resolvedSidecar.ExecutablePath, artifactRoot!);
+            Assert.StartsWith("override custom sidecar", resolvedSidecar.Description);
+            Assert.DoesNotContain(poisonedPathDirectory, resolvedSidecar.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+
+            var configuration = new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = repoRoot,
+                RestoreLatestAutosaveOnStart = false,
+                PreferredModel = new OpenCodeModelSelection("test", "test-model"),
+            };
+
+            await using var session = await OpenCodeRuntime.StartSessionAsync(configuration);
+            var prompt = $"OCA authoritative turn proof {Guid.NewGuid():N}";
+
+            await session.SubmitAsync(prompt);
+
+            await provider.WaitForRequestBodyAsync(
+                body => body.Contains(prompt, StringComparison.Ordinal),
+                TimeSpan.FromSeconds(90));
+            var boundarySession = Assert.IsAssignableFrom<IOpenCodeTranscriptWorkBoundarySession>(session);
+            await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(60));
+            await WaitUntilAsync(
+                () => session.Capabilities.SupportsAuthoritativeWorkBoundaries && boundarySession.WorkBoundaries.Count > 0,
+                TimeSpan.FromSeconds(30));
+
+            var userMessage = Assert.Single(session.Messages.Where(message =>
+                message.Role == OpenCodeMessageRole.User
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(prompt, StringComparison.Ordinal))));
+            var boundary = Assert.Single(boundarySession.WorkBoundaries.Where(item => string.Equals(item.StartMessageId, userMessage.Id, StringComparison.Ordinal)));
+            Assert.True(boundary.IsComplete);
+            Assert.False(string.IsNullOrWhiteSpace(boundary.FinalOutputMessageId));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, boundary.FinalOutputMessageId, StringComparison.Ordinal));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_CACHE_ROOT", originalCacheRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+
+            try
+            {
+                Directory.Delete(poisonedPathDirectory, recursive: true);
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                Directory.Delete(cacheRoot, recursive: true);
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
     public void CustomRidMatrixUsesForkReleaseMetadata()
     {
         foreach (var asset in OpenCodeRuntimeSidecarResolver.SupportedRuntimeMatrix)

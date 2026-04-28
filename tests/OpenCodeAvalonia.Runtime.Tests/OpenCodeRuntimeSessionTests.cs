@@ -403,9 +403,11 @@ public sealed class OpenCodeRuntimeSessionTests
         server.PushEvent("message.updated", new { sessionID = session.SessionId });
         server.PushEvent("session.idle", new { sessionID = session.SessionId });
 
-        await WaitUntilAsync(
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
             () => session.WorkBoundaries.Count == 1 && session.WorkBoundaries[0].IsComplete,
-            TimeSpan.FromSeconds(3));
+            TimeSpan.FromSeconds(10));
 
         var boundary = Assert.Single(session.WorkBoundaries);
         Assert.Equal(promptMessageId, boundary.StartMessageId);
@@ -469,9 +471,11 @@ public sealed class OpenCodeRuntimeSessionTests
         server.PushEvent("message.updated", new { sessionID = session.SessionId });
         server.PushEvent("session.idle", new { sessionID = session.SessionId });
 
-        await WaitUntilAsync(
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
             () => session.WorkBoundaries.Count == 1 && session.WorkBoundaries[0].CompactionCollapse is not null,
-            TimeSpan.FromSeconds(3));
+            TimeSpan.FromSeconds(10));
 
         var boundary = Assert.Single(session.WorkBoundaries);
         Assert.True(boundary.IsComplete);
@@ -525,11 +529,13 @@ public sealed class OpenCodeRuntimeSessionTests
         server.PushEvent("message.updated", new { sessionID = session.SessionId });
         server.PushEvent("session.idle", new { sessionID = session.SessionId });
 
-        await WaitUntilAsync(
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
             () => session.State == OpenCodeSessionState.Ready
                   && session.WorkBoundaries.Count == 1
                   && session.WorkBoundaries[0].IsComplete,
-            TimeSpan.FromSeconds(3));
+            TimeSpan.FromSeconds(10));
 
         await session.SubmitAsync("second prompt");
         Assert.NotNull(server.LastPromptBodyJson);
@@ -572,9 +578,11 @@ public sealed class OpenCodeRuntimeSessionTests
         server.PushEvent("message.updated", new { sessionID = session.SessionId });
         server.PushEvent("session.idle", new { sessionID = session.SessionId });
 
-        await WaitUntilAsync(
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
             () => session.State == OpenCodeSessionState.Ready && session.WorkBoundaries.Count == 2,
-            TimeSpan.FromSeconds(3));
+            TimeSpan.FromSeconds(10));
 
         var firstBoundary = Assert.Single(session.WorkBoundaries, boundary => boundary.StartMessageId == firstPromptMessageId);
         Assert.Equal("msg-first-answer", firstBoundary.FinalOutputMessageId);
@@ -810,6 +818,143 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.False(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
         Assert.Empty(session.WorkBoundaries);
         Assert.Equal("msg-start", Assert.Single(session.Messages).Id);
+    }
+
+    [Fact]
+    public async Task RuntimeFailsClosedWhenTurnsRoutePayloadIsMalformed()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-start", "Start work")]);
+        server.SetTurnsPayload(server.SessionId, new { turns = new object[] { "not-a-turn-object" } });
+
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.False(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Empty(session.WorkBoundaries);
+        Assert.Equal("msg-start", Assert.Single(session.Messages).Id);
+    }
+
+    [Fact]
+    public async Task RuntimeFailsClosedWhenTurnsRouteReturnsInvalidJson()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetTurnsRawJson(server.SessionId, "{");
+
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        Assert.Null(session.LastError);
+        Assert.False(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Empty(session.WorkBoundaries);
+    }
+
+    [Fact]
+    public async Task RuntimeFailsClosedForUnrelatedUserMessagesInTurnFacts()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-start", "Start work"),
+            server.CreateUserMessage("msg-other-user", "Do not hide me"),
+            server.CreateAssistantMessage("msg-final", "Final answer", "msg-start", "end_turn"),
+        ]);
+        server.SetTurnsPayload(server.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-start",
+                    startMessageID = "msg-start",
+                    intermediateMessageIDs = new[] { "msg-other-user" },
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-final",
+                    status = "complete",
+                },
+            },
+        });
+
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.False(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Empty(session.WorkBoundaries);
+        Assert.Equal(3, session.Messages.Count);
+    }
+
+    [Fact]
+    public async Task RuntimeRecoversAuthoritativeTurnsAfterTransientInvalidFacts()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-start", "Start work"),
+            server.CreateAssistantMessage("msg-final", "Final answer", "msg-start", "end_turn"),
+        ]);
+        server.SetTurnsPayload(server.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-start",
+                    startMessageID = "msg-start",
+                    intermediateMessageIDs = Array.Empty<string>(),
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-final",
+                    status = "complete",
+                },
+            },
+        });
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.True(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Single(session.WorkBoundaries);
+
+        server.SetTurnsPayload(server.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-start",
+                    startMessageID = "msg-start",
+                    intermediateMessageIDs = new object[] { 42 },
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-final",
+                    status = "complete",
+                },
+            },
+        });
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
+            () => !session.Capabilities.SupportsAuthoritativeWorkBoundaries && session.WorkBoundaries.Count == 0,
+            TimeSpan.FromSeconds(10));
+
+        server.SetTurnsPayload(server.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-start",
+                    startMessageID = "msg-start",
+                    intermediateMessageIDs = Array.Empty<string>(),
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-final",
+                    status = "complete",
+                },
+            },
+        });
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
+            () => session.Capabilities.SupportsAuthoritativeWorkBoundaries && session.WorkBoundaries.Count == 1,
+            TimeSpan.FromSeconds(10));
     }
 
     [Fact]
@@ -1966,6 +2111,76 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ImportSnapshotPreservesAuthoritativeWorkBoundaryCapability()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var snapshot = new OpenCodeSessionSnapshot(
+            OpenCodeSessionSnapshot.CurrentSchemaVersion,
+            "snapshot-session",
+            DateTimeOffset.UtcNow,
+            Path.GetTempPath(),
+            OpenCodeSessionState.Ready,
+            OpenCodeSessionState.Ready,
+            "Ready",
+            null,
+            [
+                new OpenCodeMessage(
+                    "msg-start",
+                    OpenCodeMessageRole.User,
+                    DateTimeOffset.UtcNow.AddMinutes(-2),
+                    [new OpenCodeTextMessagePart("restored prompt")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-hidden",
+                    OpenCodeMessageRole.Assistant,
+                    DateTimeOffset.UtcNow.AddMinutes(-1),
+                    [new OpenCodeTextMessagePart("restored hidden work")],
+                    new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start", FinishReason = "tool-calls" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-final",
+                    OpenCodeMessageRole.Assistant,
+                    DateTimeOffset.UtcNow,
+                    [new OpenCodeTextMessagePart("restored final")],
+                    new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start", FinishReason = "stop" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ],
+            Array.Empty<OpenCodeToolActivity>(),
+            OpenCodeSessionCapabilities.Empty with { SupportsAuthoritativeWorkBoundaries = true },
+            null,
+            null,
+            null,
+            null,
+            null,
+            Array.Empty<OpenCodeSnapshotCheckpointReference>(),
+            Array.Empty<OpenCodeSnapshotNotice>())
+        {
+            WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary(
+                    "turn:msg-start",
+                    "msg-start",
+                    ["msg-hidden"],
+                    Array.Empty<string>(),
+                    "msg-final",
+                    OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ],
+        };
+
+        await ((IOpenCodeSnapshotSession)session).ImportSnapshotAsync(snapshot);
+
+        Assert.True(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        var boundary = Assert.Single(session.WorkBoundaries);
+        Assert.Equal("msg-start", boundary.StartMessageId);
+        Assert.Equal("msg-final", boundary.FinalOutputMessageId);
+    }
+
+    [Fact]
     public async Task FailedSubmitSetsErrorAndRefreshesBackToServerState()
     {
         using var server = new FakeOpenCodeServer();
@@ -2630,6 +2845,29 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.True(predicate(), "Condition was not met before the timeout elapsed.");
     }
 
+    private static async Task WaitUntilAfterPushingMessageUpdateAsync(
+        FakeOpenCodeServer server,
+        OpenCodeRuntimeSession session,
+        Func<bool> predicate,
+        TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (predicate())
+            {
+                return;
+            }
+
+            server.PushEvent("message.updated", new { sessionID = session.SessionId });
+            await Task.Delay(50);
+        }
+
+        Assert.True(
+            predicate(),
+            $"Condition was not met before the timeout elapsed. State={session.State}, Capabilities.SupportsAuthoritativeWorkBoundaries={session.Capabilities.SupportsAuthoritativeWorkBoundaries}, WorkBoundaries={session.WorkBoundaries.Count}, Messages={session.Messages.Count}, LastError={session.LastError ?? "<none>"}.");
+    }
+
     private static string? GetFirstTextPart(OpenCodeRuntimeSession session, string messageId)
     {
         return session.Messages
@@ -2681,6 +2919,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private readonly Dictionary<string, JsonElement> _questionsBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonElement> _todosBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonElement> _turnsBySession = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _rawTurnsBySession = new(StringComparer.Ordinal);
         private readonly List<SseStream> _eventStreams = [];
         private readonly FakeOpenCodeHttpHandler _handler;
         private JsonElement _providerPayload;
@@ -3192,7 +3431,17 @@ public sealed class OpenCodeRuntimeSessionTests
         {
             lock (_sync)
             {
+                _rawTurnsBySession.Remove(sessionId);
                 _turnsBySession[sessionId] = SerializeToElement(payload);
+            }
+        }
+
+        public void SetTurnsRawJson(string sessionId, string json)
+        {
+            lock (_sync)
+            {
+                _turnsBySession.Remove(sessionId);
+                _rawTurnsBySession[sessionId] = json;
             }
         }
 
@@ -3520,6 +3769,14 @@ public sealed class OpenCodeRuntimeSessionTests
                         return new HttpResponseMessage(HttpStatusCode.NotFound)
                         {
                             Content = new StringContent(path),
+                        };
+                    }
+
+                    if (_rawTurnsBySession.TryGetValue(SessionId, out var rawJson))
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent(rawJson, Encoding.UTF8, "application/json"),
                         };
                     }
 
