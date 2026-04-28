@@ -2,11 +2,15 @@
 
 Date: 2026-04-28
 
-Status: ready for implementation.
+Status: ready for implementation after parallel pre-implementation analysis.
 
 Branch: `ai/compaction-virtualized-recall`
 
 Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-compaction-virtualized-recall`
+
+Analysis branch: `ai/compaction-ui-analysis`
+
+Analysis worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-compaction-ui-analysis`
 
 ## Implementation Goal
 
@@ -37,6 +41,57 @@ Make compaction expansion dense, local-topology-preserving, and performant:
 - Upstream `GET /session/{sessionID}/compacted_range` returns `{ reference, messages, complete, notice }` and does not mutate session state.
 - Upstream `/turns` exposes one `compaction` object per turn. Repeated compaction can prefer the latest boundary, so older compaction topology must not depend on top-level `/turns` rows.
 - Upstream compaction creates replay prompts only when a replay source exists. Normal compaction creates synthetic `compaction_continue`, so the control may need a display-only `Original prompt` row for orientation.
+
+## Parallel Pre-Implementation Analysis
+
+Completed on 2026-04-28 with three read-only high-reasoning tracks. No implementation code changed during this pass.
+
+### Control Projection And Expansion Track
+
+- `OpenCodeControl.axaml.cs` receives session changes and calls `_viewModel.SyncFromSession(...)`; transcript projection begins through `OpenCodeControlViewModel.SyncFromSession(...)`, `SyncMessages(...)`, and `ProjectMessagesForWorkBoundaries(...)`.
+- Compaction collapse is route-backed only. `GetWorkBoundaries(...)`, `CanProjectWorkBoundary(...)`, and `HasConsistentCompactionCollapseFacts(...)` guard projection; static transcript shape must stay insufficient.
+- `AddCompactionProjection(...)` creates the top-level synthetic `oca-compacted:{workId}` message and optional post-compaction `Working` row.
+- `CreateCompactedTranscriptMessages(...)` builds required local archived detail, and `CreateCompactionSummaryMessage(...)` embeds it in `OpenCodeCompactionSummaryMessagePart.Messages`.
+- `OpenCodeMessageRenderState.Create(...)` currently eagerly materializes `summaryPart.Messages` into nested `OpenCodeMessageViewItem`s. Lazy realization must address both the nested view-item creation and the render-state fingerprint cost for nested messages.
+- Current expansion state is shared through `_detailExpansionOverrides`; `OpenCodeCompactionSummaryViewItem` currently stores `_isExpanded`, `_hasOperatorExpansionState`, `ExpansionKey`, `Messages`, and `Reference`.
+- Snapshot export currently includes `Working`, `CompactionSummary`, and `GeneratedContext` detail expansion. The implementation must stop persisting `CompactionSummary` expansion and avoid persisting the new collapsed `Compaction` event expansion.
+- Current public `OpenCodeControl.RecallCompactedRangeAsync(...)` calls the runtime recall session and then `_viewModel.AppendCompactedRange(...)`, which appends a synthetic notice plus recalled messages as top-level transcript messages. Normal UI recall must stop using this append path.
+- Existing tests currently assert a visible `Show compacted range` button in expanded compaction details; those assertions must flip to negative UI assertions.
+
+### Runtime And Upstream Track
+
+- Upstream `/session/{sessionID}/turns` returns turn facts with `startMessageID`, `messageIDs`, `intermediateMessageIDs`, `compactionBoundaryMessageIDs`, optional `finalOutputMessageID`, `status`, and optional `compaction`.
+- `/turns.compaction` includes `compactionMessageID`, `summaryMessageID`, `summaryPreview`, `fullSummary`, `preCompactionMessageIDs`, `postCompactionMessageIDs`, `syntheticPromptMessageIDs`, `replayPromptMessageIDs`, optional `recallMarkerID`, and optional `recallTailStartMessageID`.
+- Upstream `GET /session/{sessionID}/compacted_range?marker=<id>&tail_start_id=<id>` returns `{ reference, messages, complete, notice }`; it is read-only and does not mutate session state.
+- Runtime normalized types already cover the needed facts: `OpenCodeTranscriptWorkBoundary`, `OpenCodeTranscriptCompactionCollapse`, `OpenCodeCompactionRangeReference`, and `OpenCodeCompactedTranscriptRange`.
+- Runtime `/turns` parsing is fail-closed for malformed or inconsistent compaction facts. Runtime `compacted_range` parsing already accepts object or array message payloads, preserves `complete` and `notice`, and parses returned messages into normalized `OpenCodeMessage` values.
+- Upstream emits one compaction object only when exactly one compaction marker and one summary exist in the turn segment with at least one synthetic continue or replay prompt. Multiple compaction markers in one segment produce no reliable top-level compaction object, so older topology must come from local archived detail.
+- No runtime source change appears required for the planned control UI. The implementation can use existing local detail first and existing `RecallCompactedRangeAsync(...)` as row-local fallback.
+- Capability caveat: `SupportsCompactionRecall` may be set only after a successful route probe/recall in current runtime behavior. Fallback UI should use `IOpenCodeCompactionRecallSession` plus a valid reference and fail closed on unsupported route, or deliberately adjust route probing if strict capability gating is chosen.
+- No new sidecar artifact intake is needed if implementation only consumes already-recorded `/turns` and `compacted_range` routes. Missing routes must leave local projection available and show row-local fallback unavailable/error state rather than accepting official or stale sidecars.
+
+### UI Density And Test Track
+
+- Reasoning currently renders as a stock `Expander` labeled `Reasoning trace` with a muted wrapped `TextBlock`; it has no copy affordance and no dense disclosure state model.
+- Reasoning order is already correct: render-state creation flushes pending text before adding a reasoning block, so reasoning appears before assistant output.
+- Dense tool rows use `Button.toolDetailToggle`, `OpenCodeControlToolDetailTogglePadding`, `OpenCodeControlToolDetailToggleMinHeight`, `OpenCodeControlTranscriptToggleContentGap`, `OpenCodeControlTranscriptDisclosureSpacing`, and `OpenCodeControlTranscriptDetailBubblePadding`.
+- `Working`, `Compacted`, generated-context, and tool disclosure rows already share the desired dense one-line grammar. Reasoning should reuse that grammar rather than stock `Expander` chrome.
+- Minimal reasoning path: add a small reasoning view item with stable `ExpansionKey`, `MessageId`, `Text`, `IsExpanded`, `ToggleGlyph`, and copy target/action; replace the reasoning `Expander` with `ReasoningDetailToggleButton` plus a muted assistant-output-style detail bubble.
+- Use accessible names such as `Reasoning trace details` and `Copy reasoning trace`; keep copy visible, not hover-only.
+- Existing tests to update or extend include `ReasoningTraceRendersBeforeAssistantOutput`, `ReasoningTraceExpansionPausesTranscriptAutoFollow`, mixed transcript rendering tests, and tool-detail helper patterns.
+
+## Implementation Notes From Analysis
+
+- Prefer keeping row-local fallback state inside control view-model/view-item types. Do not add public core contract types unless implementation proves a normalized host-facing addition is necessary.
+- The single-open rule applies only to `Compacted` archive rows. Do not change `Working`, generated context, or tool detail multi-open behavior.
+- Use a per-row or per-open generation token for fallback recall so late results after close/switch are ignored.
+- Opening a `Compacted` row with safe local archived messages must not call backend recall.
+- Opening a `Compacted` row without safe local archived messages may call runtime fallback recall if the active session implements `IOpenCodeCompactionRecallSession` and the row has a valid reference; unsupported or failed recall must produce inline row-local unavailable/error/retry UI.
+- Fallback recall results must hydrate only the expanded row and must not mutate the top-level transcript message collection.
+- The public `OpenCodeControl.RecallCompactedRangeAsync(...)` append behavior needs an explicit compatibility decision during implementation: either keep it as a host-invoked append-style API while normal UI uses row-local fallback, or revise docs/tests if its public behavior changes.
+- `Compaction` event rows should be collapsed by default, reveal the original compaction marker/user message and assistant summary as intact nested messages, and stay out of snapshot-persisted expansion state.
+- `Original prompt` projection should be display-only, user-style, copyable, and should not expose retry, resubmit, or prompt-history affordances.
+- Lazy realization must cover both local archived detail and fallback recall detail. If cached render state otherwise hides row-state changes, invalidate or keep the mutable row-local state outside the cached fingerprint path.
 
 ## Target Presentation
 
@@ -75,12 +130,12 @@ Older compaction topology appears inside expanded local compacted detail when pr
 
 | Phase | Scope | Done when | Tests |
 | --- | --- | --- | --- |
-| 1 | Reasoning trace density | Reasoning trace is a one-line disclosure, expands to muted assistant-output-style text bubble, and has normal copy affordance | Focused controls test/snapshot assertion |
-| 2 | Compaction model cleanup | View-model distinguishes local detail, fallback recall state, loading/error/empty, and stable row keys | Focused view-model/control tests |
+| 1 | Reasoning trace density | Reasoning trace is a one-line disclosure using the existing dense toggle grammar, expands to muted assistant-output-style text bubble, and has visible copy affordance | Focused controls test/snapshot assertion; update reasoning scroll-anchor test away from stock `Expander` lookup |
+| 2 | Compaction model cleanup | View-model distinguishes raw local detail, lazy realized detail, fallback recall state, loading/error/empty, stable row keys, and non-persisted compaction expansion state | Focused view-model/control tests |
 | 3 | Remove explicit recall buttons | No normal compaction UI contains `Show compacted range` | Existing assertions updated; negative UI assertion |
-| 4 | Local-first expansion | Safe local detail expands without backend recall; only active row realizes nested detail | Controls tests prove no recall call and single active realization |
-| 5 | Fallback recall | No-local-detail row calls `compacted_range`; result hydrates row-local detail only; no transcript append | Fake session/fake server tests |
-| 6 | Single-open/reset behavior | Opening row B closes row A, discards loaded fallback data, and resets nested expansion state | Async/race and snapshot tests |
+| 4 | Local-first expansion | Safe local detail expands without backend recall; only active row realizes nested detail and render-state cache does not eagerly hash/render all archived messages | Controls tests prove no recall call and single active realization |
+| 5 | Fallback recall | No-local-detail row calls `compacted_range` when a valid session/reference exists; result hydrates row-local detail only; no transcript append | Fake session/fake server tests including unsupported/failure/empty/notice states |
+| 6 | Single-open/reset behavior | Opening row B closes row A, discards loaded fallback data, ignores late row A recall results, and resets nested expansion state | Async/race and snapshot tests |
 | 7 | Compaction event row | Compaction marker and assistant summary render as intact messages inside collapsed `Compaction` row | Controls tests |
 | 8 | Original prompt projection | Display-only `Original prompt` user-style bubble appears only when facts identify a hidden prompt and no replay prompt is present | Controls tests |
 | 9 | Docs | `docs/reference/control-contract.md` and current-state docs match implemented behavior | Docs review |
@@ -93,6 +148,17 @@ Older compaction topology appears inside expanded local compacted detail when pr
 - `src/OpenCodeAvalonia.Core/OpenCodeContracts.cs`: only if row-state/contracts require a small normalized addition.
 - `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.cs`: primary proof surface.
 - `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSessionTests.cs`: fallback recall route shape if existing coverage is insufficient.
+
+## Analysis-Informed Test Targets
+
+- `Show compacted range` negative assertion for both raw compaction markers and expanded compacted summary details.
+- Local-detail expansion does not call fake session recall and does not append top-level transcript messages.
+- Fallback recall with no local detail hydrates only the active row, preserves `complete`/`notice` display state, and leaves top-level transcript collection unchanged.
+- Fallback recall failure and unsupported route show inline row-local error/unavailable state with retry where applicable.
+- Late fallback recall result is ignored after close or after opening another `Compacted` row.
+- Snapshot export/import does not preserve `Compacted` row expansion, fallback-loaded internals, or nested `Compaction` event expansion.
+- Multiple compaction markers in one upstream turn segment remain fail-closed in runtime tests; UI must not synthesize topology from recall.
+- Reasoning disclosure keeps reasoning before assistant output, uses dense toggle styling, pauses bottom-follow on operator expansion, and exposes a visible `Copy reasoning trace` affordance.
 
 ## Validation Plan
 
