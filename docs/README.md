@@ -16,6 +16,7 @@ This index is the human-facing entry point for repo docs. It keeps current autho
 | Accessibility acceptance | `docs/reference/accessibility-acceptance.md` |
 | Current plan index | `plans/README.md` |
 | Manual blocker/bypass workflow | `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` |
+| Accessibility validation policy | `docs/decisions/2026-04-28-accessibility-post-rc-validation-policy.md` |
 
 ## Authority Hierarchy
 When docs disagree, use this order:
@@ -42,6 +43,7 @@ Use the Diataxis split as the default organization guide:
 - First RC is single/current-RID only for runtime sidecar support.
 - First RC does not publish, download, bundle, validate, or claim a complete multi-RID custom sidecar matrix.
 - `SampleHost` is a debug/proof sample, not a canonical ADE shell or polished public starter.
+- Obvious accessibility improvements should be included when UI is touched, but formal accessibility validation is post-RC unless a later plan opts in.
 - Historical plans are evidence, not current authority, unless the current-state doc or `plans/README.md` routes to them.
 
 ## Maintenance Rules

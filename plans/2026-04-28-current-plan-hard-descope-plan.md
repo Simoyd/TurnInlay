@@ -3,7 +3,7 @@
 Date: 2026-04-28
 
 ## Status
-- Status: implemented in plan/docs; docs-only validation passed; committed to local task branch
+- Status: implemented in plan/docs; follow-up clarification validation passed
 - Owner: current agent thread
 - Branch: `ai/manual-blocker-ledger`
 - Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-manual-blocker-ledger`
@@ -23,9 +23,9 @@ Remove only the user-confirmed non-current scopes from the active post-route pla
 - Stable API decisions, API minimization, and stable compatibility gates.
 
 ## Not Hard-Descoped; Needs Discussion If Relevant
-- Live provider-overflow proof for automatic provider compaction. This may require provider credentials/quota/cost and should be discussed before it becomes current work.
-- Windows-only accessibility/manual validation. Non-Windows accessibility is out of scope, but Windows accessibility proof is not automatically removed by this plan.
-- `SampleHost` starter posture. Prior direction keeps it debug/proof for now, but polished starter conversion is not removed by this hard-descope unless the active scope says so.
+- Live provider-overflow proof for automatic provider compaction is later user/manual compaction proof under real provider pressure. It is not required for current route-backed compaction snapshot tests.
+- Accessibility remains desired repo policy. Obvious accessibility improvements should be included in adjacent UI work, but formal Windows accessibility validation is deferred until after first RC.
+- `SampleHost` starter posture is decided for now: no upgrade. It remains a debug host for one control while the first publishable control is prioritized.
 
 ## Why These Kept Reappearing
 - Earlier gap plans intentionally audited release/compatibility and API surfaces broadly, so those items were listed as incomplete even when the next engineering work did not need them.
@@ -43,11 +43,13 @@ Remove only the user-confirmed non-current scopes from the active post-route pla
 | --- | --- | --- |
 | Hard-descope active post-route plan | done | `plans/2026-04-28-post-route-boundary-gap-check-plan.md` now has `Current Hard Descope` limited to speech, non-Windows, CI/release, and stable API stabilization |
 | Restore non-descoped manual topics | done | Provider-overflow proof, Windows accessibility/manual validation, and sample starter posture are discussion items rather than hard-descoped work |
+| Lock follow-up clarifications | done | Provider-overflow is later user/manual compaction proof, formal accessibility validation is post-RC, and SampleHost stays a one-control debug host |
 | Route deferred topics to future ideas | done | `docs/architecture/power-user-control-feature-ideas.md` now names deferred-outside-current-plan topics |
 | Stop generic prompts from pulling descoped items by default | done | `docs/playbooks/head-down-implementation-skill.md` and `docs/playbooks/implementation-gap-check-skill.md` now gate release/API/non-Windows/speech lanes on active-plan scope and keep other manual topics explicit |
 | Align current-state and plan index | done | `AGENTS.md`, `docs/architecture/current-state.md`, and `plans/README.md` updated |
 | Validate docs diff | done | `git diff --check` passed; targeted grep found descoped terms only in hard-descope/future-only routing text |
 | Commit local task branch | done | Local task-branch git history is the handoff evidence |
+| Commit follow-up clarification | tracked | Local task-branch commit is reported in final handoff |
 
 ## Validation Plan
 - `git diff --check`
@@ -58,5 +60,6 @@ Remove only the user-confirmed non-current scopes from the active post-route pla
 - `git diff --check`: passed; only normal line-ending warnings were printed.
 - Targeted grep for descoped terms in the post-route plan: reviewed; hard-descoped matches are limited to the four confirmed groups, while other manual/resource-sensitive topics are discussion items.
 - `git status --short`: only the intended docs/plan files are modified or added.
+- Follow-up clarification validation: `git diff --check` passed with only normal line-ending warnings; targeted grep confirmed provider-overflow, accessibility, and SampleHost routing text is present.
 
 Product build/tests are not required because this is docs/plan routing only.

@@ -2,6 +2,8 @@
 
 This note defines the current acceptance bar for the reusable control before public release claims strengthen.
 
+Current policy: accessibility remains a repo value, and obvious accessibility affordances should be included when UI is touched. Formal accessibility validation and acceptance evidence are deferred until after first RC unless a later plan explicitly opts in. See `docs/decisions/2026-04-28-accessibility-post-rc-validation-policy.md`.
+
 ## Scope
 - Applies to `OpenCodeControl` and sample-host proof surfaces that embed it.
 - Focuses on the single active-session operator surface, not host-owned shell chrome.
@@ -24,6 +26,7 @@ This note defines the current acceptance bar for the reusable control before pub
 ## Current Status
 - The control already includes many automation names and keyboard affordances, but this acceptance matrix is new and not yet fully automated.
 - Screen-reader announcement quality remains a manual validation gap.
+- Formal Windows accessibility validation is intentionally post-RC work, not a blocker for the current post-route/reduction plan.
 - First-RC accessibility claims should be limited to the platform and current-RID runtime path actually validated. Current-RID runtime readiness does not imply equivalent screen-reader or keyboard quality across unvalidated operating systems.
 - Accessibility should be reported as incomplete for public release until the automated checks and manual platform checklist are executed and recorded.
 

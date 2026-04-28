@@ -21,6 +21,9 @@ This plan does not implement the remaining gaps. It is a durable review and next
 - `StageContextAsync` confusion: keep it public for now as an advanced pre-release/custom-artifact seam. Later hard-descope below defers API classification/minimization until after route-first seams, reduction, major features, and review.
 - Collapse toggle: route-backed `Working` and `Compacted` collapse remains core transcript presentation for now when capability-proven; advanced styling/host customization can come later and is not a current blocker.
 - Sample direction: keep `SampleHost` as a debug/proof sample. Do not spend this gap check trying to convert it into a polished minimal starter.
+- Provider-overflow proof: treat this as later manual/user proof of live compaction behavior under real provider pressure. Current agent work can prove route-backed compaction snapshot handling without provider credentials.
+- Accessibility: do not descope accessibility as a repo value. Keep obvious accessibility improvements in normal UI work, but defer formal Windows accessibility validation and acceptance evidence until after first RC.
+- SampleHost: no upgrade in this plan. Keep it as a debug host for one control while the first publishable control remains the priority; sample-host starter work happens later.
 
 ## Current Hard Descope
 This section reflects the 2026-04-28 follow-up direction and narrows this plan. Only these items are hard-descoped from the post-route/reduction plan:
@@ -32,12 +35,12 @@ This section reflects the 2026-04-28 follow-up direction and narrows this plan. 
 
 If a future agent believes any current route-seam or compaction/snapshot task requires one of those descoped items, that is not a workaround opportunity. It must be recorded as a `Manual Blocker And Bypass Ledger` item and hard-stopped until the user confirms a new plan/scope.
 
-## Discussion Items Not Hard-Descoped
-These items were mistakenly treated as removed scope in the first hard-descope pass. They are not silently removed by this plan; they need explicit discussion or a ledger row if they become acceptance criteria for the next work slice:
+## Deferred Or Discussion Items Not Hard-Descoped
+These items were mistakenly treated as removed scope in the first hard-descope pass. They are not silently removed by this plan, but the user clarified how to route them:
 
-- Live provider-overflow proof for automatic provider compaction. This may need provider credentials, quota, cost acceptance, and a safe test design before it becomes current work.
-- Windows-only accessibility/manual validation. Non-Windows accessibility is out of scope, but Windows accessibility proof is still discussable.
-- `SampleHost` starter posture. Current direction keeps it debug/proof, but polished starter conversion is a product/scope choice rather than a hard-descope side effect.
+- Live provider-overflow proof for automatic provider compaction is essentially manual/user proof of live compaction under real provider pressure. It is not needed for current route-backed compaction snapshot tests and should be discussed later if the user wants live compaction proof.
+- Accessibility remains desired repo policy. Obvious accessibility improvements should be sprinkled into normal UI work, but formal Windows accessibility testing and acceptance evidence are deferred until after the first RC.
+- `SampleHost` starter posture is decided for now: no upgrade in this plan. It remains a debug host for one control while the first publishable control is prioritized.
 
 ## Manual Blocker And Bypass Ledger
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
@@ -58,7 +61,7 @@ Completed or materially improved:
 Still not 100% complete:
 - The other route-first seams from the original code-reduction plan remain deferred.
 - Release-grade sidecar, package, CI, stable API, non-Windows, and speech claims are hard-descoped from this current plan and must move to future plans if ever requested.
-- Provider-overflow proof, Windows accessibility/manual proof, and sample-starter posture are discussion items, not hard-descoped by this correction.
+- Provider-overflow live proof and formal Windows accessibility/manual proof are deferred until later discussion; SampleHost upgrade is explicitly not part of this plan.
 - Some validation is sufficient for the route slice but not strong enough for broader runtime-sidecar claims; current follow-up validation should stay Windows/current-RID and engineering-focused.
 - Historical docs now need supersession cleanup because older gap/deknot plans still describe the route-boundary seam as blocked.
 
@@ -107,28 +110,28 @@ Why not complete:
 Next closure step:
 - Add or run a non-skipping Windows/current-RID app-local sidecar smoke for the current gitlink, then run the relevant `Risk=RuntimeSidecar` command for engineering confidence only.
 
-### 3. Compaction Snapshot Proof Remains Incomplete; Provider Overflow Needs Discussion
+### 3. Compaction Snapshot Proof Remains Incomplete; Provider Overflow Is Later User/Manual Proof
 Status: incomplete.
 
 Expected done state:
 - Snapshot export/import roundtrips route-backed compaction-collapse facts and reprojects `Compacted -> Working -> original message groups -> final output` exactly.
-- Automatic provider overflow/replay is either discussed and scoped with required provider resources or explicitly remains unclaimed for the current slice.
+- Automatic provider overflow/replay remains unclaimed for the current slice and is treated as later user/manual compaction proof if needed.
 
 Current evidence:
 - Route-backed compaction-collapse facts are implemented for complete `/turns` facts and control projection is documented in `docs/reference/control-contract.md`.
 - Control tests cover projection and expansion-key export surfaces, and runtime snapshot tests preserve authoritative-boundary capability for simpler non-compaction facts.
-- Live provider overflow replay remains unclaimed until the provider/resource discussion is resolved.
+- Live provider overflow replay remains unclaimed until a later user/manual compaction proof is requested.
 
 Missing proof:
 - Direct compaction-collapse-bearing snapshot export/import reprojection test.
 - Negative tests for ambiguous or incomplete compaction facts after import.
-- A decision on whether live provider-overflow proof is needed for the next acceptance target, plus credentials/quota/cost/test-design details if yes.
+- No live provider-overflow proof is required for the current acceptance target.
 
 Why not complete:
-- The route seam can expose compaction facts, but persisted restore proof is a separate engineering surface. Live provider-pressure behavior requires manual resource/scope discussion before it can be claimed.
+- The route seam can expose compaction facts, but persisted restore proof is a separate engineering surface. Live provider-pressure behavior is closer to user/manual compaction testing than routine agent validation.
 
 Next closure step:
-- Add focused runtime/control snapshot roundtrip tests for route-backed compaction facts before making stronger restore claims, and discuss whether provider-overflow proof belongs in the next acceptance slice.
+- Add focused runtime/control snapshot roundtrip tests for route-backed compaction facts before making stronger restore claims. Do not require provider credentials for this slice.
 
 ### 4. Public API Minimization Is Hard-Deferred
 Status: out of current plan.
@@ -183,13 +186,13 @@ Current evidence:
 - The planned `Risk=RuntimeSidecar` command was not recorded as a full suite run.
 - `Risk=TranscriptRendering` was approximated by `FullyQualifiedName~Transcript`, not the trait command.
 - `Risk=TranscriptScroll` was not recorded; whether it is required depends on whether route-backed projection is considered a material row/scroll behavior change.
-- CI run evidence, pack content inspection, and release evidence are out of scope for this plan. Windows accessibility/manual checks remain a separate discussion item if the next slice needs them.
+- CI run evidence, pack content inspection, release evidence, and formal accessibility evidence are out of scope for this plan.
 
 Missing proof:
 - `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` with provenance recorded.
 - `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"`.
 - `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` if collapse projection is treated as scroll-material.
-- Windows accessibility/manual validation only if it becomes explicit acceptance scope.
+- Formal accessibility validation is deferred until after first RC, while obvious accessibility fixes should still be included when adjacent to touched UI.
 
 Why not complete:
 - The validation supports the route slice but the exact Windows/current-RID engineering risk commands should still be recorded for the next validation closure slice.
@@ -197,43 +200,43 @@ Why not complete:
 Next closure step:
 - Run and record the exact Windows/current-RID engineering risk trait commands in the next validation closure slice.
 
-### 7. SampleHost Remains A Debug/Proof Sample By Design
-Status: incomplete only for polished starter claims.
+### 7. SampleHost Remains A One-Control Debug Host By Design
+Status: intentionally deferred for starter/polish work.
 
 Expected done state:
-- Either the sample remains explicitly framed as a debug/proof host, or a separate minimal starter path exists.
+- The sample remains explicitly framed as a debug/proof host for one control while the first publishable control is prioritized.
 
 Current evidence:
-- User direction for this gap check is to keep the debug sample.
+- User direction is to avoid SampleHost upgrade now and work on publishing one control first.
 - `SampleHost` still has debug chrome, red border, host debug log, navigation proof controls, visible-context controls, machine-specific default workspace, and local preferred model default.
 - Docs generally frame it as a debug container rather than the authoritative ADE shell.
 
 Missing proof:
-- A separate polished starter if the repo later wants one.
+- A separate polished starter only after the one-control path is ready and the user requests sample-host work.
 
 Why not complete:
-- This is not a defect under the current direction, but it remains a gap for polished sample/reference starter claims.
+- This is not a defect under the current direction. Starter work is later, not a current acceptance gap.
 
 Next closure step:
-- Keep docs explicit that SampleHost is a debug/proof path; defer minimal starter work until requested.
+- Keep docs explicit that SampleHost is a debug/proof path for one control; defer sample-host starter work until after the control-first publish path is ready and requested.
 
-### 8. Stable Compatibility, CI, Release, Non-Windows, And Speech Are Future-Only; Windows Accessibility Needs Discussion
-Status: mixed; the named release/platform/API/speech scopes are hard-descoped, while Windows accessibility/manual validation is a discussion item.
+### 8. Stable Compatibility, CI, Release, Non-Windows, Speech, And Formal Accessibility Are Future-Only
+Status: hard-descoped or deferred from this plan.
 
 Expected done state:
-- No current done state for stable compatibility, CI/release, non-Windows, or speech. Windows accessibility/manual validation needs an explicit acceptance decision before it becomes current work.
+- No current done state for stable compatibility, CI/release, non-Windows, speech, or formal accessibility evidence. Obvious accessibility improvements remain expected in adjacent UI work.
 
 Current evidence:
-- Reference docs exist for later release/accessibility/compatibility posture, but this plan must not turn release/API/non-Windows/speech docs into current work. Windows-only accessibility can be discussed separately.
+- Reference docs exist for later release/accessibility/compatibility posture, but this plan must not turn release/API/non-Windows/speech or formal accessibility docs into current work.
 
 Missing proof:
-- None for hard-descoped release/API/non-Windows/speech items. For Windows accessibility, missing proof is not a blocker until the user accepts it as current scope.
+- None for hard-descoped release/API/non-Windows/speech items. Formal Windows accessibility proof is intentionally deferred until after first RC.
 
 Why not complete:
-- The user explicitly does not want speech, non-Windows, CI/release, or stable API stabilization in this plan. The user did not hard-descope every manual topic.
+- The user explicitly does not want speech, non-Windows, CI/release, stable API stabilization, or formal accessibility testing in this plan. Accessibility remains a repo value, not a current formal validation blocker.
 
 Next closure step:
-- Do not schedule the hard-descoped items in this plan. Discuss Windows accessibility/manual validation separately if it affects the next acceptance target.
+- Do not schedule the hard-descoped/deferred items in this plan. Keep obvious accessibility affordances in adjacent UI work and plan formal accessibility validation after first RC.
 
 ## Updated Work Ledger
 | Status | Work item | Current state | Done when |
@@ -249,9 +252,9 @@ Next closure step:
 | accepted pre-release posture | Provider-only staged context | Public advanced custom-artifact seam remains | No action in this plan unless it blocks a route-first seam; future API stabilization owns keep/demote decisions |
 | future-only | Public API minimization | Several advanced/deferred surfaces remain public | Do not work in this plan; future API stabilization after major features/reduction/review |
 | incomplete | Historical docs supersession | Older plans still carry stale route/official-sidecar wording | Targeted banners/front-door links updated |
-| debug-by-design | Sample starter polish | SampleHost remains debug/proof sample per user direction | Separate minimal starter only if later requested |
-| discussion-needed | Provider-overflow proof | Not currently claimed; may need provider credentials/quota/cost and safe live test design | Decide whether it is required for the next acceptance target |
-| discussion-needed | Windows accessibility/manual validation | Non-Windows accessibility is out of scope; Windows accessibility remains undecided | Decide whether current Windows-only accessibility proof is required |
+| deferred by direction | Sample starter polish | SampleHost remains a debug host for one control while the publishable control is prioritized | Separate minimal starter only after control-first publish path is ready and requested |
+| deferred user/manual proof | Provider-overflow proof | Not currently claimed; closest to user testing live compaction under real provider pressure | Do not require provider credentials for current route-backed compaction snapshot tests |
+| post-RC deferred | Formal Windows accessibility/manual validation | Accessibility remains desired; obvious fixes should be included, but formal evidence waits until after first RC | Plan a Windows-first accessibility pass after first RC |
 | future-only | Release/non-Windows/speech/stable compatibility | Docs may exist as future/reference posture; current plan does not attempt these hard-descoped items | Separate future plan only if explicitly requested |
 
 ## Recommended Next Order
@@ -259,9 +262,9 @@ Next closure step:
 2. Run/record exact Windows/current-RID engineering risk validation for `Risk=RuntimeSidecar` and `Risk=TranscriptRendering`; run `Risk=TranscriptScroll` if route-backed collapse is considered scroll-material.
 3. Add direct compaction-collapse snapshot export/import reprojection tests.
 4. Choose and implement the next route-first seam: session event replay is the likely next correctness win; compose/command/tool descriptor seams are likely next code-reduction wins.
-5. Discuss whether provider-overflow proof or Windows accessibility/manual validation is required for the next acceptance target; if yes, record the needed resources and blocker/bypass state before implementing around it.
-6. Keep SampleHost framed as debug/proof unless a separate minimal starter is explicitly requested.
-7. Keep API stabilization, CI/release, non-Windows, speech, and multi-RID/release sidecar work out of this plan. If any of those becomes necessary to complete another item, hard-stop and record a manual blocker/bypass ledger item instead of working around it.
+5. Keep provider credentials out of the current scope; route-backed compaction snapshot tests are enough until a later user/manual live compaction proof is requested.
+6. Keep SampleHost framed as a one-control debug/proof host; no starter upgrade in this plan.
+7. Keep API stabilization, CI/release, non-Windows, speech, formal accessibility validation, and multi-RID/release sidecar work out of this plan. If any of those becomes necessary to complete another item, hard-stop and record a manual blocker/bypass ledger item instead of working around it.
 
 ## Validation Notes For This Gap Check
 - This is a docs/review change only.
