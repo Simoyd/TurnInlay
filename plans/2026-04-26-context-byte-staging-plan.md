@@ -1,5 +1,8 @@
 # Context Byte Staging Plan
 
+## Supersession Note
+This plan is historical and must not be used to implement the sample/debug context helper. The later visible-context path supersedes composer draft byte staging: generated context is appended as visible session history through `AppendVisibleContextAsync`, the composer is not mutated, and no prompt, diagnostics, `Working`, or `Compacted` facts are fabricated. See `plans/2026-04-27-visible-context-history-remediation-plan.md` and `docs/reference/control-contract.md`.
+
 ## Status
 - Status: implemented and validated
 - Owner: current agent thread

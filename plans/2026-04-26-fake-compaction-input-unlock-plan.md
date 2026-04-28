@@ -2,6 +2,9 @@
 
 Date: 2026-04-26
 
+## Supersession Note
+This is a historical sample fixture record. The current sample/debug context path must not use fake compaction fixtures, fake provider continuation, or fabricated compaction facts. Runtime-backed work-span and compaction collapse now depend on authoritative custom-sidecar `/turns` facts or fail closed to raw transcript visibility. See `docs/reference/control-contract.md` and `plans/2026-04-28-route-first-turn-boundary-seam-plan.md`.
+
 ## Status
 - Status: implemented locally on `ai/fake-compaction-input`.
 - Owner: current OpenCodeAvalonia task thread.

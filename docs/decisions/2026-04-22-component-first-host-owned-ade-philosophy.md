@@ -3,6 +3,9 @@
 ## Status
 Accepted
 
+## Supersession Note
+The control remains the anchor artifact, but the current public/product positioning is the broader control-first ADE framework foundation: reusable control plus reusable runtime/contracts, with `SampleHost` as a secondary debug/proof starter artifact. Current product boundary authority is `docs/architecture/product-boundary.md` and `docs/decisions/2026-04-22-control-first-ade-framework-foundation-positioning.md`.
+
 ## Context
 The repo was already locked around a control-first boundary, but the philosophy needed to be stated more explicitly:
 

@@ -43,10 +43,10 @@ Host-owned today. Future docs may describe how host identity and operator attrib
 The host-provided `Session` path remains an escape hatch. Future work may define compatibility, lifecycle, and test expectations for advanced hosts that implement their own session adapter.
 
 ### Accessibility Acceptance Criteria
-Keyboarding, screen-reader names, readable long-session UX, and approval-flow accessibility should become explicit acceptance areas before broader public release posture.
+Keyboarding, screen-reader names, readable long-session UX, and approval-flow accessibility are now documented in `docs/reference/accessibility-acceptance.md`, but full automated/manual execution remains incomplete before broader public release posture.
 
 ### Versioning And Compatibility Guidance
-Future public docs should explain host-facing contract versioning, runtime compatibility, snapshot/schema migration expectations, and sidecar upgrade discipline.
+Compatibility and versioning guidance now exists in `docs/reference/compatibility-versioning.md`, but stable-package compatibility, API minimization, and sidecar upgrade discipline remain pre-release work.
 
 ## Still Out Of Scope
 - Embedded editor, browser, or general file viewer.

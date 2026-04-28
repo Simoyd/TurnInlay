@@ -2,6 +2,9 @@
 
 Date: 2026-04-28
 
+## Quick Rule
+If an OpenCodeAvalonia task needs an upstream OpenCode source change, make and commit that change inside this thread's assigned `upstream/opencode` submodule checkout, push only a safe task-scoped `avalonia/...` branch to `Simoyd/opencode` for gitlink fetchability, then commit the parent repo gitlink plus docs/plan notes locally. Do not push the parent task branch or merge any default branch unless the user explicitly authorizes the normal parent-repo flow.
+
 ## Decision
 When OpenCodeAvalonia work requires source changes in the `upstream/opencode` submodule, agents may push a task-scoped branch from that submodule checkout to the configured `Simoyd/opencode` fork solely so the parent OpenCodeAvalonia gitlink is fetchable by other worktrees, fresh clones, and CI.
 

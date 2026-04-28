@@ -3,7 +3,7 @@
 Date: 2026-04-27
 
 ## Supersession Note
-This plan is historical for current runtime/artifact policy. Its official resolver/package wording is superseded by the custom-sidecar-only policy, the one-step current-RID dev sidecar workflow, and the route-first `/turns` implementation record.
+This plan is historical for current runtime/artifact policy. Its official resolver/package wording and official-sidecar matrices are superseded by the custom-sidecar-only policy, the one-step current-RID dev sidecar workflow, the first-RC current-RID scope decision, and the route-first `/turns` implementation record.
 
 Visible-context `/context/history` remains source history, not the supported sample path; the sample path uses visible no-reply message append through the custom sidecar path.
 
@@ -38,9 +38,9 @@ Implement the OpenCode runtime seams that were researched and planned to reduce 
 | --- | --- |
 | Upstream source commit and base | `5a259e60eb` on `avalonia/staged-context-v1.14.24`, based on official OpenCode `v1.14.24` plus earlier fork commit `c130b40e08d244b68303c85526c546d5f66916f4` |
 | Parent gitlink | Updated in this task worktree to `5a259e60eb`; final parent commit pending |
-| Resolver release repository/tag | Unchanged packaged sidecar source: `anomalyco/opencode` `v1.14.24` |
-| Supported packaged artifact route availability | Official `anomalyco/opencode` `v1.14.24` does not contain `/context/history`, `/context/stage`, or `/compacted_range` |
-| Runtime cache key | Unchanged official packaged sidecar cache under `1.14.24/<rid>`; no new default app-local archive is committed |
+| Resolver release repository/tag | Historical value: packaged sidecar source `anomalyco/opencode` `v1.14.24`; current built-in policy is custom-sidecar-only |
+| Supported packaged artifact route availability | Historical value: official `anomalyco/opencode` `v1.14.24` did not contain `/context/history`, `/context/stage`, or `/compacted_range` |
+| Runtime cache key | Historical value: official packaged sidecar cache under `1.14.24/<rid>`; current built-in resolver rejects old official caches |
 | Supported visible-context behavior | Visible context no longer depends on fork-only `/context/history`; OpenCodeAvalonia uses official `POST /session/{sessionID}/message` with `PromptInput.noReply = true` in packaged `v1.14.24` |
 | Supported behavior on unsupported sidecars | `SupportsStagedContext` and `SupportsCompactionRecall` remain false until a route call succeeds; staged/recall route `404` marks the capability unsupported and throws `NotSupportedException`. Visible context fails closed only if the official no-reply message route is missing or rejected. |
 | Route-containing launch paths | Dev-only repo-local source launch with `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=1`, or a future explicit `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`/packaged artifact proven to contain the pushed fork commit |

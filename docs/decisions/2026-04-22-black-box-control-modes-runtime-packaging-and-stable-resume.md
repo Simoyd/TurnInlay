@@ -3,6 +3,9 @@
 ## Status
 Accepted
 
+## Supersession Note
+This record remains the original black-box control/runtime packaging and stable-resume decision. Current sidecar policy is narrower: built-in runtime resolution is custom-sidecar-only, official OpenCode sidecars are rejected, first RC support is current-RID only, and upstream runtime seams require supported sidecar proof or fail-closed capability gating. See `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md`, `docs/decisions/2026-04-27-one-step-dev-sidecar-workflow.md`, `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`, and `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md`.
+
 ## Context
 The adapter-strategy deep dive moved the repo beyond a generic "session adapter" idea into concrete product-boundary choices.
 

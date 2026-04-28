@@ -7,6 +7,8 @@ This note is a knowledge-transfer package for whoever builds the public website 
 
 It is not a visual design brief.
 
+It is also not product contract authority. Current product truth remains in `docs/architecture/current-state.md`, `docs/architecture/product-boundary.md`, `docs/reference/control-contract.md`, `docs/reference/release-readiness.md`, `docs/reference/compatibility-versioning.md`, and `docs/reference/accessibility-acceptance.md`.
+
 It intentionally focuses on:
 - product/category framing
 - audience understanding

@@ -22,6 +22,15 @@ This note records the current pre-release packaging and validation stance.
 - Official OpenCode sidecars, old official runtime caches, and ambient `PATH` executables are rejected as fallbacks.
 - Published multi-RID custom sidecar release, checksum/signature policy, and release cache/download identity remain future release work and are not required for the first single/current-RID RC.
 
+## Current Not Claimed
+- Production-ready release posture.
+- Stable `1.0` API compatibility.
+- Package-managed sidecar acquisition.
+- Bundled sidecar distribution.
+- Complete multi-RID sidecar publication or validation.
+- Release-grade sidecar checksum/signature policy.
+- Full accessibility validation across supported operating systems.
+
 ## Required Before Stronger Release Claims
 - Successful local `dotnet build OpenCodeAvalonia.sln`.
 - Successful local `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
@@ -29,3 +38,12 @@ This note records the current pre-release packaging and validation stance.
 - Targeted slow/risk tests for touched runtime/control areas.
 - Live current-RID custom sidecar proof for any runtime route/event claim.
 - Published multi-RID custom sidecar artifacts and integrity policy before claiming automatic downstream multi-RID sidecar availability.
+
+## Release Evidence To Record
+- Exact commit and CI result URL/status.
+- Pack output and package content inspection.
+- Current-RID custom sidecar provenance for any live runtime claim.
+- Full `Risk=RuntimeSidecar` result when sidecar behavior changes or release claims depend on it.
+- Relevant transcript/rendering slow-risk results when transcript projection changes materially.
+- Manual accessibility evidence for the platform being claimed.
+- Release notes or changelog entry tying package version, sidecar version, and known unsupported behavior together.

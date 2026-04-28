@@ -2,6 +2,9 @@
 
 Date: 2026-04-26
 
+## Supersession Note
+This remains the density/tool-detail implementation record. Its local deterministic work-boundary reconstruction details predate and are superseded by the route-first `GET /session/{sessionID}/turns` implementation for built-in runtime collapse facts. Current collapse authority is `docs/reference/control-contract.md` and `plans/2026-04-28-route-first-turn-boundary-seam-plan.md`.
+
 ## Status
 - Status: implemented locally, validation passed
 - Owner: current OpenCodeAvalonia task thread

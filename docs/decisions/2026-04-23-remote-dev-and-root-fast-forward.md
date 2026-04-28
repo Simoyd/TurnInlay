@@ -2,6 +2,9 @@
 
 Date: 2026-04-23
 
+## Supersession Note
+This record remains the original decision that made remote `origin/dev` the integration authority and limited protected-root fast-forward behavior. Current operational merge, root-sync, submodule-sync, task-worktree cleanup, local branch cleanup, and final-state-line rules are governed by `docs/decisions/2026-04-23-worktree-branch-authority.md` and `AGENTS.md`.
+
 ## Decision
 Remote `dev` (`origin/dev`) is the integration authority for normal task merges.
 

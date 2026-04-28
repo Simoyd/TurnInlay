@@ -9,6 +9,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Route-first `/turns` implementation record | `plans/2026-04-28-route-first-turn-boundary-seam-plan.md` |
 | Code-reduction options, with `/turns` now treated as landed for current-RID dev | `plans/2026-04-27-code-reduction-deknot-options-plan.md` |
 | Locked incomplete non-reduction work, with later supersession notes applied | `plans/2026-04-27-locked-in-incomplete-work-plan.md` |
+| Repo-wide docs optimization | `plans/2026-04-28-repo-wide-docs-optimization-plan.md` |
 
 ## Current First-RC Posture
 - First RC is single/current-RID only for sidecar support.
@@ -18,14 +19,30 @@ Plans are dated execution records. They are not automatically current authority 
 ## Historical Records
 Older files under `plans/` preserve execution evidence. When they conflict with `AGENTS.md`, `docs/architecture/current-state.md`, a current decision record, or this index, treat them as historical unless they contain a later explicit supersession note.
 
-High-risk historical areas with known supersession notes:
+## Route By Area
 
-- visible-context and staged-context interpretation plans from 2026-04-27
+| Area | Current route | Historical caution |
+| --- | --- | --- |
+| Current gap ledger | `plans/2026-04-28-post-route-boundary-gap-check-plan.md` | `plans/2026-04-28-implementation-gap-check-plan.md` is pre-route and stale for `/turns` status. |
+| `/turns` route seam | `plans/2026-04-28-route-first-turn-boundary-seam-plan.md` | Pre-route deknot plans may still say no authoritative turn-boundary route exists. |
+| Remaining code reduction | `plans/2026-04-27-code-reduction-deknot-options-plan.md` plus the post-route gap ledger | Treat `/turns` as landed for the current-RID dev slice. |
+| Visible context sample path | `plans/2026-04-27-visible-context-history-remediation-plan.md` for semantics, plus current sidecar decisions for runtime proof | Official-sidecar validation text in the plan body is historical only. |
+| Provider-only staged context | `docs/reference/control-contract.md` and the post-route gap ledger | Staged-context plans are advanced/custom-artifact history, not the sample/debug context button path. |
+| Compaction collapse | `docs/reference/control-contract.md` and `plans/2026-04-28-post-route-boundary-gap-check-plan.md` | Fake fixture, prompt-first, and pre-`/turns` plans are historical. |
+| Sidecar policy | `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md` and `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md` | Any official-sidecar, old cache, ambient `PATH`, or multi-RID first-RC claim is stale. |
+| Sample host | `docs/architecture/product-boundary.md` and `docs/architecture/current-state.md` | Sample plans are debug/proof records, not product architecture authority. |
+| Release readiness | `docs/reference/release-readiness.md` | Stronger release claims still need recorded CI, pack, sidecar, slow-risk, and manual evidence. |
+
+High-risk historical areas that need visible caution before reuse:
+
+- visible-context, context-byte, and staged-context interpretation plans from 2026-04-26 and 2026-04-27
 - pre-route deknot/gap plans that said no authoritative turn-boundary route existed
-- compaction-collapse plans that predate route-backed `/turns` facts
+- fake compaction/context fixture plans that predate route-backed `/turns` facts
+- official-sidecar or old runtime-cache validation matrices from before custom-sidecar-only policy
 
 ## Adding Plans
 - Create a dated plan for nontrivial work.
 - Include a flat done ledger.
 - Record validation and blockers honestly.
 - Add a supersession note later if the plan becomes stale enough to mislead future agents.
+- Update this index when a new plan becomes current routing authority or when an older plan is hazardous enough to need explicit caution.

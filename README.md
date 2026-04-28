@@ -19,6 +19,18 @@ Pre-release.
 Core assemblies, tests, runtime-owned sidecar startup, explicit markdown/rendering support, the baseline black-box control path, and a barebones debug-container sample host are already landed.
 The route-first `/turns` seam for authoritative work-boundary collapse is landed for the current-RID dev sidecar path. First RC is single/current-RID only for sidecar support; it will not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Remaining pre-release work includes additional route-first runtime seams, stronger compaction/snapshot proof, release-sidecar integrity posture, accessibility/manual validation, host-session compatibility hardening, deeper API minimization, and any follow-up sample refinement found during manual smoke testing.
 
+## Quick Start
+
+```bash
+dotnet build OpenCodeAvalonia.sln
+dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"
+dotnet run --project samples/OpenCodeAvalonia.SampleHost/OpenCodeAvalonia.SampleHost.csproj -- --workspace "<path-to-workspace>"
+```
+
+The sample-host run path is sidecar-aware for the current machine RID in Debug builds. It is a debug/proof sample, not a canonical ADE shell or polished starter.
+
+Current docs start at `docs/README.md`. Current gap routing starts at `plans/README.md`.
+
 ## Why This Exists
 
 AI-assisted development capability increasingly becomes part of a company's internal toolchain and workflow stack, not just another standalone app.
@@ -198,11 +210,11 @@ The sample host owns workspace and storage choices. It auto-starts the embedded 
 
 ## Documentation
 
+- `docs/README.md`
 - `docs/architecture/current-state.md`
 - `docs/architecture/product-boundary.md`
 - `docs/reference/control-contract.md`
 - `docs/architecture/repo-map.md`
-- `docs/README.md`
 - `docs/reference/release-readiness.md`
 - `docs/reference/compatibility-versioning.md`
 - `docs/reference/accessibility-acceptance.md`

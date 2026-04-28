@@ -2,6 +2,9 @@
 
 Last updated: 2026-04-22
 
+## Supersession Note
+This is a historical strategy log from the first implementation wave. Current adapter/runtime truth is summarized in `docs/architecture/current-state.md`, detailed in `docs/reference/control-contract.md`, and routed through `plans/README.md`.
+
 This running log captures user answers and resulting adapter-strategy decisions as they are made.
 
 ## Current Status

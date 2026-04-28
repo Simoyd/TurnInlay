@@ -3,7 +3,7 @@
 Date: 2026-04-27
 
 ## Supersession Note
-This plan is superseded for the sample/debug context-button requirement by `plans/2026-04-27-visible-context-history-remediation-plan.md`. It remains a historical record for the hidden/provider-only staged-context interpretation, but the corrected requirement is visible normal conversation/history context injection, not default packaging of the fork-only `/context/stage` sidecar route.
+This plan is superseded for the sample/debug context-button requirement by `plans/2026-04-27-visible-context-history-remediation-plan.md`. It remains a historical record for the hidden/provider-only staged-context interpretation, but the corrected requirement is visible normal conversation/history context injection, not default packaging of the fork-only `/context/stage` sidecar route. Current runtime policy is custom-sidecar-only/current-RID; official-sidecar/cache references below are obsolete evidence, not implementation guidance.
 
 ## Status
 - Status: superseded for the sample context-button requirement

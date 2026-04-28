@@ -5,7 +5,7 @@ Date: 2026-04-27
 ## Supersession Note
 This plan is historical for runtime policy. Its official packaged-sidecar validation language is superseded by the custom-sidecar-only policy in `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md` and the first-RC current-RID sidecar scope in `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md`.
 
-Visible context remains the supported sample/debug direction, but current proof must use the validated custom sidecar path, not official `anomalyco/opencode` binaries or ambient `PATH` executables.
+Visible context remains the supported sample/debug direction, but current proof must use the validated custom sidecar path, not official `anomalyco/opencode` binaries, old official runtime caches, or ambient `PATH` executables. Treat official-sidecar and runtime-cache matrices later in this historical plan as obsolete evidence unless a current decision or gap ledger explicitly revalidates them.
 
 ## Status
 - Status: implemented, validated, and landed on `origin/dev`
@@ -18,7 +18,7 @@ Review on 2026-04-27 after commit `5179e64` found:
 - Landed: `OpenCodeVisibleContext`, `IOpenCodeVisibleContextSession`, `OpenCodeControl.AppendVisibleContextAsync(...)`, runtime `AppendVisibleContextAsync(...)`, sample-host button text/handler changes, fake-server runtime tests, sample-host tests, and docs describing visible context history.
 - Landed upstream/source shape: parent gitlink points `upstream/opencode` at `5a259e60eb`, whose pushed fork branch records the generic visible-history route `POST /session/{sessionID}/context/history` backed by server-side `PromptInput.noReply`.
 - Superseded by final implementation update below: the visible-context sample path no longer uses fork-only `/context/history`, so the lack of that route in official `anomalyco/opencode` `v1.14.24` is not a blocker.
-- Superseded by final implementation update below: live provider-capture validation now proves that appended visible context reaches the next model request through the official packaged sidecar path.
+- Superseded by final implementation update below and later sidecar policy: live provider-capture validation in that pass proved appended visible context reached the next model request through the then-current packaged sidecar path; current proof must use the custom sidecar path.
 - Superseded by final implementation update below: current default packaged sidecar behavior is successful for the no-reply message append path and remains fail-closed only if that official route is missing or rejected.
 
 Targeted validation rerun during this review:
@@ -28,10 +28,10 @@ Targeted validation rerun during this review:
 
 The review gaps above are retained as historical audit evidence only. The final implementation update and validation results below close them through the official no-reply message route.
 
-## Final Implementation Update
-The remaining runtime availability gap is closed by switching the built-in visible-context adapter away from the fork-only `POST /session/{sessionID}/context/history` route and onto the official packaged OpenCode `v1.14.24` `POST /session/{sessionID}/message` route with `PromptInput.noReply = true`.
+## Historical Final Implementation Update
+At the time this plan landed, the remaining runtime availability gap was closed by switching the built-in visible-context adapter away from the fork-only `POST /session/{sessionID}/context/history` route and onto OpenCode `v1.14.24` `POST /session/{sessionID}/message` behavior with `PromptInput.noReply = true`. Current runtime proof must be reinterpreted through the custom-sidecar-only policy described in the supersession note above.
 
-This is the supported normal runtime path used by the sample host/control: `OpenCodeRuntimeSidecarResolver` still resolves `anomalyco/opencode` `v1.14.24` through the runtime cache/app-local/override rules, no ambient `PATH` executable is used, and visible context no longer depends on a route-containing fork artifact. The fork branch `avalonia/staged-context-v1.14.24` at `5a259e60eb` remains the source record for optional provider-only staged context, fork-only `/context/history`, compaction recall, compaction replay metadata, and event filtering, but the sample visible-context button does not require those fork-only routes.
+Historical note: this paragraph originally described the then-supported packaged runtime path. The current built-in resolver is custom-sidecar-only and rejects official `anomalyco/opencode` binaries, old official caches, and ambient `PATH` executables. Visible context still uses the normal no-reply message behavior through the selected custom sidecar path; optional provider-only staged context, fork-only `/context/history`, compaction recall, compaction replay metadata, and event filtering remain separate advanced/fork seams.
 
 Live provider-capture validation now proves the acceptance path against the same packaged sidecar launch path used by the product runtime: appending visible context creates no provider request, creates a visible user/history transcript message, and the next manual prompt sends both the generated context sentinel and visible prompt to the provider as ordinary prior history/context.
 
@@ -80,14 +80,14 @@ Use the official OpenCode prompt/message path to add a visible user/history mess
 
 The implementation now:
 
-- Calls official packaged `POST /session/{sessionID}/message`.
+- Calls `POST /session/{sessionID}/message` with no-reply behavior through the supported runtime path for the era being validated.
 - Sends normal text parts plus an upstream-compatible generated `messageID` and `noReply = true`.
 - Preserves safe metadata identifying host visible context (`source = host_visible_context`, `label = ...`) so the control can render large generated context compactly without inventing diagnostics or compaction facts.
 - Merges the returned user message into normalized transcript state so generated context appears in scrollback immediately.
 - Does not call the fork-only `/session/{sessionID}/context/stage` or `/session/{sessionID}/context/history` routes for the sample/debug context helper.
 - Marks visible-context support unavailable only if the official message route is missing or rejected, which would also indicate an unsupported runtime artifact for the pinned product path.
 
-No new sidecar artifact is required for this feature because official packaged `anomalyco/opencode` `v1.14.24` already accepts `PromptInput.noReply` on the message route.
+Historical note: no new sidecar artifact was required for this feature in that landed pass because the then-tested OpenCode message route accepted `PromptInput.noReply`. Current product proof must still use the custom sidecar path.
 
 ## Source Vs Artifact Matrix
 | Item | Final value |
@@ -95,8 +95,8 @@ No new sidecar artifact is required for this feature because official packaged `
 | Upstream source commit and base | Parent repo still records `upstream/opencode` at `5a259e60eb` on `avalonia/staged-context-v1.14.24`, based on official `v1.14.24`; visible-context sample completion no longer depends on that fork-only route |
 | Official packaged source of truth | Official OpenCode `v1.14.24` commit `da6683fed` includes `PromptInput.noReply` and `POST /session/{sessionID}/message` accepting `PromptInput` without omitting `noReply` |
 | Parent gitlink | Unchanged at `5a259e60eb`; no new upstream source commit required |
-| Resolver release repository/tag | `anomalyco/opencode` `v1.14.24` through `OpenCodeRuntimeSidecarResolver` |
-| Supported sidecar artifact contains required seam | Yes: live validation used the runtime-owned cached official packaged sidecar, not dev source and not `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` |
+| Resolver release repository/tag | Historical value: `anomalyco/opencode` `v1.14.24` through the then-current resolver; current built-in resolver policy is custom-sidecar-only |
+| Supported sidecar artifact contains required seam | Historical value: live validation used the then-current runtime-owned cached official packaged sidecar; current proof must use the selected custom sidecar path |
 | Runtime cache/app-local behavior | Normal resolver order remains override, app-local `runtimes/<rid>/native`, then runtime-owned cache under `OPENCODE_AVALONIA_RUNTIME_CACHE_ROOT` or local app data; validation forced a temporary runtime cache and disabled dev-source launch |
 | Capability gate or unsupported behavior | `AppendVisibleContextAsync` fails closed with `NotSupportedException` if the official message route is missing; no fallback to hidden staging, composer mutation, or fake transcript facts |
 | Live validation command | `dotnet test tests\OpenCodeAvalonia.Runtime.Tests\OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SupportedPackagedRuntimeAppendsVisibleContextHistoryWithoutProviderRequestAndNextPromptIncludesIt"` |
@@ -175,13 +175,13 @@ Historical additional validation that was required after the initial `5179e64` i
 ## Done Ledger
 | Status | Owner | File scope | Deliverable | Verification | Blocker | Done when |
 | --- | --- | --- | --- | --- | --- | --- |
-| completed | implementation agent | upstream/default runtime behavior | Identified smallest required route because official packaged sidecar lacks a public visible-history no-reply append seam | upstream source tests and fake-server proof | packaged artifact not updated in this pass | route decision is evidence-backed and fail-closed |
+| completed | implementation agent | upstream/default runtime behavior | Historical finding: identified the smallest required route from the then-current sidecar behavior | upstream source tests and fake-server proof | packaged artifact not updated in this pass | route decision is evidence-backed and fail-closed |
 | completed | implementation agent | `src/OpenCodeAvalonia.Core` | Added visible context-history contract names | targeted .NET compile/tests | none | no provider-only naming in new path |
 | completed | implementation agent | `src/OpenCodeAvalonia.Runtime` | Append generated context as visible history without assistant run | targeted runtime tests | route-containing artifact needed for live packaged proof | transcript message appears in fake-server proof, no prompt route call |
 | completed | implementation agent | `src/OpenCodeAvalonia.Controls` | Public control method and transcript sync behavior | targeted sample/control path tests | none | composer unchanged, no prompt event |
 | completed | implementation agent | `samples/OpenCodeAvalonia.SampleHost` | Renamed/reworked button to append visible context/history | targeted sample-host tests | unsupported official sidecar fails closed | visible context method called, focus preserved |
-| completed | implementation agent | runtime/live validation | Prove no provider request on append and prove next normal prompt sends injected context as history through the normal packaged runtime | live packaged-sidecar provider-capture test passed | none | sentinel and visible prompt are proven against the official packaged sidecar path |
-| completed | implementation agent | default runtime availability | Make visible context history work in the normal sample host/control path | official no-reply message route proof and `Risk=RuntimeSidecar` passed | none | normal launch path succeeds without fork-only route-containing artifact/dev-source |
+| completed | implementation agent | runtime/live validation | Historical proof: no provider request on append and next normal prompt sent injected context as history through the then-current packaged runtime | live packaged-sidecar provider-capture test passed | none | current proof must be revalidated through the custom sidecar path before release claims |
+| completed | implementation agent | default runtime availability | Historical proof: visible context history worked in the then-current normal sample host/control path | no-reply message route proof and `Risk=RuntimeSidecar` passed at the time | none | current launch path is custom-sidecar-only |
 | completed | implementation agent | `src/OpenCodeAvalonia.Controls` | Compact large generated visible-context transcript presentation | targeted control rendering test passed | none | large generated context renders as compact inspectable disclosure, not fake diagnostics/compaction/working rows |
 | completed | implementation agent | docs/plans | Replace provider-only sidecar direction for this feature | doc diff review | none | future agents see corrected requirement |
 | completed | implementation agent | parent repo | Validate and commit implementation to `origin/dev` | `5179e64`, targeted runtime/sample tests, packaged-sidecar provider-capture proof, build, fast suite, and `Risk=RuntimeSidecar` validation | none | task branch implementation landed on `origin/dev` with provider proof complete for the visible-context sample path |

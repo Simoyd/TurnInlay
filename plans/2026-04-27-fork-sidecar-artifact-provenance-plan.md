@@ -2,6 +2,9 @@
 
 Date: 2026-04-27
 
+## Supersession Note
+This remains a useful provenance record for the local Windows x64 fork sidecar artifact. Its resolver-default rows predate the custom-sidecar-only runtime policy and first-RC current-RID scope. Current built-in resolver policy is governed by `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md` and `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md`.
+
 ## Purpose
 Produce and prove a real runnable OpenCode sidecar artifact from the fork source currently recorded by OpenCodeAvalonia. The immediate artifact requirement is deterministic availability of the Avalonia integration seams in the executable runtime, especially overflow-compaction replay metadata: `metadata.compaction_replay`, `metadata.compaction_replay_source_message_id`, and existing `metadata.compaction_continue`.
 
@@ -30,14 +33,14 @@ This is an OpenCodeAvalonia write task. The parent task branch is the durable ha
 | Upstream branch/lineage | Parent docs record `avalonia/staged-context-v1.14.24`; submodule checkout is detached at the commit | validated as detached checkout at the parent gitlink; no newer intended fork commit was found in current repo truth |
 | Upstream base/tag | `packages/opencode/package.json` version `1.14.24`; `git describe` reports `v1.4.11-250-g5a259e60e` | recorded as fork source version `1.14.24` with local tag-description caveat `v1.4.11-250-g5a259e60e` |
 | Parent gitlink | `upstream/opencode` gitlink at `5a259e60eb27d570874a9a44c06c82829b2db093` | unchanged; no gitlink update was needed |
-| Resolver default release repository/tag | Current resolver remains official `anomalyco/opencode` / `v1.14.24` | unchanged; default resolver must not be repointed until a reachable release is published and authorized |
+| Resolver default release repository/tag | Historical value: resolver still pointed at official `anomalyco/opencode` / `v1.14.24` when this plan was written | superseded by custom-sidecar-only resolver policy; official sidecars are no longer accepted fallbacks |
 | Local artifact path | Not yet produced | `artifacts/opencode-sidecars/1.14.24-avalonia.20260427.1/` plus source build output under `upstream/opencode/packages/opencode/dist/` |
 | Asset names | Current RID expected `opencode-windows-x64-baseline.zip` for resolver compatibility; upstream single native build may emit `opencode-windows-x64.zip` | produced `opencode-windows-x64-baseline.zip` and `opencode-windows-x64.zip`; Windows x64 only in this local pass |
 | Current RID executable | Not yet produced | `upstream/opencode/packages/opencode/dist/opencode-windows-x64-baseline/bin/opencode.exe`; SHA-256 `CB4FD9661565E0DDCA965147A4D0630773993995E923EFA172BB538D1A85D54E` |
 | Current RID archive hash | Not yet produced | `opencode-windows-x64-baseline.zip` SHA-256 `A86D6BB3AE9035745480AC2FF4893462B853E4065C8606F6ACE29FA5CC9294B8`; `opencode-windows-x64.zip` SHA-256 `D2ECC3B568F2B08C87D44EBADBB4B14CF334BEACEEB08FA7C905440B72F2A659` |
 | Resolver-ready local path | Not yet produced | `artifacts/opencode-sidecars/1.14.24-avalonia.20260427.1/resolver-root/runtimes/win-x64/native/opencode.exe`; same executable SHA-256 `CB4FD9661565E0DDCA965147A4D0630773993995E923EFA172BB538D1A85D54E` |
 | Cache key/version proposal | Existing official cache key is `1.14.24/<rid>`; fork artifact should use a distinct proposal to avoid silent official/fork cache collision | proposed release/cache identity `1.14.24-avalonia.20260427.1/<rid>` if this fork artifact becomes a resolver default; do not reuse official `1.14.24/<rid>` |
-| Capability gate/unsupported artifact behavior | Current product code preserves metadata if emitted and fail-closes route-only features when unsupported; official sidecar does not prove fork-only replay metadata live behavior | unchanged; official default sidecar remains acceptable only for official routes, while fork-only route features remain override/dev-source or fail-closed until a published fork artifact is selected |
+| Capability gate/unsupported artifact behavior | Historical value: product code preserved metadata if emitted and fail-closed route-only features when unsupported | current built-in path accepts only custom sidecars; fork-only route features still require selected custom-artifact proof or fail-closed behavior |
 | Source validation command | pending | `bun test --timeout 30000 test/session/compaction.test.ts --test-name-pattern "replays the prior user turn on overflow when earlier context exists"` passed: `1 pass`, `47 filtered out` |
 | Build command | pending | `OPENCODE_VERSION=1.14.24-avalonia.20260427.1 bun run build --single --baseline --skip-install` passed after dependency hydration with `bun install --frozen-lockfile --ignore-scripts` |
 | Direct binary command | pending | absolute-path `opencode.exe --version` returned `1.14.24-avalonia.20260427.1`; `serve --help` displayed headless server options |

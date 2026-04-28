@@ -8,6 +8,14 @@ This note records the current compatibility posture for OpenCodeAvalonia consume
 - Compatibility-sensitive removals should be made before a stable `1.0` package; after that, use SemVer and prefer additive optional contracts.
 - The public `Session` property is an advanced preview escape hatch, not a hardened third-party adapter framework.
 
+## API Classification
+| Classification | Current examples | Compatibility posture |
+| --- | --- | --- |
+| Recommended/default | black-box `OpenCodeControl` startup with `RuntimeConfiguration`, `StorageRoot`, `PersistenceOptions`, `HostBridge`, lifecycle methods, and current events | pre-release but intended as the normal host path |
+| Advanced preview | host-provided `Session`, `StageContextAsync`, and host-implemented optional session interfaces | retained for power users, but not a hardened third-party adapter framework |
+| Capability-gated | visible context, compaction recall, runtime actions, task progress, authoritative work boundaries, slash/shell/file/agent affordances | show or call only when coherent capabilities and interfaces are present; unsupported paths fail closed |
+| Design-only/deferred | host slash command execution, host tool mediation/override, stable third-party session adapter suite, release-grade multi-RID sidecar acquisition | do not claim as shipped API |
+
 ## Optional Session Interfaces
 - Optional interfaces advertise capability only when paired with coherent `OpenCodeSessionCapabilities` data.
 - Unsupported optional behavior should be absent or fail closed, not partially advertised.

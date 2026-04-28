@@ -5,6 +5,8 @@ This index is the human-facing entry point for repo docs. It keeps current autho
 ## Start Here
 | Need | Read |
 | --- | --- |
+| Agent/contributor workflow | `AGENTS.md` |
+| Build, test, and sample run path | `README.md` |
 | Current repo truth | `docs/architecture/current-state.md` |
 | Product boundary | `docs/architecture/product-boundary.md` |
 | Public control/runtime contract | `docs/reference/control-contract.md` |
@@ -13,6 +15,16 @@ This index is the human-facing entry point for repo docs. It keeps current autho
 | Compatibility posture | `docs/reference/compatibility-versioning.md` |
 | Accessibility acceptance | `docs/reference/accessibility-acceptance.md` |
 | Current plan index | `plans/README.md` |
+
+## Authority Hierarchy
+When docs disagree, use this order:
+
+1. `AGENTS.md` for workflow mechanics, write boundaries, branch authority, completion integrity, and final handoff rules.
+2. `docs/decisions/` for locked product, runtime, sidecar, and process policy.
+3. `docs/architecture/current-state.md` for live implementation truth and current gaps.
+4. `docs/reference/control-contract.md` for host-facing API and lifecycle contracts.
+5. `plans/README.md` for current plan routing and historical-plan warnings.
+6. Dated plans as execution evidence only, unless a current authority routes to one.
 
 ## Documentation Shape
 The repo follows a lightweight docs-as-code model: docs live in Git, change with the code they describe, and should be reviewed as part of implementation work.
@@ -37,3 +49,4 @@ Use the Diataxis split as the default organization guide:
 - Prefer descriptive links and exact file paths.
 - Do not pre-announce future features as shipped behavior.
 - Keep release claims tied to recorded validation evidence.
+- Keep `repo-map.md` as path wayfinding; do not duplicate the full plan archive outside `plans/README.md`.

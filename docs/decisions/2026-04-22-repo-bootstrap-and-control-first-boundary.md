@@ -3,6 +3,9 @@
 ## Status
 Accepted
 
+## Supersession Note
+This remains the bootstrap decision for the repo layout and initial control-first boundary. Current product positioning is now the control-first ADE framework foundation in `docs/architecture/product-boundary.md` and `docs/decisions/2026-04-22-control-first-ade-framework-foundation-positioning.md`; current workflow mechanics are governed by `AGENTS.md` and later worktree/branch decision records.
+
 ## Context
 The repository started empty but the product direction was already clear:
 

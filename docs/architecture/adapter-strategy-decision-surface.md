@@ -2,6 +2,9 @@
 
 Last updated: 2026-04-22
 
+## Supersession Note
+This is a historical adapter-strategy record from the first implementation wave. Current runtime, sidecar, and route-first authority lives in `docs/architecture/current-state.md`, `docs/architecture/product-boundary.md`, `docs/reference/control-contract.md`, `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md`, `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md`, and the plan routing in `plans/README.md`.
+
 This note zooms in on the immediate next step from `docs/architecture/current-state.md`: turn the completed upstream investigation into a concrete first adapter strategy.
 
 The goal is to decide how the first OpenCode-backed session adapter should talk to upstream runtime surfaces without accidentally turning host wiring, sample orchestration, or shell assumptions into the product boundary.

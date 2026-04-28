@@ -5,7 +5,7 @@ This document defines the stable product-vs-sample split for OpenCodeAvalonia.
 ## Core Rule
 The supported product is a control-first ADE framework foundation anchored by the reusable Avalonia control.
 
-The framework foundation includes the reusable control, the reusable runtime, the normalized contracts, the landed `SampleHost` debug-container starter, and any later sample helper that proves it is needed without becoming architecture authority.
+The framework foundation includes the reusable control, reusable runtime, and normalized contracts. The landed `SampleHost` debug/proof host is a secondary starter artifact that demonstrates one integration path without becoming architecture authority.
 
 This repo does not ship one final canonical ADE product or one required ADE shell shape. OpenCode upstream is already building its own ADE, while this repo focuses on the reusable foundation that other teams can integrate into their own shells.
 
@@ -35,7 +35,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 
 ## Deliverable Stack
 
-| Deliverable | Planned path | Role |
+| Deliverable | Path | Role |
 | --- | --- | --- |
 | `OpenCodeAvalonia.Core` | `src/OpenCodeAvalonia.Core` | Durable contracts, message models, status enums, session abstractions |
 | `OpenCodeAvalonia.Controls` | `src/OpenCodeAvalonia.Controls` | Reusable Avalonia control and related UI-facing types |
@@ -141,4 +141,4 @@ See `docs/reference/control-contract.md` for the contract direction.
 - coupling the control to one provider, one runtime transport, or one host shell
 
 ## Current Implementation Slice
-The first implementation slice is landed through the reusable control, runtime, normalized contracts, stable-resume behavior, and `SampleHost` debug-container starter. First RC is single/current-RID only for sidecar support: existing RID-aware resolver/provenance seams stay in place for future packaging, but first RC does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. The current remaining work is release readiness, compatibility/accessibility guidance, live custom-sidecar proof for any new upstream/runtime seams, and only future sample orchestration if repeated sample glue justifies it.
+The product slice is landed through the reusable control, runtime, normalized contracts, and stable-resume behavior. The secondary starter slice is the `SampleHost` debug/proof host. First RC is single/current-RID only for sidecar support: existing RID-aware resolver/provenance seams stay in place for future packaging, but first RC does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. The current remaining work is release readiness, compatibility/accessibility execution, API minimization, live custom-sidecar proof for any new upstream/runtime seams, and only future sample orchestration if repeated sample glue justifies it.

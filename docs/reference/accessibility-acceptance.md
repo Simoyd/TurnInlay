@@ -26,3 +26,13 @@ This note defines the current acceptance bar for the reusable control before pub
 - Screen-reader announcement quality remains a manual validation gap.
 - First-RC accessibility claims should be limited to the platform and current-RID runtime path actually validated. Current-RID runtime readiness does not imply equivalent screen-reader or keyboard quality across unvalidated operating systems.
 - Accessibility should be reported as incomplete for public release until the automated checks and manual platform checklist are executed and recorded.
+
+## Evidence To Record
+| Area | Current evidence state | Required evidence before stronger claim |
+| --- | --- | --- |
+| Automation names | partial automated coverage in control/sample tests | exact test names or traits covering primary controls and transcript affordances |
+| Keyboard operation | partial automated and implementation coverage | focused keyboard traversal/action tests plus manual smoke notes |
+| Windows screen reader | not yet recorded | Narrator or NVDA result with date, commit, platform, and runtime path |
+| macOS VoiceOver | not yet recorded | VoiceOver result before any equivalent macOS accessibility claim |
+| Linux AT-SPI/Orca | not yet recorded | Orca/AT-SPI result before any equivalent Linux accessibility claim |
+| Color/text readability | not yet recorded as release evidence | manual review notes for long transcript, tool detail, generated context, approval/question, and diagnostics surfaces |

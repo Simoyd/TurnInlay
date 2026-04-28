@@ -2,6 +2,9 @@
 
 Date: 2026-04-26
 
+## Supersession Note
+This is a historical sample fixture record. It remains useful as evidence for why fabricated context/compaction facts were rejected, but it is not a current runtime proof path. Current context injection uses visible conversation/history append, and current collapse uses authoritative custom-sidecar `/turns` facts or fail-closed raw transcript rendering.
+
 ## Status
 - Status: implemented locally on `ai/fake-context-runtime-seam`.
 - Owner: current OpenCodeAvalonia task thread.

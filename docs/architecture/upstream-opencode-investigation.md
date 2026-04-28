@@ -149,10 +149,11 @@ Relevant upstream route families already identified from local inspection:
 
 Current implementation note:
 - OpenCodeAvalonia now has normalized contracts and runtime adapter calls for child-session references, existing-session attach, compaction recall, and compact/undo/redo/fork/share/unshare actions.
-- No upstream OpenCode source edit was made in this pass. The compaction recall adapter uses a small generic route-shaped seam, `/session/{sessionID}/compacted_range`, and only shows control recall UI when a runtime advertises `SupportsCompactionRecall`.
+- Historical note: no upstream OpenCode source edit was made in the original investigation pass. Later fork work added generic custom-sidecar seams, including visible/staged-context support, compaction recall/replay metadata, event filtering, and the landed `GET /session/{sessionID}/turns` route.
+- The compaction recall adapter uses a small generic route-shaped seam, `/session/{sessionID}/compacted_range`, and only shows control recall UI when a runtime advertises `SupportsCompactionRecall`.
 
 Implication:
-- If the pinned upstream sidecar does not yet expose archived compacted ranges, the next upstream work should add a generic server route for read-only archived-range retrieval rather than faking recall from visible transcript messages or adding Avalonia-specific upstream logic.
+- If the supported custom fork sidecar for the current RID does not expose archived compacted ranges, the next upstream work should add a generic server route for read-only archived-range retrieval rather than faking recall from visible transcript messages or adding Avalonia-specific upstream logic.
 
 ### 9. CLI parity should be route-first and anti-duplication gated
 Relevant upstream areas re-checked during the 2026-04-25 parity review:
@@ -205,6 +206,7 @@ Implication:
 5. Keep any upstream seam generic and UI-platform-neutral.
 
 ## Minimal Upstream Seams Most Likely To Help Later
+- landed for the current-RID dev slice: `GET /session/{sessionID}/turns` for authoritative turn/work-boundary facts
 - session-scoped event streaming or easier server-side event filtering
 - composer draft-to-prompt-parts resolution so clients do not clone upstream file/image/context/mention semantics
 - command-resolution preview so clients do not clone template, placeholder, subtask, agent, or model override semantics

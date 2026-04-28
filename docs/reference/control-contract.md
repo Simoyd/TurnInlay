@@ -13,8 +13,8 @@ If upstream OpenCode code needs new integration seams, those seams should live a
 
 See `docs/reference/accessibility-acceptance.md`, `docs/reference/compatibility-versioning.md`, and `docs/reference/release-readiness.md` for the current pre-release quality, compatibility, and packaging posture.
 
-## Current First-Five Snapshot
-The first-five implementation lock pass is now landed.
+## Current Public Contract Snapshot
+This snapshot is the current implementation authority for host-facing control/runtime behavior. Later sections labeled as planned or forward-looking are design notes, not public API promises.
 
 Current public control inputs on `OpenCodeControl`:
 - `RuntimeConfiguration` with `WorkspacePath` required and optional `ExistingSessionId`, `CreateSessionOnStart`, `RestoreLatestAutosaveOnStart`, `SessionTitle`, `ServerEndpoint`, `Hostname`, `Port`, `PureMode`, `PreferredAgent`, and `PreferredModel`
@@ -294,7 +294,7 @@ The power-user control additions are tracked through `plans/2026-04-25-unified-p
 - `ResetAsync()` clears the active binding and disposes the session only when the control owns it.
 - Switching modes must not happen through silent mutation or silent active-session replacement.
 
-The sections below remain useful as forward contract direction, but the snapshot above is the current implementation authority.
+The sections below remain useful as forward contract direction, but the snapshot above is the current implementation authority. Do not treat planned names in the following sections as shipped public API unless they also appear in the current snapshot.
 
 ## Planned Control Inputs
 - `RuntimeConfiguration` or equivalent startup settings for the built-in OpenCode-backed path, with `workspace path` as the primary required input and additional runtime options as optional overrides

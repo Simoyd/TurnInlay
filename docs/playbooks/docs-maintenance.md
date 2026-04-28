@@ -27,6 +27,13 @@ Use this playbook when repo docs become noisy, stale, or contradictory.
 - Name the current authority file in the note.
 - If a front-door doc links to a stale plan, either update the link or label it as historical.
 
+## ADR Maintenance
+- Keep ADRs as durable decision records, not long operational playbooks when `AGENTS.md` already owns current procedure.
+- Prefer `Date: YYYY-MM-DD`, `Status: Accepted`, and an optional `Supersession Note` near the top when touching decision docs.
+- Use `Accepted; superseded in part by ...` or a short `Supersession Note` when an older decision remains historically valid but later policy narrows operational behavior.
+- Never delete historical ADRs just because later decisions changed the current procedure.
+- Name the current authority files in supersession notes, usually `AGENTS.md`, a newer ADR, `docs/architecture/current-state.md`, or `plans/README.md`.
+
 ## First-RC Sidecar Wording
 Use this canonical wording when relevant:
 
@@ -41,3 +48,4 @@ First RC is single/current-RID only: it supports a validated custom `1.14.24-ava
 - Does a historical plan need a supersession note?
 - Are release/accessibility/compatibility claims backed by recorded validation?
 - Does the doc belong in `reference`, `architecture`, `decisions`, `playbooks`, or `plans`?
+- Does `repo-map.md` stay path-focused while `plans/README.md` owns plan archive routing?

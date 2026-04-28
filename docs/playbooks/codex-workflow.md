@@ -1,5 +1,7 @@
 # Codex Workflow
 
+Current workflow mechanics are canonical in `AGENTS.md`. This playbook is a quick-reference and must not override `AGENTS.md`, current decision records, or the current-state dashboard.
+
 This note captures how Codex should work in this repository now that normal write work is isolated in Git worktrees.
 
 ## Current Repo Reality
@@ -57,7 +59,7 @@ Use this workflow when the user asks to update upstream OpenCode, `upstream/open
 3. never use the protected root checkout's submodule directory or another task's upstream checkout for the current task
 4. for pointer-only upstream updates, commit the changed `upstream/opencode` gitlink plus docs/plan notes on this repo's task branch
 5. for upstream source edits, commit the upstream OpenCode change inside the task worktree's submodule checkout first, then commit this repo's gitlink plus docs/plan updates
-6. before merging a parent task branch that points at a new upstream commit to `origin/dev`, verify the upstream commit is reachable from the configured submodule remote or stop for explicit push authorization
+6. before merging a parent task branch that points at a new upstream commit to `origin/dev`, verify the upstream commit is reachable from the configured submodule remote; if it is not reachable, publish the safe task-scoped upstream branch under `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` when allowed, then verify reachability again
 7. do not treat an upstream update as complete until the parent OpenCodeAvalonia task branch has a commit recording the upstream update
 
 ## Subagent Use

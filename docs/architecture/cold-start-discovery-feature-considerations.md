@@ -82,7 +82,7 @@ Why it surfaced:
 Serious evaluators often looked for signals that a foundation can survive upgrades, runtime changes, and long-lived adoption.
 
 Current truth:
-Snapshot versioning exists, but broader public compatibility/versioning guidance is not yet a front-facing framework story.
+Snapshot versioning and pre-release compatibility guidance now exist in `docs/reference/compatibility-versioning.md`, but stable-package compatibility and sidecar upgrade discipline are not yet claimed.
 
 Consider later:
 - host-facing contract versioning guidance
