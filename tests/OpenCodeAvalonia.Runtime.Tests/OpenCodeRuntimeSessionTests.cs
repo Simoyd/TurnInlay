@@ -494,6 +494,78 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeBuildsOverflowCompactionBoundaryFromReplayMetadata()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await session.SubmitAsync("inspect overflow compaction");
+
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage(promptMessageId!, "inspect overflow compaction"),
+            server.CreateAssistantMessage("msg-pre", "calling tool", promptMessageId, "tool-calls"),
+            server.CreateCompactionMessage("msg-compact", markerId: "marker-1", tailStartId: "tail-1", overflow: true),
+            server.CreateSummaryMessage("msg-summary", "overflow summary with full details", "msg-compact"),
+            server.CreateReplayMessage("msg-replay", "replayed prompt", promptMessageId!),
+            server.CreateAssistantMessage("msg-post", "checking replay result", "msg-replay", "tool-calls"),
+            server.CreateAssistantMessage("msg-final", "done after overflow compaction", "msg-replay", "stop"),
+        ]);
+        server.SetTurnsPayload(session.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = $"turn:{promptMessageId}",
+                    startMessageID = promptMessageId,
+                    intermediateMessageIDs = new[] { "msg-pre", "msg-post" },
+                    compactionBoundaryMessageIDs = new[] { "msg-compact" },
+                    finalOutputMessageID = "msg-final",
+                    status = "complete",
+                    compaction = new
+                    {
+                        compactionMessageID = "msg-compact",
+                        summaryMessageID = "msg-summary",
+                        summaryPreview = "overflow summary with full details",
+                        fullSummary = "overflow summary with full details",
+                        preCompactionMessageIDs = new[] { "msg-pre" },
+                        postCompactionMessageIDs = new[] { "msg-post" },
+                        syntheticPromptMessageIDs = Array.Empty<string>(),
+                        replayPromptMessageIDs = new[] { "msg-replay" },
+                        recallMarkerID = "marker-1",
+                        recallTailStartMessageID = "tail-1",
+                    },
+                },
+            },
+        });
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+        server.PushEvent("session.idle", new { sessionID = session.SessionId });
+
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
+            () => session.WorkBoundaries.Count == 1 && session.WorkBoundaries[0].CompactionCollapse is not null,
+            TimeSpan.FromSeconds(10));
+
+        var boundary = Assert.Single(session.WorkBoundaries);
+        Assert.NotNull(boundary.CompactionCollapse);
+        var compaction = boundary.CompactionCollapse!;
+        Assert.True(boundary.IsComplete);
+        Assert.Equal("msg-final", boundary.FinalOutputMessageId);
+        Assert.Equal(["msg-replay"], compaction.ReplayPromptMessageIds);
+        Assert.Empty(compaction.SyntheticPromptMessageIds);
+        Assert.True(session.Messages.Single(message => message.Id == "msg-compact").Parts.OfType<OpenCodeCompactionMessagePart>().Single().IsOverflow);
+        Assert.True(session.Messages.Single(message => message.Id == "msg-replay").Parts.OfType<OpenCodeTextMessagePart>().Single().IsCompactionReplay);
+    }
+
+    [Fact]
     public async Task RuntimeWorkBoundaryDoesNotCaptureAssistantOutputAfterNextSubmittedPrompt()
     {
         using var server = new FakeOpenCodeServer();
@@ -3174,6 +3246,35 @@ public sealed class OpenCodeRuntimeSessionTests
                         metadata = new
                         {
                             compaction_continue = true,
+                        },
+                    },
+                },
+            };
+        }
+
+        public object CreateReplayMessage(string id, string text, string sourceMessageId)
+        {
+            return new
+            {
+                info = new
+                {
+                    id,
+                    role = "user",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "text",
+                        text,
+                        metadata = new
+                        {
+                            compaction_replay = true,
+                            compaction_replay_source_message_id = sourceMessageId,
                         },
                     },
                 },
