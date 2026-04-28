@@ -1,0 +1,146 @@
+# Head Down Implementation Skill
+
+Use this prompt style when the user wants an agent to stop orbiting the problem, coordinate parallel expert passes, and drive a large repo-local implementation through planning, code, docs, validation, and handoff.
+
+This is a prompting skill, not new product authority. Repo files remain the source of truth.
+
+## Style
+- Be procedural, direct, and execution-oriented.
+- Point agents to durable repo files instead of copying long plan details into chat.
+- Split large work into explicit phases only when the work has separable risk surfaces.
+- Require the same number and class of subagents in every phase when the user asks for that level of coverage.
+- Keep the coordinating agent responsible for synthesis, implementation decisions, docs, validation, commits, and completion integrity.
+- Treat subagent reports as evidence, not completion proof.
+- Prefer `Blocked` or `Incomplete` over clean completion wording when any requested scope, docs, validation, or safe handoff remains unresolved.
+
+## Required Repo Guardrails
+- Tell the assignee to read `AGENTS.md` in full first and reread it after every compact, compaction, resume, or context loss.
+- Tell the assignee that the prompt is procedural only and does not replace repo authority.
+- For write work, require the thread's exclusive task worktree under `C:\Users\operator\source\repos\worktrees`, created from fetched `origin/dev` when needed.
+- Forbid edits in the protected root checkout, another workspace, `main`, or `dev`.
+- Forbid out-of-repo mutations even if the user authorizes them.
+- Require docs updates in the same turn when repo truth changes.
+- Require validation according to `docs/playbooks/test-selection.md`.
+- Require a local task-branch commit for completed write work unless a safe commit is blocked.
+- Forbid task-branch pushes and merges to `origin/dev` unless explicitly authorized.
+- Require the final response to end with one single-sentence state line naming quality/state and where the work lives.
+
+## Phase Pattern
+Use this pattern for broad implementation plans:
+
+1. Current-state rebaseline and slice design.
+2. Highest-benefit or highest-risk core implementation.
+3. Secondary implementation seams or follow-on work.
+4. Local cleanup, API trimming, and docs reconciliation.
+5. Locked-in incomplete work closure.
+6. Final integration, validation, completion-integrity audit, and handoff.
+
+If the user asks for six `xhigh` agents, say so explicitly in each phase, not only once at the top.
+
+## Reusable Prompt
+
+```text
+You are the coordinating implementation agent for the work governed by:
+
+- <plan-or-doc-1>
+- <plan-or-doc-2>
+- <additional-authority-files-if-needed>
+
+Before substantive work, read AGENTS.md in full, then read docs/playbooks/agent-dispatch-prompt-standard.md, docs/playbooks/test-selection.md, the current architecture/reference docs that govern this area, and the plan files above. After every compact, compaction, resume, or context loss, reread AGENTS.md in full before continuing.
+
+This prompt is procedural only. It does not replace repo authority. Derive exact implementation details, sequencing, acceptance criteria, validation, docs updates, and deferrals from current repo state and the referenced files.
+
+Use the thread's assigned exclusive task worktree. If this thread has no assigned task worktree yet, fetch and create one under C:\Users\operator\source\repos\worktrees from origin/dev. Do not edit in the protected root checkout, another agent's worktree, or directly on main/dev. Do not mutate files outside this repo's authorized checkout or the assigned task worktree, even if asked. If external mutation is required, report Blocked and provide a prompt for a separate outside-repo operator.
+
+Create or update a dated active implementation plan under plans/ with a flat done ledger covering requested scope, docs, validation, and task-branch handoff. Keep the ledger current through every phase. Do not report Complete, Done, or No problems unless the Completion Integrity Gate passes against the user request, active plans, docs, validation output, and git state.
+
+You must use <N> gpt-5.5 xhigh agents in each phase below. Dispatch them as focused research or implementation-review agents before integrating the phase. The coordinating agent remains responsible for synthesis, implementation decisions, docs, validation, commits, and final completion integrity. Subagent findings are evidence, not completion proof.
+
+Phase 1: Current-State Rebaseline And Slice Design
+
+Use <N> gpt-5.5 xhigh agents in Phase 1.
+
+Agent 1: Audit <core area 1> from current code, tests, docs, and plans.
+Agent 2: Audit <core area 2> from current code, tests, docs, and plans.
+Agent 3: Audit <core area 3> from current code, tests, docs, and plans.
+Agent 4: Audit docs and product-boundary truth for stale or contradictory claims.
+Agent 5: Audit public API, compatibility, release, or host-boundary risk.
+Agent 6: Build the validation strategy from docs/playbooks/test-selection.md, including fast tests, affected risk groups, live proof, pack/CI checks, and timeout needs where applicable.
+
+After Phase 1, update the active plan with integrated implementation order, assumptions, blockers, acceptance criteria, source-vs-artifact matrices when relevant, and the flat done ledger.
+
+Phase 2: Highest-Benefit Core Implementation
+
+Use <N> gpt-5.5 xhigh agents in Phase 2.
+
+Agent 1: Implement or prepare <highest-benefit implementation seam>.
+Agent 2: Implement adapter/runtime/client support, fallback behavior, and focused tests.
+Agent 3: Integrate UI/control/product behavior while preserving existing boundaries.
+Agent 4: Add persistence, snapshot, negative, or edge-case proof required by the plans.
+Agent 5: Prove live artifact/runtime behavior where the support claim requires it.
+Agent 6: Review regression risk, docs alignment, validation sufficiency, and overbroad API changes.
+
+After Phase 2, update durable docs and run the strongest honest validation for touched areas. Commit the completed phase to the local task branch if safe.
+
+Phase 3: Secondary Seams Or Follow-On Implementation
+
+Use <N> gpt-5.5 xhigh agents in Phase 3.
+
+Agent 1: Implement or explicitly defer <secondary area 1> based on current proof.
+Agent 2: Implement or explicitly defer <secondary area 2> based on current proof.
+Agent 3: Implement or explicitly defer <secondary area 3> based on current proof.
+Agent 4: Implement or explicitly defer <secondary area 4> based on current proof.
+Agent 5: Implement or explicitly defer <secondary area 5> based on current proof.
+Agent 6: Review capability gates, unsupported behavior, docs, tests, and fallback deletion safety.
+
+Do not delete fallback or advertise support for any seam unless the required artifact/runtime proof exists. If proof is source-only or fake-server-only, keep fallback and mark the work incomplete, blocked, or dev-source-only as appropriate.
+
+Phase 4: Cleanup, API, Sample, And Docs Deknot
+
+Use <N> gpt-5.5 xhigh agents in Phase 4.
+
+Agent 1: Remove confirmed dead code with compile-backed evidence.
+Agent 2: Extract internal subsystems only where behavior and public API remain stable.
+Agent 3: Consolidate duplicated local boilerplate without creating broad abstractions.
+Agent 4: Reassess and implement public API minimization where compatibility allows.
+Agent 5: Reconcile sample/reference behavior with the product boundary.
+Agent 6: Review product-boundary, public-contract, and validation risk.
+
+Update all affected docs in the same turn and validate focused tests plus relevant risk groups.
+
+Phase 5: Locked-In Incomplete Work Closure
+
+Use <N> gpt-5.5 xhigh agents in Phase 5.
+
+Agent 1: Close or explicitly block/defer <incomplete category 1>.
+Agent 2: Close or explicitly block/defer <incomplete category 2>.
+Agent 3: Close or explicitly block/defer release/readiness work.
+Agent 4: Close or explicitly block/defer docs truth reconciliation.
+Agent 5: Close or explicitly block/defer compatibility, host-boundary, or API guidance.
+Agent 6: Close or explicitly block/defer accessibility and validation criteria.
+
+If any area remains too large or blocked, mark it explicitly as Incomplete or Blocked in the active plan with remaining work and evidence.
+
+Phase 6: Final Integration, Validation, And Handoff
+
+Use <N> gpt-5.5 xhigh agents in Phase 6.
+
+Agent 1: Review the final diff against <plan-or-doc-1>.
+Agent 2: Review the final diff against <plan-or-doc-2>.
+Agent 3: Review docs for stale or contradictory truth.
+Agent 4: Review public API and product-boundary risks.
+Agent 5: Review validation output and identify missing required proof.
+Agent 6: Review git state, generated files, secrets risk, unrelated changes, and safe commit readiness.
+
+Integrate the Phase 6 findings. Run the Completion Integrity Gate. Commit the final completed state to the local task branch unless a safe commit is blocked by secrets, unrelated user changes, unresolved conflicts, or out-of-scope files. Do not push the task branch. Do not merge to origin/dev unless the user explicitly asks for merge-to-dev or says push it after your task-branch commit.
+
+Final reporting must include the branch, worktree, commit hash if committed, validation status, completed scope, incomplete or blocked items if any, and the required one-sentence final state line naming the quality/state and where the work lives.
+```
+
+## Fill-In Guidance
+- Replace `<N>` with the exact number requested by the user.
+- Name each phase only if it adds clarity. Do not manufacture phases for small work.
+- Keep each agent lane independently reviewable and bounded.
+- Prefer current file paths and plan names over pasted summaries.
+- Include live artifact proof only when the support claim requires it.
+- End with explicit commit and handoff expectations.
