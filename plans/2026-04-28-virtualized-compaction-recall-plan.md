@@ -15,6 +15,8 @@ Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-compaction-
 - Keep the local compacted-detail projection as a required part of the compaction feature. It is the primary expanded-detail source because `/turns` cannot be relied on to expose older compactions as separate top-level route facts.
 - Runtime `compacted_range` recall is a secondary fallback for cases where the required local compacted detail is absent or insufficient, such as restored/imported or partially available sessions.
 - If neither local detail nor runtime recall can provide archive messages, fail closed with clear inline unavailable/error UI.
+- When safe local detail exists, expansion must skip backend recall entirely.
+- Backend recall fallback is triggered only when there are no safe local archived messages for that row.
 - `Virtualized` means lazy hydration and release of compacted archive contents inside the existing transcript renderer, not full Avalonia item virtualization.
 - Only one `Compacted` region may be expanded at a time. Opening a different one closes the previous one and discards its loaded messages immediately.
 - Everything inside an expanded `Compacted` region starts collapsed every time, including nested `Working`, reasoning, and completed tool/details rows.
@@ -50,7 +52,7 @@ Working
 
 - `Compacted` owns archived/virtualized pre-compaction context and expands from required local projected detail first, then runtime recall fallback.
 - `Compaction` owns the runtime compaction event: the compaction marker/user message plus assistant summary response, rendered as intact original messages inside one collapsed event row.
-- The original prompt should appear after `Compaction` when it would otherwise be hidden and OpenCode did not already replay it. If projected by the control, it is display-only, labeled `Original prompt`, copyable, and has no retry/resubmit/history semantics.
+- The original prompt should appear after `Compaction` when it would otherwise be hidden and OpenCode did not already replay it. If projected by the control, it renders like a user prompt bubble with a clear `Original prompt` label, is copyable, and has no retry/resubmit/history semantics.
 - `Working` owns post-compaction non-final operational messages.
 - Final assistant output stays a normal visible assistant message.
 
@@ -70,11 +72,11 @@ Working
 | --- | --- | --- | --- |
 | pending | Remove explicit recall button UX | No visible `Show compacted range` button remains in normal compaction UI | Focused controls tests |
 | pending | Replace append recall with row-local fallback hydration | Recalled messages render inside the expanded `Compacted` row only when local detail is absent/insufficient, and are not appended as transcript messages | Controls + runtime fake-server tests |
-| pending | Keep required local detail but lazy-realize it | Local compacted detail remains the required primary source, but only the active expanded `Compacted` row materializes nested view items/details | Controls tests and render-cache assertions |
+| pending | Keep required local detail but lazy-realize it | Local compacted detail remains the required primary source; safe local detail skips backend recall, and only the active expanded `Compacted` row materializes nested view items/details | Controls tests and render-cache assertions |
 | pending | Enforce single-open `Compacted` archive | Opening row B closes row A and discards A's loaded messages/state | Controls async tests |
 | pending | Add fallback recall loading/error/retry and stale-result protection | Recall loading is row-scoped only when fallback is needed; failed recall shows inline retry; late results after close/switch are ignored | Controls async/race tests |
 | pending | Project `Compaction` event row | Compaction marker/user message and assistant summary response render as whole original messages inside one collapsed row | Controls tests |
-| pending | Add original prompt display projection | Existing replay prompt is used when present; otherwise a display-only `Original prompt` row appears only when facts identify the prompt safely | Controls tests based on source facts |
+| pending | Add original prompt display projection | Existing replay prompt is used when present; otherwise a display-only `Original prompt` user-style bubble appears only when facts identify the prompt safely | Controls tests based on source facts |
 | pending | Reset compacted internals and compaction event state | `Compacted` internals reset every open even when local detail exists; `Compaction` event always starts collapsed and is not snapshot-persisted | Snapshot/control tests |
 | pending | Restyle reasoning trace | Reasoning trace becomes a dense one-line disclosure, expands to a muted assistant-output-style text bubble, and has a normal copy affordance under it | Controls tests/snapshot assertions |
 | pending | Update docs | Contract/current docs describe local-detail-first expansion, recall fallback, fail-closed behavior, compaction event row, display-only prompt, and reasoning-trace styling | Docs review |
@@ -98,3 +100,6 @@ Working
 - Display-only original prompt label: `Original prompt`.
 - Empty successful archive recall: show a concise empty state, not an error.
 - Repeated compactions: `/turns` cannot be relied on for older top-level compaction rows. Preserve older compaction topology through required local projected detail, then use runtime recall as fallback only when local detail is absent/insufficient.
+- Safe local detail skips backend recall entirely.
+- Backend recall fallback triggers only when there are no safe local archived messages for the row.
+- Display-only `Original prompt` renders like a user prompt bubble with a clear label and no retry/resubmit actions.
