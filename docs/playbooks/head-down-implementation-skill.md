@@ -39,7 +39,7 @@ Use this pattern for broad implementation plans:
 
 If the user asks for six `xhigh` agents, say so explicitly in each phase, not only once at the top.
 
-Do not automatically pull release, CI, accessibility, non-Windows, stable API, speech, provider-overflow, or polished-starter work into a phase. Include those lanes only when the active plan explicitly makes them current scope; otherwise classify them as future-only or hard-descoped and keep the implementation lanes on the requested engineering work.
+Do not automatically pull release, CI, non-Windows, stable API, or speech work into a phase. Include those lanes only when the active plan explicitly makes them current scope. For provider-overflow proof, Windows accessibility/manual validation, or sample starter posture, do not silently classify them as hard-descoped; record them as discussion or manual blocker/bypass items if they affect the requested acceptance target.
 
 ## Reusable Prompt
 
@@ -69,7 +69,7 @@ Agent 2: Audit <core area 2> from current code, tests, docs, and plans.
 Agent 3: Audit <core area 3> from current code, tests, docs, and plans.
 Agent 4: Audit docs and product-boundary truth for stale or contradictory claims.
 Agent 5: Audit public API, compatibility, release, or host-boundary risk only when the active plan includes that scope; otherwise audit product-boundary risk for the requested engineering work.
-Agent 6: Build the validation strategy from docs/playbooks/test-selection.md, including fast tests, affected risk groups, live proof, and timeout needs. Include pack/CI/manual checks only when the active plan explicitly includes release/readiness scope.
+Agent 6: Build the validation strategy from docs/playbooks/test-selection.md, including fast tests, affected risk groups, live proof, and timeout needs. Include pack/CI checks only when the active plan explicitly includes release/readiness scope; include manual checks when the active plan or discussion queue makes them acceptance criteria.
 
 After Phase 1, update the active plan with integrated implementation order, assumptions, blockers, acceptance criteria, source-vs-artifact matrices when relevant, the flat done ledger, and the manual blocker/bypass ledger.
 
@@ -121,7 +121,7 @@ Agent 2: Close or explicitly block/defer <incomplete category 2>.
 Agent 3: Close or explicitly block/defer release/readiness work only when the active plan includes release/readiness scope; otherwise verify it remains future-only and not a hidden dependency.
 Agent 4: Close or explicitly block/defer docs truth reconciliation.
 Agent 5: Close or explicitly block/defer compatibility, host-boundary, or API guidance only when the active plan includes it; otherwise verify no current item depends on it.
-Agent 6: Close or explicitly block/defer accessibility and validation criteria only when the active plan includes it; otherwise verify the requested work does not claim accessibility/release readiness.
+Agent 6: Close or explicitly block/defer accessibility and validation criteria only when the active plan includes it; otherwise verify the requested work does not claim accessibility/release readiness and record any Windows-only manual proof need as discussion rather than silently descoping it.
 
 If any area remains too large, manually blocked, or dependent on a fallback/bypass, mark it explicitly as Incomplete or Blocked in the active plan with remaining work, evidence, and a manual blocker/bypass ledger row.
 

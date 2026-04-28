@@ -17,7 +17,7 @@ This is a prompting skill, not product authority. Repo docs, plans, code, tests,
 - Require specific reasoning for every gap: name the expected done state, the current evidence, and the missing proof.
 - Do not let subagent reports become completion proof. The coordinator owns synthesis and the final gap ledger.
 - Do not ask the user to decide routine route names, test selection, or file extraction boundaries. Ask only when a real product/release/compatibility choice is discovered.
-- If the active plan hard-descopes release, CI, accessibility, non-Windows, stable API, speech, provider-overflow, or polished-starter work, do not report those as current gaps. Report them as future-only unless current implementation work truly depends on them; if it does, record a manual blocker/bypass ledger item and hard-stop instead of working around it.
+- If the active plan hard-descopes release, CI, non-Windows, stable API, or speech work, do not report those as current gaps. Do not silently hard-descope provider-overflow proof, Windows accessibility/manual validation, or sample starter posture unless the active plan explicitly says so; report those as discussion or manual blocker/bypass items when they affect acceptance.
 
 ## Required Repo Guardrails
 - Read `AGENTS.md` in full first and reread it after every compact, compaction, resume, or context loss.
@@ -46,7 +46,7 @@ Focus on stale or contradictory docs, historical plans that now need supersessio
 
 Agent 4: Validation review.
 
-Focus on test-selection policy, commands actually run, live artifact proof, and skipped tests. Include CI evidence, package validation, and manual checks only when the active plan includes release/readiness scope.
+Focus on test-selection policy, commands actually run, live artifact proof, and skipped tests. Include CI evidence and package validation only when the active plan includes release/readiness scope. Include manual checks when the active plan or discussion queue makes them acceptance criteria.
 
 Agent 5: Control/API/sample review.
 

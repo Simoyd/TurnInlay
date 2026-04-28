@@ -10,7 +10,7 @@ The active selected follow-up plan is `plans/2026-04-25-selected-power-user-foll
 ## Possible Future Features
 
 ### Deferred Outside The Current Post-Route Plan
-The current post-route/reduction plan explicitly excludes text-to-speech, speech-to-text, non-Windows validation, CI/release readiness, release-grade sidecar distribution, stable API minimization, manual accessibility execution, provider-overflow proof, and polished starter conversion. These topics may be reconsidered only through separate future plans; if any current work appears to require one, the agent must hard-stop and record a manual blocker/bypass ledger item rather than work around it.
+The current post-route/reduction plan explicitly excludes text-to-speech, speech-to-text, non-Windows validation, CI/release readiness, release-grade sidecar distribution, and stable API minimization. Provider-overflow proof, Windows accessibility/manual validation, and polished starter conversion are not hard-descoped by that exclusion; they require explicit discussion or a manual blocker/bypass ledger row if they become acceptance criteria.
 
 ### Transcript Search And Filter
 Useful for long sessions where an operator needs to find prior errors, file names, commands, approvals, code blocks, or assistant claims. This is likely high value, but it is deferred so the selected follow-up plan can focus on command palette, history, decision review, task progress, and external-open context first.

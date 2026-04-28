@@ -9,7 +9,7 @@ Date: 2026-04-28
 - Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-manual-blocker-ledger`
 
 ## Goal
-Remove non-current scopes from the active post-route plan so future agents stop treating release, accessibility, non-Windows, speech, stable API, provider-overflow, and polished-starter work as current blockers.
+Remove only the user-confirmed non-current scopes from the active post-route plan so future agents stop treating speech, non-Windows, CI/release, and stable API stabilization as current blockers. Restore other manual/resource-sensitive topics to a discussion queue instead of silently hard-descoping them.
 
 ## Manual Blocker And Bypass Ledger
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
@@ -21,13 +21,16 @@ Remove non-current scopes from the active post-route plan so future agents stop 
 - Non-Windows validation, packaging, sidecar, accessibility, or platform-readiness work.
 - CI/release-readiness, release publication, NuGet release, package signing, checksum/signature, and release-grade sidecar distribution.
 - Stable API decisions, API minimization, and stable compatibility gates.
-- Live provider-overflow proof for automatic provider compaction.
-- Polished starter conversion for `SampleHost`.
+
+## Not Hard-Descoped; Needs Discussion If Relevant
+- Live provider-overflow proof for automatic provider compaction. This may require provider credentials/quota/cost and should be discussed before it becomes current work.
+- Windows-only accessibility/manual validation. Non-Windows accessibility is out of scope, but Windows accessibility proof is not automatically removed by this plan.
+- `SampleHost` starter posture. Prior direction keeps it debug/proof for now, but polished starter conversion is not removed by this hard-descope unless the active scope says so.
 
 ## Why These Kept Reappearing
-- Earlier gap plans intentionally audited release/accessibility/compatibility and API surfaces broadly, so those items were listed as incomplete even when the next engineering work did not need them.
-- Generic prompt templates included release/readiness/accessibility/API lanes by default, which made subagents pull those topics into unrelated engineering plans.
-- Reference docs for release/accessibility/compatibility exist as future posture, and agents were treating those honest future gaps as current blockers.
+- Earlier gap plans intentionally audited release/compatibility and API surfaces broadly, so those items were listed as incomplete even when the next engineering work did not need them.
+- Generic prompt templates included release/readiness/API lanes by default, which made subagents pull those topics into unrelated engineering plans.
+- Some manual/resource-sensitive items were mistakenly lumped into the hard-descope list. This correction keeps those as discussion items rather than treating them as removed scope.
 
 ## Current Engineering Scope That Remains
 - Route-first seams: session-scoped event replay, compose resolver, command/action resolver, capability/session snapshot, and tool display descriptors.
@@ -38,9 +41,10 @@ Remove non-current scopes from the active post-route plan so future agents stop 
 ## Done Ledger
 | Item | State | Evidence |
 | --- | --- | --- |
-| Hard-descope active post-route plan | done | `plans/2026-04-28-post-route-boundary-gap-check-plan.md` now has `Current Hard Descope` and removes release/API/accessibility from current next order |
+| Hard-descope active post-route plan | done | `plans/2026-04-28-post-route-boundary-gap-check-plan.md` now has `Current Hard Descope` limited to speech, non-Windows, CI/release, and stable API stabilization |
+| Restore non-descoped manual topics | done | Provider-overflow proof, Windows accessibility/manual validation, and sample starter posture are discussion items rather than hard-descoped work |
 | Route deferred topics to future ideas | done | `docs/architecture/power-user-control-feature-ideas.md` now names deferred-outside-current-plan topics |
-| Stop generic prompts from pulling descoped items by default | done | `docs/playbooks/head-down-implementation-skill.md` and `docs/playbooks/implementation-gap-check-skill.md` now gate release/API/accessibility lanes on active-plan scope |
+| Stop generic prompts from pulling descoped items by default | done | `docs/playbooks/head-down-implementation-skill.md` and `docs/playbooks/implementation-gap-check-skill.md` now gate release/API/non-Windows/speech lanes on active-plan scope and keep other manual topics explicit |
 | Align current-state and plan index | done | `AGENTS.md`, `docs/architecture/current-state.md`, and `plans/README.md` updated |
 | Validate docs diff | done | `git diff --check` passed; targeted grep found descoped terms only in hard-descope/future-only routing text |
 | Commit local task branch | done | Local task-branch git history is the handoff evidence |
@@ -52,7 +56,7 @@ Remove non-current scopes from the active post-route plan so future agents stop 
 
 ## Validation Results
 - `git diff --check`: passed; only normal line-ending warnings were printed.
-- Targeted grep for descoped terms in the post-route plan: reviewed; matches are in `Current Hard Descope`, future-only, or out-of-scope wording.
+- Targeted grep for descoped terms in the post-route plan: reviewed; hard-descoped matches are limited to the four confirmed groups, while other manual/resource-sensitive topics are discussion items.
 - `git status --short`: only the intended docs/plan files are modified or added.
 
 Product build/tests are not required because this is docs/plan routing only.
