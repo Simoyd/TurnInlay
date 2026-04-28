@@ -2,7 +2,7 @@
 
 Date: 2026-04-28
 
-Status: ready for implementation after the questions at the end are answered.
+Status: ready for implementation.
 
 Branch: `ai/compaction-virtualized-recall`
 
@@ -19,6 +19,9 @@ Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-compaction-
 - Only one `Compacted` region may be expanded at a time. Opening a different one closes the previous one and discards its loaded messages immediately.
 - Everything inside an expanded `Compacted` region starts collapsed every time, including nested `Working`, reasoning, and completed tool/details rows.
 - Manual provider QA is not blocking the main implementation pass. Agents can inspect source, implement fake-server/control tests, and wire the UI without user interaction. User QA comes after wiring as a scoped manual QA acceptance checkpoint.
+- The control-only original prompt row label is `Original prompt`.
+- A successful runtime recall with zero archived messages shows an empty state such as `No earlier messages were archived for this compaction.`
+- For repeated compactions, show every safe top-level `Compacted` row exposed by route facts. If older archives are only discoverable inside recall, keep them nested there instead of inventing top-level rows.
 
 ## Target Transcript Shape
 
@@ -47,7 +50,7 @@ Working
 
 - `Compacted` owns archived/virtualized pre-compaction context and loads detail from runtime recall on expansion.
 - `Compaction` owns the runtime compaction event: the compaction marker/user message plus assistant summary response, rendered as intact original messages inside one collapsed event row.
-- The original prompt should appear after `Compaction` when it would otherwise be hidden and OpenCode did not already replay it. If projected by the control, it is display-only, clearly labeled, copyable, and has no retry/resubmit/history semantics.
+- The original prompt should appear after `Compaction` when it would otherwise be hidden and OpenCode did not already replay it. If projected by the control, it is display-only, labeled `Original prompt`, copyable, and has no retry/resubmit/history semantics.
 - `Working` owns post-compaction non-final operational messages.
 - Final assistant output stays a normal visible assistant message.
 
@@ -70,7 +73,7 @@ Working
 | pending | Enforce single-open `Compacted` archive | Opening row B closes row A and discards A's loaded messages/state | Controls async tests |
 | pending | Add loading/error/retry and stale-result protection | Loading is row-scoped; failed recall shows inline retry; late results after close/switch are ignored | Controls async/race tests |
 | pending | Project `Compaction` event row | Compaction marker/user message and assistant summary response render as whole original messages inside one collapsed row | Controls tests |
-| pending | Add original prompt display projection | Existing replay prompt is used when present; otherwise a clearly labeled display-only prompt appears only when facts identify the prompt safely | Controls tests based on source facts |
+| pending | Add original prompt display projection | Existing replay prompt is used when present; otherwise a display-only `Original prompt` row appears only when facts identify the prompt safely | Controls tests based on source facts |
 | pending | Reset compacted internals and compaction event state | `Compacted` internals reset every open; `Compaction` event always starts collapsed and is not snapshot-persisted | Snapshot/control tests |
 | pending | Restyle reasoning trace | Reasoning trace becomes a dense one-line disclosure, expands to a muted assistant-output-style text bubble, and has a normal copy affordance under it | Controls tests/snapshot assertions |
 | pending | Update docs | Contract/current docs describe runtime-recall-backed archive detail, fail-closed behavior, compaction event row, display-only prompt, and reasoning-trace styling | Docs review |
@@ -90,10 +93,8 @@ Working
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | None | None | None | None | None | Not needed | Clear | Continue |
 
-## Remaining Questions Before Implementation
+## Question Resolution
 
-These are the only product choices still needed before starting the main implementation pass.
-
-1. What exact label should the control use for a display-only original prompt row when OpenCode did not replay the prompt?
-2. What should an expanded `Compacted` row show when runtime recall succeeds but returns zero archived messages?
-3. Should repeated compactions always surface multiple top-level `Compacted` rows when `/turns` exposes them, or is showing the latest top-level archive with older archives nested inside recall acceptable when route facts do not expose a safe top-level chain?
+- Display-only original prompt label: `Original prompt`.
+- Empty successful archive recall: show a concise empty state, not an error.
+- Repeated compactions: render safe top-level `Compacted` rows from route facts; keep older archives nested inside recall when the route does not expose a safe top-level chain.
