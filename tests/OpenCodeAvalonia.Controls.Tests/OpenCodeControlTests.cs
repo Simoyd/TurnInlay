@@ -5042,6 +5042,7 @@ Bottom code block
                     Array.Empty<OpenCodeDiagnosticItem>(),
                     OpenCodeMessageActionAvailability.None),
             ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
             fakeSession.WorkBoundaries =
             [
                 new OpenCodeTranscriptWorkBoundary(
@@ -5121,6 +5122,65 @@ Bottom code block
     }
 
     [Fact]
+    public async Task TranscriptPreservesRawBoundaryContentWhenAuthoritativeBoundaryGateIsDisabled()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-start",
+                    OpenCodeMessageRole.User,
+                    DateTimeOffset.UtcNow.AddMinutes(-2),
+                    [new OpenCodeTextMessagePart("Start work")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-tool",
+                    OpenCodeMessageRole.Assistant,
+                    DateTimeOffset.UtcNow.AddMinutes(-1),
+                    [new OpenCodeToolMessagePart("call-1", "bash", OpenCodeToolStatus.Completed, "ls", "intermediate tool output", null)],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage(
+                    "msg-final",
+                    OpenCodeMessageRole.Assistant,
+                    DateTimeOffset.UtcNow,
+                    [new OpenCodeTextMessagePart("Final answer")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ];
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary(
+                    "work-1",
+                    "msg-start",
+                    ["msg-tool"],
+                    Array.Empty<string>(),
+                    "msg-final",
+                    OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            Assert.Equal(["msg-start", "msg-tool", "msg-final"], messages.Select(message => ReadProperty<string>(message, "Id")).ToArray());
+            Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TranscriptDoesNotShowWorkingRowWhenBoundaryHidesNoMessages()
     {
         await _session.Dispatch(async () =>
@@ -5145,6 +5205,7 @@ Bottom code block
                     Array.Empty<OpenCodeDiagnosticItem>(),
                     OpenCodeMessageActionAvailability.None),
             ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
             fakeSession.WorkBoundaries =
             [
                 new OpenCodeTranscriptWorkBoundary(
@@ -5222,6 +5283,7 @@ Bottom code block
                     Array.Empty<OpenCodeDiagnosticItem>(),
                     OpenCodeMessageActionAvailability.None),
             ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
             fakeSession.WorkBoundaries =
             [
                 new OpenCodeTranscriptWorkBoundary(
@@ -5285,6 +5347,7 @@ Bottom code block
                     Array.Empty<OpenCodeDiagnosticItem>(),
                     OpenCodeMessageActionAvailability.None),
             ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
             fakeSession.WorkBoundaries =
             [
                 new OpenCodeTranscriptWorkBoundary(
@@ -5333,6 +5396,7 @@ Bottom code block
                 new OpenCodeMessage("msg-post", OpenCodeMessageRole.Assistant, now.AddMinutes(-1), [new OpenCodeToolMessagePart("call-post", "bash", OpenCodeToolStatus.Completed, "post tool", "post tool output", null)], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-continue", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
                 new OpenCodeMessage("msg-final", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("Final answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-continue", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
             ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
             fakeSession.WorkBoundaries =
             [
                 new OpenCodeTranscriptWorkBoundary("work-1", "msg-start", ["msg-pre", "msg-post"], ["msg-compact"], "msg-final", OpenCodeTranscriptWorkBoundaryStatus.Complete)
@@ -5459,6 +5523,7 @@ Bottom code block
                 new OpenCodeMessage("msg-summary", OpenCodeMessageRole.Assistant, now.AddMinutes(-1), [new OpenCodeTextMessagePart("Raw summary")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
                 new OpenCodeMessage("msg-final", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("Final answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
             ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
             fakeSession.WorkBoundaries =
             [
                 new OpenCodeTranscriptWorkBoundary("work-1", "msg-start", ["msg-summary"], ["msg-compact"], "msg-final", OpenCodeTranscriptWorkBoundaryStatus.Complete),
@@ -5498,6 +5563,7 @@ Bottom code block
                 new OpenCodeMessage("msg-continue", OpenCodeMessageRole.User, now.AddMinutes(-1), [new OpenCodeTextMessagePart("continue") { IsSynthetic = true, Metadata = new Dictionary<string, string> { ["compaction_continue"] = "true" } }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
                 new OpenCodeMessage("msg-final", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("Final answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-continue", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
             ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
             fakeSession.WorkBoundaries =
             [
                 new OpenCodeTranscriptWorkBoundary("work-1", "msg-start", ["msg-pre"], ["msg-compact"], "msg-final", OpenCodeTranscriptWorkBoundaryStatus.Complete)

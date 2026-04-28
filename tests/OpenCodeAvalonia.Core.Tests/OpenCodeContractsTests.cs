@@ -119,6 +119,7 @@ public sealed class OpenCodeContractsTests
         var capabilities = new OpenCodeSessionCapabilities
         {
             SupportsTaskProgress = true,
+            SupportsAuthoritativeWorkBoundaries = true,
             TodoItems = [todo],
         };
 
@@ -127,6 +128,7 @@ public sealed class OpenCodeContractsTests
 
         Assert.NotNull(restored);
         Assert.True(restored!.SupportsTaskProgress);
+        Assert.True(restored.SupportsAuthoritativeWorkBoundaries);
         var restoredTodo = Assert.Single(restored.TodoItems);
         Assert.Equal("Run tests", restoredTodo.Content);
         Assert.Equal(OpenCodeTodoStatus.InProgress, restoredTodo.Status);

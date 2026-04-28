@@ -502,6 +502,8 @@ public sealed record OpenCodeSessionCapabilities
 
     public bool SupportsCompactionRecall { get; init; }
 
+    public bool SupportsAuthoritativeWorkBoundaries { get; init; }
+
     public bool SupportsRuntimeActions { get; init; }
 
     public bool SupportsTaskProgress { get; init; }

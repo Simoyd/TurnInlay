@@ -830,7 +830,8 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
     private static IReadOnlyList<OpenCodeTranscriptWorkBoundary> GetWorkBoundaries(IOpenCodeSession session)
     {
-        return session is IOpenCodeTranscriptWorkBoundarySession boundarySession
+        return session.Capabilities.SupportsAuthoritativeWorkBoundaries
+               && session is IOpenCodeTranscriptWorkBoundarySession boundarySession
             ? boundarySession.WorkBoundaries
             : Array.Empty<OpenCodeTranscriptWorkBoundary>();
     }

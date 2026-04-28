@@ -376,9 +376,7 @@ public sealed class OpenCodeRuntimeSessionTests
         using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
         var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
         Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
-        var incomplete = Assert.Single(session.WorkBoundaries);
-        Assert.Equal(promptMessageId, incomplete.StartMessageId);
-        Assert.False(incomplete.IsComplete);
+        Assert.Empty(session.WorkBoundaries);
 
         server.SetMessages(session.SessionId,
         [
@@ -386,7 +384,23 @@ public sealed class OpenCodeRuntimeSessionTests
             server.CreateAssistantMessage("msg-tool-step", "calling tool", promptMessageId, "tool-calls"),
             server.CreateAssistantMessage("msg-final", "done", promptMessageId, "stop"),
         ]);
+        server.SetTurnsPayload(session.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = $"turn:{promptMessageId}",
+                    startMessageID = promptMessageId,
+                    intermediateMessageIDs = new[] { "msg-tool-step" },
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-final",
+                    status = "complete",
+                },
+            },
+        });
         server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
         server.PushEvent("session.idle", new { sessionID = session.SessionId });
 
         await WaitUntilAsync(
@@ -423,7 +437,36 @@ public sealed class OpenCodeRuntimeSessionTests
             server.CreateAssistantMessage("msg-post", "checking result", "msg-continue", "tool-calls"),
             server.CreateAssistantMessage("msg-final", "done after compaction", "msg-continue", "stop"),
         ]);
+        server.SetTurnsPayload(session.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = $"turn:{promptMessageId}",
+                    startMessageID = promptMessageId,
+                    intermediateMessageIDs = new[] { "msg-pre", "msg-post" },
+                    compactionBoundaryMessageIDs = new[] { "msg-compact" },
+                    finalOutputMessageID = "msg-final",
+                    status = "complete",
+                    compaction = new
+                    {
+                        compactionMessageID = "msg-compact",
+                        summaryMessageID = "msg-summary",
+                        summaryPreview = "summary preview with full details",
+                        fullSummary = "summary preview with full details",
+                        preCompactionMessageIDs = new[] { "msg-pre" },
+                        postCompactionMessageIDs = new[] { "msg-post" },
+                        syntheticPromptMessageIDs = new[] { "msg-continue" },
+                        replayPromptMessageIDs = Array.Empty<string>(),
+                        recallMarkerID = "marker-1",
+                        recallTailStartMessageID = "tail-1",
+                    },
+                },
+            },
+        });
         server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
         server.PushEvent("session.idle", new { sessionID = session.SessionId });
 
         await WaitUntilAsync(
@@ -463,7 +506,23 @@ public sealed class OpenCodeRuntimeSessionTests
             server.CreateUserMessage(firstPromptMessageId!, "first prompt"),
             server.CreateAssistantMessage("msg-first-answer", "first answer", firstPromptMessageId, "stop"),
         ]);
+        server.SetTurnsPayload(session.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = $"turn:{firstPromptMessageId}",
+                    startMessageID = firstPromptMessageId,
+                    intermediateMessageIDs = Array.Empty<string>(),
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-first-answer",
+                    status = "complete",
+                },
+            },
+        });
         server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
         server.PushEvent("session.idle", new { sessionID = session.SessionId });
 
         await WaitUntilAsync(
@@ -485,7 +544,32 @@ public sealed class OpenCodeRuntimeSessionTests
             server.CreateUserMessage(secondPromptMessageId!, "second prompt"),
             server.CreateAssistantMessage("msg-second-answer", "second answer", firstPromptMessageId, "stop"),
         ]);
+        server.SetTurnsPayload(session.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = $"turn:{firstPromptMessageId}",
+                    startMessageID = firstPromptMessageId,
+                    intermediateMessageIDs = Array.Empty<string>(),
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-first-answer",
+                    status = "complete",
+                },
+                new
+                {
+                    id = $"turn:{secondPromptMessageId}",
+                    startMessageID = secondPromptMessageId,
+                    intermediateMessageIDs = Array.Empty<string>(),
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = string.Empty,
+                    status = "incomplete",
+                },
+            },
+        });
         server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
         server.PushEvent("session.idle", new { sessionID = session.SessionId });
 
         await WaitUntilAsync(
@@ -649,6 +733,83 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.False(session.Capabilities.SupportsTaskProgress);
         Assert.Empty(session.TodoItems);
         Assert.Empty(session.Capabilities.TodoItems);
+    }
+
+    [Fact]
+    public async Task RuntimeMapsAuthoritativeTurnsRouteWhenPresent()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-start", "Start work"),
+            server.CreateAssistantMessage("msg-tool", "working", "msg-start"),
+            server.CreateAssistantMessage("msg-final", "Final answer", "msg-start", "end_turn"),
+        ]);
+        server.SetTurnsPayload(server.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-start",
+                    startMessageID = "msg-start",
+                    intermediateMessageIDs = new[] { "msg-tool" },
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-final",
+                    status = "complete",
+                },
+            },
+        });
+
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.True(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        var boundary = Assert.Single(session.WorkBoundaries);
+        Assert.Equal("turn:msg-start", boundary.WorkId);
+        Assert.Equal("msg-start", boundary.StartMessageId);
+        Assert.Equal(["msg-tool"], boundary.IntermediateMessageIds);
+        Assert.Equal("msg-final", boundary.FinalOutputMessageId);
+        Assert.Equal(OpenCodeTranscriptWorkBoundaryStatus.Complete, boundary.Status);
+    }
+
+    [Fact]
+    public async Task RuntimeFailsClosedWhenTurnsRouteIsUnsupported()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.DisableTurnsRoute();
+
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.False(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Empty(session.WorkBoundaries);
+    }
+
+    [Fact]
+    public async Task RuntimeFailsClosedWhenTurnsRouteFactsAreInconsistent()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-start", "Start work")]);
+        server.SetTurnsPayload(server.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-start",
+                    startMessageID = "msg-start",
+                    intermediateMessageIDs = new[] { "msg-missing" },
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-final",
+                    status = "complete",
+                },
+            },
+        });
+
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.False(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Empty(session.WorkBoundaries);
+        Assert.Equal("msg-start", Assert.Single(session.Messages).Id);
     }
 
     [Fact]
@@ -2519,6 +2680,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private readonly Dictionary<string, JsonElement> _permissionsBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonElement> _questionsBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonElement> _todosBySession = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, JsonElement> _turnsBySession = new(StringComparer.Ordinal);
         private readonly List<SseStream> _eventStreams = [];
         private readonly FakeOpenCodeHttpHandler _handler;
         private JsonElement _providerPayload;
@@ -2536,6 +2698,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private int _failNextPrompt;
         private int _failNextPermissionReply;
         private bool _todoRouteSupported = true;
+        private bool _turnsRouteSupported = true;
         private bool _stagedContextRouteSupported = true;
         private bool _visibleContextHistoryRouteSupported = true;
         private bool _compactionRecallRouteSupported = true;
@@ -2548,6 +2711,7 @@ public sealed class OpenCodeRuntimeSessionTests
             SetPermissions(SessionId, []);
             SetQuestions(SessionId, []);
             SetTodos(SessionId, []);
+            SetTurnsPayload(SessionId, new { turns = Array.Empty<object>() });
             SetProviderPayload(new { all = Array.Empty<object>() });
             SetAgentsPayload(new object[]
             {
@@ -3024,6 +3188,22 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        public void SetTurnsPayload(string sessionId, object payload)
+        {
+            lock (_sync)
+            {
+                _turnsBySession[sessionId] = SerializeToElement(payload);
+            }
+        }
+
+        public void DisableTurnsRoute()
+        {
+            lock (_sync)
+            {
+                _turnsRouteSupported = false;
+            }
+        }
+
         public void DisableStagedContextRoute()
         {
             lock (_sync)
@@ -3329,6 +3509,24 @@ public sealed class OpenCodeRuntimeSessionTests
                 }
 
                 return JsonResponse(GetTodos(SessionId));
+            }
+
+            if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}/turns")
+            {
+                lock (_sync)
+                {
+                    if (!_turnsRouteSupported)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.NotFound)
+                        {
+                            Content = new StringContent(path),
+                        };
+                    }
+
+                    return JsonResponse(_turnsBySession.TryGetValue(SessionId, out var turns)
+                        ? turns.Clone()
+                        : SerializeToElement(new { turns = Array.Empty<object>() }));
+                }
             }
 
             if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}/children")
