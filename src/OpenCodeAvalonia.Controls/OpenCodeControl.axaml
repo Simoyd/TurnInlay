@@ -438,7 +438,7 @@
                     <DataTemplate>
                           <Grid ColumnDefinitions="12,6,12,6,12,*" RowDefinitions="Auto,Auto" ClipToBounds="False">
                             <StackPanel Grid.Column="5" Grid.Row="0" Spacing="{DynamicResource OpenCodeControlTranscriptChildBlockSpacing}">
-                             <StackPanel IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=Working}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
+                              <StackPanel IsVisible="{Binding IsWorking}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
                              <Button x:Name="WorkingDetailToggleButton"
                                      Classes="toolDetailToggle"
                                     CommandParameter="{Binding Working}"
@@ -453,7 +453,7 @@
                             </Button>
                            </StackPanel>
 
-                          <StackPanel IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=CompactionSummary}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
+                          <StackPanel IsVisible="{Binding IsCompactionSummary}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
                              <Button x:Name="CompactionSummaryToggleButton"
                                      Classes="toolDetailToggle"
                                     CommandParameter="{Binding CompactionSummary}"
@@ -468,7 +468,7 @@
                             </Button>
                             </StackPanel>
 
-                          <StackPanel IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=GeneratedContext}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
+                          <StackPanel IsVisible="{Binding IsGeneratedContext}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
                              <Button x:Name="GeneratedContextToggleButton"
                                      Classes="toolDetailToggle"
                                      CommandParameter="{Binding GeneratedContext}"
@@ -493,7 +493,7 @@
                             <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding GeneratedContext.PreviewText}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
 
-                          <StackPanel x:Name="TranscriptTextBlockHost" IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=Text}" HorizontalAlignment="{Binding DataContext.Role, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={x:Static controls:MessageHorizontalAlignmentConverter.Instance}}" Spacing="1">
+                          <StackPanel x:Name="TranscriptTextBlockHost" IsVisible="{Binding IsText}" HorizontalAlignment="{Binding DataContext.Role, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={x:Static controls:MessageHorizontalAlignmentConverter.Instance}}" Spacing="1">
                             <Border x:Name="TranscriptTextBlock" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#1A202A" BorderBrush="#26303D" BorderThickness="1" CornerRadius="10">
                               <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptBlockSpacing}">
                             <ItemsControl ItemsSource="{Binding TextBlocks}">
@@ -564,7 +564,7 @@
                           </Grid>
                         </StackPanel>
 
-                        <Expander IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=Reasoning}"
+                        <Expander IsVisible="{Binding IsReasoning}"
                                   Header="Reasoning trace"
                                   Expanded="OnTranscriptDetailExpanderExpansionChanged"
                                   Collapsed="OnTranscriptDetailExpanderExpansionChanged"
@@ -573,7 +573,7 @@
                           <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ReasoningText}" TextWrapping="Wrap" />
                         </Expander>
 
-                        <StackPanel IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=Tool}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
+                        <StackPanel IsVisible="{Binding IsTool}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
                           <Button x:Name="ToolDetailToggleButton"
                                   Classes="toolDetailToggle"
                                   CommandParameter="{Binding Tool}"
@@ -679,14 +679,14 @@
                         </Border>
                         </StackPanel>
 
-                        <Border x:Name="CompactionMarkerBlock" IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=Compaction}" Padding="{DynamicResource OpenCodeControlCompactionRowPadding}" Background="Transparent" CornerRadius="6">
+                        <Border x:Name="CompactionMarkerBlock" IsVisible="{Binding IsCompaction}" Padding="{DynamicResource OpenCodeControlCompactionRowPadding}" Background="Transparent" CornerRadius="6">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}" DataContext="{Binding Compaction}">
                           <TextBlock FontStyle="Italic" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" />
                           <Button Grid.Column="1" Classes="ghost" IsVisible="{Binding CanRecall}" CommandParameter="{Binding Reference}" Click="OnRecallCompactionClick" Content="Show compacted range" automation:AutomationProperties.Name="Show compacted transcript range" />
                         </Grid>
                       </Border>
 
-                        <Border x:Name="ChildSessionBlock" IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=ChildSession}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#172A3A" BorderBrush="#2C5877" BorderThickness="1" CornerRadius="10">
+                        <Border x:Name="ChildSessionBlock" IsVisible="{Binding IsChildSession}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#172A3A" BorderBrush="#2C5877" BorderThickness="1" CornerRadius="10">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}" DataContext="{Binding ChildSession}">
                           <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
                             <TextBlock FontWeight="SemiBold" Text="{Binding DisplayTitle}" />
@@ -696,14 +696,14 @@
                         </Grid>
                       </Border>
 
-                        <Border x:Name="FilePartBlock" IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=File}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#1D2633" BorderBrush="#334256" BorderThickness="1" CornerRadius="10">
+                        <Border x:Name="FilePartBlock" IsVisible="{Binding IsFile}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#1D2633" BorderBrush="#334256" BorderThickness="1" CornerRadius="10">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}" DataContext="{Binding File}">
                           <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
                           <Button Grid.Column="1" Classes="ghost" Click="OnOpenExternalClick" CommandParameter="{Binding}" Content="Open" />
                         </Grid>
                       </Border>
                            </StackPanel>
-                           <Grid Grid.Column="0" Grid.ColumnSpan="6" Grid.Row="1" IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=Working}" ClipToBounds="False">
+                            <Grid Grid.Column="0" Grid.ColumnSpan="6" Grid.Row="1" IsVisible="{Binding IsWorking}" ClipToBounds="False">
                              <ItemsControl x:Name="WorkingTranscriptDetailRegion"
                                            IsVisible="{Binding Working.IsExpanded}"
                                            ItemsSource="{Binding Working.Messages}"
@@ -712,7 +712,7 @@
                                            ClipToBounds="False"
                                            automation:AutomationProperties.Name="Working transcript detail region" />
                            </Grid>
-                           <Grid Grid.Column="0" Grid.ColumnSpan="6" Grid.Row="1" IsVisible="{Binding Kind, Converter={x:Static controls:TranscriptBlockKindVisibilityConverter.Instance}, ConverterParameter=CompactionSummary}" ClipToBounds="False">
+                            <Grid Grid.Column="0" Grid.ColumnSpan="6" Grid.Row="1" IsVisible="{Binding IsCompactionSummary}" ClipToBounds="False">
                              <StackPanel x:Name="CompactionSummaryDetailRegion" IsVisible="{Binding CompactionSummary.IsExpanded}" Spacing="{DynamicResource OpenCodeControlTranscriptChildBlockSpacing}" ClipToBounds="False" automation:AutomationProperties.Name="Compaction summary detail region">
                                <ItemsControl ItemsSource="{Binding CompactionSummary.Messages}"
                                              ItemTemplate="{Binding #TranscriptItems.ItemTemplate}"

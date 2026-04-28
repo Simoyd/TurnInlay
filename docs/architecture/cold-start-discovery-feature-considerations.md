@@ -94,18 +94,18 @@ Why it surfaced:
 Cold-start enterprise evaluators often treat keyboarding, assistive tech, and readable long-session UX as markers of maturity.
 
 Current truth:
-Accessibility is not currently called out as a specific validated capability area in public docs.
+Accessibility acceptance criteria are now called out in `docs/reference/accessibility-acceptance.md`, but full manual assistive-technology validation remains incomplete.
 
 Consider later:
-- transcript/accessibility acceptance criteria
-- approval flow keyboard and screen-reader guidance
+- manual keyboard and screen-reader validation evidence
+- additional automated coverage where Avalonia UI automation can prove accessible names, focus order, and approval/question behavior
 
 ### 8. Starter Path Acceptance Criteria
 Why it surfaced:
 Evaluators expect a sample/reference path, but they also want proof that the sample is illustrative rather than the real product.
 
 Current truth:
-The sample/reference path is planned but not landed yet.
+The barebones `SampleHost` debug-container starter is landed; a separate `SampleOrchestration` helper is deferred until repeated sample glue justifies it.
 
 Consider later:
 - explicit acceptance criteria for `samples/`

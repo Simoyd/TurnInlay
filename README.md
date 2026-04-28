@@ -6,7 +6,7 @@
 
 OpenCodeAvalonia is a control-first, cross-platform, MIT-licensed embeddable AI session framework for OpenCode-backed developer workflow infrastructure and in-app AI integration in Avalonia/.NET hosts.
 
-It provides the reusable layers most teams should not have to rebuild from scratch: an embeddable Avalonia control, a reusable OpenCode-backed runtime adapter, stable host-facing contracts, persistence and resume mechanics, and a planned reference starter path under `samples/`.
+It provides the reusable layers most teams should not have to rebuild from scratch: an embeddable Avalonia control, a reusable OpenCode-backed runtime adapter, stable host-facing contracts, persistence and resume mechanics, and a landed debug-container starter host under `samples/`.
 
 The supported product boundary is the foundation itself, not a finished shell product or one required application shape.
 
@@ -17,7 +17,7 @@ The goal is straightforward: become the best cross-platform open-source foundati
 Pre-release.
 
 Core assemblies, tests, runtime-owned sidecar startup, explicit markdown/rendering support, the baseline black-box control path, and a barebones debug-container sample host are already landed.
-The next unlanded work is final release-readiness validation and any follow-up sample refinement found during manual smoke testing.
+Remaining pre-release work includes route-first runtime seams behind custom-sidecar artifact proof, stronger compaction/snapshot proof, published multi-RID sidecar and integrity posture, accessibility/manual validation, host-session compatibility hardening, deeper API minimization, and any follow-up sample refinement found during manual smoke testing.
 
 ## Why This Exists
 
@@ -54,7 +54,7 @@ Think of it as a reusable AI operator surface plus runtime/session infrastructur
   The embeddable `OpenCodeControl` UI component for one active OpenCode session, with transcript UI, status, cancellation, approvals, and message actions inside host software.
 
 - `src/OpenCodeAvalonia.Runtime`
-  Built-in OpenCode-backed runtime adapter with startup, app-local sidecar support plus runtime-owned cache/download fallback, HTTP plus SSE transport, snapshots, autosave, and stable-resume mechanics.
+  Built-in OpenCode-backed runtime adapter with startup, custom app-local sidecar support, HTTP plus SSE transport, snapshots, autosave, and stable-resume mechanics. Official OpenCode sidecars, old official caches, and ambient `PATH` executables are unsupported fallbacks.
 
 - `src/OpenCodeAvalonia.Core`
   Durable host-facing contracts, normalized session models, approvals, questions, capabilities, and external-open requests.
@@ -113,7 +113,7 @@ That path is there to help teams get moving faster, but it is not meant to defin
 ## Current Implementation State
 
 - working black-box control path
-- runtime-owned sidecar startup with app-local sidecar support and cache/download fallback
+- runtime-owned custom sidecar startup with app-local dev-sidecar support and fail-closed behavior when no supported custom sidecar is available
 - locked cross-platform RID matrix for Windows, Linux, and macOS
 - transcript rendering, composer input, status, cancellation, approvals, and question handling
 - tool activity visibility, retry and error handling, diagnostics, and message actions
@@ -157,7 +157,7 @@ Illustrative downstream work can include:
 - adding workspace policies, audit logging, and persistence rules
 - adapting the host shell to your review, release, or incident workflow
 
-Illustrative prompts a team could hand to an agent once the starter path lands:
+Illustrative prompts a team could hand to an agent starting from the sample host:
 
 ```text
 Starting from the sample host, add Entra or Okta sign-in, role-based approvals, and audit logging. Keep enterprise behavior in host code and preserve the product boundary.

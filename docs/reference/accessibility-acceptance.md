@@ -1,0 +1,27 @@
+# Accessibility Acceptance
+
+This note defines the current acceptance bar for the reusable control before public release claims strengthen.
+
+## Scope
+- Applies to `OpenCodeControl` and sample-host proof surfaces that embed it.
+- Focuses on the single active-session operator surface, not host-owned shell chrome.
+- Complements automated tests; it does not replace manual assistive-technology checks.
+
+## Automated Criteria
+- Primary interactive controls expose stable, non-empty automation names: composer input, send/stop, approvals/questions, command palette, model/agent/run-target controls, transcript disclosure rows, copy/open actions, diagnostics, and startup/reset surfaces.
+- Keyboard-only operation can reach and use composer submit, cancellation, approvals/questions, command palette, suggestion navigation, transcript disclosure toggles, and message/tool copy/open affordances without relying on hover-only UI.
+- Pending approval and question states make normal composer entry unavailable and expose named decision actions.
+- Transcript disclosure controls preserve focusable/toggleable behavior for reasoning, tool details, `Working`, `Compacted`, and generated-context rows.
+- Diagnostics remain reachable by keyboard/focus and do not become the only way to access required operator actions.
+
+## Manual Checklist
+- Windows Narrator or NVDA can identify the composer, major toolbar controls, pending approval/question actions, command palette rows, and transcript disclosure rows.
+- macOS VoiceOver and Linux AT-SPI/Orca checks are required before claiming equivalent platform accessibility quality.
+- Focus order follows the visible operator flow: status/toolbar, transcript actions as encountered, composer/decision controls, and debug diagnostics last.
+- Color contrast and text sizing remain readable in long-session transcript, tool-detail, generated-context, approval/question, and diagnostics surfaces.
+- No required action is hover-only; pointer hover can reveal convenience UI, but keyboard/touch alternatives must remain present.
+
+## Current Status
+- The control already includes many automation names and keyboard affordances, but this acceptance matrix is new and not yet fully automated.
+- Screen-reader announcement quality remains a manual validation gap.
+- Accessibility should be reported as incomplete for public release until the automated checks and manual platform checklist are executed and recorded.

@@ -28,7 +28,7 @@
           <TextBlock x:Name="NavigationStatusText" Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="9" Opacity="0.75" Text="Host-owned navigation: root session" TextWrapping="Wrap" />
           <TextBlock Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" Text="Context bytes" />
           <TextBox x:Name="ContextBytesBox" Grid.Row="3" Grid.Column="1" MaxWidth="160" HorizontalAlignment="Left" PlaceholderText="Byte count" />
-          <Button x:Name="StageContextButton" Grid.Row="3" Grid.Column="2" Grid.ColumnSpan="2" Click="OnStageContextClick" Content="Append visible context" />
+          <Button x:Name="AppendVisibleContextButton" Grid.Row="3" Grid.Column="2" Grid.ColumnSpan="2" Click="OnAppendVisibleContextClick" Content="Append visible context" />
           <TextBlock Grid.Row="3" Grid.Column="4" Grid.ColumnSpan="5" Opacity="0.7" Text="Sample helper: appends generated ASCII context as visible conversation history for the next manual prompt. It does not edit the composer, submit an assistant prompt, compact anything, or fabricate transcript facts." TextWrapping="Wrap" />
         </Grid>
       </StackPanel>

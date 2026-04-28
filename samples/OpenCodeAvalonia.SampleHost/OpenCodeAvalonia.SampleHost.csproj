@@ -5,6 +5,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
     <OpenCodeAvaloniaEnsureDevSidecar Condition="'$(OpenCodeAvaloniaEnsureDevSidecar)' == ''">true</OpenCodeAvaloniaEnsureDevSidecar>
     <OpenCodeAvaloniaPowerShellHost Condition="'$(OpenCodeAvaloniaPowerShellHost)' == '' And $([MSBuild]::IsOSPlatform('Windows'))">powershell</OpenCodeAvaloniaPowerShellHost>
     <OpenCodeAvaloniaPowerShellHost Condition="'$(OpenCodeAvaloniaPowerShellHost)' == ''">pwsh</OpenCodeAvaloniaPowerShellHost>

@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+
+jobs:
+  build-test-pack:
+    name: Build, Fast Tests, Pack
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore OpenCodeAvalonia.sln
+
+      - name: Build
+        run: dotnet build OpenCodeAvalonia.sln --configuration Release --no-restore
+
+      - name: Fast Tests
+        run: dotnet test OpenCodeAvalonia.sln --configuration Release --no-build --filter "Speed!=Slow"
+
+      - name: Pack Product Assemblies
+        run: dotnet pack OpenCodeAvalonia.sln --configuration Release --no-build --output artifacts/packages
