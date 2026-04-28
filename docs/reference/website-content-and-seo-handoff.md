@@ -1,6 +1,6 @@
 # Website Content And SEO Handoff
 
-Last updated: 2026-04-23
+Last updated: 2026-04-27
 
 ## Purpose
 This note is a knowledge-transfer package for whoever builds the public website later.
@@ -143,7 +143,7 @@ An embeddable AI session framework for Avalonia/.NET hosts.
 Teams want AI-enabled workflow capability inside their own software without rebuilding the hard reusable layer or adopting a vendor shell.
 
 3. What the product actually includes
-`OpenCodeControl`, `OpenCodeAvalonia.Runtime`, `OpenCodeAvalonia.Core`, tests, and a planned starter path.
+`OpenCodeControl`, `OpenCodeAvalonia.Runtime`, `OpenCodeAvalonia.Core`, tests, and a landed debug-container sample host, with broader sample orchestration still deferred.
 
 4. What the host still owns
 Shell composition, workflow doctrine, identity, approvals policy, storage policy, branding, and surrounding tools.
@@ -155,7 +155,7 @@ Runtime startup, session transport, approvals, resume/persistence, transcript pe
 Current shipped capabilities, platform support, validation, explicit boundary docs, and disciplined non-goals.
 
 7. What is still in progress
-Starter/reference assets and release-readiness validation.
+Release-readiness validation and any later sample orchestration helper that proves it is needed beyond the landed sample host.
 
 ## Strong Value Propositions
 These are the strongest high-value messages that remain truthful:
@@ -406,9 +406,9 @@ Purpose:
 - explain the starter story without misrepresenting current availability
 
 Must include:
-- what the planned sample path is for
+- what the landed `SampleHost` debug-container starter is for
 - why it is intentionally non-authoritative
-- current status: planned / in progress, not landed
+- current status: `SampleHost` landed, separate `SampleOrchestration` deferred until repeated glue justifies it
 
 ### FAQ
 Purpose:
@@ -487,7 +487,7 @@ These are strong additions once the underlying truth exists. They should not be 
 
 - real embedding code snippets based on stable public contracts
 - screenshots or short demos once a representative host exists
-- starter-path walkthrough once `samples/` land
+- starter-path walkthrough once a public walkthrough is written from the landed `SampleHost`
 - compatibility/versioning page
 - release/changelog page
 - observability/audit/policy pages if those surfaces are productized later

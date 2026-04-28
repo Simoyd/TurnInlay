@@ -29,7 +29,7 @@ public partial class MainWindow : Window
     private readonly Button _startButton;
     private readonly Button _resetButton;
     private readonly Button _backButton;
-    private readonly Button _stageContextButton;
+    private readonly Button _appendVisibleContextButton;
     private readonly ListBox _debugLogList;
     private readonly Stack<string> _navigationBackStack = new();
     private string? _activeSessionId;
@@ -58,7 +58,7 @@ public partial class MainWindow : Window
         _startButton = this.FindControl<Button>("StartButton") ?? throw new InvalidOperationException("StartButton was not found.");
         _resetButton = this.FindControl<Button>("ResetButton") ?? throw new InvalidOperationException("ResetButton was not found.");
         _backButton = this.FindControl<Button>("BackButton") ?? throw new InvalidOperationException("BackButton was not found.");
-        _stageContextButton = this.FindControl<Button>("StageContextButton") ?? throw new InvalidOperationException("StageContextButton was not found.");
+        _appendVisibleContextButton = this.FindControl<Button>("AppendVisibleContextButton") ?? throw new InvalidOperationException("AppendVisibleContextButton was not found.");
         _debugLogList = this.FindControl<ListBox>("DebugLogList") ?? throw new InvalidOperationException("DebugLogList was not found.");
 
         HostBridge = new SampleHostBridge(() => this, AppendDebugEntry);
@@ -234,7 +234,7 @@ public partial class MainWindow : Window
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
         _backButton.IsEnabled = false;
-        _stageContextButton.IsEnabled = false;
+        _appendVisibleContextButton.IsEnabled = false;
         SetSampleStatus("Shutting down control...");
         AppendDebugEntry("host close requested; shutting down control");
 
@@ -331,7 +331,7 @@ public partial class MainWindow : Window
         AppendDebugEntry("debug log cleared");
     }
 
-    private async void OnStageContextClick(object? sender, RoutedEventArgs e)
+    private async void OnAppendVisibleContextClick(object? sender, RoutedEventArgs e)
     {
         if (!TryParseContextByteCount(out var byteCount, out var errorMessage))
         {
@@ -343,7 +343,7 @@ public partial class MainWindow : Window
         SetConfigurationEnabled(false);
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
-        _stageContextButton.IsEnabled = false;
+        _appendVisibleContextButton.IsEnabled = false;
         SetSampleStatus($"Appending {FormatByteCount(byteCount)} of visible generated context to conversation history...");
         AppendDebugEntry($"visible context append requested: bytes={byteCount.ToString(CultureInfo.InvariantCulture)}");
 
@@ -375,7 +375,7 @@ public partial class MainWindow : Window
         {
             SetConfigurationEnabled(true);
             _startButton.IsEnabled = true;
-            _stageContextButton.IsEnabled = true;
+            _appendVisibleContextButton.IsEnabled = true;
         }
     }
 
@@ -497,7 +497,7 @@ public partial class MainWindow : Window
         _contextBytesBox.IsEnabled = enabled;
         _autosaveCheckBox.IsEnabled = enabled;
         _hostDialogRoutingCheckBox.IsEnabled = enabled;
-        _stageContextButton.IsEnabled = enabled;
+        _appendVisibleContextButton.IsEnabled = enabled;
         _backButton.IsEnabled = enabled && _activeSessionId is not null && _navigationBackStack.Count > 0;
     }
 

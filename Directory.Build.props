@@ -1,0 +1,24 @@
+<Project>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'OpenCodeAvalonia.Core' Or '$(MSBuildProjectName)' == 'OpenCodeAvalonia.Runtime' Or '$(MSBuildProjectName)' == 'OpenCodeAvalonia.Controls'">
+    <IsPackable>true</IsPackable>
+    <PackageVersion>0.1.0-preview.1</PackageVersion>
+    <Authors>OpenCodeAvalonia contributors</Authors>
+    <Company>OpenCodeAvalonia contributors</Company>
+    <Description>Control-first OpenCode-backed ADE framework foundation for Avalonia/.NET hosts.</Description>
+    <PackageTags>opencode;avalonia;ai;developer-tools;ade;dotnet</PackageTags>
+    <PackageProjectUrl>https://github.com/Simoyd/OpenCodeAvalonia</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Simoyd/OpenCodeAvalonia</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'OpenCodeAvalonia.Core' Or '$(MSBuildProjectName)' == 'OpenCodeAvalonia.Runtime' Or '$(MSBuildProjectName)' == 'OpenCodeAvalonia.Controls'">
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" />
+    <None Include="$(MSBuildThisFileDirectory)NOTICE" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

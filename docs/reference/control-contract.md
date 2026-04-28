@@ -11,6 +11,8 @@ The public integration surface should stay small and evented. A custom ADE shoul
 
 If upstream OpenCode code needs new integration seams, those seams should live at a generic runtime or session layer rather than inside Avalonia-specific code. The goal is to keep fork diff disciplined while still enabling a clean supported integration and future non-Avalonia controls.
 
+See `docs/reference/accessibility-acceptance.md`, `docs/reference/compatibility-versioning.md`, and `docs/reference/release-readiness.md` for the current pre-release quality, compatibility, and packaging posture.
+
 ## Current First-Five Snapshot
 The first-five implementation lock pass is now landed.
 
@@ -29,6 +31,9 @@ Current public control inputs on `OpenCodeControl`:
 - `DiagnosticsEnabled`
 - `FeatureToggles` for built-in agent picker, model picker, variant picker, slash commands, agent mentions, file mentions, shell commands, child sessions, runtime actions, read-only task progress, markdown, reasoning, compaction markers, compaction recall, diagnostics, and message-action visibility
 
+Current public control outputs on `OpenCodeControl`:
+- `ActiveSessionId`, which is `null` while the built-in runtime is initialized but no upstream conversation exists, and becomes non-null after the runtime creates or attaches an active session. Hosts should treat it as correlation/status data for the current control instance, not as a control-owned session router.
+
 Current public control methods:
 - `StartAsync(...)`
 - `ResetAsync()`
@@ -36,7 +41,7 @@ Current public control methods:
 - `SubmitPromptAsync(string text)`
 - `SubmitPromptAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)` when the active session supports structured prompt submissions
 - `SubmitPromptAsync(OpenCodePromptSubmission submission)` when a host or future built-in composer surface already has normalized structured prompt parts such as file mentions or agent mentions
-- `StageContextAsync(OpenCodeStagedContext context)` when the active session and selected custom runtime artifact support provider-only staged context for the next manual prompt; unsupported runtime artifacts must fail closed instead of editing the draft, submitting a prompt, or fabricating transcript diagnostics. Sessions can additionally implement `IOpenCodeStagedContextStatusSession` so the control can show pending staged byte/token estimates after successful staging.
+- `StageContextAsync(OpenCodeStagedContext context)` as an advanced provider-only/custom-artifact seam when the active session and selected custom runtime artifact support staging context for the next manual prompt; unsupported runtime artifacts must fail closed instead of editing the draft, submitting a prompt, or fabricating transcript diagnostics. This is not the normal sample/debug context path. Sessions can additionally implement `IOpenCodeStagedContextStatusSession` so the control can show pending staged byte/token estimates after successful staging.
 - `AppendVisibleContextAsync(OpenCodeVisibleContext context)` when the active session supports visible conversation/history append. The built-in runtime uses the OpenCode `POST /session/{sessionID}/message` route with `PromptInput.noReply = true` through the validated custom sidecar path, creates or attaches an active session, appends a visible user/history message, leaves the composer alone, does not raise `PromptSubmitted`, and does not start an assistant run. Unsupported runtime artifacts must fail closed rather than falling back to hidden staging, composer mutation, fake transcript facts, or official sidecars.
 - `SetDraftText(string text)`
 - `AppendDraftText(string text)`
@@ -124,6 +129,13 @@ Current first-wave runtime and session contract shape:
 - Host-provided slash commands are not public execution APIs in this phase. Future host command discovery/execution should remain source-separated from runtime, MCP, skill, and control built-ins; raw `/name` submit remains runtime-owned until an explicit host executor contract is added.
 - `IOpenCodeSnapshotSession` now exports and imports a versioned runtime-owned stable-resume envelope on the built-in runtime path
 - The built-in runtime startup path is custom-sidecar-only. `OpenCodeAvalonia.Runtime` accepts override/app-local sidecar binaries only after `opencode --version` reports a custom `1.14.24-avalonia.*` identity, and app-local dev stamps are checked for RID, version, parent gitlink, upstream commit, and executable hash when present. Official `anomalyco/opencode` sidecars, old official runtime caches, and ambient `PATH` executables are unsupported. The repo-local `upstream/opencode` plus Bun lane is retained only as an explicit dev-source mode behind `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=1`, and it must point at a custom fork source checkout.
+
+Advanced host-provided session compatibility posture:
+- The public `Session` property remains a preview/deferred escape hatch, not the recommended black-box host path.
+- A host-provided session must implement the base `IOpenCodeSession` state, capability, message, tool, approval/question, model, lifecycle, and change-notification semantics consistently enough for the control to render one active session.
+- Optional interfaces such as prompt submissions, agent selection, runtime commands, shell commands, file mentions, visible context, staged context, child navigation, compaction recall, runtime actions, task progress, work boundaries, and snapshots should be implemented only when the corresponding capability data is coherent; unsupported optional behavior should be absent or fail closed rather than partially advertised.
+- The control does not dispose host-provided sessions, does not own multi-session routing for them, and still requires explicit reset or a fresh control instance before mode/session replacement.
+- No broad third-party session compatibility suite exists yet, so release-facing claims should not present host-provided `Session` as a hardened adapter framework.
 
 Current implemented rich built-ins:
 - release-oriented dark-mode visual system owned by the reusable control, including layered charcoal surfaces, transcript rail/bracket groups with compact child surfaces, compact toolbar/status treatment, styled callout cards, blue user role labels, green assistant role labels, and a rounded command composer

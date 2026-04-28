@@ -124,8 +124,8 @@ public sealed class SampleHostTests : IDisposable
             window.ControlSurface.PromptSubmitted += (_, _) => submitted = true;
             window.ContextByteCount = 2_048;
 
-            var stageButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "StageContextButton");
-            stageButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var appendVisibleContextButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "AppendVisibleContextButton");
+            appendVisibleContextButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 
             await WaitUntilAsync(() => visibleSession.AppendVisibleContextAsyncCallCount == 1, TimeSpan.FromSeconds(2));
 
@@ -165,8 +165,8 @@ public sealed class SampleHostTests : IDisposable
             window.ControlSurface.PromptSubmitted += (_, _) => submitted = true;
             window.ContextByteCount = 1_024;
 
-            var stageButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "StageContextButton");
-            stageButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var appendVisibleContextButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "AppendVisibleContextButton");
+            appendVisibleContextButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 
             await WaitUntilAsync(
                 () => window.GetVisualDescendants().OfType<TextBlock>().Any(textBlock =>

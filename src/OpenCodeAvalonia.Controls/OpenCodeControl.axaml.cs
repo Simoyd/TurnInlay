@@ -551,7 +551,11 @@ public partial class OpenCodeControl : UserControl
             timing.Complete();
 #endif
         }
+#if DEBUG
         catch (Exception ex)
+#else
+        catch
+#endif
         {
 #if DEBUG
             timing.Fail(ex);
@@ -2734,16 +2738,6 @@ public partial class OpenCodeControl : UserControl
         RunUiAction(() => RecallCompactedRangeAsync(reference));
     }
 
-    private void OnRuntimeActionClick(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { CommandParameter: OpenCodeRuntimeActionKind action })
-        {
-            return;
-        }
-
-        RunUiAction(() => ExecuteRuntimeActionAsync(action));
-    }
-
     private void OnShareConfirmClick(object? sender, RoutedEventArgs e)
     {
         _shareConsentAccepted = true;
@@ -4746,23 +4740,6 @@ public sealed class MessageFooterAlignmentGrid : Grid
     }
 }
 
-public sealed class TranscriptBlockKindVisibilityConverter : Avalonia.Data.Converters.IValueConverter
-{
-    public static TranscriptBlockKindVisibilityConverter Instance { get; } = new();
-
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        return value is not null
-               && parameter is not null
-               && string.Equals(value.ToString(), parameter.ToString(), StringComparison.OrdinalIgnoreCase);
-    }
-
-    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        throw new NotSupportedException();
-    }
-}
-
 public sealed class MessageHorizontalAlignmentConverter : Avalonia.Data.Converters.IValueConverter
 {
     public static MessageHorizontalAlignmentConverter Instance { get; } = new();
@@ -4785,80 +4762,6 @@ public sealed class MessageHorizontalAlignmentConverter : Avalonia.Data.Converte
     internal static bool IsToolRole(object? value)
     {
         return value is string role && string.Equals(role, "Tool", StringComparison.OrdinalIgnoreCase);
-    }
-}
-
-public sealed class MessageActionAlignmentConverter : Avalonia.Data.Converters.IValueConverter
-{
-    public static MessageActionAlignmentConverter Instance { get; } = new();
-
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        return MessageHorizontalAlignmentConverter.IsUserRole(value) ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-    }
-
-    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        throw new NotSupportedException();
-    }
-}
-
-public sealed class MessageMaxWidthConverter : Avalonia.Data.Converters.IValueConverter
-{
-    public static MessageMaxWidthConverter Instance { get; } = new();
-
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        return MessageHorizontalAlignmentConverter.IsUserRole(value) ? 720d : 920d;
-    }
-
-    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        throw new NotSupportedException();
-    }
-}
-
-public sealed class MessageBubbleBackgroundConverter : Avalonia.Data.Converters.IValueConverter
-{
-    public static MessageBubbleBackgroundConverter Instance { get; } = new();
-
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        if (MessageHorizontalAlignmentConverter.IsUserRole(value))
-        {
-            return Brush.Parse("#252B35");
-        }
-
-        return MessageHorizontalAlignmentConverter.IsToolRole(value)
-            ? Brush.Parse("#17202A")
-            : Brush.Parse("#1A1F27");
-    }
-
-    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        throw new NotSupportedException();
-    }
-}
-
-public sealed class MessageBubbleBorderBrushConverter : Avalonia.Data.Converters.IValueConverter
-{
-    public static MessageBubbleBorderBrushConverter Instance { get; } = new();
-
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        if (MessageHorizontalAlignmentConverter.IsUserRole(value))
-        {
-            return Brush.Parse("#3A4656");
-        }
-
-        return MessageHorizontalAlignmentConverter.IsToolRole(value)
-            ? Brush.Parse("#2F4053")
-            : Brush.Parse("#293240");
-    }
-
-    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        throw new NotSupportedException();
     }
 }
 

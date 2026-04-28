@@ -5,7 +5,7 @@ This document defines the stable product-vs-sample split for OpenCodeAvalonia.
 ## Core Rule
 The supported product is a control-first ADE framework foundation anchored by the reusable Avalonia control.
 
-The framework foundation includes the reusable control, the reusable runtime, the normalized contracts, and a planned reference starter path under `samples/`.
+The framework foundation includes the reusable control, the reusable runtime, the normalized contracts, the landed `SampleHost` debug-container starter, and any later sample helper that proves it is needed without becoming architecture authority.
 
 This repo does not ship one final canonical ADE product or one required ADE shell shape. OpenCode upstream is already building its own ADE, while this repo focuses on the reusable foundation that other teams can integrate into their own shells.
 
@@ -39,9 +39,9 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | --- | --- | --- |
 | `OpenCodeAvalonia.Core` | `src/OpenCodeAvalonia.Core` | Durable contracts, message models, status enums, session abstractions |
 | `OpenCodeAvalonia.Controls` | `src/OpenCodeAvalonia.Controls` | Reusable Avalonia control and related UI-facing types |
-| `OpenCodeAvalonia.Runtime` | `src/OpenCodeAvalonia.Runtime` | Reusable OpenCode-backed runtime layer for startup, transport, snapshot mechanics, and any interim packaged runtime assets |
-| `OpenCodeAvalonia.SampleOrchestration` | `samples/OpenCodeAvalonia.SampleOrchestration` | Small baseline starter run loop showing one way to wire prompts, streaming, tools, and approvals |
-| `OpenCodeAvalonia.SampleHost` | `samples/OpenCodeAvalonia.SampleHost` | Runnable reference starter app that embeds the control |
+| `OpenCodeAvalonia.Runtime` | `src/OpenCodeAvalonia.Runtime` | Reusable OpenCode-backed runtime layer for startup, transport, snapshot mechanics, and supported custom sidecar resolution |
+| `OpenCodeAvalonia.SampleHost` | `samples/OpenCodeAvalonia.SampleHost` | Landed runnable debug-container starter app that embeds the control |
+| `OpenCodeAvalonia.SampleOrchestration` | `samples/OpenCodeAvalonia.SampleOrchestration` | Deferred future helper only if repeated sample glue justifies a tiny baseline orchestration loop |
 
 ## Ownership Split
 
@@ -113,16 +113,13 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 
 See `docs/reference/control-contract.md` for the contract direction.
 
-## Sample Orchestration Boundary
-- Sample orchestration should demonstrate one readable state machine.
-- It should support one conversation, one active run, and explicit cancellation.
-- It should show host-mediated approval/question handling and tool activity visibility.
-- It must not imply a normalized host tool override/control seam in v1; built-in OpenCode tool execution stays runtime-owned on the supported black-box path.
-- It should stay small and easy to replace rather than hardening into the authoritative framework architecture.
+## Sample Starter Boundary
+- `samples/OpenCodeAvalonia.SampleHost` is the current landed starter/debug container. It demonstrates one embedded control, host-owned configuration, host-owned navigation proof, visible-context append, delegated external opens, and optional host approval/question dialogs without becoming the architecture authority.
+- `samples/OpenCodeAvalonia.SampleOrchestration` remains deferred. If it lands later, it should demonstrate one readable state machine, support one conversation and one active run, and stay small enough to replace or delete without changing the public control contract.
+- Sample code must not imply a normalized host tool override/control seam in v1; built-in OpenCode tool execution stays runtime-owned on the supported black-box path.
 - The sample host should launch the system browser or default file editor for open requests instead of embedding those surfaces.
 - The sample host may include a tolerant Zellij-style `swap_tiled_layout` subset for arranging existing host-owned panels, but only as replaceable sample-host shell behavior. It must stay tabless, startup-free, and limited to geometry over already-open panels rather than launching commands, creating application tabs, or defining product control layout.
-- It should be easy to replace or delete without changing the public control contract.
-- Sample orchestration may demonstrate runtime bootstrapping, but reusable runtime startup or adapter code belongs under `src/OpenCodeAvalonia.Runtime` rather than in sample-only code.
+- Sample orchestration may demonstrate runtime bootstrapping later, but reusable runtime startup or adapter code belongs under `src/OpenCodeAvalonia.Runtime` rather than in sample-only code.
 - Product packaging should stay flexible enough to switch from self-contained runtime inclusion to an upstream package dependency later if upstream exposes a suitable distributable artifact.
 - If self-contained packaging is needed first, bundled runtime assets should live with the runtime package boundary, not in the control package.
 
@@ -143,11 +140,5 @@ See `docs/reference/control-contract.md` for the contract direction.
 - forcing a storage model, auth model, or workspace model on host apps
 - coupling the control to one provider, one runtime transport, or one host shell
 
-## First Implementation Slice
-1. inspect upstream OpenCode mainline, beta ADE client, and any known related branch for existing reusable hooks before adding new seams
-2. land `OpenCodeAvalonia.Runtime` startup or connect seams and prove local runtime startup, stream, and cancel against the current upstream server plus event surface
-3. define the minimum contracts in `OpenCodeAvalonia.Core` against that runtime seam
-4. build one embeddable `OpenCodeControl` baseline with transcript, composer, busy state, cancel, approvals, tool visibility, and error or retry handling
-5. add thin rich surfaces for model selection, reasoning, compaction markers, diagnostics, and message actions
-6. keep the separate wide-layout side panel out of scope for now, but expose enough normalized data to support it later
-7. add stable-resume snapshot behavior and then the smallest sample orchestration loop and sample host only after the product boundary is working
+## Current Implementation Slice
+The first implementation slice is landed through the reusable control, runtime, normalized contracts, stable-resume behavior, and `SampleHost` debug-container starter. The current remaining work is release readiness, compatibility/accessibility guidance, live custom-sidecar proof for any new upstream/runtime seams, and only future sample orchestration if repeated sample glue justifies it.
