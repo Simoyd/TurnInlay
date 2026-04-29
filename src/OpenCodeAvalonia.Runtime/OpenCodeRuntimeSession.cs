@@ -2342,7 +2342,24 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             .Skip(latestUserIndex + 1)
             .Where(message => message.Role == OpenCodeMessageRole.Assistant)
             .ToArray();
-        return assistantMessages.Length == 0 || !assistantMessages.Any(IsTerminalAssistantTurnMessage);
+        return assistantMessages.Length == 0 || !HasTerminalAssistantTurnMessage(assistantMessages);
+    }
+
+    private static bool HasTerminalAssistantTurnMessage(IReadOnlyList<OpenCodeMessage> assistantMessages)
+    {
+        for (var index = 0; index < assistantMessages.Count; index++)
+        {
+            var message = assistantMessages[index];
+            if (!IsTerminalAssistantTurnMessage(message)
+                || IsDuplicateImplicitTerminalAssistantReply(message, assistantMessages.Take(index)))
+            {
+                continue;
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     private static bool IsAssistantReplyExpectedUserMessage(OpenCodeMessage message)
@@ -2374,6 +2391,76 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         return string.IsNullOrWhiteSpace(finishReason)
                && message.Parts.Any(part => part is OpenCodeTextMessagePart or OpenCodeReasoningMessagePart)
                && !message.Parts.OfType<OpenCodeToolMessagePart>().Any();
+    }
+
+    private static bool IsImplicitTerminalAssistantTurnMessage(OpenCodeMessage message)
+    {
+        return message.Role == OpenCodeMessageRole.Assistant
+               && string.IsNullOrWhiteSpace(NormalizeToken(message.Metadata.FinishReason))
+               && message.Parts.Any(part => part is OpenCodeTextMessagePart or OpenCodeReasoningMessagePart)
+               && !message.Parts.OfType<OpenCodeToolMessagePart>().Any();
+    }
+
+    private static bool DuplicatesIntermediateAssistantText(
+        string finalOutputMessageId,
+        IReadOnlyList<string> intermediateIds,
+        IReadOnlyDictionary<string, OpenCodeMessage> messagesById)
+    {
+        if (!messagesById.TryGetValue(finalOutputMessageId, out var finalMessage))
+        {
+            return false;
+        }
+
+        var finalText = GetTextBearingContent(finalMessage);
+        if (string.IsNullOrWhiteSpace(finalText))
+        {
+            return false;
+        }
+
+        foreach (var intermediateId in intermediateIds)
+        {
+            if (!messagesById.TryGetValue(intermediateId, out var intermediate)
+                || intermediate.Role != OpenCodeMessageRole.Assistant)
+            {
+                continue;
+            }
+
+            if (string.Equals(finalText, GetTextBearingContent(intermediate), StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsDuplicateImplicitTerminalAssistantReply(
+        OpenCodeMessage candidate,
+        IEnumerable<OpenCodeMessage> previousAssistantMessages)
+    {
+        if (!IsImplicitTerminalAssistantTurnMessage(candidate))
+        {
+            return false;
+        }
+
+        var candidateText = GetTextBearingContent(candidate);
+        return !string.IsNullOrWhiteSpace(candidateText)
+               && previousAssistantMessages.Any(previous =>
+                   string.Equals(candidateText, GetTextBearingContent(previous), StringComparison.Ordinal));
+    }
+
+    private static string GetTextBearingContent(OpenCodeMessage message)
+    {
+        return string.Join(
+            "\n",
+            message.Parts.Select(part => part switch
+                {
+                    OpenCodeTextMessagePart text => text.Text,
+                    OpenCodeReasoningMessagePart reasoning => reasoning.Text,
+                    _ => null,
+                })
+                .Where(static text => !string.IsNullOrWhiteSpace(text)))
+            .Trim();
     }
 
     private LiveMessageSnapshot MergeRefreshedSnapshotWithLiveState(LiveMessageSnapshot refreshed)
@@ -2734,6 +2821,13 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             || !TryReadStringArray(turn, out var compactionBoundaryIds, "compactionBoundaryMessageIDs", "compactionBoundaryMessageIds")
             || !ValidateOperationalMessageIds(intermediateIds, messagesById, indexById, startIndex, finalIndex)
             || !ValidateCompactionBoundaryMessageIds(compactionBoundaryIds, messagesById, indexById, startIndex, finalIndex))
+        {
+            return false;
+        }
+
+        if (status == OpenCodeTranscriptWorkBoundaryStatus.Complete
+            && IsImplicitTerminalAssistantTurnMessage(messagesById[finalOutputMessageId!])
+            && DuplicatesIntermediateAssistantText(finalOutputMessageId!, intermediateIds, messagesById))
         {
             return false;
         }

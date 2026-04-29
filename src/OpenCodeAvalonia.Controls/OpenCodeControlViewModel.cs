@@ -1059,6 +1059,12 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             return false;
         }
 
+        if (boundary.CompactionCollapse is null
+            && IsDuplicateImplicitFinalOutput(boundary, sourceById))
+        {
+            return false;
+        }
+
         if (boundary.CompactionBoundaryMessageIds.Count == 0)
         {
             return true;
@@ -1067,6 +1073,31 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         return renderOptions.ShowCompactionMarkers
                && boundary.CompactionCollapse is { IsComplete: true } compaction
                && HasConsistentCompactionCollapseFacts(boundary, compaction, sourceById);
+    }
+
+    private static bool IsDuplicateImplicitFinalOutput(
+        OpenCodeTranscriptWorkBoundary boundary,
+        IReadOnlyDictionary<string, OpenCodeMessage> sourceById)
+    {
+        if (string.IsNullOrWhiteSpace(boundary.FinalOutputMessageId)
+            || !sourceById.TryGetValue(boundary.FinalOutputMessageId!, out var finalMessage)
+            || finalMessage.Role != OpenCodeMessageRole.Assistant
+            || !string.IsNullOrWhiteSpace(finalMessage.Metadata.FinishReason)
+            || finalMessage.Parts.OfType<OpenCodeToolMessagePart>().Any())
+        {
+            return false;
+        }
+
+        var finalText = GetPlainText(finalMessage);
+        if (string.IsNullOrWhiteSpace(finalText))
+        {
+            return false;
+        }
+
+        return boundary.IntermediateMessageIds.Any(id =>
+            sourceById.TryGetValue(id, out var intermediate)
+            && intermediate.Role == OpenCodeMessageRole.Assistant
+            && string.Equals(finalText, GetPlainText(intermediate), StringComparison.Ordinal));
     }
 
     private static bool HasConsistentCompactionCollapseFacts(

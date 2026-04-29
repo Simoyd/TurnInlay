@@ -782,6 +782,51 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeRejectsWorkBoundaryFinalOutputThatDuplicatesToolPreamble()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "use some tools"),
+            server.CreateAssistantMessage("msg-tool-plan", "I'll exercise a few safe read-only workspace tools and report what they show.", "msg-user", "tool-calls"),
+            server.CreateToolMessage("msg-tool-result", "call-tool", "bash", "completed"),
+            server.CreateAssistantMessage("msg-duplicate-preamble", "I'll exercise a few safe read-only workspace tools and report what they show.", "msg-user"),
+        ]);
+        server.SetTurnsPayload(session.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-user",
+                    startMessageID = "msg-user",
+                    intermediateMessageIDs = new[] { "msg-tool-plan", "msg-tool-result" },
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-duplicate-preamble",
+                    status = "complete",
+                },
+            },
+        });
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+        server.PushEvent("session.idle", new { sessionID = session.SessionId });
+
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
+            () => session.Messages.Any(message => message.Id == "msg-duplicate-preamble"),
+            TimeSpan.FromSeconds(10));
+
+        Assert.Empty(session.WorkBoundaries);
+        Assert.Equal(OpenCodeSessionState.Running, session.State);
+        Assert.Contains(session.Messages, message => message.Id == "msg-tool-plan");
+        Assert.Contains(session.Messages, message => message.Id == "msg-tool-result");
+        Assert.Contains(session.Messages, message => message.Id == "msg-duplicate-preamble");
+    }
+
+    [Fact]
     public async Task RuntimeCommandAndShellCreateSessionOnDemand()
     {
         using (var commandServer = new FakeOpenCodeServer())
