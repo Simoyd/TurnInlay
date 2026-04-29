@@ -1186,7 +1186,10 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     {
         var claimedHiddenIds = new HashSet<string>(StringComparer.Ordinal);
         var selected = new List<TranscriptProjectionItem>();
-        foreach (var item in projectionItems.OrderBy(item => FindMessageIndex(source, item.AnchorMessageId)))
+        foreach (var item in projectionItems
+                     .OrderByDescending(IsCompactionProjectionItem)
+                     .ThenBy(item => IsCompactionProjectionItem(item) ? -item.HiddenMessageIds.Count : FindMessageIndex(source, item.AnchorMessageId))
+                     .ThenBy(item => FindMessageIndex(source, item.AnchorMessageId)))
         {
             if (claimedHiddenIds.Contains(item.AnchorMessageId)
                 || item.HiddenMessageIds.Any(claimedHiddenIds.Contains))
@@ -1202,6 +1205,11 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         }
 
         return selected.ToReadOnly();
+    }
+
+    private static bool IsCompactionProjectionItem(TranscriptProjectionItem item)
+    {
+        return item.Boundary.CompactionCollapse is { IsComplete: true };
     }
 
     private static string GetCompactionProjectionAnchorMessageId(
