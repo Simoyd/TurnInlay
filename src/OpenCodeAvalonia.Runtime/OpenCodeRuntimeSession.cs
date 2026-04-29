@@ -303,6 +303,11 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         await EnsureActiveSessionAsync(cancellationToken).ConfigureAwait(false);
+        if (IsPromptSubmissionBlocked())
+        {
+            throw new InvalidOperationException($"Prompt submission is not allowed while the OpenCode session is '{State}'.");
+        }
+
         SetState(OpenCodeSessionState.Running, "Submitting prompt...");
 
         var model = submission.Model ?? _preferredModel ?? Capabilities.CurrentModel;
@@ -2284,6 +2289,11 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             nextState = OpenCodeSessionState.WaitingForTool;
             statusText = "Running tools";
         }
+        else if (HasUnfinishedLatestUserTurn())
+        {
+            nextState = OpenCodeSessionState.Running;
+            statusText = "Waiting for final response";
+        }
         else if (State == OpenCodeSessionState.Cancelling && _upstreamBusy)
         {
             nextState = OpenCodeSessionState.Cancelling;
@@ -2303,6 +2313,67 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         SetState(nextState, statusText);
+    }
+
+    private bool IsPromptSubmissionBlocked()
+    {
+        return _upstreamBusy
+               || State != OpenCodeSessionState.Ready
+               || HasUnfinishedLatestUserTurn();
+    }
+
+    private bool HasUnfinishedLatestUserTurn()
+    {
+        var latestUserIndex = -1;
+        for (var index = 0; index < Messages.Count; index++)
+        {
+            if (IsAssistantReplyExpectedUserMessage(Messages[index]))
+            {
+                latestUserIndex = index;
+            }
+        }
+
+        if (latestUserIndex < 0)
+        {
+            return false;
+        }
+
+        var assistantMessages = Messages
+            .Skip(latestUserIndex + 1)
+            .Where(message => message.Role == OpenCodeMessageRole.Assistant)
+            .ToArray();
+        return assistantMessages.Length == 0 || !assistantMessages.Any(IsTerminalAssistantTurnMessage);
+    }
+
+    private static bool IsAssistantReplyExpectedUserMessage(OpenCodeMessage message)
+    {
+        if (message.Role != OpenCodeMessageRole.User
+            || message.Parts.OfType<OpenCodeCompactionMessagePart>().Any())
+        {
+            return false;
+        }
+
+        var textParts = message.Parts.OfType<OpenCodeTextMessagePart>().ToArray();
+        return textParts.Any(part => !string.IsNullOrWhiteSpace(part.Text))
+               && textParts.All(part =>
+                   !part.IsSynthetic
+                   && !part.IsCompactionContinue
+                   && !part.IsCompactionReplay
+                   && (!part.Metadata.TryGetValue("source", out var source)
+                       || !string.Equals(source, "host_visible_context", StringComparison.Ordinal)));
+    }
+
+    private static bool IsTerminalAssistantTurnMessage(OpenCodeMessage message)
+    {
+        var finishReason = NormalizeToken(message.Metadata.FinishReason);
+        if (finishReason is "stop" or "endturn" or "end_turn" or "complete" or "completed" or "done")
+        {
+            return true;
+        }
+
+        return string.IsNullOrWhiteSpace(finishReason)
+               && message.Parts.Any(part => part is OpenCodeTextMessagePart or OpenCodeReasoningMessagePart)
+               && !message.Parts.OfType<OpenCodeToolMessagePart>().Any();
     }
 
     private LiveMessageSnapshot MergeRefreshedSnapshotWithLiveState(LiveMessageSnapshot refreshed)
@@ -2595,6 +2666,12 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             compactionCollapse = parsedCollapse;
         }
 
+        if (status == OpenCodeTranscriptWorkBoundaryStatus.Complete
+            && !HasValidFinalOutputParent(startMessageId, finalOutputMessageId!, compactionCollapse, messagesById, indexById, startIndex, finalIndex))
+        {
+            return false;
+        }
+
         boundary = new OpenCodeTranscriptWorkBoundary(
             GetOptionalString(turn, "id") ?? $"turn:{startMessageId}",
             startMessageId,
@@ -2606,6 +2683,71 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             CompactionCollapse = compactionCollapse,
         };
         return true;
+    }
+
+    private static bool HasValidFinalOutputParent(
+        string startMessageId,
+        string finalOutputMessageId,
+        OpenCodeTranscriptCompactionCollapse? compactionCollapse,
+        IReadOnlyDictionary<string, OpenCodeMessage> messagesById,
+        IReadOnlyDictionary<string, int> indexById,
+        int startIndex,
+        int finalIndex)
+    {
+        if (!messagesById.TryGetValue(finalOutputMessageId, out var finalMessage))
+        {
+            return false;
+        }
+
+        var allowedPromptIds = new[] { startMessageId }
+            .Concat(compactionCollapse?.SyntheticPromptMessageIds ?? Array.Empty<string>())
+            .Concat(compactionCollapse?.ReplayPromptMessageIds ?? Array.Empty<string>())
+            .ToHashSet(StringComparer.Ordinal);
+        if (IsDescendantOfAnyPrompt(finalMessage, allowedPromptIds, messagesById))
+        {
+            return true;
+        }
+
+        return string.IsNullOrWhiteSpace(finalMessage.Metadata.ParentMessageId)
+               && !HasInterveningUserMessage(messagesById, indexById, startIndex, finalIndex);
+    }
+
+    private static bool IsDescendantOfAnyPrompt(
+        OpenCodeMessage message,
+        IReadOnlySet<string> allowedPromptIds,
+        IReadOnlyDictionary<string, OpenCodeMessage> messagesById)
+    {
+        var parentId = message.Metadata.ParentMessageId;
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        while (!string.IsNullOrWhiteSpace(parentId) && visited.Add(parentId))
+        {
+            if (allowedPromptIds.Contains(parentId))
+            {
+                return true;
+            }
+
+            if (!messagesById.TryGetValue(parentId, out var parentMessage))
+            {
+                return false;
+            }
+
+            parentId = parentMessage.Metadata.ParentMessageId;
+        }
+
+        return false;
+    }
+
+    private static bool HasInterveningUserMessage(
+        IReadOnlyDictionary<string, OpenCodeMessage> messagesById,
+        IReadOnlyDictionary<string, int> indexById,
+        int startIndex,
+        int finalIndex)
+    {
+        return messagesById.Values.Any(message =>
+            message.Role == OpenCodeMessageRole.User
+            && indexById.TryGetValue(message.Id, out var index)
+            && index > startIndex
+            && index < finalIndex);
     }
 
     private static bool TryParseCompactionCollapse(

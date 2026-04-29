@@ -663,6 +663,83 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeKeepsNonTerminalToolTurnBusyAndRejectsOverlappingPrompt()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await session.SubmitAsync("use some tools");
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage(promptMessageId!, "use some tools"),
+            server.CreateAssistantMessage("msg-tool-plan", "I'll run a simple workspace-safe command to exercise the tool path.", promptMessageId, "tool-calls"),
+            server.CreateToolMessage("msg-tool-result", "call-tool", "bash", "completed"),
+        ]);
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+        server.PushEvent("session.idle", new { sessionID = session.SessionId });
+
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
+            () => session.State == OpenCodeSessionState.Running
+                  && session.StatusText == "Waiting for final response",
+            TimeSpan.FromSeconds(10));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => session.SubmitAsync("test"));
+        Assert.Contains("Prompt submission is not allowed", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RuntimeRejectsWorkBoundaryFinalOutputAfterInterveningUserPrompt()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage("msg-first-user", "use some tools"),
+            server.CreateAssistantMessage("msg-tool-plan", "I'll run a tool", "msg-first-user", "tool-calls"),
+            server.CreateToolMessage("msg-tool-result", "call-tool", "bash", "completed"),
+            server.CreateUserMessage("msg-second-user", "test"),
+            server.CreateAssistantMessage("msg-second-answer", "pong", "msg-second-user", "stop"),
+        ]);
+        server.SetTurnsPayload(session.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-first-user",
+                    startMessageID = "msg-first-user",
+                    intermediateMessageIDs = new[] { "msg-tool-plan", "msg-tool-result" },
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-second-answer",
+                    status = "complete",
+                },
+            },
+        });
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+        server.PushEvent("session.idle", new { sessionID = session.SessionId });
+
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
+            () => session.Messages.Any(message => message.Id == "msg-second-answer"),
+            TimeSpan.FromSeconds(10));
+
+        Assert.Empty(session.WorkBoundaries);
+        Assert.Contains(session.Messages, message => message.Id == "msg-tool-result");
+        Assert.Contains(session.Messages, message => message.Id == "msg-second-answer");
+    }
+
+    [Fact]
     public async Task RuntimeCommandAndShellCreateSessionOnDemand()
     {
         using (var commandServer = new FakeOpenCodeServer())
