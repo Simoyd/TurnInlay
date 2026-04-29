@@ -976,7 +976,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
                 projected.Add(message);
                 var hidden = GetMessagesById(boundary.IntermediateMessageIds, sourceById);
-                projected.Add(CreateWorkingSpanMessage(boundary.WorkId, "pre", hidden, message.CreatedAt));
+                projected.Add(CreateWorkingSpanMessage(GetBoundaryProjectionId(boundary), "pre", hidden, message.CreatedAt));
                 continue;
             }
 
@@ -1210,17 +1210,18 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         IReadOnlyDictionary<string, OpenCodeMessage> sourceById,
         DateTimeOffset promptCreatedAt)
     {
+        var projectionId = GetBoundaryProjectionId(boundary);
         var compactedMessages = CreateCompactedTranscriptMessages(boundary, compaction, source, sourceById, promptCreatedAt);
-        projected.Add(CreateCompactionSummaryMessage(boundary.WorkId, compaction, compactedMessages, promptCreatedAt));
+        projected.Add(CreateCompactionSummaryMessage(projectionId, compaction, compactedMessages, promptCreatedAt));
 
         var compactionEventMessages = GetMessagesById([compaction.CompactionMessageId, compaction.SummaryMessageId], sourceById);
         if (compactionEventMessages.Count > 0)
         {
-            projected.Add(CreateCompactionEventMessage(boundary.WorkId, compactionEventMessages, promptCreatedAt));
+            projected.Add(CreateCompactionEventMessage(projectionId, compactionEventMessages, promptCreatedAt));
         }
 
         var originalPromptSource = FindOriginalPromptMessage(boundary, compaction, source, sourceById);
-        if (TryCreateOriginalPromptMessage(boundary.WorkId, originalPromptSource, promptCreatedAt) is { } originalPrompt)
+        if (TryCreateOriginalPromptMessage(projectionId, originalPromptSource, promptCreatedAt) is { } originalPrompt)
         {
             projected.Add(originalPrompt);
         }
@@ -1228,8 +1229,17 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         var postCompaction = GetMessagesById(compaction.PostCompactionMessageIds, sourceById);
         if (postCompaction.Count > 0)
         {
-            projected.Add(CreateWorkingSpanMessage(boundary.WorkId, "post", postCompaction, promptCreatedAt));
+            projected.Add(CreateWorkingSpanMessage(projectionId, "post", postCompaction, promptCreatedAt));
         }
+    }
+
+    private static string GetBoundaryProjectionId(OpenCodeTranscriptWorkBoundary boundary)
+    {
+        return string.Join(
+            ':',
+            boundary.WorkId,
+            boundary.StartMessageId,
+            string.IsNullOrWhiteSpace(boundary.FinalOutputMessageId) ? "pending" : boundary.FinalOutputMessageId);
     }
 
     private static IReadOnlyList<OpenCodeMessage> CreateCompactedTranscriptMessages(
@@ -1248,6 +1258,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         var preCompactionIds = compaction.PreCompactionMessageIds.ToHashSet(StringComparer.Ordinal);
         var preCompactionMessages = GetMessagesById(compaction.PreCompactionMessageIds, sourceById);
         var compacted = new List<OpenCodeMessage>(compactionIndex + 1);
+        var projectionId = GetBoundaryProjectionId(boundary);
         var insertedPreCompactionMessages = false;
         for (var index = 0; index < compactionIndex; index++)
         {
@@ -1260,14 +1271,14 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             compacted.Add(message);
             if (string.Equals(message.Id, boundary.StartMessageId, StringComparison.Ordinal) && preCompactionMessages.Count > 0)
             {
-                compacted.Add(CreateWorkingSpanMessage(boundary.WorkId, "pre", preCompactionMessages, promptCreatedAt));
+                compacted.Add(CreateWorkingSpanMessage(projectionId, "pre", preCompactionMessages, promptCreatedAt));
                 insertedPreCompactionMessages = true;
             }
         }
 
         if (!insertedPreCompactionMessages && preCompactionMessages.Count > 0)
         {
-            compacted.Add(CreateWorkingSpanMessage(boundary.WorkId, "pre", preCompactionMessages, promptCreatedAt));
+            compacted.Add(CreateWorkingSpanMessage(projectionId, "pre", preCompactionMessages, promptCreatedAt));
         }
 
         return compacted.Count == 0

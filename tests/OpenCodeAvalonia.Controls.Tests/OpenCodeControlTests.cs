@@ -5134,6 +5134,133 @@ Bottom code block
     }
 
     [Fact]
+    public async Task TranscriptKeepsWorkingRowsDistinctWhenRuntimeReusesWorkIds()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-first-user",
+                    OpenCodeMessageRole.User,
+                    now.AddMinutes(-5),
+                    [new OpenCodeTextMessagePart("First prompt")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-first-tool",
+                    OpenCodeMessageRole.Assistant,
+                    now.AddMinutes(-4),
+                    [new OpenCodeToolMessagePart("call-first", "read", OpenCodeToolStatus.Completed, "read first", "first tool output", null)],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-first-final",
+                    OpenCodeMessageRole.Assistant,
+                    now.AddMinutes(-3),
+                    [new OpenCodeTextMessagePart("First final")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary(
+                    "reused-work-id",
+                    "msg-first-user",
+                    ["msg-first-tool"],
+                    Array.Empty<string>(),
+                    "msg-first-final",
+                    OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            fakeSession.Messages =
+            [
+                .. fakeSession.Messages,
+                new OpenCodeMessage(
+                    "msg-second-user",
+                    OpenCodeMessageRole.User,
+                    now.AddMinutes(-2),
+                    [new OpenCodeTextMessagePart("Second prompt")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-second-tool",
+                    OpenCodeMessageRole.Assistant,
+                    now.AddMinutes(-1),
+                    [new OpenCodeToolMessagePart("call-second", "read", OpenCodeToolStatus.Completed, "read second", "second tool output", null)],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-second-final",
+                    OpenCodeMessageRole.Assistant,
+                    now,
+                    [new OpenCodeTextMessagePart("Second final")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ];
+            fakeSession.WorkBoundaries =
+            [
+                .. fakeSession.WorkBoundaries,
+                new OpenCodeTranscriptWorkBoundary(
+                    "reused-work-id",
+                    "msg-second-user",
+                    ["msg-second-tool"],
+                    Array.Empty<string>(),
+                    "msg-second-final",
+                    OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities);
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            Assert.Equal(
+                [
+                    "msg-first-user",
+                    "oca-working:reused-work-id:msg-first-user:msg-first-final:pre",
+                    "msg-first-final",
+                    "msg-second-user",
+                    "oca-working:reused-work-id:msg-second-user:msg-second-final:pre",
+                    "msg-second-final",
+                ],
+                messages.Select(message => ReadProperty<string>(message, "Id")).ToArray());
+
+            var workingMessages = messages
+                .Where(message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal))
+                .ToArray();
+            Assert.Equal(2, workingMessages.Length);
+            Assert.NotEqual(ReadProperty<string>(workingMessages[0], "Id"), ReadProperty<string>(workingMessages[1], "Id"));
+
+            var firstWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(workingMessages[0])), "Working");
+            var secondWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(workingMessages[1])), "Working");
+            var firstHiddenMessage = Assert.Single(ReadProperty<IEnumerable<object>>(firstWorking, "Messages"));
+            var secondHiddenMessage = Assert.Single(ReadProperty<IEnumerable<object>>(secondWorking, "Messages"));
+            var firstTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(firstHiddenMessage, "Blocks")), "Tool");
+            var secondTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(secondHiddenMessage, "Blocks")), "Tool");
+
+            Assert.Equal("first tool output", ReadProperty<string>(firstTool, "Output"));
+            Assert.Equal("second tool output", ReadProperty<string>(secondTool, "Output"));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TranscriptPreservesRawBoundaryContentWhenAuthoritativeBoundaryGateIsDisabled()
     {
         await _session.Dispatch(async () =>
