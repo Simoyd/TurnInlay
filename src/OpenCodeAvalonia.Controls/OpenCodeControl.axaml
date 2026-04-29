@@ -69,7 +69,6 @@
     <Thickness x:Key="OpenCodeControlTranscriptGroupMargin">0,0,0,8</Thickness>
     <Thickness x:Key="OpenCodeControlTranscriptContentLaneMargin">24,0,0,0</Thickness>
     <Thickness x:Key="OpenCodeControlTranscriptBracketMargin">0,3,0,3</Thickness>
-    <sys:Double x:Key="OpenCodeControlTranscriptHeaderGap">7</sys:Double>
     <sys:Double x:Key="OpenCodeControlTranscriptBlockSpacing">5</sys:Double>
     <sys:Double x:Key="OpenCodeControlTranscriptChildBlockSpacing">3</sys:Double>
     <sys:Double x:Key="OpenCodeControlTranscriptDisclosureSpacing">2</sys:Double>
@@ -93,8 +92,6 @@
     <Thickness x:Key="OpenCodeControlMessageFooterContentLaneMargin">24,1,0,0</Thickness>
     <sys:Double x:Key="OpenCodeControlMessageFooterGap">6</sys:Double>
     <Thickness x:Key="OpenCodeControlMessageActionIconPadding">6</Thickness>
-    <Thickness x:Key="OpenCodeControlDiagnosticsIndicatorPadding">7,4</Thickness>
-    <sys:Double x:Key="OpenCodeControlDiagnosticsIndicatorMinHeight">28</sys:Double>
     <sys:Double x:Key="OpenCodeControlDiagnosticsIndicatorGap">5</sys:Double>
     <Thickness x:Key="OpenCodeControlDiagnosticsFlyoutPadding">10</Thickness>
     <sys:Double x:Key="OpenCodeControlDiagnosticsItemGap">8</sys:Double>
@@ -188,10 +185,6 @@
       <Setter Property="Background" Value="#242B36" />
       <Setter Property="BorderBrush" Value="#303846" />
       <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
-    </Style>
-    <Style Selector="Button.diagnosticsIndicator">
-      <Setter Property="Padding" Value="{DynamicResource OpenCodeControlDiagnosticsIndicatorPadding}" />
-      <Setter Property="MinHeight" Value="{DynamicResource OpenCodeControlDiagnosticsIndicatorMinHeight}" />
     </Style>
     <Style Selector="Button.toolDetailToggle">
       <Setter Property="Background" Value="Transparent" />
@@ -410,18 +403,48 @@
                     ClipToBounds="False"
                     ColumnDefinitions="6,3,6,3,6,*,6"
                     automation:AutomationProperties.Name="Transcript message group">
-                <Grid x:Name="TranscriptMessageBracket" Grid.Column="{Binding TranscriptBracketColumn}" RowDefinitions="*" Margin="{DynamicResource OpenCodeControlTranscriptBracketMargin}" VerticalAlignment="Stretch" IsHitTestVisible="False">
-                  <Border x:Name="TranscriptMessageRailBackplate" Width="4" MinHeight="20" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{DynamicResource OpenCodeControlBackgroundBrush}" Opacity="0.76" CornerRadius="999" automation:AutomationProperties.Name="Transcript message rail contrast backplate" />
-                  <Border x:Name="TranscriptMessageRail" Width="2" MinHeight="20" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" CornerRadius="999" automation:AutomationProperties.Name="Transcript message rail" />
+                <Grid x:Name="TranscriptMessageBracket"
+                      Grid.Column="{Binding TranscriptBracketColumn}"
+                      RowDefinitions="*"
+                      Margin="{DynamicResource OpenCodeControlTranscriptBracketMargin}"
+                      VerticalAlignment="Stretch"
+                      Background="Transparent"
+                      Focusable="{Binding HasDiagnostics}"
+                      PointerEntered="OnDiagnosticsDisclosureOpenRequested"
+                      PointerExited="OnDiagnosticsDisclosureCloseRequested"
+                      GotFocus="OnDiagnosticsDisclosureOpenRequested"
+                      LostFocus="OnDiagnosticsDisclosureCloseRequested"
+                      automation:AutomationProperties.Name="Message debug details rail">
+                  <Border x:Name="TranscriptMessageRailBackplate" Width="4" MinHeight="20" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{DynamicResource OpenCodeControlBackgroundBrush}" Opacity="0.76" CornerRadius="999" IsHitTestVisible="False" automation:AutomationProperties.Name="Transcript message rail contrast backplate" />
+                  <Border x:Name="TranscriptMessageRail" Width="2" MinHeight="20" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" CornerRadius="999" IsHitTestVisible="False" automation:AutomationProperties.Name="Transcript message rail" />
+                  <primitives:Popup x:Name="DiagnosticsRailPopup"
+                                    PlacementTarget="{Binding #TranscriptMessageBracket}"
+                                    Placement="RightEdgeAlignedTop"
+                                    HorizontalOffset="8"
+                                    IsLightDismissEnabled="False"
+                                    ShouldUseOverlayLayer="False"
+                                    OverlayDismissEventPassThrough="True"
+                                    OverlayInputPassThroughElement="{Binding #TranscriptMessageBracket}"
+                                    IsHitTestVisible="False"
+                                    IsOpen="{Binding IsDiagnosticsDisclosureOpen}">
+                    <Border Padding="{DynamicResource OpenCodeControlDiagnosticsFlyoutPadding}" Background="#111821" BorderBrush="#435066" BorderThickness="1" CornerRadius="12" MaxWidth="360" automation:AutomationProperties.Name="Message diagnostics details">
+                      <StackPanel Spacing="{DynamicResource OpenCodeControlTaskProgressGap}">
+                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="Diagnostics" />
+                        <ItemsControl ItemsSource="{Binding DiagnosticItems}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <Grid Margin="{DynamicResource OpenCodeControlDiagnosticsItemMargin}" ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlDiagnosticsItemGap}">
+                                <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Label}" />
+                                <TextBlock Grid.Column="1" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Value}" TextWrapping="Wrap" />
+                              </Grid>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </Border>
+                  </primitives:Popup>
                 </Grid>
                   <StackPanel Grid.Column="0" Grid.ColumnSpan="7" Spacing="{DynamicResource OpenCodeControlTranscriptBlockSpacing}" ClipToBounds="False">
-                 <DockPanel Margin="{DynamicResource OpenCodeControlTranscriptContentLaneMargin}" IsVisible="{Binding ShowHeader}">
-                   <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlTranscriptHeaderGap}" VerticalAlignment="Center">
-                    <TextBlock FontSize="12" FontWeight="SemiBold" Opacity="0.86" Foreground="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" Text="{Binding Role}" />
-                  </StackPanel>
-                  <TextBlock HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Timestamp}" />
-                </DockPanel>
-
                 <ItemsControl ItemsSource="{Binding Blocks}" ClipToBounds="False">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
@@ -779,55 +802,11 @@
                 <controls:MessageFooterAlignmentGrid x:Name="MessageFooterRow"
                       Margin="{DynamicResource OpenCodeControlMessageFooterContentLaneMargin}"
                       HorizontalAlignment="Left"
-                      ColumnDefinitions="Auto,*"
+                      ColumnDefinitions="*"
                       ColumnSpacing="{DynamicResource OpenCodeControlMessageFooterGap}"
                       IsVisible="{Binding ., Converter={x:Static controls:MessageFooterVisibilityConverter.Instance}}"
                       automation:AutomationProperties.Name="Message footer">
-                  <Button x:Name="DiagnosticsFooterButton"
-                          Classes="ghost diagnosticsIndicator"
-                          IsVisible="{Binding HasDiagnostics}"
-                          PointerEntered="OnDiagnosticsDisclosureOpenRequested"
-                          PointerExited="OnDiagnosticsDisclosureCloseRequested"
-                          GotFocus="OnDiagnosticsDisclosureOpenRequested"
-                          LostFocus="OnDiagnosticsDisclosureCloseRequested"
-                          Click="OnDiagnosticsDisclosureOpenRequested"
-                          automation:AutomationProperties.Name="Show message diagnostics">
-                    <Button.Content>
-                      <StackPanel Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlDiagnosticsIndicatorGap}">
-                        <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="i" />
-                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DiagnosticsLabel}" />
-                      </StackPanel>
-                    </Button.Content>
-                  </Button>
-                  <primitives:Popup x:Name="DiagnosticsFooterPopup"
-                                    Grid.Column="0"
-                                    PlacementTarget="{Binding #DiagnosticsFooterButton}"
-                                    Placement="RightEdgeAlignedTop"
-                                    HorizontalOffset="8"
-                                    IsLightDismissEnabled="False"
-                                    ShouldUseOverlayLayer="False"
-                                    OverlayDismissEventPassThrough="True"
-                                    OverlayInputPassThroughElement="{Binding #DiagnosticsFooterButton}"
-                                    IsHitTestVisible="False"
-                                    IsOpen="{Binding IsDiagnosticsDisclosureOpen}">
-                    <Border Padding="{DynamicResource OpenCodeControlDiagnosticsFlyoutPadding}" Background="#111821" BorderBrush="#435066" BorderThickness="1" CornerRadius="12" MaxWidth="360" automation:AutomationProperties.Name="Message diagnostics details">
-                      <StackPanel Spacing="{DynamicResource OpenCodeControlTaskProgressGap}">
-                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="Diagnostics" />
-                        <ItemsControl ItemsSource="{Binding DiagnosticItems}">
-                          <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                              <Grid Margin="{DynamicResource OpenCodeControlDiagnosticsItemMargin}" ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlDiagnosticsItemGap}">
-                                <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Label}" />
-                                <TextBlock Grid.Column="1" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Value}" TextWrapping="Wrap" />
-                              </Grid>
-                            </DataTemplate>
-                          </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                      </StackPanel>
-                    </Border>
-                  </primitives:Popup>
-
-                  <StackPanel x:Name="MessageActionCluster" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{DynamicResource OpenCodeControlMessageFooterGap}" IsVisible="{Binding ., Converter={x:Static controls:MessageActionVisibilityConverter.Instance}}">
+                  <StackPanel x:Name="MessageActionCluster" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{DynamicResource OpenCodeControlMessageFooterGap}" IsVisible="{Binding ., Converter={x:Static controls:MessageActionVisibilityConverter.Instance}}">
                     <Button Classes="messageIconAction" Click="OnRetryMessageClick" CommandParameter="{Binding Id}" IsVisible="{Binding CanRetry}" ToolTip.Tip="Retry message" automation:AutomationProperties.Name="Retry message">
                       <Path Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource OpenCodeControlTextMutedBrush}" StrokeThickness="1.7" Data="M10,3 A4,4 0 1 1 6,7 M6,7 L3,7 M6,7 L6,4" />
                     </Button>

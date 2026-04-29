@@ -202,7 +202,7 @@ Here is wide code.
     }
 
     [Fact]
-    public async Task TranscriptDiagnosticsUseFooterFlyoutIndicator()
+    public async Task TranscriptDiagnosticsUseRailHoverPopup()
     {
         await _session.Dispatch(async () =>
         {
@@ -221,40 +221,51 @@ Here is wide code.
             window.Show();
             await WaitForLayoutAsync(2);
 
-            var diagnosticsButton = window.GetVisualDescendants()
-                .OfType<Button>()
-                .SingleOrDefault(button => button.IsVisible && button.Name == "DiagnosticsFooterButton");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            Assert.NotNull(transcript);
+            var message = Assert.Single((IEnumerable<object>)transcript!.ItemsSource!);
+            var diagnosticsRail = window.GetVisualDescendants()
+                .OfType<Grid>()
+                .SingleOrDefault(grid => grid.IsVisible && grid.Name == "TranscriptMessageBracket" && ReferenceEquals(grid.DataContext, message));
 
-            Assert.NotNull(diagnosticsButton);
-            Assert.Equal("Show message diagnostics", AutomationProperties.GetName(diagnosticsButton!));
-            Assert.Contains(
+            Assert.NotNull(diagnosticsRail);
+            Assert.Equal("Message debug details rail", AutomationProperties.GetName(diagnosticsRail!));
+            Assert.True(diagnosticsRail!.Focusable);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && button.Name == "DiagnosticsFooterButton");
+            Assert.DoesNotContain(
                 window.GetVisualDescendants().OfType<TextBlock>(),
                 block => block.IsVisible && string.Equals(block.Text, "Debug 1", StringComparison.Ordinal));
             Assert.DoesNotContain(
                 window.GetVisualDescendants().OfType<TextBlock>(),
                 block => block.IsVisible && string.Equals(block.Text, "Tokens Total", StringComparison.Ordinal));
+            Assert.DoesNotContain(
+                window.GetVisualDescendants().OfType<TextBlock>(),
+                block => block.IsVisible && string.Equals(block.Text, "Timestamp", StringComparison.Ordinal));
 
             var diagnosticsPopup = Assert.Single(window.GetVisualDescendants()
                 .OfType<Popup>()
-                .Where(popup => popup.Name == "DiagnosticsFooterPopup"));
+                .Where(popup => popup.Name == "DiagnosticsRailPopup"));
             Assert.Equal(PlacementMode.RightEdgeAlignedTop, diagnosticsPopup.Placement);
             Assert.Equal(8, diagnosticsPopup.HorizontalOffset);
             Assert.False(diagnosticsPopup.IsLightDismissEnabled);
             Assert.False(diagnosticsPopup.ShouldUseOverlayLayer);
             Assert.True(diagnosticsPopup.OverlayDismissEventPassThrough);
             Assert.False(diagnosticsPopup.IsHitTestVisible);
-            Assert.Same(diagnosticsButton, diagnosticsPopup.PlacementTarget);
-            Assert.Same(diagnosticsButton, diagnosticsPopup.OverlayInputPassThroughElement);
-            Assert.Null(ToolTip.GetTip(diagnosticsButton!));
+            Assert.Same(diagnosticsRail, diagnosticsPopup.PlacementTarget);
+            Assert.Same(diagnosticsRail, diagnosticsPopup.OverlayInputPassThroughElement);
+            Assert.Null(ToolTip.GetTip(diagnosticsRail));
             Assert.False(diagnosticsPopup.IsOpen);
 
-            diagnosticsButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureOpenRequested", diagnosticsRail, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerEnteredEvent));
             await WaitForLayoutAsync(2);
 
-            Assert.Null(FlyoutBase.GetAttachedFlyout(diagnosticsButton));
+            Assert.Null(FlyoutBase.GetAttachedFlyout(diagnosticsRail));
             Assert.True(diagnosticsPopup.IsOpen);
-            Assert.True(ReadBoolProperty(diagnosticsButton.DataContext!, "IsDiagnosticsDisclosureOpen"));
-            Assert.Single(ReadProperty<IEnumerable<object>>(diagnosticsButton.DataContext!, "DiagnosticItems"));
+            Assert.True(ReadBoolProperty(diagnosticsRail.DataContext!, "IsDiagnosticsDisclosureOpen"));
+            var diagnosticItems = ReadProperty<IEnumerable<object>>(diagnosticsRail.DataContext!, "DiagnosticItems").ToArray();
+            Assert.Equal(2, diagnosticItems.Length);
+            Assert.Equal("Timestamp", ReadStringProperty(diagnosticItems[0], "Label"));
+            Assert.Contains(diagnosticItems, item => string.Equals(ReadStringProperty(item, "Label"), "Tokens Total", StringComparison.Ordinal));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -263,7 +274,7 @@ Here is wide code.
     }
 
     [Fact]
-    public async Task TranscriptDiagnosticsDisclosureOpensFromHoverFocusAndClickPaths()
+    public async Task TranscriptDiagnosticsDisclosureOpensFromRailHoverAndFocusPaths()
     {
         await _session.Dispatch(async () =>
         {
@@ -282,53 +293,48 @@ Here is wide code.
             window.Show();
             await WaitForLayoutAsync(2);
 
-            var diagnosticsButton = Assert.Single(window.GetVisualDescendants()
-                .OfType<Button>()
-                .Where(button => button.IsVisible && button.Name == "DiagnosticsFooterButton"));
+            var diagnosticsRail = Assert.Single(window.GetVisualDescendants()
+                .OfType<Grid>()
+                .Where(grid => grid.IsVisible && grid.Name == "TranscriptMessageBracket"));
             var diagnosticsPopup = Assert.Single(window.GetVisualDescendants()
                 .OfType<Popup>()
-                .Where(popup => popup.Name == "DiagnosticsFooterPopup"));
-            Assert.Null(FlyoutBase.GetAttachedFlyout(diagnosticsButton));
+                .Where(popup => popup.Name == "DiagnosticsRailPopup"));
+            Assert.Null(FlyoutBase.GetAttachedFlyout(diagnosticsRail));
             Assert.Equal(PlacementMode.RightEdgeAlignedTop, diagnosticsPopup.Placement);
             Assert.Equal(8, diagnosticsPopup.HorizontalOffset);
             Assert.False(diagnosticsPopup.IsLightDismissEnabled);
             Assert.False(diagnosticsPopup.ShouldUseOverlayLayer);
             Assert.True(diagnosticsPopup.OverlayDismissEventPassThrough);
             Assert.False(diagnosticsPopup.IsHitTestVisible);
-            Assert.Same(diagnosticsButton, diagnosticsPopup.PlacementTarget);
-            Assert.Same(diagnosticsButton, diagnosticsPopup.OverlayInputPassThroughElement);
-            Assert.Null(ToolTip.GetTip(diagnosticsButton));
+            Assert.Same(diagnosticsRail, diagnosticsPopup.PlacementTarget);
+            Assert.Same(diagnosticsRail, diagnosticsPopup.OverlayInputPassThroughElement);
+            Assert.Null(ToolTip.GetTip(diagnosticsRail));
             Assert.False(diagnosticsPopup.IsOpen);
 
-            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureOpenRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerEnteredEvent));
+            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureOpenRequested", diagnosticsRail, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerEnteredEvent));
             await WaitForLayoutAsync(2);
             Assert.True(diagnosticsPopup.IsOpen);
-            Assert.True(ReadBoolProperty(diagnosticsButton.DataContext!, "IsDiagnosticsDisclosureOpen"));
+            Assert.True(ReadBoolProperty(diagnosticsRail.DataContext!, "IsDiagnosticsDisclosureOpen"));
 
-            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureOpenRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerEnteredEvent));
+            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureOpenRequested", diagnosticsRail, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerEnteredEvent));
             await WaitForLayoutAsync(2);
             Assert.True(diagnosticsPopup.IsOpen);
-            Assert.True(ReadBoolProperty(diagnosticsButton.DataContext!, "IsDiagnosticsDisclosureOpen"));
+            Assert.True(ReadBoolProperty(diagnosticsRail.DataContext!, "IsDiagnosticsDisclosureOpen"));
 
-            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureCloseRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerExitedEvent));
+            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureCloseRequested", diagnosticsRail, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerExitedEvent));
             await WaitForLayoutAsync(2);
             Assert.False(diagnosticsPopup.IsOpen);
-            Assert.False(ReadBoolProperty(diagnosticsButton.DataContext!, "IsDiagnosticsDisclosureOpen"));
+            Assert.False(ReadBoolProperty(diagnosticsRail.DataContext!, "IsDiagnosticsDisclosureOpen"));
 
-            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureOpenRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.GotFocusEvent));
+            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureOpenRequested", diagnosticsRail, new Avalonia.Interactivity.RoutedEventArgs(InputElement.GotFocusEvent));
             await WaitForLayoutAsync(2);
             Assert.True(diagnosticsPopup.IsOpen);
-            Assert.True(ReadBoolProperty(diagnosticsButton.DataContext!, "IsDiagnosticsDisclosureOpen"));
+            Assert.True(ReadBoolProperty(diagnosticsRail.DataContext!, "IsDiagnosticsDisclosureOpen"));
 
-            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureCloseRequested", diagnosticsButton, new Avalonia.Interactivity.RoutedEventArgs(InputElement.LostFocusEvent));
+            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureCloseRequested", diagnosticsRail, new Avalonia.Interactivity.RoutedEventArgs(InputElement.LostFocusEvent));
             await WaitForLayoutAsync(2);
             Assert.False(diagnosticsPopup.IsOpen);
-
-            diagnosticsButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await WaitForLayoutAsync(2);
-            Assert.True(diagnosticsPopup.IsOpen);
-            Assert.True(ReadBoolProperty(diagnosticsButton.DataContext!, "IsDiagnosticsDisclosureOpen"));
-            Assert.Single(ReadProperty<IEnumerable<object>>(diagnosticsButton.DataContext!, "DiagnosticItems"));
+            Assert.Equal(2, ReadProperty<IEnumerable<object>>(diagnosticsRail.DataContext!, "DiagnosticItems").Count());
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -364,7 +370,6 @@ Here is wide code.
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlErrorCardPadding"), control.FindControl<Border>("ErrorCard")!.Padding);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerCardPadding"), control.FindControl<Border>("CommandPaletteCard")!.Padding);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSuggestionPadding"), control.FindControl<Border>("ComposerSuggestionCard")!.Padding);
-            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlDiagnosticsIndicatorPadding"), control.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "DiagnosticsFooterButton").Padding);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerControlMargin"), control.FindControl<Button>("RunTargetButton")!.Margin);
 
             window.Close();
@@ -404,27 +409,15 @@ Here is wide code.
             var transcriptGroup = Assert.Single(window.GetVisualDescendants()
                 .OfType<Grid>()
                 .Where(grid => grid.Name == "TranscriptMessageGroup"));
-            var footer = Assert.Single(window.GetVisualDescendants()
+            var rail = Assert.Single(window.GetVisualDescendants()
                 .OfType<Grid>()
-                .Where(grid => grid.IsVisible && grid.Name == "MessageFooterRow"));
-            var diagnosticsButton = Assert.Single(window.GetVisualDescendants()
-                .OfType<Button>()
-                .Where(button => button.IsVisible && button.Name == "DiagnosticsFooterButton"));
-            var actionCluster = Assert.Single(window.GetVisualDescendants()
-                .OfType<StackPanel>()
-                .Where(panel => IsEffectivelyVisible(panel) && panel.Name == "MessageActionCluster"));
+                .Where(grid => grid.IsVisible && grid.Name == "TranscriptMessageBracket"));
 
             var groupBounds = GetBoundsRelativeTo(transcriptGroup, control);
-            var footerBounds = GetBoundsRelativeTo(footer, control);
-            var diagnosticsBounds = GetBoundsRelativeTo(diagnosticsButton, control);
-            var actionBounds = GetBoundsRelativeTo(actionCluster, control);
+            var railBounds = GetBoundsRelativeTo(rail, control);
 
             AssertContainedInControl(groupBounds, control, "transcript group");
-            AssertContainedInControl(footerBounds, control, "message footer");
-            AssertContainedInControl(diagnosticsBounds, control, "diagnostics button");
-            AssertContainedInControl(actionBounds, control, "message actions");
-            Assert.True(diagnosticsBounds.Left <= actionBounds.Left, "Diagnostics should remain in the footer-left zone while actions stay to the right.");
-            Assert.True(actionBounds.Right <= groupBounds.Right + 1, "Message actions should not escape the transcript group width.");
+            AssertContainedInControl(railBounds, control, "message rail");
 
             var composer = control.FindControl<TextBox>("ComposerTextBox");
             var attachButton = control.FindControl<Button>("AttachButton");
@@ -3599,18 +3592,14 @@ Here is wide code.
             var actionCluster = Assert.Single(window.GetVisualDescendants()
                 .OfType<StackPanel>()
                 .Where(panel => IsEffectivelyVisible(panel) && panel.Name == "MessageActionCluster"));
-            var diagnosticsButton = Assert.Single(window.GetVisualDescendants()
-                .OfType<Button>()
-                .Where(button => button.IsVisible && button.Name == "DiagnosticsFooterButton"));
             var bubble = FindTranscriptTextBubble(window, "Summary");
 
             Assert.Equal("Assistant", ReadStringProperty(copyButton.DataContext!, "Role"));
             var bubbleBounds = GetBoundsRelativeTo(bubble, control);
             var actionBounds = GetBoundsRelativeTo(actionCluster, control);
-            var diagnosticsBounds = GetBoundsRelativeTo(diagnosticsButton, control);
             Assert.InRange(Math.Abs(actionBounds.Right - bubbleBounds.Right), 0, 1.5);
             Assert.InRange(actionBounds.Top - bubbleBounds.Bottom, 0, 6);
-            Assert.True(diagnosticsBounds.Top >= actionBounds.Bottom, "Diagnostics should stay below the assistant bubble copy action.");
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && button.Name == "DiagnosticsFooterButton");
 
             window.Close();
             await control.ResetAsync();
@@ -4797,7 +4786,10 @@ Bottom code block
             var transcriptBlock = Assert.Single(ReadTranscriptBlocks(message));
             Assert.Equal("GeneratedContext", ReadEnumName(transcriptBlock, "Kind"));
             Assert.Empty(ReadProperty<IEnumerable<object>>(message, "TextBlocks"));
-            Assert.False(ReadBoolProperty(message, "HasDiagnostics"));
+            Assert.True(ReadBoolProperty(message, "HasDiagnostics"));
+            Assert.Contains(
+                ReadProperty<IEnumerable<object>>(message, "DiagnosticItems"),
+                item => string.Equals(ReadStringProperty(item, "Label"), "Timestamp", StringComparison.Ordinal));
             Assert.DoesNotContain("Working", ReadProperty<string>(message, "PlainText"), StringComparison.Ordinal);
             Assert.DoesNotContain("Compacted", ReadProperty<string>(message, "PlainText"), StringComparison.Ordinal);
 
@@ -4860,6 +4852,7 @@ Bottom code block
             Assert.NotNull(FindToolDetailToggle(window, "bash"));
 
             var diagnostics = ReadProperty<IEnumerable<object>>(mixedMessage, "DiagnosticItems").ToArray();
+            Assert.Contains(diagnostics, item => string.Equals(ReadStringProperty(item, "Label"), "Timestamp", StringComparison.Ordinal));
             Assert.Contains(diagnostics, item => string.Equals(ReadStringProperty(item, "Label"), "Tokens Total", StringComparison.Ordinal));
             Assert.Contains(diagnostics, item => string.Equals(ReadStringProperty(item, "Value"), "42", StringComparison.Ordinal));
 

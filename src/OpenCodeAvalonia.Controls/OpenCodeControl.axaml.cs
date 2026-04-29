@@ -1268,7 +1268,7 @@ public partial class OpenCodeControl : UserControl
 
     private void OnDiagnosticsDisclosureOpenRequested(object? sender, RoutedEventArgs e)
     {
-        if (sender is Control { DataContext: OpenCodeMessageViewItem message })
+        if (sender is Control { DataContext: OpenCodeMessageViewItem { HasDiagnostics: true } message })
         {
             message.SetDiagnosticsDisclosureOpen(true);
         }
@@ -4610,7 +4610,7 @@ public sealed class MessageFooterVisibilityConverter : Avalonia.Data.Converters.
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         return value is OpenCodeMessageViewItem message
-            && (message.HasDiagnostics || message.CanCopyInFooter || message.CanRetry || message.CanOpenExternal);
+            && (message.CanCopyInFooter || message.CanRetry || message.CanOpenExternal);
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)

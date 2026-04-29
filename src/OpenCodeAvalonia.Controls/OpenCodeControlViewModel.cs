@@ -3734,10 +3734,11 @@ internal sealed class OpenCodeMessageRenderState
         {
             var promptPart = message.Parts.OfType<OpenCodeOriginalPromptMessagePart>().First();
             var originalPrompt = new OpenCodeOriginalPromptViewItem(message.Id, promptPart.SourceMessageId, promptPart.Text);
+            var originalPromptTimestamp = message.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture);
             return new OpenCodeMessageRenderState(
                 fingerprint,
                 nameof(OpenCodeMessageRole.User),
-                message.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture),
+                originalPromptTimestamp,
                 false,
                 [promptPart.Text],
                 Array.Empty<OpenCodeTextBlockViewItem>(),
@@ -3747,7 +3748,7 @@ internal sealed class OpenCodeMessageRenderState
                 Array.Empty<OpenCodeCompactionMarkerViewItem>(),
                 Array.Empty<OpenCodeSessionReference>(),
                 Array.Empty<OpenCodeExternalTargetViewItem>(),
-                Array.Empty<OpenCodeDiagnosticViewItem>(),
+                CreateDiagnosticItems(message, options.ShowDiagnostics, originalPromptTimestamp),
                 OpenCodeMessageActionAvailability.Copy,
                 promptPart.Text,
                 null);
@@ -3860,19 +3861,17 @@ internal sealed class OpenCodeMessageRenderState
 
         var toolSegmentArray = toolSegments.ToArray();
 
-        var diagnosticItems = options.ShowDiagnostics
-            ? message.Diagnostics.Select(OpenCodeDiagnosticViewItem.Create).ToArray()
-            : Array.Empty<OpenCodeDiagnosticViewItem>();
-
         var primaryExternalTarget = ResolvePrimaryExternalTarget(textBlocks, files);
         var actions = options.ShowMessageActions ? message.AvailableActions : OpenCodeMessageActionAvailability.None;
         var displayRole = ResolveDisplayRole(message.Role, textBlocks.Count, reasoningSegments.Count, toolSegments.Count, compactionSegments.Count, childSessions.Count, files.Count);
         var renderBlocks = AttachAssistantCopyActionHosts(blocks, displayRole, actions);
+        var timestamp = message.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture);
+        var diagnosticItems = CreateDiagnosticItems(message, options.ShowDiagnostics, timestamp);
 
         return new OpenCodeMessageRenderState(
             fingerprint,
             displayRole,
-            message.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture),
+            timestamp,
             true,
             textSegments,
             textBlocks.ToArray(),
@@ -3886,6 +3885,25 @@ internal sealed class OpenCodeMessageRenderState
             actions,
             string.Join(Environment.NewLine, textSegments.Concat(reasoningSegments)),
             primaryExternalTarget);
+    }
+
+    private static IReadOnlyList<OpenCodeDiagnosticViewItem> CreateDiagnosticItems(OpenCodeMessage message, bool showDiagnostics, string timestamp)
+    {
+        if (!showDiagnostics)
+        {
+            return Array.Empty<OpenCodeDiagnosticViewItem>();
+        }
+
+        var runtimeDiagnostics = message.Diagnostics.Select(OpenCodeDiagnosticViewItem.Create).ToArray();
+        if (string.IsNullOrWhiteSpace(timestamp))
+        {
+            return runtimeDiagnostics;
+        }
+
+        var diagnosticItems = new OpenCodeDiagnosticViewItem[runtimeDiagnostics.Length + 1];
+        diagnosticItems[0] = new OpenCodeDiagnosticViewItem("Timestamp", timestamp);
+        Array.Copy(runtimeDiagnostics, 0, diagnosticItems, 1, runtimeDiagnostics.Length);
+        return diagnosticItems;
     }
 
     private static bool ShouldCollapseGeneratedContext(OpenCodeTextMessagePart part)
