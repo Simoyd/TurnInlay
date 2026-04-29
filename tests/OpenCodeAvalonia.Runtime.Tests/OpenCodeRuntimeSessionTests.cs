@@ -2475,6 +2475,27 @@ public sealed class OpenCodeRuntimeSessionTests
     {
         using var server = new FakeOpenCodeServer();
         await using var session = await server.CreateSessionAsync();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-start", "restored prompt"),
+            server.CreateAssistantMessage("msg-hidden", "restored hidden work", "msg-start", "tool-calls"),
+            server.CreateAssistantMessage("msg-final", "restored final", "msg-start", "stop"),
+        ]);
+        server.SetTurnsPayload(server.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-start",
+                    startMessageID = "msg-start",
+                    intermediateMessageIDs = new[] { "msg-hidden" },
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-final",
+                    status = "complete",
+                },
+            },
+        });
         var snapshot = new OpenCodeSessionSnapshot(
             OpenCodeSessionSnapshot.CurrentSchemaVersion,
             "snapshot-session",
