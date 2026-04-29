@@ -858,46 +858,113 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled);
         var projected = ProjectMessagesForWorkBoundaries(source, workBoundaries, renderOptions);
 
-        for (var index = 0; index < projected.Count; index++)
+        if (HasSameMessageOrder(projected))
         {
-            var message = projected[index];
-            var renderState = GetOrCreateRenderState(message, renderOptions);
-
-            if (index < Messages.Count && string.Equals(Messages[index].Id, message.Id, StringComparison.Ordinal))
-            {
-                Messages[index].Apply(renderState);
-                continue;
-            }
-
-            if (_messagesById.TryGetValue(message.Id, out var existing))
-            {
-                existing.Apply(renderState);
-                var currentIndex = Messages.IndexOf(existing);
-                if (currentIndex >= 0)
-                {
-                    Messages.Move(currentIndex, index);
-                }
-
-                continue;
-            }
-
-            var created = new OpenCodeMessageViewItem(message.Id);
-            created.Apply(renderState);
-            _messagesById[message.Id] = created;
-            Messages.Insert(index, created);
+            ApplyProjectedMessages(projected, renderOptions);
         }
-
-        while (Messages.Count > projected.Count)
+        else if (IsAppendOnlyProjection(projected))
         {
-            var removed = Messages[^1];
-            _messagesById.Remove(removed.Id);
-            Messages.RemoveAt(Messages.Count - 1);
+            AppendProjectedMessages(projected, renderOptions);
+        }
+        else
+        {
+            RebuildProjectedMessages(projected, renderOptions);
         }
 
         _lastProjectionDiagnostics = BuildProjectionDiagnostics(source, workBoundaries, projected, renderOptions, new OpenCodeDiagnosticCaptureOptions());
         _contextTokenCount = ExtractLatestContextTokenCount(source);
         TrimExpansionOverridesToCurrentTranscript();
         RefreshContextSizeText();
+    }
+
+    private bool HasSameMessageOrder(IReadOnlyList<OpenCodeMessage> projected)
+    {
+        if (Messages.Count != projected.Count)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < projected.Count; index++)
+        {
+            if (!string.Equals(Messages[index].Id, projected[index].Id, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool IsAppendOnlyProjection(IReadOnlyList<OpenCodeMessage> projected)
+    {
+        if (Messages.Count > projected.Count)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < Messages.Count; index++)
+        {
+            if (!string.Equals(Messages[index].Id, projected[index].Id, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void ApplyProjectedMessages(
+        IReadOnlyList<OpenCodeMessage> projected,
+        OpenCodeMessageRenderOptions renderOptions)
+    {
+        for (var index = 0; index < projected.Count; index++)
+        {
+            Messages[index].Apply(GetOrCreateRenderState(projected[index], renderOptions));
+        }
+    }
+
+    private void AppendProjectedMessages(
+        IReadOnlyList<OpenCodeMessage> projected,
+        OpenCodeMessageRenderOptions renderOptions)
+    {
+        ApplyProjectedMessages(projected.Take(Messages.Count).ToArray(), renderOptions);
+
+        for (var index = Messages.Count; index < projected.Count; index++)
+        {
+            Messages.Add(GetOrCreateMessageViewItem(projected[index], renderOptions));
+        }
+    }
+
+    private void RebuildProjectedMessages(
+        IReadOnlyList<OpenCodeMessage> projected,
+        OpenCodeMessageRenderOptions renderOptions)
+    {
+        var projectedIds = projected.Select(message => message.Id).ToHashSet(StringComparer.Ordinal);
+        var next = projected.Select(message => GetOrCreateMessageViewItem(message, renderOptions)).ToArray();
+        foreach (var staleId in _messagesById.Keys.Where(id => !projectedIds.Contains(id)).ToArray())
+        {
+            _messagesById.Remove(staleId);
+        }
+
+        Messages.Clear();
+        foreach (var message in next)
+        {
+            Messages.Add(message);
+        }
+    }
+
+    private OpenCodeMessageViewItem GetOrCreateMessageViewItem(
+        OpenCodeMessage message,
+        OpenCodeMessageRenderOptions renderOptions)
+    {
+        if (!_messagesById.TryGetValue(message.Id, out var item))
+        {
+            item = new OpenCodeMessageViewItem(message.Id);
+            _messagesById[message.Id] = item;
+        }
+
+        item.Apply(GetOrCreateRenderState(message, renderOptions));
+        return item;
     }
 
     public OpenCodeProjectionDiagnosticSnapshot ExportProjectionDiagnostics(OpenCodeDiagnosticCaptureOptions options)

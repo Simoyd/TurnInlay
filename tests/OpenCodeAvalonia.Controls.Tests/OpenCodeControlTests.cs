@@ -5140,6 +5140,91 @@ Bottom code block
     }
 
     [Fact]
+    public async Task TranscriptRebuildsVisualRowsWhenWorkBoundaryReplacesToolRowWithWorkingRow()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-start",
+                    OpenCodeMessageRole.User,
+                    now.AddMinutes(-2),
+                    [new OpenCodeTextMessagePart("Use tools")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-tool",
+                    OpenCodeMessageRole.Assistant,
+                    now.AddMinutes(-1),
+                    [
+                        new OpenCodeTextMessagePart("I will inspect the workspace."),
+                        new OpenCodeToolMessagePart("call-1", "glob", OpenCodeToolStatus.Completed, "glob", "stale tool output", null),
+                    ],
+                    new OpenCodeMessageMetadata(null, null) { FinishReason = "tool-calls" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage(
+                    "msg-final",
+                    OpenCodeMessageRole.Assistant,
+                    now,
+                    [new OpenCodeTextMessagePart("Final summarized answer")],
+                    new OpenCodeMessageMetadata(null, null) { FinishReason = "stop" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control);
+            var collectionActions = new List<NotifyCollectionChangedAction>();
+            Assert.IsAssignableFrom<INotifyCollectionChanged>(messages).CollectionChanged += (_, args) => collectionActions.Add(args.Action);
+            Assert.Contains("I will inspect the workspace.", VisibleText(window));
+            Assert.Contains("Final summarized answer", VisibleText(window));
+
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary(
+                    "work-1",
+                    "msg-start",
+                    ["msg-tool"],
+                    Array.Empty<string>(),
+                    "msg-final",
+                    OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities);
+
+            await WaitUntilAsync(
+                () => ReadViewModelMessages(control).Select(message => ReadProperty<string>(message, "Id")).Any(id => id.StartsWith("oca-working:", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(2));
+            await Task.Delay(100);
+
+            var ids = ReadViewModelMessages(control).Select(message => ReadProperty<string>(message, "Id")).ToArray();
+            Assert.Equal(3, ids.Length);
+            Assert.Equal("msg-start", ids[0]);
+            Assert.StartsWith("oca-working:", ids[1], StringComparison.Ordinal);
+            Assert.Equal("msg-final", ids[2]);
+            Assert.Contains(NotifyCollectionChangedAction.Reset, collectionActions);
+            var visibleText = VisibleText(window);
+            Assert.Contains("Working", visibleText);
+            Assert.Contains("Final summarized answer", visibleText);
+            Assert.DoesNotContain("I will inspect the workspace.", visibleText);
+            Assert.DoesNotContain("stale tool output", visibleText);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TranscriptKeepsWorkingRowsDistinctWhenRuntimeReusesWorkIds()
     {
         await _session.Dispatch(async () =>
@@ -8317,6 +8402,15 @@ var value = {index};
     {
         return control.IsVisible
             && control.GetVisualAncestors().OfType<Control>().All(ancestor => ancestor.IsVisible);
+    }
+
+    private static IReadOnlyList<string?> VisibleText(Visual root)
+    {
+        return root.GetVisualDescendants()
+            .OfType<TextBlock>()
+            .Where(IsEffectivelyVisible)
+            .Select(block => block.Text)
+            .ToArray();
     }
 
     private static void AddComposerAttachmentsForTest(OpenCodeControl control, IReadOnlyList<OpenCodePromptAttachment> attachments)
