@@ -2606,7 +2606,9 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         ? 0
         : Blocks.Count == 1 && (Blocks[0].IsWorking || Blocks[0].IsCompactionEvent)
             ? 2
-            : 4;
+            : string.Equals(Role, nameof(OpenCodeMessageRole.User), StringComparison.OrdinalIgnoreCase)
+                ? 6
+                : 4;
 
     public IReadOnlyList<string> ReasoningSegments => _reasoningSegments;
 

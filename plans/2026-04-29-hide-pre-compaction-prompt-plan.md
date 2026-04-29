@@ -38,6 +38,12 @@ Date: 2026-04-29
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed: 4 tests.
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptScroll" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed: 13 tests.
 
+## Merge-To-Dev Integration Notes
+- During `push` closeout, `origin/dev` advanced twice with transcript rail cleanup and duplicate original-prompt copy removal. The first script run merged one remote tip but then blocked because remote advanced during validation; the second run hit a real docs conflict in `docs/reference/control-contract.md`.
+- Conflict resolution preserved this branch's compaction-anchor guarantee while adopting `origin/dev` rail terminology and right-side user-rail contract.
+- Post-resolution validation passed: `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false`; focused compaction projection tests, 4 passed; rerun exact transient runtime failure `ImportSnapshotPreservesAuthoritativeWorkBoundaryCapability`, 1 passed; rerun fast suite, Core 10, Runtime 85, Controls 131, SampleHost 11 passed; `Risk=TranscriptRendering`, 4 passed; `Risk=TranscriptScroll`, 13 passed.
+- One solution-level fast-suite run before the exact rerun failed once in `ImportSnapshotPreservesAuthoritativeWorkBoundaryCapability`; the exact failed test and the full fast suite both passed on rerun, so no product code change was required for that transient failure.
+
 ## Handoff
 - Local task branch commit evidence exists on `ai/hide-pre-compaction-prompt`; use `git log` for the current branch tip.
 
