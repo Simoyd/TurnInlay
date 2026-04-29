@@ -3,7 +3,7 @@
 Date: 2026-04-29
 
 ## Status
-- Status: implemented and validated; commit in progress.
+- Status: implemented, validated, and committed.
 - Branch: `ai/compaction-prompt-output-fix`.
 - Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-compaction-prompt-output-fix`.
 - Deliverable: after deterministic compaction projection, the original prompt is visible exactly once and the final assistant output remains visible.
@@ -25,7 +25,10 @@ Date: 2026-04-29
 - [x] Add focused regression coverage for duplicate original prompt prevention and final output visibility.
 - [x] Update durable docs/plan status for the corrected behavior.
 - [x] Run targeted validation and the fast non-slow suite or document any blocker honestly.
-- [ ] Commit completed work to the task branch as local handoff evidence.
+- [x] Commit completed work to the task branch as local handoff evidence.
+
+## Handoff
+- Local task branch commit: `85d3b129c896`.
 
 ## Implementation Notes
 - The control now keeps all route-backed final output message ids visible even if compaction hiding logic would otherwise include them.
