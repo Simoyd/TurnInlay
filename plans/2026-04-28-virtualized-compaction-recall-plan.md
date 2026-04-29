@@ -2,7 +2,7 @@
 
 Date: 2026-04-28
 
-Status: implemented for the current 95% UI pass; local validation passed with a recorded dev-sidecar build nuance.
+Status: implemented for the current 95% UI pass; local validation passed, including plain Debug dev-sidecar refresh after Windows long paths were enabled.
 
 Branch: `ai/virtualized-compaction-recall`
 
@@ -195,11 +195,13 @@ Older compaction topology appears inside expanded local compacted detail when pr
 | Collapsed `Compaction` event row | Implemented | Projection emits a collapsed `Compaction` event row that expands to original compaction marker/user message plus assistant summary and is not snapshot-persisted. | Only focused controls coverage. |
 | Display-only `Original prompt` projection | Implemented | Projection emits a user-style `Original prompt` row when no replay prompt exists, with copy target and no retry. | Exact prompt formatting follows text-part join behavior. |
 | Docs | Implemented | This plan, `docs/reference/control-contract.md`, and `docs/architecture/current-state.md` updated. | None known. |
-| Validation | Passed with nuance | `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false`, focused controls tests, exact reruns for earlier failures, and `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed. | Plain Debug build attempted dev-sidecar refresh and failed on Bun long-path symlink install; record as validation nuance. |
+| Validation | Passed | `dotnet build OpenCodeAvalonia.sln`, `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false`, focused controls tests, exact reruns for earlier failures, and `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed. | Plain Debug dev-sidecar refresh now passed after Windows long paths were enabled; no remaining validation blocker is known. |
 
 ## Validation Record
 
-- `dotnet build OpenCodeAvalonia.sln` failed after product/test compile because `samples/OpenCodeAvalonia.SampleHost` Debug sidecar refresh invoked Bun under initialized `upstream/opencode` and hit `ENAMETOOLONG` while symlinking `@babel/helper-create-class-features-plugin@7.28.6` dependencies. This is a dev-sidecar dependency-install path issue, not a C# compile failure.
+- `reg query "HKLM\SYSTEM\CurrentControlSet\Control\FileSystem" /v LongPathsEnabled` returned `0x1`, confirming Windows long paths are enabled.
+- `dotnet build OpenCodeAvalonia.sln` passed after reboot with plain Debug dev-sidecar refresh enabled. The build initialized/refreshed the OpenCode dev sidecar, built `opencode-windows-x64` and `opencode-windows-x64-baseline`, passed both `opencode --version` smoke tests with `1.14.24-avalonia.dev`, wrote the dev sidecar stamp, and refreshed the app-local `samples/OpenCodeAvalonia.SampleHost` sidecar.
+- Earlier `dotnet build OpenCodeAvalonia.sln` failed after product/test compile because `samples/OpenCodeAvalonia.SampleHost` Debug sidecar refresh invoked Bun under initialized `upstream/opencode` and hit `ENAMETOOLONG` while symlinking `@babel/helper-create-class-features-plugin@7.28.6` dependencies. This is now resolved by the enabled Windows long-path setting.
 - `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed.
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~CompactionRecallAffordanceLoadsReadOnlyRange|FullyQualifiedName~ReasoningTraceExpansionPausesTranscriptAutoFollow|FullyQualifiedName~TranscriptProjectsCompactionBoundaryAsExpandableWorkingAndSummaryRows" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed.
 - `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~ImportSnapshotPreservesAuthoritativeWorkBoundaryCapability" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed on exact rerun after an earlier fast-suite parallel failure.
@@ -210,4 +212,4 @@ Older compaction topology appears inside expanded local compacted detail when pr
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Plain Debug sample-host sidecar refresh hit Bun `ENAMETOOLONG` | Plain `dotnet build OpenCodeAvalonia.sln` without properties | Windows/Bun long-path dependency install remediation or an already-valid dev sidecar | The failure is in the repo-recorded upstream submodule dependency install during sidecar refresh, outside the compaction UI code path | Used `-p:OpenCodeAvaloniaEnsureDevSidecar=false` for compile/test validation; did not claim dev-sidecar refresh success | Not requested/accepted yet | Open validation nuance | Report honestly; keep product validation separate from dev-sidecar install proof |
+| None | None | None | None | None | Not needed | Clear | Continue |
