@@ -2010,7 +2010,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             parts[partIndex] = updated;
             ReplaceLiveMessagePartList(messageIndex, message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
             RebuildCombinedState();
-            ClearWorkBoundaries();
+            RefreshProvisionalStreamingCompactionBoundary();
             _pendingStreamingDeltaCharacters += delta.Length;
             var now = DateTimeOffset.UtcNow;
             shouldNotify = _pendingStreamingDeltaCharacters >= StreamingDeltaNotifyCharacterThreshold
@@ -2038,14 +2038,143 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         RebuildCombinedState();
         UpdateCapabilitiesFromMessages(Messages);
-        ClearWorkBoundaries();
+        RefreshProvisionalStreamingCompactionBoundary();
         _pendingStreamingDeltaCharacters = 0;
         _lastStreamingDeltaNotificationUtc = DateTimeOffset.MinValue;
+    }
+
+    private void RefreshProvisionalStreamingCompactionBoundary()
+    {
+        if (TryCreateProvisionalStreamingCompactionBoundary(Messages, out var boundary))
+        {
+            WorkBoundaries = new[] { boundary };
+            if (!Capabilities.SupportsAuthoritativeWorkBoundaries)
+            {
+                Capabilities = Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
+            }
+
+            return;
+        }
+
+        WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>();
+        if (!_authoritativeWorkBoundaryRouteSupported && Capabilities.SupportsAuthoritativeWorkBoundaries)
+        {
+            Capabilities = Capabilities with { SupportsAuthoritativeWorkBoundaries = false };
+        }
     }
 
     private void ClearWorkBoundaries()
     {
         WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>();
+    }
+
+    private static bool TryCreateProvisionalStreamingCompactionBoundary(
+        IReadOnlyList<OpenCodeMessage> messages,
+        out OpenCodeTranscriptWorkBoundary boundary)
+    {
+        boundary = default!;
+        for (var summaryIndex = messages.Count - 1; summaryIndex >= 0; summaryIndex--)
+        {
+            var summaryMessage = messages[summaryIndex];
+            if (summaryMessage.Role != OpenCodeMessageRole.Assistant
+                || !summaryMessage.Metadata.IsSummaryMessage
+                || string.IsNullOrWhiteSpace(summaryMessage.Metadata.ParentMessageId))
+            {
+                continue;
+            }
+
+            var summaryText = GetMessageText(summaryMessage);
+            if (string.IsNullOrWhiteSpace(summaryText))
+            {
+                continue;
+            }
+
+            var compactionIndex = FindMessageIndex(messages, summaryMessage.Metadata.ParentMessageId!);
+            if (compactionIndex <= 0 || compactionIndex >= summaryIndex)
+            {
+                continue;
+            }
+
+            var compactionMessage = messages[compactionIndex];
+            var compactionPart = compactionMessage.Parts.OfType<OpenCodeCompactionMessagePart>().SingleOrDefault();
+            if (compactionPart is null)
+            {
+                continue;
+            }
+
+            var startIndex = FindStreamingCompactionStartIndex(messages, compactionIndex);
+            if (startIndex < 0)
+            {
+                continue;
+            }
+
+            var preCompactionIds = messages
+                .Skip(startIndex + 1)
+                .Take(compactionIndex - startIndex - 1)
+                .Where(static message => message.Role != OpenCodeMessageRole.User)
+                .Select(static message => message.Id)
+                .ToArray();
+            boundary = new OpenCodeTranscriptWorkBoundary(
+                $"provisional-compaction:{compactionMessage.Id}",
+                messages[startIndex].Id,
+                preCompactionIds,
+                [compactionMessage.Id],
+                null,
+                OpenCodeTranscriptWorkBoundaryStatus.Incomplete)
+            {
+                CompactionCollapse = new OpenCodeTranscriptCompactionCollapse(
+                    compactionMessage.Id,
+                    summaryMessage.Id,
+                    CreateSummaryPreview(summaryText),
+                    summaryText,
+                    preCompactionIds,
+                    Array.Empty<string>(),
+                    Array.Empty<string>(),
+                    Array.Empty<string>(),
+                    compactionPart.MarkerId,
+                    compactionPart.TailStartMessageId),
+            };
+            return true;
+        }
+
+        return false;
+    }
+
+    private static int FindStreamingCompactionStartIndex(IReadOnlyList<OpenCodeMessage> messages, int compactionIndex)
+    {
+        for (var index = compactionIndex - 1; index >= 0; index--)
+        {
+            var message = messages[index];
+            if (message.Role == OpenCodeMessageRole.User
+                && !message.Parts.OfType<OpenCodeCompactionMessagePart>().Any())
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    private static string GetMessageText(OpenCodeMessage message)
+    {
+        return string.Join(
+            Environment.NewLine,
+            message.Parts.Select(part => part switch
+                {
+                    OpenCodeTextMessagePart text => text.Text,
+                    OpenCodeReasoningMessagePart reasoning => reasoning.Text,
+                    _ => null,
+                })
+                .Where(static text => !string.IsNullOrWhiteSpace(text)))
+            .Trim();
+    }
+
+    private static string CreateSummaryPreview(string summary)
+    {
+        var compact = Regex.Replace(summary.Trim(), @"\s+", " ");
+        return compact.Length <= 96
+            ? compact
+            : compact[..93] + "...";
     }
 
     private int FindLiveMessageIndex(string messageId)
@@ -2298,6 +2427,11 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             WorkBoundaries = await LoadAuthoritativeWorkBoundariesAsync(cancellationToken).ConfigureAwait(false)
                 ?? Array.Empty<OpenCodeTranscriptWorkBoundary>();
             UpdateCapabilitiesFromMessages(Messages);
+            if (WorkBoundaries.Count == 0)
+            {
+                RefreshProvisionalStreamingCompactionBoundary();
+            }
+
             await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
 
             NotifyChanged(changedKind);

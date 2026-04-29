@@ -541,6 +541,58 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeBuildsProvisionalCompactionBoundaryWhenSummaryStartsStreaming()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage("msg-prior-user", "earlier prompt"),
+            server.CreateAssistantMessage("msg-prior-final", "earlier answer", "msg-prior-user", "stop"),
+            server.CreateUserMessage("msg-start", "start work"),
+            server.CreateAssistantMessage("msg-pre", "calling tool", "msg-start", "tool-calls"),
+            server.CreateCompactionMessage("msg-compact", markerId: "marker-1", tailStartId: "tail-1", overflow: true),
+            server.CreateSummaryMessage("msg-summary", string.Empty, "msg-compact"),
+        ]);
+        server.SetStatus(session.SessionId, new { type = "busy" });
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Id == "msg-summary") && session.WorkBoundaries.Count == 0,
+            TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg-summary",
+            partID = "0",
+            field = "text",
+            delta = "---\n## Goal\nRespond to a simple API test interaction.",
+        });
+
+        await WaitUntilAsync(
+            () => session.WorkBoundaries.Count == 1 && session.WorkBoundaries[0].CompactionCollapse is not null,
+            TimeSpan.FromSeconds(3));
+
+        var boundary = Assert.Single(session.WorkBoundaries);
+        Assert.False(boundary.IsComplete);
+        Assert.Equal("msg-start", boundary.StartMessageId);
+        Assert.Equal(["msg-pre"], boundary.IntermediateMessageIds);
+        Assert.Equal(["msg-compact"], boundary.CompactionBoundaryMessageIds);
+        Assert.Null(boundary.FinalOutputMessageId);
+        Assert.True(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        var compaction = boundary.CompactionCollapse!;
+        Assert.Equal("msg-compact", compaction.CompactionMessageId);
+        Assert.Equal("msg-summary", compaction.SummaryMessageId);
+        Assert.Equal(["msg-pre"], compaction.PreCompactionMessageIds);
+        Assert.Equal("---\n## Goal\nRespond to a simple API test interaction.", compaction.FullSummary);
+        Assert.Equal("--- ## Goal Respond to a simple API test interaction.", compaction.SummaryPreview);
+        Assert.Equal("marker-1", compaction.RecallMarkerId);
+        Assert.Equal("tail-1", compaction.RecallTailStartMessageId);
+    }
+
+    [Fact]
     public async Task RuntimeBuildsOverflowCompactionBoundaryFromReplayMetadata()
     {
         using var server = new FakeOpenCodeServer();
