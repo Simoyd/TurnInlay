@@ -51,7 +51,7 @@ public sealed class OpenCodeControlTests : IDisposable
             window.Show();
             await Task.Delay(50);
 
-            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             var approvalCard = control.FindControl<Border>("ApprovalCard");
             var composer = control.FindControl<TextBox>("ComposerTextBox");
             var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
@@ -101,9 +101,9 @@ public sealed class OpenCodeControlTests : IDisposable
             window.Show();
             await WaitForLayoutAsync(4);
 
-            var transcript = control.FindControl<ListBox>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
-            var transcriptScrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+            var transcriptScrollViewer = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
             Assert.NotNull(transcriptScrollViewer);
             Assert.False(transcriptScrollViewer!.AllowAutoHide);
             Assert.Equal(ScrollBarVisibility.Disabled, transcriptScrollViewer.HorizontalScrollBarVisibility);
@@ -160,7 +160,7 @@ Here is wide code.
             await Task.Delay(75);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
-            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
 
             Assert.NotNull(runTargetButton);
@@ -2734,7 +2734,7 @@ Here is wide code.
             await control.ResetAsync();
             await Task.Delay(50);
 
-            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             var approvalCard = control.FindControl<Border>("ApprovalCard");
             var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
             var status = control.FindControl<TextBlock>("StatusTextBlock");
@@ -2813,7 +2813,7 @@ Here is wide code.
             await control.ShutdownAsync();
             await Task.Delay(50);
 
-            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             var status = control.FindControl<TextBlock>("StatusTextBlock");
             var composer = control.FindControl<TextBox>("ComposerTextBox");
             var overlay = control.FindControl<Grid>("StartupOverlay");
@@ -3726,9 +3726,9 @@ Here is wide code.
             window.Show();
             await WaitForLayoutAsync(4);
 
-            var transcript = control.FindControl<ListBox>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
-            var scrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+            var scrollViewer = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
             Assert.NotNull(scrollViewer);
             await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer!), TimeSpan.FromSeconds(2));
             Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
@@ -3795,9 +3795,9 @@ Here is wide code.
             window.Show();
             await WaitForLayoutAsync(4);
 
-            var transcript = control.FindControl<ListBox>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
-            var scrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+            var scrollViewer = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
             Assert.NotNull(scrollViewer);
             await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer!), TimeSpan.FromSeconds(2));
             Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
@@ -3843,9 +3843,9 @@ Folders in the parent directory
             window.Show();
             await WaitForLayoutAsync(4);
 
-            var transcript = control.FindControl<ListBox>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
-            var scrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+            var scrollViewer = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
             Assert.NotNull(scrollViewer);
             await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer!), TimeSpan.FromSeconds(2));
             Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
@@ -3893,9 +3893,9 @@ Folders in the parent directory
             window.Show();
             await WaitForLayoutAsync(4);
 
-            var transcript = control.FindControl<ListBox>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
-            var scrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+            var scrollViewer = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
             Assert.NotNull(scrollViewer);
             await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer!), TimeSpan.FromSeconds(2));
             Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
@@ -3939,9 +3939,9 @@ Folders in the parent directory
             window.Show();
             await WaitForLayoutAsync(4);
 
-            var transcript = control.FindControl<ListBox>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
-            var scrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+            var scrollViewer = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
             Assert.NotNull(scrollViewer);
             await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer!), TimeSpan.FromSeconds(2));
             Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
@@ -4210,7 +4210,7 @@ Folders in the parent directory
             window.Show();
             await WaitForLayoutAsync(8);
 
-            var transcript = control.FindControl<ListBox>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
             Assert.Equal(HugeMixedTranscriptMessageCount, ((IEnumerable<object>)transcript!.ItemsSource!).Count());
 
@@ -4597,7 +4597,7 @@ Bottom code block
             fakeSession.ApplyCombinedTranscriptAndApprovalChange("msg-combined", "combined update", "approval-combined");
             await Task.Delay(75);
 
-            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             var approvalCard = control.FindControl<Border>("ApprovalCard");
 
             Assert.NotNull(transcript);
@@ -4616,7 +4616,7 @@ Bottom code block
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task TranscriptRenderingUsesStableStackPanelForLongSessions()
+    public async Task TranscriptHostDoesNotExposeSelectableTopLevelChrome()
     {
         await _session.Dispatch(async () =>
         {
@@ -4635,21 +4635,28 @@ Bottom code block
             window.Show();
             await Task.Delay(100);
 
-            var transcript = control.FindControl<ListBox>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            var transcriptScrollViewer = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
             Assert.NotNull(transcript);
+            Assert.NotNull(transcriptScrollViewer);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<ListBox>(), list => list.Name == "TranscriptItems");
+            Assert.False(typeof(SelectingItemsControl).IsAssignableFrom(transcript.GetType()));
 
-            var panel = transcript!
-                .GetVisualDescendants()
-                .OfType<StackPanel>()
-                .FirstOrDefault();
+            var messages = ((IEnumerable<object>)transcript!.ItemsSource!).ToArray();
+            var groups = window.GetVisualDescendants()
+                .OfType<Grid>()
+                .Where(group => group.Name == "TranscriptMessageGroup" && messages.Contains(group.DataContext))
+                .ToArray();
 
-            Assert.NotNull(panel);
-            Assert.True(panel!.Children.Count >= fakeSession.Messages.Count);
+            Assert.Equal(fakeSession.Messages.Count, messages.Length);
+            Assert.True(groups.Length > 0);
+            Assert.DoesNotContain(groups, group => group.GetVisualAncestors().Any(ancestor => ancestor is ListBoxItem));
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<ListBoxItem>(), item => messages.Contains(item.DataContext));
 
-            transcript.ScrollIntoView(fakeSession.Messages.Count - 1);
+            transcriptScrollViewer!.Offset = new Vector(transcriptScrollViewer.Offset.X, Math.Max(0, transcriptScrollViewer.Extent.Height - transcriptScrollViewer.Viewport.Height));
             await WaitForLayoutAsync(4);
 
-            Assert.True(panel.Children.Count >= fakeSession.Messages.Count);
+            Assert.True(transcriptScrollViewer.Extent.Height >= transcriptScrollViewer.Viewport.Height);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -4677,7 +4684,7 @@ Bottom code block
             window.Show();
             await Task.Delay(75);
 
-            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
             Assert.NotNull(transcript!.ItemsSource);
 
@@ -4825,7 +4832,7 @@ Bottom code block
             window.Show();
             await Task.Delay(75);
 
-            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
             Assert.NotNull(transcript!.ItemsSource);
 
@@ -4925,7 +4932,7 @@ Bottom code block
             window.Show();
             await Task.Delay(100);
 
-            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
             var messages = ((IEnumerable<object>)transcript!.ItemsSource!).ToArray();
             var groups = window.GetVisualDescendants()
@@ -5738,7 +5745,7 @@ Bottom code block
             window.Show();
             await Task.Delay(75);
 
-            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
             Assert.NotNull(transcript!.ItemsSource);
 
@@ -5889,7 +5896,7 @@ Bottom code block
             window.Show();
             await Task.Delay(100);
 
-            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
 
             var toolToggle = FindToolDetailToggle(window, "bash");
@@ -6045,7 +6052,7 @@ Bottom code block
             window.Show();
             await Task.Delay(75);
 
-            var transcript = control.FindControl<ItemsControl>("TranscriptItems");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
             Assert.NotNull(transcript!.ItemsSource);
 
@@ -7666,9 +7673,7 @@ var value = {index};
 
     private static ScrollViewer GetTranscriptScrollViewer(OpenCodeControl control)
     {
-        var transcript = control.FindControl<ListBox>("TranscriptItems");
-        Assert.NotNull(transcript);
-        var scrollViewer = transcript!.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        var scrollViewer = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
         Assert.NotNull(scrollViewer);
         return scrollViewer!;
     }
@@ -7745,11 +7750,13 @@ var value = {index};
 
     private static MessageAnchor? GetFirstVisibleMessageAnchor(OpenCodeControl control, ScrollViewer scrollViewer)
     {
-        var transcript = control.FindControl<ListBox>("TranscriptItems");
+        var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
         Assert.NotNull(transcript);
+        var messages = ((IEnumerable<object>)transcript!.ItemsSource!).ToArray();
         return transcript!
             .GetVisualDescendants()
-            .OfType<ListBoxItem>()
+            .OfType<Grid>()
+            .Where(group => group.Name == "TranscriptMessageGroup" && messages.Contains(group.DataContext))
             .Select(item => CreateMessageAnchor(scrollViewer, item))
             .Where(anchor => anchor is not null)
             .OrderBy(anchor => Math.Abs(Math.Min(0, anchor!.Value.Y)))
@@ -7759,12 +7766,14 @@ var value = {index};
 
     private static MessageAnchor? GetCenterVisibleMessageAnchor(OpenCodeControl control, ScrollViewer scrollViewer)
     {
-        var transcript = control.FindControl<ListBox>("TranscriptItems");
+        var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
         Assert.NotNull(transcript);
+        var messages = ((IEnumerable<object>)transcript!.ItemsSource!).ToArray();
         var middleY = Math.Max(0, scrollViewer.Viewport.Height / 2);
         return transcript!
             .GetVisualDescendants()
-            .OfType<ListBoxItem>()
+            .OfType<Grid>()
+            .Where(group => group.Name == "TranscriptMessageGroup" && messages.Contains(group.DataContext))
             .Select(item => CreateMessageAnchor(scrollViewer, item))
             .Where(anchor => anchor is not null)
             .OrderBy(anchor => Math.Abs(anchor!.Value.Y - middleY))
@@ -7772,7 +7781,7 @@ var value = {index};
             .FirstOrDefault();
     }
 
-    private static MessageAnchor? CreateMessageAnchor(ScrollViewer scrollViewer, ListBoxItem item)
+    private static MessageAnchor? CreateMessageAnchor(ScrollViewer scrollViewer, Control item)
     {
         if (item.DataContext is null)
         {

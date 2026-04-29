@@ -116,7 +116,8 @@ public partial class OpenCodeControl : UserControl
     private readonly Grid _chromeRoot;
     private readonly Grid _startupOverlay;
     private readonly Image _startupBackdropSnapshot;
-    private readonly ListBox _transcriptItems;
+    private readonly ItemsRepeater _transcriptItems;
+    private readonly ScrollViewer _transcriptScrollViewer;
     private readonly TextBox _composerTextBox;
     private readonly ItemsControl _composerAttachmentItems;
     private readonly ContentPresenter _headerPresenter;
@@ -176,7 +177,6 @@ public partial class OpenCodeControl : UserControl
     private string? _lastRaisedErrorText;
     private bool _hasPublishedState;
     private bool _suppressSelectionEvents;
-    private ScrollViewer? _transcriptScrollViewer;
     private bool _transcriptBottomLocked = true;
     private bool _transcriptProgrammaticScroll;
     private bool _transcriptFollowQueued;
@@ -185,6 +185,7 @@ public partial class OpenCodeControl : UserControl
     private bool _transcriptUserScrollPending;
     private long _transcriptUserScrollGeneration;
     private double _transcriptUserScrollStartOffsetY;
+    private double _transcriptUserScrollStartBottomY;
     private TranscriptViewportAnchor? _transcriptViewportAnchor;
     private bool _transcriptAnchorRestoreQueued;
     private long _transcriptAnchorGeneration;
@@ -232,7 +233,8 @@ public partial class OpenCodeControl : UserControl
         _chromeRoot = this.FindControl<Grid>("ChromeRoot") ?? throw new InvalidOperationException("ChromeRoot was not found.");
         _startupOverlay = this.FindControl<Grid>("StartupOverlay") ?? throw new InvalidOperationException("StartupOverlay was not found.");
         _startupBackdropSnapshot = this.FindControl<Image>("StartupBackdropSnapshot") ?? throw new InvalidOperationException("StartupBackdropSnapshot was not found.");
-        _transcriptItems = this.FindControl<ListBox>("TranscriptItems") ?? throw new InvalidOperationException("TranscriptItems was not found.");
+        _transcriptScrollViewer = this.FindControl<ScrollViewer>("TranscriptScrollViewer") ?? throw new InvalidOperationException("TranscriptScrollViewer was not found.");
+        _transcriptItems = this.FindControl<ItemsRepeater>("TranscriptItems") ?? throw new InvalidOperationException("TranscriptItems was not found.");
         _composerTextBox = this.FindControl<TextBox>("ComposerTextBox") ?? throw new InvalidOperationException("ComposerTextBox was not found.");
         _composerAttachmentItems = this.FindControl<ItemsControl>("ComposerAttachmentItems") ?? throw new InvalidOperationException("ComposerAttachmentItems was not found.");
         _headerPresenter = this.FindControl<ContentPresenter>("HeaderPresenter") ?? throw new InvalidOperationException("HeaderPresenter was not found.");
@@ -266,13 +268,16 @@ public partial class OpenCodeControl : UserControl
         _composerTextBox.AddHandler(DragDrop.DragOverEvent, OnComposerDragOver, RoutingStrategies.Bubble);
         _composerTextBox.AddHandler(DragDrop.DropEvent, OnComposerDrop, RoutingStrategies.Bubble);
         _viewModel.Messages.CollectionChanged += OnTranscriptMessagesChanged;
+        _transcriptScrollViewer.ScrollChanged += OnTranscriptScrollChanged;
+        _transcriptScrollViewer.LayoutUpdated += OnTranscriptLayoutUpdated;
+        _transcriptScrollViewer.SizeChanged += OnTranscriptSizeChanged;
+        _transcriptScrollViewer.AddHandler(PointerWheelChangedEvent, OnTranscriptPointerWheelChanged, RoutingStrategies.Tunnel);
+        _transcriptScrollViewer.AddHandler(KeyDownEvent, OnTranscriptKeyDown, RoutingStrategies.Tunnel);
+        _transcriptScrollViewer.AddHandler(PointerPressedEvent, OnTranscriptPointerPressed, RoutingStrategies.Tunnel);
+        _transcriptScrollViewer.AddHandler(PointerReleasedEvent, OnTranscriptPointerReleased, RoutingStrategies.Tunnel);
         _transcriptItems.LayoutUpdated += OnTranscriptLayoutUpdated;
         _transcriptItems.SizeChanged += OnTranscriptSizeChanged;
         _chromeRoot.SizeChanged += OnChromeRootSizeChanged;
-        _transcriptItems.AddHandler(PointerWheelChangedEvent, OnTranscriptPointerWheelChanged, RoutingStrategies.Tunnel);
-        _transcriptItems.AddHandler(KeyDownEvent, OnTranscriptKeyDown, RoutingStrategies.Tunnel);
-        _transcriptItems.AddHandler(PointerPressedEvent, OnTranscriptPointerPressed, RoutingStrategies.Tunnel);
-        _transcriptItems.AddHandler(PointerReleasedEvent, OnTranscriptPointerReleased, RoutingStrategies.Tunnel);
         _thinkingAnimationTimer.Tick += OnThinkingAnimationTick;
         _startupOverlayHideTimer.Tick += OnStartupOverlayHideTimerTick;
         AttachedToVisualTree += OnAttachedToVisualTree;
@@ -1680,16 +1685,7 @@ public partial class OpenCodeControl : UserControl
 
     private void EnsureTranscriptScrollViewer()
     {
-        if (_transcriptScrollViewer is not null)
-        {
-            return;
-        }
-
-        _transcriptScrollViewer = _transcriptItems.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
-        if (_transcriptScrollViewer is not null)
-        {
-            _transcriptScrollViewer.ScrollChanged += OnTranscriptScrollChanged;
-        }
+        // The transcript owns an explicit named scroll host; keep this guard for older call sites.
     }
 
     private void QueueTranscriptAutoFollow()
@@ -1761,18 +1757,10 @@ public partial class OpenCodeControl : UserControl
         try
         {
             _transcriptViewportAnchor = null;
-            if (_viewModel.Messages.Count > 0)
-            {
-                _transcriptItems.ScrollIntoView(_viewModel.Messages[^1]);
-            }
-
-            if (_transcriptScrollViewer is not null)
-            {
-                _transcriptScrollViewer.ScrollToEnd();
-                var bottom = Math.Max(0, _transcriptScrollViewer.Extent.Height - _transcriptScrollViewer.Viewport.Height);
-                _transcriptScrollViewer.Offset = new Vector(_transcriptScrollViewer.Offset.X, bottom);
-            }
-            if (_transcriptScrollViewer is not null && IsTranscriptAtBottom(_transcriptScrollViewer))
+            _transcriptScrollViewer.ScrollToEnd();
+            var bottom = Math.Max(0, _transcriptScrollViewer.Extent.Height - _transcriptScrollViewer.Viewport.Height);
+            _transcriptScrollViewer.Offset = new Vector(_transcriptScrollViewer.Offset.X, bottom);
+            if (IsTranscriptAtBottom(_transcriptScrollViewer))
             {
                 _transcriptUserScrollPending = false;
             }
@@ -1786,10 +1774,7 @@ public partial class OpenCodeControl : UserControl
     private void CaptureTranscriptViewportAnchor()
     {
         EnsureTranscriptScrollViewer();
-        if (_transcriptScrollViewer is not null)
-        {
-            CaptureTranscriptViewportAnchor(_transcriptScrollViewer);
-        }
+        CaptureTranscriptViewportAnchor(_transcriptScrollViewer);
     }
 
     private void CaptureTranscriptViewportAnchor(ScrollViewer scrollViewer)
@@ -1853,11 +1838,6 @@ public partial class OpenCodeControl : UserControl
 
         EnsureTranscriptScrollViewer();
         var scrollViewer = _transcriptScrollViewer;
-        if (scrollViewer is null)
-        {
-            return;
-        }
-
         var anchor = _transcriptViewportAnchor.Value;
         var current = FindTranscriptAnchor(scrollViewer, anchor.MessageId);
         if (current is null)
@@ -1892,7 +1872,8 @@ public partial class OpenCodeControl : UserControl
         var middleY = Math.Max(0, scrollViewer.Viewport.Height / 2);
         return _transcriptItems
             .GetVisualDescendants()
-            .OfType<ListBoxItem>()
+            .OfType<Grid>()
+            .Where(IsTopLevelTranscriptMessageGroup)
             .Select(item => CreateTranscriptAnchor(scrollViewer, item, visibleOnly: true))
             .Where(anchor => anchor is not null)
             .OrderBy(anchor => Math.Abs(anchor!.Value.Y - middleY))
@@ -1904,12 +1885,20 @@ public partial class OpenCodeControl : UserControl
     {
         return _transcriptItems
             .GetVisualDescendants()
-            .OfType<ListBoxItem>()
+            .OfType<Grid>()
+            .Where(IsTopLevelTranscriptMessageGroup)
             .Select(item => CreateTranscriptAnchor(scrollViewer, item, visibleOnly: false))
             .FirstOrDefault(anchor => anchor is not null && string.Equals(anchor.Value.MessageId, messageId, StringComparison.Ordinal));
     }
 
-    private static TranscriptViewportAnchor? CreateTranscriptAnchor(ScrollViewer scrollViewer, ListBoxItem item, bool visibleOnly)
+    private bool IsTopLevelTranscriptMessageGroup(Grid group)
+    {
+        return string.Equals(group.Name, "TranscriptMessageGroup", StringComparison.Ordinal)
+            && group.DataContext is OpenCodeMessageViewItem message
+            && _viewModel.Messages.Contains(message);
+    }
+
+    private static TranscriptViewportAnchor? CreateTranscriptAnchor(ScrollViewer scrollViewer, Control item, bool visibleOnly)
     {
         if (item.DataContext is not OpenCodeMessageViewItem message)
         {
@@ -1940,24 +1929,18 @@ public partial class OpenCodeControl : UserControl
     private bool IsTranscriptPinnedToBottom()
     {
         EnsureTranscriptScrollViewer();
-        return _transcriptScrollViewer is null
-            ? _viewModel.Messages.Count == 0
-            : IsTranscriptAtBottom(_transcriptScrollViewer);
+        return IsTranscriptAtBottom(_transcriptScrollViewer);
     }
 
     private void BeginTranscriptUserScrollInput()
     {
         EnsureTranscriptScrollViewer();
-        if (_transcriptScrollViewer is null)
-        {
-            return;
-        }
-
         _transcriptUserScrollActive = true;
         _transcriptUserScrollPending = true;
         _transcriptUserScrollGeneration++;
         _transcriptFollowGeneration++;
         _transcriptUserScrollStartOffsetY = _transcriptScrollViewer.Offset.Y;
+        _transcriptUserScrollStartBottomY = Math.Max(0, _transcriptScrollViewer.Extent.Height - _transcriptScrollViewer.Viewport.Height);
 
         QueueTranscriptUserScrollIdleCheck(_transcriptUserScrollGeneration);
     }
@@ -1991,11 +1974,6 @@ public partial class OpenCodeControl : UserControl
         _transcriptDetailAnchorGeneration++;
         _pendingTranscriptDetailAnchor = null;
         _hasPendingTranscriptDetailAnchorPoint = false;
-
-        if (_transcriptScrollViewer is null)
-        {
-            return;
-        }
 
         _pendingTranscriptDetailAnchor = anchor;
         _pendingTranscriptDetailOffsetY = _transcriptScrollViewer.Offset.Y;
@@ -2051,11 +2029,6 @@ public partial class OpenCodeControl : UserControl
     private void RestoreTranscriptDetailAnchor(Control anchor)
     {
         EnsureTranscriptScrollViewer();
-        if (_transcriptScrollViewer is null)
-        {
-            return;
-        }
-
         var point = anchor.TranslatePoint(new Point(0, 0), _transcriptScrollViewer);
         var hasAnchorPoint = _hasPendingTranscriptDetailAnchorPoint && point is not null;
         if (!hasAnchorPoint
@@ -2127,15 +2100,14 @@ public partial class OpenCodeControl : UserControl
         _transcriptUserScrollPending = false;
 
         EnsureTranscriptScrollViewer();
-        if (_transcriptScrollViewer is null)
-        {
-            return;
-        }
-
-        if (IsTranscriptAtBottom(_transcriptScrollViewer))
+        var bottom = Math.Max(0, _transcriptScrollViewer.Extent.Height - _transcriptScrollViewer.Viewport.Height);
+        var bottomIntentTolerance = Math.Max(TranscriptBottomTolerance, _transcriptScrollViewer.Viewport.Height * 0.08);
+        if (bottom - _transcriptScrollViewer.Offset.Y <= bottomIntentTolerance
+            || _transcriptScrollViewer.Offset.Y >= _transcriptUserScrollStartBottomY - TranscriptBottomTolerance)
         {
             _transcriptBottomLocked = true;
             _transcriptViewportAnchor = null;
+            ScrollTranscriptToBottom();
             QueueTranscriptAutoFollow();
         }
         else if (wasPending

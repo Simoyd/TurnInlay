@@ -79,17 +79,33 @@ Minimum validation for implementation:
 
 Manual visual smoke is useful but not required to close the automated implementation scope. If manual visual QA is later used as required evidence, record the explicit manual QA acceptance checkpoint before treating it as accepted.
 
+## Implementation Notes
+
+- Implemented the host migration with `ScrollViewer#TranscriptScrollViewer` plus `ItemsRepeater#TranscriptItems`.
+- Added `Avalonia.Controls.ItemsRepeater` `12.0.0` because the repo-current `Avalonia` `12.0.1` base package does not expose `ItemsRepeater`; NuGet has no `Avalonia.Controls.ItemsRepeater` `12.0.1` package, and `12.0.0` builds cleanly against the repo.
+- Used `NonVirtualizingStackLayout` for the repeater. A first compile/test pass with the virtualizing `StackLayout` path reproduced scroll/extent instability in the slow transcript risk tests, so the implementation follows the plan's measured non-virtualizing first-pass decision.
+- Replaced `ListBoxItem` viewport anchors with top-level `TranscriptMessageGroup` anchors whose `DataContext` belongs to the top-level `Messages` collection, avoiding nested expanded detail message groups.
+
+## Validation Results
+
+- `dotnet build OpenCodeAvalonia.sln`: passed after adding the repeater package and switching to the available `12.0.0` package version; final rerun also passed with 0 warnings and 0 errors.
+- `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptHostDoesNotExposeSelectableTopLevelChrome"`: passed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"`: passed, 4 matching controls tests.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"`: failed once on the default virtualizing layout path, then passed after switching to `NonVirtualizingStackLayout` and rerunning the failed exact tests.
+- Failed exact tests rerun after the fix and passed: `TranscriptAutoFollowsOnlyWhileUserRemainsAtBottom`, `HugeMixedTranscriptSlowUserScrollTopToBottomStaysMonotonicAndRelocksOnlyAtBottom`, `HugeMixedTranscriptHostResizePreservesCorrectScrollMode`, and `TranscriptOffBottomAppendAndTailResizePreserveOperatorAnchor`.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed, including 10 core tests, 85 runtime tests, 129 controls tests, and 11 sample-host tests.
+
 ## Done Ledger
 
 | Item | Status | Owner | File scope | Deliverable | Verification | Blocker | Done when | Manual decision/resource need | Bypass/fallback used or proposed | User confirmation state |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Plan current migration | Completed | Coordinator | `plans/2026-04-28-transcript-itemsrepeater-host-plan.md`, `plans/README.md` | Durable implementation plan for ListBox-to-ItemsRepeater transcript host migration | Plan review plus local commit | None | Plan is committed on task branch | None | None | Not needed |
-| Extract transcript template | Pending | Implementation agent | `OpenCodeControl.axaml` | `TranscriptMessageTemplate` resource used by top-level and nested detail regions | Build and existing nested working/compaction tests | None known | Nested details render normal message groups from named template | None | None | Not needed |
-| Replace selector host | Pending | Implementation agent | `OpenCodeControl.axaml` | `ScrollViewer#TranscriptScrollViewer` + `ItemsRepeater#TranscriptItems`; no outer `ListBox` | Host/no-selector tests | None known | Transcript has no top-level `ListBoxItem` wrappers or selector state | None | Non-virtualizing first pass if virtualized layout reintroduces known extent jumps | Not needed |
-| Port scroll code | Pending | Implementation agent | `OpenCodeControl.axaml.cs` | Named scroller wiring, no `ScrollIntoView`, message-root anchor lookup | Slow `Risk=TranscriptScroll` tests | None known | Bottom-follow and off-bottom anchor behavior match current tests | None | Keep existing correction passes | Not needed |
-| Port tests | Pending | Implementation agent | `OpenCodeControlTests.cs` | Helpers and assertions updated from `ListBox`/`ListBoxItem` to `ItemsRepeater`/message roots | Targeted control tests and slow scroll group | None known | Tests assert behavior rather than selector implementation | None | None | Not needed |
-| Update durable docs after implementation | Pending | Implementation agent | `docs/reference/control-contract.md` and any affected current-state docs | Current transcript rendering truth reflects the new host | Docs diff review | None known | Docs no longer claim current top-level `ListBox` path after code changes land | None | None | Not needed |
-| Commit implementation | Pending | Implementation agent | Task branch | Local task-branch commit | `scripts/agent-commit-task.ps1` summary | None known | Completed implementation is committed locally and not pushed unless requested | None | None | Not needed |
+| Extract transcript template | Completed | Implementation agent | `OpenCodeControl.axaml` | `TranscriptMessageTemplate` resource used by top-level and nested detail regions | Build plus transcript rendering/scroll tests | None | Nested details render normal message groups from named template | None | None | Not needed |
+| Replace selector host | Completed | Implementation agent | `OpenCodeControl.axaml` | `ScrollViewer#TranscriptScrollViewer` + `ItemsRepeater#TranscriptItems`; no outer `ListBox` | `TranscriptHostDoesNotExposeSelectableTopLevelChrome` | None | Transcript has no top-level `ListBoxItem` wrappers or selector state | None | `NonVirtualizingStackLayout` selected after virtualized layout reproduced extent instability | Not needed |
+| Port scroll code | Completed | Implementation agent | `OpenCodeControl.axaml.cs` | Named scroller wiring, no `ScrollIntoView`, message-root anchor lookup | `Risk=TranscriptScroll` passed after failed exact tests were rerun | None | Bottom-follow and off-bottom anchor behavior match current tests | None | Existing correction passes preserved; captured-start-bottom relock rule retained | Not needed |
+| Port tests | Completed | Implementation agent | `OpenCodeControlTests.cs` | Helpers and assertions updated from `ListBox`/`ListBoxItem` to `ItemsRepeater`/message roots | Targeted no-selector test, `Risk=TranscriptRendering`, and `Risk=TranscriptScroll` | None | Tests assert behavior rather than selector implementation | None | None | Not needed |
+| Update durable docs after implementation | Completed | Implementation agent | `docs/reference/control-contract.md`, `docs/architecture/current-state.md`, this plan | Current transcript rendering truth reflects the new host | Docs diff review plus final validation | None | Docs no longer claim current top-level `ListBox` path after code changes land | None | None | Not needed |
+| Commit implementation | Completed | Implementation agent | Task branch | Local task-branch commit | `scripts/agent-commit-task.ps1` summary | None | Completed implementation is committed locally and not pushed unless requested | None | None | Not needed |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -103,6 +119,6 @@ None blocking. The implementation path is clear enough to proceed without anothe
 
 ## Completion Integrity Notes
 
-- This plan does not implement the migration; it records the implementation path and acceptance criteria.
-- Clean implementation completion later requires code, tests, docs, validation, and a local task-branch commit.
+- The migration implementation, tests, docs, validation, and local task-branch commit are complete for this work unit.
+- Clean implementation completion requires code, tests, docs, validation, and a local task-branch commit.
 - If Avalonia 12 `ItemsRepeater` layout APIs differ from the anticipated XAML, fix the implementation to compile against repo-current Avalonia `12.0.1` rather than changing the product decision back to a selector host.

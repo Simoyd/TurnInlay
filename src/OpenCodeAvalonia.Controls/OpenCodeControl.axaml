@@ -281,15 +281,11 @@
       <Setter Property="Height" Value="{DynamicResource ScrollBarSize}" />
       <Setter Property="Margin" Value="{DynamicResource OpenCodeControlHorizontalScrollBarMargin}" />
     </Style>
-    <Style Selector="ListBox#TranscriptItems">
+    <Style Selector="ScrollViewer#TranscriptScrollViewer">
       <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
     </Style>
-    <Style Selector="ListBox#TranscriptItems > ListBoxItem">
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-      <Setter Property="Margin" Value="0" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="Background" Value="Transparent" />
+    <Style Selector="ItemsRepeater#TranscriptItems">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
     </Style>
     <Style Selector="CheckBox">
       <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
@@ -398,19 +394,16 @@
         </Grid>
       </Border>
 
-      <ListBox x:Name="TranscriptItems"
-               Grid.Row="2"
-               ItemsSource="{Binding Messages}"
-               ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-               ScrollViewer.VerticalScrollBarVisibility="Auto"
-               ScrollViewer.AllowAutoHide="False">
-        <ListBox.ItemsPanel>
-          <ItemsPanelTemplate>
-            <StackPanel />
-          </ItemsPanelTemplate>
-        </ListBox.ItemsPanel>
-        <ListBox.ItemTemplate>
-          <DataTemplate>
+      <ScrollViewer x:Name="TranscriptScrollViewer"
+                    Grid.Row="2"
+                    HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto"
+                    AllowAutoHide="False"
+                    Focusable="True"
+                    ClipToBounds="True"
+                    automation:AutomationProperties.Name="Transcript">
+        <ScrollViewer.Resources>
+          <DataTemplate x:Key="TranscriptMessageTemplate">
              <Grid x:Name="TranscriptMessageGroup"
                     Margin="{DynamicResource OpenCodeControlTranscriptGroupMargin}"
                     HorizontalAlignment="Stretch"
@@ -746,7 +739,7 @@
                              <ItemsControl x:Name="WorkingTranscriptDetailRegion"
                                            IsVisible="{Binding Working.IsExpanded}"
                                            ItemsSource="{Binding Working.Messages}"
-                                           ItemTemplate="{Binding #TranscriptItems.ItemTemplate}"
+                                            ItemTemplate="{StaticResource TranscriptMessageTemplate}"
                                            HorizontalAlignment="Stretch"
                                            ClipToBounds="False"
                                            automation:AutomationProperties.Name="Working transcript detail region" />
@@ -761,7 +754,7 @@
                                   <Button Classes="ghost" Click="OnRetryCompactionRecallClick" CommandParameter="{Binding CompactionSummary}" Content="Retry" IsVisible="{Binding CompactionSummary.CanRetryRecall}" automation:AutomationProperties.Name="Retry compacted transcript recall" />
                                 </StackPanel>
                                 <ItemsControl ItemsSource="{Binding CompactionSummary.Messages}"
-                                              ItemTemplate="{Binding #TranscriptItems.ItemTemplate}"
+                                               ItemTemplate="{StaticResource TranscriptMessageTemplate}"
                                               HorizontalAlignment="Stretch"
                                               ClipToBounds="False" />
                               </StackPanel>
@@ -770,7 +763,7 @@
                              <ItemsControl x:Name="CompactionEventDetailRegion"
                                            IsVisible="{Binding CompactionEvent.IsExpanded}"
                                            ItemsSource="{Binding CompactionEvent.Messages}"
-                                           ItemTemplate="{Binding #TranscriptItems.ItemTemplate}"
+                                            ItemTemplate="{StaticResource TranscriptMessageTemplate}"
                                            HorizontalAlignment="Stretch"
                                            ClipToBounds="False"
                                            automation:AutomationProperties.Name="Compaction event detail region" />
@@ -852,8 +845,16 @@
               </StackPanel>
             </Grid>
           </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ListBox>
+        </ScrollViewer.Resources>
+        <ItemsRepeater x:Name="TranscriptItems"
+                       ItemsSource="{Binding Messages}"
+                       ItemTemplate="{StaticResource TranscriptMessageTemplate}"
+                       HorizontalAlignment="Stretch">
+          <ItemsRepeater.Layout>
+            <NonVirtualizingStackLayout Orientation="Vertical" />
+          </ItemsRepeater.Layout>
+        </ItemsRepeater>
+      </ScrollViewer>
 
       <StackPanel Grid.Row="3" Spacing="{DynamicResource OpenCodeControlComposerSpacing}">
         <Border x:Name="ErrorCard" Padding="{DynamicResource OpenCodeControlErrorCardPadding}" Background="{DynamicResource OpenCodeControlErrorBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlErrorStrokeBrush}" BorderThickness="1" CornerRadius="16" IsVisible="{Binding HasError}">
