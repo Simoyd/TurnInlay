@@ -1542,16 +1542,13 @@ public sealed class OpenCodeRuntimeSessionTests
             () => GetFirstTextPart(session, "msg-final-streamed") == "Final answer after the tool result.",
             TimeSpan.FromSeconds(3));
 
-        server.SetStatus(session.SessionId, new { type = "idle" });
-        server.PushEvent("session.idle", new { sessionID = session.SessionId });
-        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(3));
-        Assert.Equal("Final answer after the tool result.", GetFirstTextPart(session, "msg-final-streamed"));
-
         var changesBeforeReadyStaleRefresh = Volatile.Read(ref transcriptChangeCount);
+        server.SetStatus(session.SessionId, new { type = "idle" });
         server.PushEvent("session.updated", new { sessionID = session.SessionId });
 
         await WaitUntilAsync(
-            () => Volatile.Read(ref transcriptChangeCount) > changesBeforeReadyStaleRefresh,
+            () => session.State == OpenCodeSessionState.Ready
+                && Volatile.Read(ref transcriptChangeCount) > changesBeforeReadyStaleRefresh,
             TimeSpan.FromSeconds(3));
         Assert.Equal("Final answer after the tool result.", GetFirstTextPart(session, "msg-final-streamed"));
         Assert.Single(session.Messages.Where(message => message.Id == "msg-tool-result"));
