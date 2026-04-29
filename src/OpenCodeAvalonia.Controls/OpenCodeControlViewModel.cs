@@ -741,7 +741,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             {
                 _detailExpansionOverrides.Remove(detail.ExpansionKey);
                 detail.ResetVolatileState();
-                detail.RestoreExpansionState(false, hasOperatorExpansionState: false);
+                detail.RestoreExpansionState(detail is OpenCodeCompactionEventViewItem, hasOperatorExpansionState: false);
             }
         }
     }
@@ -1025,7 +1025,8 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
                 var hiddenMessageIds = rawHiddenMessageIds
                     .Where(id => sourceIds.Contains(id)
                         && !string.Equals(id, anchorMessageId, StringComparison.Ordinal)
-                        && !finalOutputIds.Contains(id)
+                        && !string.Equals(id, boundary.FinalOutputMessageId, StringComparison.Ordinal)
+                        && (boundary.CompactionCollapse is { IsComplete: true } || !finalOutputIds.Contains(id))
                         && (boundary.CompactionCollapse is { IsComplete: true } || !boundaryTerminalIds.Contains(id)))
                     .ToArray();
 
@@ -1104,22 +1105,26 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         IReadOnlySet<string> projectedIds,
         OpenCodeMessageRenderOptions renderOptions)
     {
-        if (!boundary.IsComplete)
-        {
-            return $"{boundary.WorkId}: rejected incomplete";
-        }
-
         if (!sourceById.ContainsKey(boundary.StartMessageId))
         {
             return $"{boundary.WorkId}: rejected missing start {boundary.StartMessageId}";
         }
 
-        if (string.IsNullOrWhiteSpace(boundary.FinalOutputMessageId) || !sourceById.ContainsKey(boundary.FinalOutputMessageId!))
+        var hasValidFinalOutput = boundary.IsComplete
+                                  && !string.IsNullOrWhiteSpace(boundary.FinalOutputMessageId)
+                                  && sourceById.ContainsKey(boundary.FinalOutputMessageId!);
+
+        if (!hasValidFinalOutput && boundary.CompactionBoundaryMessageIds.Count == 0)
+        {
+            return $"{boundary.WorkId}: rejected incomplete";
+        }
+
+        if (boundary.Status == OpenCodeTranscriptWorkBoundaryStatus.Complete && !hasValidFinalOutput)
         {
             return $"{boundary.WorkId}: rejected missing final {boundary.FinalOutputMessageId}";
         }
 
-        if (boundary.CompactionCollapse is null && IsDuplicateImplicitFinalOutput(boundary, sourceById))
+        if (boundary.CompactionBoundaryMessageIds.Count == 0 && IsDuplicateImplicitFinalOutput(boundary, sourceById))
         {
             return $"{boundary.WorkId}: rejected duplicate implicit final {boundary.FinalOutputMessageId}";
         }
@@ -1127,7 +1132,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         if (boundary.CompactionBoundaryMessageIds.Count > 0
             && (!renderOptions.ShowCompactionMarkers
                 || boundary.CompactionCollapse is not { IsComplete: true } compaction
-                || !HasConsistentCompactionCollapseFacts(boundary, compaction, sourceById)))
+                || !HasConsistentCompactionCollapseFacts(boundary, compaction, sourceById, requireFinalOutput: hasValidFinalOutput)))
         {
             return $"{boundary.WorkId}: rejected inconsistent compaction facts";
         }
@@ -1230,28 +1235,30 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         IReadOnlyDictionary<string, OpenCodeMessage> sourceById,
         OpenCodeMessageRenderOptions renderOptions)
     {
+        if (!sourceById.ContainsKey(boundary.StartMessageId))
+        {
+            return false;
+        }
+
+        if (boundary.CompactionBoundaryMessageIds.Count > 0)
+        {
+            var hasValidFinalOutput = boundary.IsComplete
+                                      && !string.IsNullOrWhiteSpace(boundary.FinalOutputMessageId)
+                                      && sourceById.ContainsKey(boundary.FinalOutputMessageId!);
+            return renderOptions.ShowCompactionMarkers
+                   && (boundary.Status == OpenCodeTranscriptWorkBoundaryStatus.Incomplete || hasValidFinalOutput)
+                   && boundary.CompactionCollapse is { IsComplete: true } compaction
+                   && HasConsistentCompactionCollapseFacts(boundary, compaction, sourceById, requireFinalOutput: hasValidFinalOutput);
+        }
+
         if (!boundary.IsComplete
             || string.IsNullOrWhiteSpace(boundary.FinalOutputMessageId)
-            || !sourceById.ContainsKey(boundary.StartMessageId)
             || !sourceById.ContainsKey(boundary.FinalOutputMessageId!))
         {
             return false;
         }
 
-        if (boundary.CompactionCollapse is null
-            && IsDuplicateImplicitFinalOutput(boundary, sourceById))
-        {
-            return false;
-        }
-
-        if (boundary.CompactionBoundaryMessageIds.Count == 0)
-        {
-            return true;
-        }
-
-        return renderOptions.ShowCompactionMarkers
-               && boundary.CompactionCollapse is { IsComplete: true } compaction
-               && HasConsistentCompactionCollapseFacts(boundary, compaction, sourceById);
+        return !IsDuplicateImplicitFinalOutput(boundary, sourceById);
     }
 
     private static bool IsDuplicateImplicitFinalOutput(
@@ -1282,12 +1289,13 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     private static bool HasConsistentCompactionCollapseFacts(
         OpenCodeTranscriptWorkBoundary boundary,
         OpenCodeTranscriptCompactionCollapse compaction,
-        IReadOnlyDictionary<string, OpenCodeMessage> sourceById)
+        IReadOnlyDictionary<string, OpenCodeMessage> sourceById,
+        bool requireFinalOutput = true)
     {
+        var hasFinalOutput = !string.IsNullOrWhiteSpace(boundary.FinalOutputMessageId);
         if (!sourceById.TryGetValue(compaction.CompactionMessageId, out var compactionMessage)
             || !sourceById.TryGetValue(compaction.SummaryMessageId, out var summaryMessage)
-            || string.IsNullOrWhiteSpace(boundary.FinalOutputMessageId)
-            || !sourceById.ContainsKey(boundary.FinalOutputMessageId!)
+            || (requireFinalOutput && (!hasFinalOutput || !sourceById.ContainsKey(boundary.FinalOutputMessageId!)))
             || !boundary.CompactionBoundaryMessageIds.Contains(compaction.CompactionMessageId, StringComparer.Ordinal))
         {
             return false;
@@ -1312,17 +1320,19 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             || representedIds.Distinct(StringComparer.Ordinal).Count() != representedIds.Length
             || representedIds.Any(id => !sourceById.ContainsKey(id))
             || representedIds.Contains(boundary.StartMessageId, StringComparer.Ordinal)
-            || representedIds.Contains(boundary.FinalOutputMessageId!, StringComparer.Ordinal))
+            || (hasFinalOutput && representedIds.Contains(boundary.FinalOutputMessageId!, StringComparer.Ordinal)))
         {
             return false;
         }
 
-        if (compaction.SyntheticPromptMessageIds.Count == 0 && compaction.ReplayPromptMessageIds.Count == 0)
+        if (requireFinalOutput
+            && compaction.SyntheticPromptMessageIds.Count == 0
+            && compaction.ReplayPromptMessageIds.Count == 0)
         {
             return false;
         }
 
-        if (compactionParts[0].IsOverflow && compaction.ReplayPromptMessageIds.Count == 0)
+        if (requireFinalOutput && compactionParts[0].IsOverflow && compaction.ReplayPromptMessageIds.Count == 0)
         {
             return false;
         }
@@ -1448,7 +1458,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         var compactedMessages = CreateCompactedTranscriptMessages(boundary, compaction, source, sourceById, promptCreatedAt);
         projected.Add(CreateCompactionSummaryMessage(projectionId, compaction, compactedMessages, promptCreatedAt));
 
-        var compactionEventMessages = GetMessagesById([compaction.CompactionMessageId, compaction.SummaryMessageId], sourceById);
+        var compactionEventMessages = GetMessagesById([compaction.SummaryMessageId], sourceById);
         if (compactionEventMessages.Count > 0)
         {
             projected.Add(CreateCompactionEventMessage(projectionId, compactionEventMessages, promptCreatedAt));
@@ -1681,7 +1691,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
                     continue;
                 }
 
-                detail.RestoreExpansionState(false, hasOperatorExpansionState: false);
+                detail.RestoreExpansionState(detail is OpenCodeCompactionEventViewItem, hasOperatorExpansionState: false);
             }
         }
     }
@@ -2606,6 +2616,7 @@ internal sealed class OpenCodeCompactionEventViewItem : ViewModelBase, IOpenCode
         ExpansionKey = expansionKey;
         _sourceMessages = sourceMessages;
         _messageFactory = messageFactory;
+        _isExpanded = true;
     }
 
     public string ExpansionKey { get; }
