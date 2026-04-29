@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-04-28
+Last updated: 2026-04-29
 
 This note is the shortest durable answer to "what is true right now?" Use it as a live dashboard, not as a changelog. Historical implementation detail belongs in dated plans under `plans/`.
 
@@ -56,7 +56,7 @@ Contract detail lives in `docs/reference/control-contract.md`.
 ## Current Gaps
 
 - Remaining route-first seams are incomplete: session-scoped event replay, compose resolution, command/action resolution, capability/session snapshot envelopes, and tool display descriptors.
-- Overflow compaction raw rendering is fixed for complete `/turns` facts: replay prompts marked with compaction metadata stay inside compaction facts and the control projects `Compacted - <summary preview>` instead of raw `Compacted - context overflow` groups. The current compaction UI is local-archive-first and lazily realizes expanded archived detail; complete compaction projections show a display-only `Original prompt` row for both synthetic-continue and replay compactions, and archived pre-compaction visible history belongs under the expanded `Compacted` row rather than above it. Runtime `compacted_range` recall is a row-local secondary source only when a row lacks safe local archive detail, and no normal UI or public recall method appends recalled messages to the top-level transcript. Compaction snapshot export/import reprojection proof remains incomplete.
+- Overflow compaction raw rendering is fixed for complete `/turns` facts: replay prompts marked with compaction metadata stay inside compaction facts and the control projects `Compacted - <summary preview>` instead of raw `Compacted - context overflow` groups. The current compaction UI is local-archive-first and lazily realizes expanded archived detail; complete compaction projections show a display-only `Original prompt` row exactly once for both synthetic-continue and replay compactions, suppress duplicate same-text replay prompts inside the compacted turn even when a sidecar omits that replay id from the collapse facts, keep final assistant output visible, and keep archived pre-compaction visible history under the expanded `Compacted` row rather than above it. Runtime `compacted_range` recall is a row-local secondary source only when a row lacks safe local archive detail, and no normal UI or public recall method appends recalled messages to the top-level transcript. Compaction snapshot export/import reprojection proof remains incomplete.
 - Release-grade sidecar distribution, multi-RID publication, package-managed acquisition, CI/release evidence, non-Windows validation, speech features, and stable API minimization are future-plan scope, not current post-route engineering work.
 - Provider-overflow proof is deferred as later user/manual live compaction proof and is not required for current route-backed compaction snapshot tests.
 - Accessibility remains a repo value: obvious accessibility improvements should be included when adjacent to touched UI, but formal Windows accessibility validation and evidence are deferred until after first RC.
