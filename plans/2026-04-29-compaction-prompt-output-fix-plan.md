@@ -28,7 +28,7 @@ Date: 2026-04-29
 - [x] Commit completed work to the task branch as local handoff evidence.
 
 ## Handoff
-- Local task branch commit: `85d3b129c896`.
+- Local task branch commit evidence exists on `ai/compaction-prompt-output-fix`; use `git log` for the current branch tip.
 
 ## Implementation Notes
 - The control now keeps all route-backed final output message ids visible even if compaction hiding logic would otherwise include them.
