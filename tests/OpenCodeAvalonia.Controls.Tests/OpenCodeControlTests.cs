@@ -5605,6 +5605,7 @@ Bottom code block
             Assert.Contains("Compacted - Overflow summary", visibleText);
             Assert.Contains("Original prompt", visibleText);
             Assert.Contains("Final answer", visibleText);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy original prompt");
             Assert.DoesNotContain("Earlier prompt", visibleText);
             Assert.DoesNotContain("Earlier answer", visibleText);
             Assert.DoesNotContain("Compacted - context overflow", visibleText);

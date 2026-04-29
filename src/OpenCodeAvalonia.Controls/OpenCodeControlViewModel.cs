@@ -2378,7 +2378,6 @@ internal sealed class OpenCodeOriginalPromptViewItem
         MessageId = messageId;
         SourceMessageId = sourceMessageId;
         Text = text;
-        CopyTarget = new OpenCodeToolCopyTargetViewItem(messageId, "copy-original-prompt", text);
     }
 
     public string MessageId { get; }
@@ -2386,8 +2385,6 @@ internal sealed class OpenCodeOriginalPromptViewItem
     public string SourceMessageId { get; }
 
     public string Text { get; }
-
-    public OpenCodeToolCopyTargetViewItem CopyTarget { get; }
 }
 
 internal sealed class OpenCodeGeneratedContextViewItem : ViewModelBase, IOpenCodeExpandableTranscriptDetail
