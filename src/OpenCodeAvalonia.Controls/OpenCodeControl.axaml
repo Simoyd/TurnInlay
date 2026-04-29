@@ -600,7 +600,6 @@
                           <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}" DataContext="{Binding OriginalPrompt}">
                             <DockPanel>
                               <TextBlock DockPanel.Dock="Left" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Original prompt" />
-                              <Button Classes="ghost" DockPanel.Dock="Right" Click="OnCopyToolFieldClick" CommandParameter="{Binding CopyTarget}" Content="Copy" automation:AutomationProperties.Name="Copy original prompt" />
                             </DockPanel>
                             <TextBlock FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding Text}" TextWrapping="Wrap" />
                           </StackPanel>
