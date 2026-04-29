@@ -20,6 +20,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Sidecar gitlink guard/fix | `plans/2026-04-28-sidecar-gitlink-guard-test-plan.md` |
 | Windows worktree/submodule cleanup policy | `plans/2026-04-28-windows-submodule-worktree-cleanup-policy-plan.md` |
 | Accessibility validation posture | `docs/decisions/2026-04-28-accessibility-post-rc-validation-policy.md` |
+| Transcript no-selector host migration | `plans/2026-04-28-transcript-itemsrepeater-host-plan.md` |
 
 ## Current First-RC Posture
 - First RC is single/current-RID only for sidecar support.
