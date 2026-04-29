@@ -740,6 +740,48 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeRejectsWorkBoundaryFinalOutputThatIsStillCallingTools()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "run some tools"),
+            server.CreateAssistantMessage("msg-tool-plan", "I'll exercise a few safe workspace inspection tools and report what they return.", "msg-user", "tool-calls"),
+            server.CreateToolMessage("msg-tool-result", "call-tool", "bash", "completed"),
+        ]);
+        server.SetTurnsPayload(session.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-user",
+                    startMessageID = "msg-user",
+                    intermediateMessageIDs = new[] { "msg-tool-result" },
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-tool-plan",
+                    status = "complete",
+                },
+            },
+        });
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+        server.PushEvent("session.idle", new { sessionID = session.SessionId });
+
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
+            () => session.Messages.Any(message => message.Id == "msg-tool-result"),
+            TimeSpan.FromSeconds(10));
+
+        Assert.Empty(session.WorkBoundaries);
+        Assert.Contains(session.Messages, message => message.Id == "msg-tool-plan");
+        Assert.Contains(session.Messages, message => message.Id == "msg-tool-result");
+    }
+
+    [Fact]
     public async Task RuntimeCommandAndShellCreateSessionOnDemand()
     {
         using (var commandServer = new FakeOpenCodeServer())

@@ -928,7 +928,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             .Select(boundary => boundary.FinalOutputMessageId)
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .ToHashSet(StringComparer.Ordinal);
-        var projectionItems = completeBoundaries
+        var projectionItems = SelectNonOverlappingProjectionItems(completeBoundaries
             .Select(boundary =>
             {
                 var rawHiddenMessageIds = boundary.CompactionCollapse is { IsComplete: true }
@@ -949,7 +949,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
                 return new TranscriptProjectionItem(boundary, anchorMessageId, hiddenMessageIds);
             })
-            .Where(item => item.HiddenMessageIds.Count > 0)
+            .Where(item => item.HiddenMessageIds.Count > 0), source)
             .ToArray();
         if (projectionItems.Length == 0)
         {
@@ -975,7 +975,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
                 }
 
                 projected.Add(message);
-                var hidden = GetMessagesById(boundary.IntermediateMessageIds, sourceById);
+                var hidden = GetMessagesById(item.HiddenMessageIds, sourceById);
                 projected.Add(CreateWorkingSpanMessage(GetBoundaryProjectionId(boundary), "pre", hidden, message.CreatedAt));
                 continue;
             }
@@ -995,6 +995,30 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         OpenCodeTranscriptWorkBoundary Boundary,
         string AnchorMessageId,
         IReadOnlyList<string> HiddenMessageIds);
+
+    private static IReadOnlyList<TranscriptProjectionItem> SelectNonOverlappingProjectionItems(
+        IEnumerable<TranscriptProjectionItem> projectionItems,
+        IReadOnlyList<OpenCodeMessage> source)
+    {
+        var claimedHiddenIds = new HashSet<string>(StringComparer.Ordinal);
+        var selected = new List<TranscriptProjectionItem>();
+        foreach (var item in projectionItems.OrderBy(item => FindMessageIndex(source, item.AnchorMessageId)))
+        {
+            if (claimedHiddenIds.Contains(item.AnchorMessageId)
+                || item.HiddenMessageIds.Any(claimedHiddenIds.Contains))
+            {
+                continue;
+            }
+
+            selected.Add(item);
+            foreach (var hiddenId in item.HiddenMessageIds)
+            {
+                claimedHiddenIds.Add(hiddenId);
+            }
+        }
+
+        return selected.ToReadOnly();
+    }
 
     private static string GetCompactionProjectionAnchorMessageId(
         OpenCodeTranscriptWorkBoundary boundary,

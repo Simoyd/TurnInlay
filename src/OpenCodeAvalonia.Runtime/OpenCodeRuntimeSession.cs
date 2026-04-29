@@ -2638,6 +2638,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             && (string.IsNullOrWhiteSpace(finalOutputMessageId)
                 || !messagesById.TryGetValue(finalOutputMessageId, out var finalMessage)
                 || finalMessage.Role == OpenCodeMessageRole.User
+                || !IsTerminalAssistantTurnMessage(finalMessage)
                 || indexById[finalOutputMessageId] <= startIndex))
         {
             return false;
