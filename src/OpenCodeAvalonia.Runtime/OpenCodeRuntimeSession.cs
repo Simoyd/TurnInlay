@@ -2378,7 +2378,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private LiveMessageSnapshot MergeRefreshedSnapshotWithLiveState(LiveMessageSnapshot refreshed)
     {
-        if (_liveMessages.Count == 0 || !ShouldPreserveLiveStreamingTextOnRefresh())
+        if (_liveMessages.Count == 0 || !ShouldPreserveLiveStateOnRefresh(refreshed.Messages))
         {
             return refreshed;
         }
@@ -2410,12 +2410,95 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         return new LiveMessageSnapshot(messages.ToReadOnly(), partIdsByMessageId);
     }
 
+    private bool ShouldPreserveLiveStateOnRefresh(IReadOnlyList<OpenCodeMessage> refreshedMessages)
+    {
+        return ShouldPreserveLiveStreamingTextOnRefresh()
+            || HasLiveTerminalAssistantReplyNotCaughtUpByRefresh(refreshedMessages);
+    }
+
     private bool ShouldPreserveLiveStreamingTextOnRefresh()
     {
         return _upstreamBusy
             || State is OpenCodeSessionState.Running
                 or OpenCodeSessionState.WaitingForTool
                 or OpenCodeSessionState.Cancelling;
+    }
+
+    private bool HasLiveTerminalAssistantReplyNotCaughtUpByRefresh(IReadOnlyList<OpenCodeMessage> refreshedMessages)
+    {
+        var latestLiveUserIndex = FindLatestAssistantReplyExpectedUserIndex(_liveMessages);
+        if (latestLiveUserIndex < 0)
+        {
+            return false;
+        }
+
+        var latestLiveUserId = _liveMessages[latestLiveUserIndex].Id;
+        var refreshedUserIndex = FindMessageIndex(refreshedMessages, latestLiveUserId);
+        if (refreshedUserIndex < 0)
+        {
+            return false;
+        }
+
+        foreach (var liveMessage in _liveMessages.Skip(latestLiveUserIndex + 1))
+        {
+            if (liveMessage.Role != OpenCodeMessageRole.Assistant || !IsTerminalAssistantTurnMessage(liveMessage))
+            {
+                continue;
+            }
+
+            var refreshedMessage = refreshedMessages
+                .Skip(refreshedUserIndex + 1)
+                .FirstOrDefault(message => string.Equals(message.Id, liveMessage.Id, StringComparison.Ordinal));
+            if (refreshedMessage is null
+                || GetTextBearingContentLength(liveMessage) > GetTextBearingContentLength(refreshedMessage))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static int FindLatestAssistantReplyExpectedUserIndex(IReadOnlyList<OpenCodeMessage> messages)
+    {
+        for (var index = messages.Count - 1; index >= 0; index--)
+        {
+            if (IsAssistantReplyExpectedUserMessage(messages[index]))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    private static int FindMessageIndex(IReadOnlyList<OpenCodeMessage> messages, string messageId)
+    {
+        for (var index = 0; index < messages.Count; index++)
+        {
+            if (string.Equals(messages[index].Id, messageId, StringComparison.Ordinal))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    private static int GetTextBearingContentLength(OpenCodeMessage message)
+    {
+        var length = 0;
+        foreach (var part in message.Parts)
+        {
+            length += part switch
+            {
+                OpenCodeTextMessagePart text => text.Text.Length,
+                OpenCodeReasoningMessagePart reasoning => reasoning.Text.Length,
+                _ => 0,
+            };
+        }
+
+        return length;
     }
 
     private static (OpenCodeMessage Message, List<string> PartIds) PreserveLongerLiveTextParts(

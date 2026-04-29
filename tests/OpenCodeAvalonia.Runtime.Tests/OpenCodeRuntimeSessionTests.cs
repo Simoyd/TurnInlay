@@ -1477,6 +1477,87 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ReadyRefreshDoesNotDropStreamedFinalAnswerWhenSnapshotStillShowsOnlyToolWork()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "Use the tool and summarize the result"),
+            server.CreateAssistantMessage("msg-tool-plan", "I'll run a safe workspace command.", "msg-user", "tool-calls"),
+            server.CreateToolMessage("msg-tool-result", "call-tool", "bash", "completed"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        var transcriptChangeCount = 0;
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                Interlocked.Increment(ref transcriptChangeCount);
+            }
+        };
+
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = "msg-final-streamed",
+                sessionID = session.SessionId,
+                role = "assistant",
+                parentID = "msg-user",
+                finish = "stop",
+                agent = "assistant",
+                time = new
+                {
+                    created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                },
+                providerID = "opencode",
+                modelID = "gpt-5-nano",
+            },
+        });
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-final-streamed-text",
+                sessionID = session.SessionId,
+                messageID = "msg-final-streamed",
+                type = "text",
+                text = string.Empty,
+            },
+        });
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg-final-streamed",
+            partID = "part-final-streamed-text",
+            field = "text",
+            delta = "Final answer after the tool result.",
+        });
+
+        await WaitUntilAsync(
+            () => GetFirstTextPart(session, "msg-final-streamed") == "Final answer after the tool result.",
+            TimeSpan.FromSeconds(3));
+
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("session.idle", new { sessionID = session.SessionId });
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(3));
+        Assert.Equal("Final answer after the tool result.", GetFirstTextPart(session, "msg-final-streamed"));
+
+        var changesBeforeReadyStaleRefresh = Volatile.Read(ref transcriptChangeCount);
+        server.PushEvent("session.updated", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => Volatile.Read(ref transcriptChangeCount) > changesBeforeReadyStaleRefresh,
+            TimeSpan.FromSeconds(3));
+        Assert.Equal("Final answer after the tool result.", GetFirstTextPart(session, "msg-final-streamed"));
+        Assert.Single(session.Messages.Where(message => message.Id == "msg-tool-result"));
+    }
+
+    [Fact]
     public async Task ToolPartsPreserveInputAndStructuredDetails()
     {
         using var server = new FakeOpenCodeServer();
