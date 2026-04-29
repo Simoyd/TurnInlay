@@ -47,5 +47,5 @@ After tool execution, the final assistant answer can stream into the transcript 
 - Passed: `dotnet test "tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj" --filter "FullyQualifiedName~ReadyRefreshDoesNotDropStreamedFinalAnswerWhenSnapshotStillShowsOnlyToolWork|FullyQualifiedName~FullRefreshDoesNotReplaceAccumulatedStreamingTextWithStaleSnapshot|FullyQualifiedName~MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments"`
 - Passed: `dotnet build "OpenCodeAvalonia.sln"`
 - Passed: `dotnet test "OpenCodeAvalonia.sln" --filter "Speed!=Slow"`
-- Merge closeout validation initially exposed timing sensitivity in the new regression's separate idle wait; the test was tightened to drive one stale full refresh after setting idle status, then the targeted refresh tests passed again.
+- Merge closeout validation initially exposed timing sensitivity in the new regression's separate idle wait; the test was tightened to drive one stale full refresh after setting idle status and to use a wider wait under full-suite validation load, then the targeted refresh tests passed again.
 - During the rerun, `ImportSnapshotPreservesAuthoritativeWorkBoundaryCapability` failed once in the full fast suite and passed on exact rerun; the full fast suite then passed on rerun.

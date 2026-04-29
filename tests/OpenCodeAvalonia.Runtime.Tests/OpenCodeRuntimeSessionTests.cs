@@ -1549,7 +1549,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await WaitUntilAsync(
             () => session.State == OpenCodeSessionState.Ready
                 && Volatile.Read(ref transcriptChangeCount) > changesBeforeReadyStaleRefresh,
-            TimeSpan.FromSeconds(3));
+            TimeSpan.FromSeconds(10));
         Assert.Equal("Final answer after the tool result.", GetFirstTextPart(session, "msg-final-streamed"));
         Assert.Single(session.Messages.Where(message => message.Id == "msg-tool-result"));
     }
