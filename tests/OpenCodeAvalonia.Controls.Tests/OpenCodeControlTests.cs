@@ -4946,7 +4946,7 @@ Bottom code block
 
             Assert.Equal(messages.Length, groups.Length);
             Assert.Equal(messages.Length, rails.Length);
-            Assert.All(rails, rail => Assert.True(rail.Bounds.Height > 0, "Each transcript group should have a visible left rail."));
+            Assert.All(rails, rail => Assert.True(rail.Bounds.Height > 0, "Each transcript group should have a visible rail."));
             Assert.DoesNotContain(
                 window.GetVisualDescendants().OfType<Border>(),
                 border => messages.Contains(border.DataContext)
@@ -5006,11 +5006,17 @@ Bottom code block
             var longGroupBounds = GetBoundsRelativeTo(longGroup, control);
             var shortBubbleBounds = GetBoundsRelativeTo(shortBubble, control);
             var longBubbleBounds = GetBoundsRelativeTo(longBubble, control);
+            var contentLaneMargin = ReadResource<Thickness>(control, "OpenCodeControlTranscriptContentLaneMargin");
+            const double userRailColumnWidth = 6;
+            var shortContentRight = shortGroupBounds.Right - userRailColumnWidth;
+            var longContentRight = longGroupBounds.Right - userRailColumnWidth;
+            var shortContentWidth = shortContentRight - (shortGroupBounds.Left + contentLaneMargin.Left);
+            var longContentWidth = longContentRight - (longGroupBounds.Left + contentLaneMargin.Left);
 
-            Assert.True(shortBubbleBounds.Right >= shortGroupBounds.Right - 1.5, "Short user prompts should align to the right edge of the message content lane.");
-            Assert.True(shortBubbleBounds.Width < shortGroupBounds.Width * 0.5, "Short user prompts should shrink to content instead of filling the whole row.");
-            Assert.True(longBubbleBounds.Right >= longGroupBounds.Right - 1.5, "Long user prompts should still end at the right edge of the message content lane.");
-            Assert.True(longBubbleBounds.Width > longGroupBounds.Width * 0.70, "Long user prompts should keep using the available transcript width before wrapping.");
+            Assert.InRange(Math.Abs(shortBubbleBounds.Right - shortContentRight), 0, 1.5);
+            Assert.True(shortBubbleBounds.Width < shortContentWidth * 0.5, "Short user prompts should shrink to content instead of filling the whole row.");
+            Assert.InRange(Math.Abs(longBubbleBounds.Right - longContentRight), 0, 1.5);
+            Assert.True(longBubbleBounds.Width > longContentWidth * 0.70, "Long user prompts should keep using the available transcript width before wrapping.");
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -5422,7 +5428,7 @@ Bottom code block
 
             window.Show();
             await Task.Delay(100);
-            Assert.Equal(new Thickness(48, 0, 0, 0), ReadResource<Thickness>(control, "OpenCodeControlTranscriptContentLaneMargin"));
+            Assert.Equal(new Thickness(24, 0, 0, 0), ReadResource<Thickness>(control, "OpenCodeControlTranscriptContentLaneMargin"));
             Assert.False(control.Resources.TryGetResource("OpenCodeControlTranscriptNestedRegionMargin", null, out _));
 
             var messages = ReadViewModelMessages(control).ToArray();
@@ -5435,6 +5441,7 @@ Bottom code block
             Assert.Equal(ReadProperty<int>(messages[3], "TranscriptBracketColumn"), ReadProperty<int>(messages[1], "TranscriptBracketColumn"));
             Assert.Equal("OriginalPrompt", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[2])), "Kind"));
             Assert.Equal("User", ReadProperty<string>(messages[2], "Role"));
+            Assert.Equal(6, ReadProperty<int>(messages[2], "TranscriptBracketColumn"));
             Assert.False(ReadBoolProperty(messages[2], "CanRetry"));
             Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[3])), "Kind"));
             Assert.Equal("Assistant", ReadProperty<string>(messages[3], "Role"));
@@ -5480,7 +5487,7 @@ Bottom code block
             Assert.Equal("Summary preview with full details", ReadProperty<string>(compacted, "FullSummary"));
             var compactionEventMessages = ReadProperty<IEnumerable<object>>(compactionEvent, "Messages").ToArray();
             Assert.Equal(["msg-compact", "msg-summary"], compactionEventMessages.Select(message => ReadProperty<string>(message, "Id")).ToArray());
-            Assert.Single(window.GetVisualDescendants()
+            var compactedStartGroup = Assert.Single(window.GetVisualDescendants()
                 .OfType<Grid>()
                 .Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, compactedStartMessage)));
             var secondWorkingMessage = Assert.Single(ReadProperty<IEnumerable<object>>(secondWorking, "Messages"));
@@ -5494,10 +5501,14 @@ Bottom code block
             var nestedWorkingRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, nestedWorkingMessage)));
             var nestedAssistantRailBackplate = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRailBackplate" && ReferenceEquals(border.DataContext, firstWorkingMessage)));
             var nestedWorkingRailBackplate = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRailBackplate" && ReferenceEquals(border.DataContext, nestedWorkingMessage)));
+            var originalPromptRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[2])));
             var finalMessageRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[4])));
+            var originalPromptGroup = Assert.Single(window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, messages[2])));
             var compactedGroup = Assert.Single(window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, messages[0])));
             var compactedBracket = Assert.Single(window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageBracket" && ReferenceEquals(grid.DataContext, messages[0])));
             var compactionEventBracket = Assert.Single(window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageBracket" && ReferenceEquals(grid.DataContext, messages[1])));
+            Assert.Equal(new[] { "TranscriptMessageRailBackplate", "TranscriptMessageRail" }, compactedBracket.GetVisualDescendants().OfType<Border>().Select(border => border.Name).ToArray());
+            Assert.Equal(new[] { "TranscriptMessageRailBackplate", "TranscriptMessageRail" }, compactionEventBracket.GetVisualDescendants().OfType<Border>().Select(border => border.Name).ToArray());
             var compactionDetailRegion = Assert.Single(window.GetVisualDescendants().OfType<StackPanel>().Where(element => element.Name == "CompactionSummaryDetailRegion" && IsTranscriptBlockKind(element.DataContext, "CompactionSummary")));
             var compactionEventDetailRegion = Assert.Single(window.GetVisualDescendants().OfType<ItemsControl>().Where(element => element.Name == "CompactionEventDetailRegion" && IsTranscriptBlockKind(element.DataContext, "CompactionEvent")));
             var workingDetailRegions = window.GetVisualDescendants().OfType<ItemsControl>().Where(element => element.Name == "WorkingTranscriptDetailRegion" && IsTranscriptBlockKind(element.DataContext, "Working")).ToArray();
@@ -5519,12 +5530,14 @@ Bottom code block
             Assert.True(GetBoundsRelativeTo(nestedWorkingRail, control).Left < GetBoundsRelativeTo(nestedAssistantRail, control).Left);
             Assert.True(GetBoundsRelativeTo(postWorkingRail, control).Left < GetBoundsRelativeTo(nestedMessageRail, control).Left);
             Assert.True(GetBoundsRelativeTo(postWorkingRail, control).Left < GetBoundsRelativeTo(nestedAssistantRail, control).Left);
+            Assert.True(GetBoundsRelativeTo(nestedMessageRail, control).Left > GetBoundsRelativeTo(compactedStartGroup, control).Left + (GetBoundsRelativeTo(compactedStartGroup, control).Width / 2), "Nested user rails should sit on the right side of their message group.");
+            Assert.True(GetBoundsRelativeTo(originalPromptRail, control).Left > GetBoundsRelativeTo(originalPromptGroup, control).Left + (GetBoundsRelativeTo(originalPromptGroup, control).Width / 2), "Original-prompt user rails should sit on the right side of their message group.");
             Assert.True(nestedAssistantRail.IsVisible);
             Assert.True(nestedAssistantRail.Bounds.Height > 0, "Nested working details should show original assistant rails inside the working tier.");
             AssertRailContrastBackplate(nestedWorkingRail, nestedWorkingRailBackplate, control, "nested working rail");
             AssertRailContrastBackplate(nestedAssistantRail, nestedAssistantRailBackplate, control, "nested assistant rail");
             AssertRailUsesRoleColor(nestedWorkingRail, "Assistant", "nested working rail");
-            Assert.InRange(Math.Abs(GetBoundsRelativeTo(nestedMessageRail, control).Left - GetBoundsRelativeTo(finalMessageRail, control).Left), 0, 1.5);
+            Assert.True(GetBoundsRelativeTo(nestedMessageRail, control).Left > GetBoundsRelativeTo(finalMessageRail, control).Left + 24, "User rails should no longer share the left assistant rail column.");
             Assert.InRange(Math.Abs(GetBoundsRelativeTo(nestedAssistantRail, control).Left - GetBoundsRelativeTo(finalMessageRail, control).Left), 0, 1.5);
             Assert.All(
                 window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageGroup"),

@@ -67,7 +67,7 @@
     <Thickness x:Key="OpenCodeControlTaskProgressPadding">8</Thickness>
     <sys:Double x:Key="OpenCodeControlTaskProgressGap">6</sys:Double>
     <Thickness x:Key="OpenCodeControlTranscriptGroupMargin">0,0,0,8</Thickness>
-    <Thickness x:Key="OpenCodeControlTranscriptContentLaneMargin">48,0,0,0</Thickness>
+    <Thickness x:Key="OpenCodeControlTranscriptContentLaneMargin">24,0,0,0</Thickness>
     <Thickness x:Key="OpenCodeControlTranscriptBracketMargin">0,3,0,3</Thickness>
     <sys:Double x:Key="OpenCodeControlTranscriptHeaderGap">7</sys:Double>
     <sys:Double x:Key="OpenCodeControlTranscriptBlockSpacing">5</sys:Double>
@@ -90,7 +90,7 @@
     <Thickness x:Key="OpenCodeControlInlineThinkingPadding">10,8</Thickness>
     <sys:Double x:Key="OpenCodeControlInlineThinkingGap">8</sys:Double>
     <Thickness x:Key="OpenCodeControlMessageFooterMargin">0,1,0,0</Thickness>
-    <Thickness x:Key="OpenCodeControlMessageFooterContentLaneMargin">48,1,0,0</Thickness>
+    <Thickness x:Key="OpenCodeControlMessageFooterContentLaneMargin">24,1,0,0</Thickness>
     <sys:Double x:Key="OpenCodeControlMessageFooterGap">6</sys:Double>
     <Thickness x:Key="OpenCodeControlMessageActionIconPadding">6</Thickness>
     <Thickness x:Key="OpenCodeControlDiagnosticsIndicatorPadding">7,4</Thickness>
@@ -408,17 +408,13 @@
                     Margin="{DynamicResource OpenCodeControlTranscriptGroupMargin}"
                     HorizontalAlignment="Stretch"
                     ClipToBounds="False"
-                    ColumnDefinitions="12,6,12,6,12,*"
+                    ColumnDefinitions="6,3,6,3,6,*,6"
                     automation:AutomationProperties.Name="Transcript message group">
-                <Grid x:Name="TranscriptMessageBracket" Grid.Column="{Binding TranscriptBracketColumn}" RowDefinitions="Auto,*,Auto" Margin="{DynamicResource OpenCodeControlTranscriptBracketMargin}" VerticalAlignment="Stretch" IsHitTestVisible="False">
-                  <Border Width="9" Height="3" HorizontalAlignment="Right" Background="{DynamicResource OpenCodeControlBackgroundBrush}" Opacity="0.76" CornerRadius="999" />
-                  <Border Width="7" Height="2" HorizontalAlignment="Right" Background="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" CornerRadius="999" />
-                  <Border x:Name="TranscriptMessageRailBackplate" Grid.Row="1" Width="4" MinHeight="20" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{DynamicResource OpenCodeControlBackgroundBrush}" Opacity="0.76" CornerRadius="999" automation:AutomationProperties.Name="Transcript message rail contrast backplate" />
-                  <Border x:Name="TranscriptMessageRail" Grid.Row="1" Width="2" MinHeight="20" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" CornerRadius="999" automation:AutomationProperties.Name="Transcript message rail" />
-                  <Border Grid.Row="2" Width="9" Height="3" HorizontalAlignment="Right" Background="{DynamicResource OpenCodeControlBackgroundBrush}" Opacity="0.76" CornerRadius="999" />
-                  <Border Grid.Row="2" Width="7" Height="2" HorizontalAlignment="Right" Background="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" CornerRadius="999" />
+                <Grid x:Name="TranscriptMessageBracket" Grid.Column="{Binding TranscriptBracketColumn}" RowDefinitions="*" Margin="{DynamicResource OpenCodeControlTranscriptBracketMargin}" VerticalAlignment="Stretch" IsHitTestVisible="False">
+                  <Border x:Name="TranscriptMessageRailBackplate" Width="4" MinHeight="20" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{DynamicResource OpenCodeControlBackgroundBrush}" Opacity="0.76" CornerRadius="999" automation:AutomationProperties.Name="Transcript message rail contrast backplate" />
+                  <Border x:Name="TranscriptMessageRail" Width="2" MinHeight="20" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" CornerRadius="999" automation:AutomationProperties.Name="Transcript message rail" />
                 </Grid>
-                  <StackPanel Grid.Column="0" Grid.ColumnSpan="6" Spacing="{DynamicResource OpenCodeControlTranscriptBlockSpacing}" ClipToBounds="False">
+                  <StackPanel Grid.Column="0" Grid.ColumnSpan="7" Spacing="{DynamicResource OpenCodeControlTranscriptBlockSpacing}" ClipToBounds="False">
                  <DockPanel Margin="{DynamicResource OpenCodeControlTranscriptContentLaneMargin}" IsVisible="{Binding ShowHeader}">
                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlTranscriptHeaderGap}" VerticalAlignment="Center">
                     <TextBlock FontSize="12" FontWeight="SemiBold" Opacity="0.86" Foreground="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" Text="{Binding Role}" />
@@ -429,7 +425,7 @@
                 <ItemsControl ItemsSource="{Binding Blocks}" ClipToBounds="False">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                          <Grid ColumnDefinitions="12,6,12,6,12,*" RowDefinitions="Auto,Auto" ClipToBounds="False">
+                          <Grid ColumnDefinitions="6,3,6,3,6,*,6" RowDefinitions="Auto,Auto" ClipToBounds="False">
                             <StackPanel Grid.Column="5" Grid.Row="0" Spacing="{DynamicResource OpenCodeControlTranscriptChildBlockSpacing}">
                               <StackPanel IsVisible="{Binding IsWorking}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
                              <Button x:Name="WorkingDetailToggleButton"
