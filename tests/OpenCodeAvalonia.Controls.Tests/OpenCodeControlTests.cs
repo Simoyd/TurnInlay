@@ -5425,6 +5425,7 @@ Bottom code block
             Assert.False(ReadBoolProperty(messages[0], "ShowHeader"));
             Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[0])), "Kind"));
             Assert.Equal("CompactionEvent", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
+            Assert.Equal(ReadProperty<int>(messages[3], "TranscriptBracketColumn"), ReadProperty<int>(messages[1], "TranscriptBracketColumn"));
             Assert.Equal("OriginalPrompt", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[2])), "Kind"));
             Assert.Equal("User", ReadProperty<string>(messages[2], "Role"));
             Assert.False(ReadBoolProperty(messages[2], "CanRetry"));
@@ -5479,6 +5480,7 @@ Bottom code block
             var secondWorkingTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(secondWorkingMessage, "Blocks")), "Tool");
             Assert.Equal("post tool output", ReadProperty<string>(secondWorkingTool, "Output"));
             var compactedRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[0])));
+            var compactionEventRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[1])));
             var postWorkingRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[3])));
             var nestedMessageRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, compactedStartMessage)));
             var nestedAssistantRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, firstWorkingMessage)));
@@ -5487,7 +5489,10 @@ Bottom code block
             var nestedWorkingRailBackplate = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRailBackplate" && ReferenceEquals(border.DataContext, nestedWorkingMessage)));
             var finalMessageRail = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, messages[4])));
             var compactedGroup = Assert.Single(window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, messages[0])));
+            var compactedBracket = Assert.Single(window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageBracket" && ReferenceEquals(grid.DataContext, messages[0])));
+            var compactionEventBracket = Assert.Single(window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageBracket" && ReferenceEquals(grid.DataContext, messages[1])));
             var compactionDetailRegion = Assert.Single(window.GetVisualDescendants().OfType<StackPanel>().Where(element => element.Name == "CompactionSummaryDetailRegion" && IsTranscriptBlockKind(element.DataContext, "CompactionSummary")));
+            var compactionEventDetailRegion = Assert.Single(window.GetVisualDescendants().OfType<ItemsControl>().Where(element => element.Name == "CompactionEventDetailRegion" && IsTranscriptBlockKind(element.DataContext, "CompactionEvent")));
             var workingDetailRegions = window.GetVisualDescendants().OfType<ItemsControl>().Where(element => element.Name == "WorkingTranscriptDetailRegion" && IsTranscriptBlockKind(element.DataContext, "Working")).ToArray();
             Assert.True(workingDetailRegions.Length >= 2);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Control>(), element => element.Margin.Left < 0 || element.Margin.Top < 0 || element.Margin.Right < 0 || element.Margin.Bottom < 0);
@@ -5499,6 +5504,10 @@ Bottom code block
                 .ToArray();
             Assert.Empty(compactedRangeButtons);
             Assert.True(GetBoundsRelativeTo(compactedRail, control).Left < GetBoundsRelativeTo(postWorkingRail, control).Left);
+            Assert.InRange(Math.Abs(GetBoundsRelativeTo(compactionEventRail, control).Left - GetBoundsRelativeTo(postWorkingRail, control).Left), 0, 1.5);
+            Assert.InRange(Math.Abs(GetBoundsRelativeTo(compactionEventBracket, control).Left - GetBoundsRelativeTo(postWorkingRail, control).Left), 0, 12);
+            Assert.True(GetBoundsRelativeTo(compactedBracket, control).Bottom >= GetBoundsRelativeTo(compactionDetailRegion, control).Bottom - 4.5, "Expanded compaction summary bracket should span the revealed compacted messages.");
+            Assert.True(GetBoundsRelativeTo(compactionEventBracket, control).Bottom >= GetBoundsRelativeTo(compactionEventDetailRegion, control).Bottom - 4.5, "Expanded compaction event bracket should span the revealed compaction messages.");
             Assert.True(GetBoundsRelativeTo(compactedRail, control).Left < GetBoundsRelativeTo(nestedWorkingRail, control).Left);
             Assert.True(GetBoundsRelativeTo(nestedWorkingRail, control).Left < GetBoundsRelativeTo(nestedAssistantRail, control).Left);
             Assert.True(GetBoundsRelativeTo(postWorkingRail, control).Left < GetBoundsRelativeTo(nestedMessageRail, control).Left);

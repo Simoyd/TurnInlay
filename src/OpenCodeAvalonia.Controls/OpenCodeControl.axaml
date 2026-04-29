@@ -417,11 +417,11 @@
                     ClipToBounds="False"
                     ColumnDefinitions="12,6,12,6,12,*"
                     automation:AutomationProperties.Name="Transcript message group">
-                <Grid x:Name="TranscriptMessageBracket" Grid.Column="{Binding TranscriptBracketColumn}" RowDefinitions="Auto,*,Auto" Margin="{DynamicResource OpenCodeControlTranscriptBracketMargin}" IsHitTestVisible="False">
+                <Grid x:Name="TranscriptMessageBracket" Grid.Column="{Binding TranscriptBracketColumn}" RowDefinitions="Auto,*,Auto" Margin="{DynamicResource OpenCodeControlTranscriptBracketMargin}" VerticalAlignment="Stretch" IsHitTestVisible="False">
                   <Border Width="9" Height="3" HorizontalAlignment="Right" Background="{DynamicResource OpenCodeControlBackgroundBrush}" Opacity="0.76" CornerRadius="999" />
                   <Border Width="7" Height="2" HorizontalAlignment="Right" Background="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" CornerRadius="999" />
-                  <Border x:Name="TranscriptMessageRailBackplate" Grid.Row="1" Width="4" MinHeight="20" HorizontalAlignment="Right" Background="{DynamicResource OpenCodeControlBackgroundBrush}" Opacity="0.76" CornerRadius="999" automation:AutomationProperties.Name="Transcript message rail contrast backplate" />
-                  <Border x:Name="TranscriptMessageRail" Grid.Row="1" Width="2" MinHeight="20" HorizontalAlignment="Right" Background="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" CornerRadius="999" automation:AutomationProperties.Name="Transcript message rail" />
+                  <Border x:Name="TranscriptMessageRailBackplate" Grid.Row="1" Width="4" MinHeight="20" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{DynamicResource OpenCodeControlBackgroundBrush}" Opacity="0.76" CornerRadius="999" automation:AutomationProperties.Name="Transcript message rail contrast backplate" />
+                  <Border x:Name="TranscriptMessageRail" Grid.Row="1" Width="2" MinHeight="20" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" CornerRadius="999" automation:AutomationProperties.Name="Transcript message rail" />
                   <Border Grid.Row="2" Width="9" Height="3" HorizontalAlignment="Right" Background="{DynamicResource OpenCodeControlBackgroundBrush}" Opacity="0.76" CornerRadius="999" />
                   <Border Grid.Row="2" Width="7" Height="2" HorizontalAlignment="Right" Background="{Binding Role, Converter={x:Static controls:MessageRoleForegroundConverter.Instance}}" CornerRadius="999" />
                 </Grid>

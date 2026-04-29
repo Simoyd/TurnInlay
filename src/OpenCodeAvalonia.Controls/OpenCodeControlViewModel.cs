@@ -2444,7 +2444,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 
     public int TranscriptBracketColumn => Blocks.Count == 1 && Blocks[0].IsCompactionSummary
         ? 0
-        : Blocks.Count == 1 && Blocks[0].IsWorking
+        : Blocks.Count == 1 && (Blocks[0].IsWorking || Blocks[0].IsCompactionEvent)
             ? 2
             : 4;
 
