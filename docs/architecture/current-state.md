@@ -64,7 +64,7 @@ Contract detail lives in `docs/reference/control-contract.md`.
 - `SampleHost` remains a one-control debug/proof sample. Starter polish and any separate sample orchestration helper are future work, not current product authority.
 - Historical-plan supersession cleanup is ongoing; use `plans/README.md` before relying on old dated plans.
 
-The current gap ledger is `plans/2026-04-28-post-route-boundary-gap-check-plan.md`.
+The current post-route gap ledger is `plans/2026-04-28-post-route-boundary-gap-check-plan.md`. The branch-specific virtualized compaction recall gap analysis is `plans/2026-04-28-virtualized-compaction-recall-gap-analysis-plan.md`.
 
 ## Validation State
 

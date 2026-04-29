@@ -8,6 +8,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Post-route gap ledger | `plans/2026-04-28-post-route-boundary-gap-check-plan.md` |
 | Overflow compaction raw-rendering fix | `plans/2026-04-28-compaction-overflow-raw-rendering-plan.md` |
 | Virtualized compaction recall UI implementation | `plans/2026-04-28-virtualized-compaction-recall-plan.md` |
+| Virtualized compaction recall gap analysis | `plans/2026-04-28-virtualized-compaction-recall-gap-analysis-plan.md` |
 | Route-first `/turns` implementation record | `plans/2026-04-28-route-first-turn-boundary-seam-plan.md` |
 | Code-reduction options, with `/turns` now treated as landed for current-RID dev | `plans/2026-04-27-code-reduction-deknot-options-plan.md` |
 | Locked incomplete non-reduction work, with later supersession notes applied | `plans/2026-04-27-locked-in-incomplete-work-plan.md` |
@@ -37,7 +38,7 @@ Older files under `plans/` preserve execution evidence. When they conflict with 
 | Visible context sample path | `plans/2026-04-27-visible-context-history-remediation-plan.md` for semantics, plus current sidecar decisions for runtime proof | Official-sidecar validation text in the plan body is historical only. |
 | Provider-only staged context | `docs/reference/control-contract.md` and the post-route gap ledger | Staged-context plans are advanced/custom-artifact history, not the sample/debug context button path. |
 | Compaction collapse | `docs/reference/control-contract.md` and `plans/2026-04-28-post-route-boundary-gap-check-plan.md` | Fake fixture, prompt-first, and pre-`/turns` plans are historical. |
-| Virtualized compaction recall UI | `plans/2026-04-28-virtualized-compaction-recall-plan.md` | Local compacted detail is primary; runtime recall is row-local fallback only and must not append recalled messages to the transcript. |
+| Virtualized compaction recall UI | `plans/2026-04-28-virtualized-compaction-recall-plan.md` plus `plans/2026-04-28-virtualized-compaction-recall-gap-analysis-plan.md` | Local compacted detail is primary; runtime recall is row-local fallback only and must not append recalled messages to the transcript, but row-local fallback tests, snapshot import/reprojection proof, and slow-risk validation remain incomplete. |
 | Overflow compaction rendering | `plans/2026-04-28-compaction-overflow-raw-rendering-plan.md` plus the post-route gap ledger | Raw overflow rendering is closed for complete route facts; snapshot reprojection remains separate. |
 | Sidecar policy | `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md` and `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md` | Any official-sidecar, old cache, ambient `PATH`, or multi-RID first-RC claim is stale. |
 | Worktree cleanup with submodules | `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` | Cleanup must target the completed task worktree, not the protected root checkout; Windows long-path deletion is only for already-merged task worktrees after safety checks. |
