@@ -72,6 +72,7 @@ Current event behavior notes:
 - `OpenCodeSessionChangeKind` is now a `[Flags]` change set. A single `OpenCodeSessionChangedEventArgs.Kind` value may report multiple changed lanes such as `Transcript | Approval | State`, and consumers should use flag checks rather than assuming exactly one lane.
 - `OpenCodeSessionChangeKind.Title` reports session title updates separately from status changes; the built-in control uses it to refresh the toolbar title without treating title changes as transcript rebuilds.
 - Public `OpenCodeControl` events are raised on `Dispatcher.UIThread`, so Avalonia host subscribers can update UI directly from those callbacks.
+- `SampleHost` live diagnostics use friend-only/internal control and runtime snapshot seams plus sample-owned DTOs. Those diagnostics are a debug/proof aid for live transcript projection bugs, not a stable public `OpenCodeControl` host API and not a host tool-control seam.
 - `ApprovalRequested` is edge-triggered for both pending approvals and pending questions; refreshes of the same pending request id do not re-raise the event.
 - When `HostBridge` is set, it remains the handler for external opens. Approval and question routing to `HostBridge` is opt-in through `RoutePendingRequestsToHostBridge`; otherwise public events plus built-in inline UI remain the host interaction path. Event args expose `HandledByHostBridge` where relevant.
 - `MessageInvoked` now covers latest-user-turn retry, message/code/tool-field copy, and open-external actions raised by the built-in transcript surfaces.

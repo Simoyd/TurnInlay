@@ -1,0 +1,65 @@
+# Sample Host Live Diagnostics
+
+Use this playbook to inspect the live `SampleHost` debug/proof app when transcript projection, collapse, refresh ordering, or runtime event state cannot be diagnosed from screenshots or automated fake-server tests alone.
+
+## Scope
+
+- This is a debug-only `SampleHost` surface, not a stable product API.
+- The listener is disabled by default.
+- The listener binds only to `127.0.0.1`.
+- Endpoints are read-only and require a bearer token.
+- MCP is not implemented in this slice; future MCP should wrap the same diagnostic provider and DTOs.
+
+## Enable
+
+```powershell
+dotnet run --project samples/OpenCodeAvalonia.SampleHost -- --diagnostics-http true
+```
+
+Optional flags:
+
+- `--diagnostics-port <port>`: use a fixed loopback port; omitted or `0` chooses a random port.
+- `--diagnostics-token <token>`: use a known token; omitted generates a random per-process token.
+
+The sample host debug log prints the endpoint, token, and an `Invoke-WebRequest` example when the listener starts. Exported diagnostic JSON redacts that token from copied or served debug-log entries.
+
+## Endpoints
+
+- `GET /debug/health`
+- `GET /debug/config`
+- `GET /debug/sample-host`
+- `GET /debug/session`
+- `GET /debug/messages`
+- `GET /debug/work-boundaries`
+- `GET /debug/projection`
+- `GET /debug/events`
+- `GET /debug/diagnostic-snapshot`
+
+Example:
+
+```powershell
+Invoke-WebRequest -Headers @{Authorization='Bearer <token>'} 'http://127.0.0.1:<port>/debug/diagnostic-snapshot?includeText=true&includeToolInputs=false&historyLimit=300'
+```
+
+If local HTTP is not reachable from the agent harness, use the sample host's `Copy diagnostic JSON` button and paste the resulting JSON.
+
+## Redaction
+
+Defaults:
+
+- `includeText=false`
+- `includeToolInputs=false`
+- `includePaths=false`
+- `includeRawPayload=false`
+
+Useful query options:
+
+- `includeText=true`
+- `maxTextChars=240`
+- `includeToolInputs=false`
+- `includePaths=false`
+- `includeRawPayload=false`
+- `historyLimit=300`
+- `debugLogLimit=300`
+
+When text is excluded, diagnostics include length and a stable short SHA-256 hash prefix instead of content.

@@ -31,12 +31,12 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `src/OpenCodeAvalonia.Core` | Normalized contracts, message models, capabilities, approvals/questions, snapshots, composer/action/navigation/visible-context/compaction/work-boundary contracts, and session interfaces |
 | `src/OpenCodeAvalonia.Controls` | Reusable Avalonia `OpenCodeControl`, view models, black-box lifecycle, transcript projection, composer UX, diagnostics, runtime-action affordances, visible-context UX, and host-facing control events |
 | `src/OpenCodeAvalonia.Runtime` | OpenCode-backed runtime adapter, custom-sidecar-only process resolution, HTTP plus SSE transport, lazy session lifecycle, restore/autosave, no-reply visible context, route-backed `/turns` facts, optional staged-context/recall seams, and runtime action mapping |
-| `samples/OpenCodeAvalonia.SampleHost` | Runnable debug/proof host with one embedded control, host-owned configuration/navigation, delegated external opens, optional host approval/question bridge routing, visible-context helper, and Debug current-RID dev-sidecar ensure step |
+| `samples/OpenCodeAvalonia.SampleHost` | Runnable debug/proof host with one embedded control, host-owned configuration/navigation, delegated external opens, optional host approval/question bridge routing, visible-context helper, opt-in local HTTP diagnostics, and Debug current-RID dev-sidecar ensure step |
 | `samples/OpenCodeAvalonia.SampleOrchestration` | Reserved/deferred helper path; not current product authority |
 | `tests/OpenCodeAvalonia.Core.Tests` | Contract and model coverage |
 | `tests/OpenCodeAvalonia.Controls.Tests` | Headless control behavior, transcript, composer, lifecycle, and UI projection coverage |
 | `tests/OpenCodeAvalonia.Runtime.Tests` | Runtime, sidecar identity, fail-closed behavior, fake-server, persistence, visible-context, `/turns`, and live custom-sidecar proof coverage |
-| `tests/OpenCodeAvalonia.SampleHost.Tests` | Sample-host composition, configuration, external-open, visible-context, autosave, and host-owned navigation proof coverage |
+| `tests/OpenCodeAvalonia.SampleHost.Tests` | Sample-host composition, configuration, external-open, visible-context, autosave, host-owned navigation, and debug diagnostics proof coverage |
 | `tests/OpenCodeAvalonia.SampleOrchestration.Tests` | Reserved path for future sample orchestration coverage |
 
 ## Docs Map
@@ -58,6 +58,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `docs/decisions/` | ADRs and locked policy; older ADRs may carry supersession notes when later policy narrowed them |
 | `docs/playbooks/` | Operating playbooks, including docs maintenance, test selection, dispatch prompts, and Codex workflow summaries |
 | `docs/playbooks/agent-workflow-scripts.md` | Script-backed task worktree, commit, upstream submodule, and merge-to-dev workflow guide |
+| `docs/playbooks/sample-host-live-diagnostics.md` | Debug-only loopback diagnostics usage for the sample host |
 | `plans/README.md` | Current plan authority index, area routing, and high-risk historical-plan warnings |
 
 ## Plan Routing

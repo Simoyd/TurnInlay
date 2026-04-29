@@ -3,6 +3,10 @@ using Avalonia.Headless;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.Runtime;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
 
 namespace OpenCodeAvalonia.SampleHost.Tests;
 
@@ -335,6 +339,110 @@ public sealed class SampleHostTests : IDisposable
     }
 
     [Fact]
+    public void DiagnosticsSettingsAreDisabledByDefaultAndParseHttpFlags()
+    {
+        var defaults = SampleHostSettings.CreateDefault();
+        Assert.False(defaults.Diagnostics.HttpEnabled);
+        Assert.Equal(0, defaults.Diagnostics.Port);
+        Assert.Null(defaults.Diagnostics.Token);
+
+        var settings = SampleHostSettings.FromArgs(new[]
+        {
+            "--diagnostics-http",
+            "true",
+            "--diagnostics-port",
+            "51234",
+            "--diagnostics-token",
+            "test-token",
+        });
+
+        Assert.True(settings.Diagnostics.HttpEnabled);
+        Assert.Equal(51234, settings.Diagnostics.Port);
+        Assert.Equal("test-token", settings.Diagnostics.Token);
+    }
+
+    [Fact]
+    public async Task DiagnosticsServerRequiresBearerTokenAndRejectsMutatingMethods()
+    {
+        await using var server = new SampleHostDiagnosticsServer(
+            new SampleHostDiagnosticsSettings(true, 0, "test-token"),
+            (request, _) => Task.FromResult(CreateDiagnosticSnapshot(request)),
+            _ => { });
+        await server.StartAsync();
+        using var client = new HttpClient();
+
+        var unauthorized = await client.GetAsync(new Uri(server.Endpoint!, "debug/health"));
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+
+        var post = new HttpRequestMessage(HttpMethod.Post, new Uri(server.Endpoint!, "debug/health"));
+        post.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "test-token");
+        var methodRejected = await client.SendAsync(post);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, methodRejected.StatusCode);
+
+        var get = new HttpRequestMessage(HttpMethod.Get, new Uri(server.Endpoint!, "debug/health"));
+        get.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "test-token");
+        var ok = await client.SendAsync(get);
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        using var body = JsonDocument.Parse(await ok.Content.ReadAsStringAsync());
+        Assert.True(body.RootElement.GetProperty("readOnly").GetBoolean());
+        Assert.Equal("OpenCodeAvalonia.SampleHost.Diagnostics", body.RootElement.GetProperty("service").GetString());
+    }
+
+    [Fact]
+    public async Task DiagnosticsSnapshotRedactsTextPathsAndToolInputsByDefault()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var storage = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var diagnosticSession = new DiagnosticTestSession();
+            var window = new DiagnosticTestWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: true) { AutoStartEnabled = false }, diagnosticSession);
+            window.Show();
+            await Task.Delay(50);
+            Assert.True(window.TryConfigureControlForStart(out var errorMessage));
+            Assert.Null(errorMessage);
+            await window.StartControlForDiagnosticsAsync();
+
+            var snapshot = await window.CaptureDiagnosticsAsync(new SampleHostDiagnosticsRequest(
+                "/debug/diagnostic-snapshot",
+                IncludeText: false,
+                MaxTextChars: 240,
+                IncludeToolInputs: false,
+                IncludePaths: false,
+                IncludeRawPayload: false,
+                HistoryLimit: 200,
+                DebugLogLimit: 100), CancellationToken.None);
+
+            Assert.Null(snapshot.SampleHost.WorkspacePath);
+            Assert.True(snapshot.SampleHost.WorkspacePathRedacted);
+            Assert.Null(snapshot.SampleHost.StorageRoot);
+            Assert.Null(snapshot.Control.Messages[0].Parts[0].Text!.Preview);
+            Assert.Equal("tool-call", snapshot.Control.Messages[1].Parts[0].ToolCallId);
+            Assert.True(snapshot.Control.Messages[1].Parts[0].HasToolInput);
+            Assert.Null(snapshot.Control.Messages[1].Parts[0].ToolInput);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public void DiagnosticsLogExportRedactsBearerToken()
+    {
+        var entries = MainWindow.RedactDiagnosticLogEntries(
+        [
+            "diagnostics HTTP enabled at http://127.0.0.1:5000/; bearer token: secret-token",
+            "diagnostics example: Invoke-WebRequest -Headers @{Authorization='Bearer secret-token'} 'http://127.0.0.1:5000/debug/diagnostic-snapshot'",
+            "other entry",
+        ], "secret-token", 300);
+
+        Assert.DoesNotContain(entries, entry => entry.Contains("secret-token", StringComparison.Ordinal));
+        Assert.Contains(entries, entry => entry.Contains("[diagnostics-token-redacted]", StringComparison.Ordinal));
+        Assert.Contains("other entry", entries);
+    }
+
+    [Fact]
     public void DefaultSettingsUseChatWorkspace()
     {
         var settings = SampleHostSettings.CreateDefault();
@@ -520,6 +628,111 @@ public sealed class SampleHostTests : IDisposable
         public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class DiagnosticTestWindow : MainWindow
+    {
+        private readonly DiagnosticTestSession _session;
+
+        public DiagnosticTestWindow(SampleHostSettings settings, DiagnosticTestSession session)
+            : base(settings)
+        {
+            _session = session;
+        }
+
+        public Task StartControlForDiagnosticsAsync()
+        {
+            return StartControlAsync();
+        }
+
+        protected override Task StartControlAsync()
+        {
+            ControlSurface.Session = _session;
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class DiagnosticTestSession : IOpenCodeSession, IOpenCodeTranscriptWorkBoundarySession
+    {
+        private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
+
+        public string SessionId { get; } = "ses-diagnostic-test";
+
+        public string? Title => "Diagnostics";
+
+        public OpenCodeSessionState State { get; } = OpenCodeSessionState.Ready;
+
+        public string StatusText { get; } = "Ready";
+
+        public bool IsBusy => false;
+
+        public bool CanCancel => false;
+
+        public string? LastError => null;
+
+        public IReadOnlyList<OpenCodeMessage> Messages { get; } =
+        [
+            new OpenCodeMessage("msg-user", OpenCodeMessageRole.User, Now, [new OpenCodeTextMessagePart("secret prompt text")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+            new OpenCodeMessage("msg-tool", OpenCodeMessageRole.Assistant, Now.AddSeconds(1), [new OpenCodeToolMessagePart("tool-call", "bash", OpenCodeToolStatus.Completed, "bash", "tool output", null) { Input = "secret tool input" }], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-user", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+            new OpenCodeMessage("msg-final", OpenCodeMessageRole.Assistant, Now.AddSeconds(2), [new OpenCodeTextMessagePart("final answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-user", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+        ];
+
+        public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; } = Array.Empty<OpenCodeToolActivity>();
+
+        public OpenCodeApprovalRequest? PendingApproval => null;
+
+        public OpenCodeQuestionRequest? PendingQuestion => null;
+
+        public OpenCodeSessionCapabilities Capabilities { get; } = new() { SupportsAuthoritativeWorkBoundaries = true };
+
+        public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; } =
+        [
+            new OpenCodeTranscriptWorkBoundary("work-1", "msg-user", ["msg-tool"], Array.Empty<string>(), "msg-final", OpenCodeTranscriptWorkBoundaryStatus.Complete),
+        ];
+
+        public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task SubmitAsync(string text, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task CancelAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RetryLastTurnAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task SetVariantAsync(string? variant, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private static SampleHostDiagnosticSnapshot CreateDiagnosticSnapshot(SampleHostDiagnosticsRequest request)
+    {
+        var redaction = new SampleHostDiagnosticsRedaction(request.IncludeText, request.MaxTextChars, request.IncludeToolInputs, request.IncludePaths, request.IncludeRawPayload);
+        var control = new OpenCodeControlDiagnosticSnapshot(
+            DateTimeOffset.UtcNow,
+            new OpenCodeSessionDiagnosticSummary("ses-test", null, OpenCodeSessionState.Ready, "Ready", false, false, null, 0, 0, 0, false, false, false, false, null, null, null, null, null),
+            Array.Empty<OpenCodeMessageDiagnosticView>(),
+            Array.Empty<OpenCodeWorkBoundaryDiagnosticView>(),
+            OpenCodeProjectionDiagnosticSnapshot.Empty,
+            OpenCodeRuntimeDiagnosticView.Empty);
+        return new SampleHostDiagnosticSnapshot(
+            new SampleHostDiagnosticsHealth("OpenCodeAvalonia.SampleHost.Diagnostics", "test", DateTimeOffset.UtcNow, "ses-test", Environment.ProcessId, true),
+            new SampleHostDiagnosticsConfig(true, "127.0.0.1", 0, "provided", ["/debug/health"], redaction),
+            new SampleHostDiagnosticsState("ses-test", "ses-test", null, true, null, true, false, false, 0, 0, "Ready", "Navigation", Array.Empty<string>()),
+            control,
+            redaction);
     }
 
     private static void InvokeSessionNavigationRequested(OpenCodeControl control, OpenCodeSessionNavigationRequest request)

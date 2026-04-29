@@ -303,23 +303,57 @@ Never include:
 | Step | Owner | File scope | Deliverable | Verification | Blocker | Done when | Manual decision/resource need | Bypass/fallback | User confirmation state |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Coordinator | `plans/`, docs | Land this structured plan | Plan commit | None | Plan committed locally | First target selection | `HTTP only first` selected | Accepted |
-| 2 | Implementation agent | `samples/OpenCodeAvalonia.SampleHost`, optional diagnostics helper project | Parse diagnostics flags and show disabled/enabled state | SampleHost settings tests | None known | Disabled by default, opt-in works | None | None | Not needed |
-| 3 | Implementation agent | `src/OpenCodeAvalonia.Runtime` | Add bounded read-only runtime event/refresh diagnostic history | Runtime tests for event/refresh recording and redaction | None known | Histories capture race-relevant facts without network calls | None | None | Not needed |
-| 4 | Implementation agent | `src/OpenCodeAvalonia.Controls` | Add internal/debug-only projection snapshot seam | Control tests for projection row snapshot and UI-thread capture | None known | Snapshot shows raw/projected/nested row facts | None | None | Not needed |
-| 5 | Implementation agent | `samples/OpenCodeAvalonia.SampleHost.Diagnostics` or sample host files | Add loopback HTTP server with token auth and read-only endpoints | Endpoint/auth/unit tests | None known | Endpoints return bounded redacted DTOs | None | Copy JSON fallback if HTTP blocked | Not needed |
-| 6 | Implementation agent | `samples/OpenCodeAvalonia.SampleHost` | Add copy diagnostic JSON/copy endpoint UX if needed | SampleHost tests/manual smoke | None known | User can hand one JSON blob to agent if HTTP is unreachable | None | Required fallback | Not needed |
-| 7 | Implementation agent | `docs/architecture/current-state.md`, `docs/architecture/repo-map.md`, docs/playbook | Document debug-only diagnostics and non-product boundary | Docs review/build | None known | Docs say sample-only, read-only, disabled by default | None | None | Not needed |
-| 8 | Implementation agent | tests | Full validation | Targeted tests, `dotnet build`, fast test suite | Potential live app/manual proof | Automated validation passes | Manual live HTTP call for real failing turn | Copy/export fallback | Pending later |
+| 2 | Implementation agent | `samples/OpenCodeAvalonia.SampleHost` | Parse diagnostics flags and show disabled/enabled state | SampleHost settings tests passed | None | Disabled by default, opt-in works | None | None | Not needed |
+| 3 | Implementation agent | `src/OpenCodeAvalonia.Runtime` | Add bounded read-only runtime event/refresh diagnostic history | Runtime targeted diagnostics test passed | None | Histories capture SSE, refresh, and turns facts without network calls from snapshot export | None | None | Not needed |
+| 4 | Implementation agent | `src/OpenCodeAvalonia.Controls` | Add internal/debug-only projection snapshot seam | Control targeted projection test passed | None | Snapshot shows raw/projected/nested row facts | None | None | Not needed |
+| 5 | Implementation agent | `samples/OpenCodeAvalonia.SampleHost` | Add loopback HTTP server with token auth and read-only endpoints | Endpoint/auth tests passed | None | Endpoints return bounded redacted DTOs | None | Copy JSON fallback if HTTP blocked | Not needed |
+| 6 | Implementation agent | `samples/OpenCodeAvalonia.SampleHost` | Add copy diagnostic JSON fallback UX | Build and sample diagnostics tests passed | None | User can hand one JSON blob to agent if HTTP is unreachable | None | Required fallback implemented | Not needed |
+| 7 | Implementation agent | `docs/architecture/current-state.md`, `docs/architecture/repo-map.md`, `docs/reference/control-contract.md`, `docs/playbooks/sample-host-live-diagnostics.md` | Document debug-only diagnostics and non-product boundary | Docs updated; solution build passed | None | Docs say sample-only, read-only, disabled by default | None | None | Not needed |
+| 8 | Implementation agent | tests | Full validation | Targeted tests, solution build, and fast suite passed | None for implementation slice | Automated validation passes | Manual live HTTP call for real failing turn is next-use scope | Copy/export fallback | Not required for implementation completion |
+
+## Implementation Record
+
+Status: implemented on local task branch.
+
+Implemented files:
+
+- `samples/OpenCodeAvalonia.SampleHost/SampleHostSettings.cs`: parses `--diagnostics-http`, `--diagnostics-port`, and `--diagnostics-token`; diagnostics remain disabled by default.
+- `samples/OpenCodeAvalonia.SampleHost/SampleHostDiagnostics.cs`: sample-owned `HttpListener` loopback server with bearer-token auth, GET-only/read-only routing, redacted snapshot DTOs, random-port default, and endpoint routing.
+- `samples/OpenCodeAvalonia.SampleHost/MainWindow.axaml` and `.cs`: starts/stops diagnostics when opted in, logs endpoint/token/example, captures sample-host state, and adds `Copy diagnostic JSON` fallback.
+- `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeDiagnostics.cs` and `OpenCodeRuntimeSession.cs`: bounded internal event/refresh/turns history and a non-refreshing diagnostic export method.
+- `src/OpenCodeAvalonia.Controls/OpenCodeControlDiagnostics.cs`, `OpenCodeControl.Diagnostics.cs`, and `OpenCodeControlViewModel.cs`: friend-only/internal diagnostic snapshot over session summary, raw normalized messages, work boundaries, projection rows, projection decisions, nested row summaries, and runtime history.
+- `docs/playbooks/sample-host-live-diagnostics.md`: operator usage and redaction guidance.
+
+Transport closure:
+
+- First slice is HTTP/copy JSON only.
+- MCP remains future adapter work over the same diagnostic provider/DTO shape.
+
+Security and boundary closure:
+
+- Server binds to `127.0.0.1` only.
+- Server requires a bearer token for every endpoint, including `/debug/health`.
+- Server rejects non-GET methods with `405`.
+- Server does not expose mutating operations.
+- Snapshot defaults redact transcript text, tool inputs, paths, and raw SSE payloads.
+- Exported diagnostic JSON redacts the bearer token from sample-host debug-log entries.
+- The control/runtime seams are internal/friend-only and documented as debug/proof aids, not stable host-facing APIs.
 
 ## Validation Plan
 
 Automated validation after implementation:
 
-- `dotnet test "tests/OpenCodeAvalonia.SampleHost.Tests/OpenCodeAvalonia.SampleHost.Tests.csproj" --filter "FullyQualifiedName~Diagnostics"`
-- Targeted runtime diagnostic tests for event/refresh history.
-- Targeted control diagnostic tests for projection row capture.
-- `dotnet build "OpenCodeAvalonia.sln"`
-- `dotnet test "OpenCodeAvalonia.sln" --filter "Speed!=Slow"`
+- Passed: `dotnet test "tests/OpenCodeAvalonia.SampleHost.Tests/OpenCodeAvalonia.SampleHost.Tests.csproj" --filter "FullyQualifiedName~Diagnostics"`
+- Passed: `dotnet test "tests/OpenCodeAvalonia.SampleHost.Tests/OpenCodeAvalonia.SampleHost.Tests.csproj" --filter "FullyQualifiedName~DiagnosticsLogExportRedactsBearerToken"`
+- Passed: `dotnet test "tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj" --filter "FullyQualifiedName~DiagnosticsCaptureSseRefreshAndTurnsHistoryWithoutRawPayloadByDefault"`
+- Passed: `dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --filter "FullyQualifiedName~TranscriptCollapsesCompletedRuntimeWorkBoundaryToWorkingRow"`
+- Passed: `dotnet build "OpenCodeAvalonia.sln"`
+- Passed: `dotnet test "OpenCodeAvalonia.sln" --filter "Speed!=Slow"`
+
+Validation nuance:
+
+- An initial parallel targeted-test attempt hit .NET build-output file locks between simultaneous test processes. The same targeted tests were then rerun sequentially and passed, so the lock is recorded as a test-runner concurrency nuance rather than a product failure.
+- A post-hardening fast-suite run hit an `Avalonia.Headless` dispose `NullReferenceException` in `HostOwnedNavigationUsesExistingSessionResetRestartAndSingleControl`; the exact failed test then passed, and a subsequent full `Speed!=Slow` suite also passed.
 
 Manual validation after implementation:
 
@@ -352,7 +386,8 @@ Future MCP transport decision:
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| First transport target | Avoid implementing an MCP-only path that this assistant cannot consume | User choice between HTTP+MCP, MCP-only, or HTTP-only first | Current assistant harness does not expose an MCP client attachment tool | Implement HTTP-only first, keep MCP as future adapter | Accepted: user selected `HTTP only first` | Resolved | Write/commit plan, then implement HTTP diagnostics when requested |
+| First transport target | Avoid implementing an MCP-only path that this assistant cannot consume | User choice between HTTP+MCP, MCP-only, or HTTP-only first | Current assistant harness does not expose an MCP client attachment tool | Implement HTTP-only first, keep MCP as future adapter | Accepted: user selected `HTTP only first` | Resolved | HTTP-only diagnostics implemented |
+| Live failing-turn capture | Prove the diagnostics surface captures the user's exact duplicate/collapse failure | User must run SampleHost, reproduce the live issue, and capture `/debug/diagnostic-snapshot?includeText=true&includeToolInputs=false&historyLimit=300` or use copy fallback | Agent cannot reproduce the provider/manual live failure without the user's running provider-side scenario | Automated fake-server and endpoint tests prove shape/security/redaction; copy/export fallback is available | Not required for this implementation slice | Explicitly out of scope for implementation completion; next diagnostic-use step | After merge/run, capture the live diagnostic snapshot for root-cause analysis |
 
 ## Confidence Gate
 

@@ -38,6 +38,9 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private const string UpstreamIdentifierAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     private const int UpstreamIdentifierRandomLength = 14;
     private static readonly UpstreamSessionStatus IdleStatus = new("idle");
+    private const int MaxDiagnosticEvents = 500;
+    private const int MaxDiagnosticRefreshes = 300;
+    private const int MaxStoredRawPayloadChars = 4000;
     private static readonly JsonSerializerOptions SnapshotJsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
@@ -56,7 +59,10 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly object _pollingSync = new();
     private readonly object _refreshSync = new();
     private readonly object _stagedContextSync = new();
+    private readonly object _diagnosticSync = new();
     private readonly List<OpenCodeMessage> _restoredMessagePrefix = [];
+    private readonly Queue<OpenCodeRuntimeDiagnosticEvent> _diagnosticEvents = new();
+    private readonly Queue<OpenCodeRuntimeDiagnosticRefresh> _diagnosticRefreshes = new();
     private readonly Dictionary<string, StagedContextMeasurement> _stagedContexts = new(StringComparer.Ordinal);
     private HttpClient? _httpClient;
     private OpenCodeServerProcess? _serverProcess;
@@ -92,6 +98,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private bool _authoritativeWorkBoundaryRouteUnsupported;
     private int _pendingStreamingDeltaCharacters;
     private DateTimeOffset _lastStreamingDeltaNotificationUtc = DateTimeOffset.MinValue;
+    private long _diagnosticSequence;
 
     public OpenCodeRuntimeSession(OpenCodeRuntimeConfiguration configuration)
         : this(configuration, null, null, null)
@@ -180,6 +187,32 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     }
 
     public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed;
+
+    internal OpenCodeRuntimeDiagnosticSnapshot ExportDiagnosticSnapshot(
+        int historyLimit = 200,
+        bool includeRawPayload = false,
+        int maxPayloadChars = 1000)
+    {
+        historyLimit = Math.Clamp(historyLimit, 0, 1000);
+        maxPayloadChars = Math.Clamp(maxPayloadChars, 0, MaxStoredRawPayloadChars);
+        lock (_diagnosticSync)
+        {
+            return new OpenCodeRuntimeDiagnosticSnapshot(
+                SessionId,
+                State,
+                StatusText,
+                DateTimeOffset.UtcNow,
+                _diagnosticEvents
+                    .TakeLast(historyLimit)
+                    .Select(entry => includeRawPayload || entry.RawPayload is null
+                        ? entry with { RawPayload = Truncate(entry.RawPayload, maxPayloadChars) }
+                        : entry with { RawPayload = null })
+                    .ToArray(),
+                _diagnosticRefreshes
+                    .TakeLast(historyLimit)
+                    .ToArray());
+        }
+    }
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
@@ -1577,6 +1610,18 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             return;
         }
 
+        var hasProperties = root.TryGetProperty("properties", out var properties) && properties.ValueKind == JsonValueKind.Object;
+        var sessionMatched = hasProperties && IsCurrentSessionEvent(properties);
+        RecordDiagnosticEvent(
+            "sse",
+            type,
+            hasProperties ? sessionMatched : null,
+            !hasProperties || type == "server.connected" || sessionMatched ? "received" : "ignored-session-mismatch",
+            hasProperties ? GetDiagnosticMessageId(properties) : null,
+            hasProperties ? GetDiagnosticPartId(properties) : null,
+            null,
+            payload);
+
         if (type == "server.connected")
         {
             if (HasActiveSession)
@@ -1587,12 +1632,12 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             return;
         }
 
-        if (!root.TryGetProperty("properties", out var properties) || properties.ValueKind != JsonValueKind.Object)
+        if (!hasProperties)
         {
             return;
         }
 
-        if (!IsCurrentSessionEvent(properties))
+        if (!sessionMatched)
         {
             return;
         }
@@ -2099,6 +2144,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             return;
         }
 
+        RecordDiagnosticEvent("refresh", null, null, "queued", null, null, kind.ToString(), null);
+
         lock (_refreshSync)
         {
             _queuedRefreshKind |= kind;
@@ -2204,6 +2251,9 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private async Task RefreshAllAsync(OpenCodeSessionChangeKind kind, CancellationToken cancellationToken)
     {
         await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var messagesBefore = Messages.Count;
+        var workBoundariesBefore = WorkBoundaries.Count;
+        RecordDiagnosticRefresh("start", kind, messagesBefore, messagesBefore, workBoundariesBefore, workBoundariesBefore, GetAuthoritativeWorkBoundaryRouteState(), null);
         try
         {
             EnsureRuntimeInitialized();
@@ -2211,6 +2261,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 SetState(OpenCodeSessionState.Ready, "Runtime ready");
                 NotifyChanged(kind | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Capabilities);
+                RecordDiagnosticRefresh("complete", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), null);
                 return;
             }
 
@@ -2250,15 +2301,18 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
 
             NotifyChanged(changedKind);
+            RecordDiagnosticRefresh("complete", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            RecordDiagnosticRefresh("cancelled", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), null);
         }
         catch (Exception ex)
         {
             LastError = ex.Message;
             SetState(OpenCodeSessionState.Faulted, ex.Message);
             NotifyChanged(OpenCodeSessionChangeKind.Error);
+            RecordDiagnosticRefresh("failed", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), ex.Message);
         }
         finally
         {
@@ -2712,6 +2766,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         if (_authoritativeWorkBoundaryRouteUnsupported)
         {
+            RecordDiagnosticEvent("turns", null, true, "skipped-unsupported", null, null, null, null);
             return null;
         }
 
@@ -2727,6 +2782,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         catch (JsonException)
         {
             MarkAuthoritativeWorkBoundaryFactsInvalid();
+            RecordDiagnosticEvent("turns", null, true, "invalid-json", null, null, null, null);
             return null;
         }
 
@@ -2735,16 +2791,19 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             if (document is null)
             {
                 MarkAuthoritativeWorkBoundaryRouteUnsupported();
+                RecordDiagnosticEvent("turns", null, true, "route-unsupported", null, null, null, null);
                 return null;
             }
 
             if (!TryParseAuthoritativeWorkBoundaries(document.RootElement, Messages, out var boundaries))
             {
                 MarkAuthoritativeWorkBoundaryFactsInvalid();
+                RecordDiagnosticEvent("turns", null, true, "facts-invalid", null, null, null, null);
                 return null;
             }
 
             MarkAuthoritativeWorkBoundaryRouteSupported();
+            RecordDiagnosticEvent("turns", null, true, $"loaded:{boundaries.Count.ToString(CultureInfo.InvariantCulture)}", null, null, null, null);
             return boundaries;
         }
     }
@@ -5131,6 +5190,130 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             NormalizeWorkspacePath(left),
             NormalizeWorkspacePath(right),
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
+    private void RecordDiagnosticEvent(
+        string kind,
+        string? eventType,
+        bool? sessionMatched,
+        string action,
+        string? messageId,
+        string? partId,
+        string? queuedRefreshKind,
+        string? rawPayload)
+    {
+        var entry = new OpenCodeRuntimeDiagnosticEvent(
+            Interlocked.Increment(ref _diagnosticSequence),
+            DateTimeOffset.UtcNow,
+            kind,
+            eventType,
+            sessionMatched,
+            action,
+            messageId,
+            partId,
+            queuedRefreshKind,
+            Truncate(rawPayload, MaxStoredRawPayloadChars));
+        lock (_diagnosticSync)
+        {
+            _diagnosticEvents.Enqueue(entry);
+            while (_diagnosticEvents.Count > MaxDiagnosticEvents)
+            {
+                _diagnosticEvents.Dequeue();
+            }
+        }
+    }
+
+    private void RecordDiagnosticRefresh(
+        string phase,
+        OpenCodeSessionChangeKind requestedKind,
+        int messagesBefore,
+        int messagesAfter,
+        int workBoundariesBefore,
+        int workBoundariesAfter,
+        string? turnsRouteState,
+        string? error)
+    {
+        var entry = new OpenCodeRuntimeDiagnosticRefresh(
+            Interlocked.Increment(ref _diagnosticSequence),
+            DateTimeOffset.UtcNow,
+            phase,
+            requestedKind.ToString(),
+            messagesBefore,
+            messagesAfter,
+            workBoundariesBefore,
+            workBoundariesAfter,
+            turnsRouteState,
+            error);
+        lock (_diagnosticSync)
+        {
+            _diagnosticRefreshes.Enqueue(entry);
+            while (_diagnosticRefreshes.Count > MaxDiagnosticRefreshes)
+            {
+                _diagnosticRefreshes.Dequeue();
+            }
+        }
+    }
+
+    private string GetAuthoritativeWorkBoundaryRouteState()
+    {
+        if (_authoritativeWorkBoundaryRouteSupported)
+        {
+            return "supported";
+        }
+
+        return _authoritativeWorkBoundaryRouteUnsupported ? "unsupported" : "unknown";
+    }
+
+    private static string? GetDiagnosticMessageId(JsonElement properties)
+    {
+        if (properties.TryGetProperty("messageID", out var direct) && direct.ValueKind == JsonValueKind.String)
+        {
+            return direct.GetString();
+        }
+
+        if (properties.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.Object)
+        {
+            var id = GetOptionalString(message, "id") ?? GetOptionalString(message, "messageID");
+            if (!string.IsNullOrWhiteSpace(id))
+            {
+                return id;
+            }
+        }
+
+        return properties.TryGetProperty("info", out var info) && info.ValueKind == JsonValueKind.Object
+            ? GetOptionalString(info, "id") ?? GetOptionalString(info, "messageID")
+            : null;
+    }
+
+    private static string? GetDiagnosticPartId(JsonElement properties)
+    {
+        if (properties.TryGetProperty("partID", out var direct) && direct.ValueKind == JsonValueKind.String)
+        {
+            return direct.GetString();
+        }
+
+        if (properties.TryGetProperty("part", out var part) && part.ValueKind == JsonValueKind.Object)
+        {
+            var id = GetOptionalString(part, "id") ?? GetOptionalString(part, "partID");
+            if (!string.IsNullOrWhiteSpace(id))
+            {
+                return id;
+            }
+        }
+
+        return properties.TryGetProperty("info", out var info) && info.ValueKind == JsonValueKind.Object
+            ? GetOptionalString(info, "partID")
+            : null;
+    }
+
+    private static string? Truncate(string? value, int maxChars)
+    {
+        if (string.IsNullOrEmpty(value) || maxChars <= 0)
+        {
+            return null;
+        }
+
+        return value.Length <= maxChars ? value : value[..maxChars];
     }
 
     private void NotifyChanged(OpenCodeSessionChangeKind kind)

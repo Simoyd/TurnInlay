@@ -43,7 +43,10 @@
         <StackPanel DockPanel.Dock="Top" Spacing="8">
           <DockPanel>
             <TextBlock DockPanel.Dock="Left" FontWeight="Bold" Text="Host debug log" />
-            <Button x:Name="ClearLogButton" DockPanel.Dock="Right" Click="OnClearLogClick" Content="Clear" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+              <Button x:Name="CopyDiagnosticsButton" Click="OnCopyDiagnosticsClick" Content="Copy diagnostic JSON" />
+              <Button x:Name="ClearLogButton" Click="OnClearLogClick" Content="Clear" />
+            </StackPanel>
           </DockPanel>
           <TextBlock Opacity="0.75" Text="Notifications only. External opens are handled by HostBridge. Approvals/questions use the composer by default and route to HostBridge only when the startup toggle is enabled." TextWrapping="Wrap" />
         </StackPanel>

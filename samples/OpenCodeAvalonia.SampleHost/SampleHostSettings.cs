@@ -12,6 +12,8 @@ public sealed record SampleHostSettings(string WorkspacePath, string StorageRoot
 
     public bool AutoStartEnabled { get; init; } = true;
 
+    public SampleHostDiagnosticsSettings Diagnostics { get; init; } = SampleHostDiagnosticsSettings.Disabled;
+
     public static SampleHostSettings CreateDefault()
     {
         return new SampleHostSettings(
@@ -38,6 +40,27 @@ public sealed record SampleHostSettings(string WorkspacePath, string StorageRoot
             {
                 settings = settings with { AutosaveEnabled = bool.TryParse(args[++i], out var enabled) && enabled };
             }
+            else if (string.Equals(arg, "--diagnostics-http", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
+            {
+                settings = settings with
+                {
+                    Diagnostics = settings.Diagnostics with { HttpEnabled = bool.TryParse(args[++i], out var enabled) && enabled },
+                };
+            }
+            else if (string.Equals(arg, "--diagnostics-port", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
+            {
+                settings = settings with
+                {
+                    Diagnostics = settings.Diagnostics with { Port = int.TryParse(args[++i], out var port) && port > 0 ? port : 0 },
+                };
+            }
+            else if (string.Equals(arg, "--diagnostics-token", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
+            {
+                settings = settings with
+                {
+                    Diagnostics = settings.Diagnostics with { Token = string.IsNullOrWhiteSpace(args[++i]) ? null : args[i] },
+                };
+            }
             else if (!arg.StartsWith("--", StringComparison.Ordinal) && string.Equals(settings.WorkspacePath, DefaultWorkspacePath, StringComparison.OrdinalIgnoreCase))
             {
                 settings = settings with { WorkspacePath = arg };
@@ -46,4 +69,9 @@ public sealed record SampleHostSettings(string WorkspacePath, string StorageRoot
 
         return settings;
     }
+}
+
+public sealed record SampleHostDiagnosticsSettings(bool HttpEnabled, int Port, string? Token)
+{
+    public static SampleHostDiagnosticsSettings Disabled { get; } = new(false, 0, null);
 }

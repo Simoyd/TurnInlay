@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
@@ -19,6 +21,8 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<string> _debugEntries = new();
     private readonly bool _autoStartEnabled;
     private readonly OpenCodeModelSelection? _startupModel;
+    private readonly SampleHostDiagnosticsSettings _diagnosticsSettings;
+    private readonly DateTimeOffset _startedAtUtc = DateTimeOffset.UtcNow;
     private readonly TextBox _workspacePathBox;
     private readonly TextBox _storageRootBox;
     private readonly TextBox _contextBytesBox;
@@ -30,8 +34,10 @@ public partial class MainWindow : Window
     private readonly Button _resetButton;
     private readonly Button _backButton;
     private readonly Button _appendVisibleContextButton;
+    private readonly Button _copyDiagnosticsButton;
     private readonly ListBox _debugLogList;
     private readonly Stack<string> _navigationBackStack = new();
+    private SampleHostDiagnosticsServer? _diagnosticsServer;
     private string? _activeSessionId;
     private bool _shutdownStarted;
     private bool _closeAfterShutdown;
@@ -46,6 +52,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         _autoStartEnabled = settings.AutoStartEnabled;
         _startupModel = settings.PreferredModel;
+        _diagnosticsSettings = settings.Diagnostics;
 
         ControlSurface = this.FindControl<OpenCodeControl>("OpenCodeSurface") ?? throw new InvalidOperationException("OpenCodeSurface was not found.");
         _workspacePathBox = this.FindControl<TextBox>("WorkspacePathBox") ?? throw new InvalidOperationException("WorkspacePathBox was not found.");
@@ -59,6 +66,7 @@ public partial class MainWindow : Window
         _resetButton = this.FindControl<Button>("ResetButton") ?? throw new InvalidOperationException("ResetButton was not found.");
         _backButton = this.FindControl<Button>("BackButton") ?? throw new InvalidOperationException("BackButton was not found.");
         _appendVisibleContextButton = this.FindControl<Button>("AppendVisibleContextButton") ?? throw new InvalidOperationException("AppendVisibleContextButton was not found.");
+        _copyDiagnosticsButton = this.FindControl<Button>("CopyDiagnosticsButton") ?? throw new InvalidOperationException("CopyDiagnosticsButton was not found.");
         _debugLogList = this.FindControl<ListBox>("DebugLogList") ?? throw new InvalidOperationException("DebugLogList was not found.");
 
         HostBridge = new SampleHostBridge(() => this, AppendDebugEntry);
@@ -78,6 +86,7 @@ public partial class MainWindow : Window
         Opened += OnOpened;
         Closing += OnClosing;
         AppendDebugEntry(_autoStartEnabled ? "sample host initialized; auto-start pending" : "sample host initialized; auto-start disabled");
+        AppendDebugEntry(_diagnosticsSettings.HttpEnabled ? "diagnostics HTTP start pending" : "diagnostics HTTP disabled");
     }
 
     public OpenCodeControl ControlSurface { get; }
@@ -209,9 +218,11 @@ public partial class MainWindow : Window
         Opened -= OnOpened;
         if (!_autoStartEnabled)
         {
+            await StartDiagnosticsServerIfEnabledAsync();
             return;
         }
 
+        await StartDiagnosticsServerIfEnabledAsync();
         await StartFromPendingConfigurationAsync("Auto-starting built-in runtime path...", "auto-start");
     }
 
@@ -235,12 +246,17 @@ public partial class MainWindow : Window
         _resetButton.IsEnabled = false;
         _backButton.IsEnabled = false;
         _appendVisibleContextButton.IsEnabled = false;
+        _copyDiagnosticsButton.IsEnabled = false;
         SetSampleStatus("Shutting down control...");
         AppendDebugEntry("host close requested; shutting down control");
 
         try
         {
             await ShutdownControlAsync();
+            if (_diagnosticsServer is not null)
+            {
+                await _diagnosticsServer.StopAsync();
+            }
             AppendDebugEntry("host close shutdown completed");
         }
         catch (Exception ex)
@@ -329,6 +345,40 @@ public partial class MainWindow : Window
     {
         _debugEntries.Clear();
         AppendDebugEntry("debug log cleared");
+    }
+
+    private async void OnCopyDiagnosticsClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var request = new SampleHostDiagnosticsRequest(
+                "/debug/diagnostic-snapshot",
+                IncludeText: true,
+                MaxTextChars: 240,
+                IncludeToolInputs: false,
+                IncludePaths: false,
+                IncludeRawPayload: false,
+                HistoryLimit: 300,
+                DebugLogLimit: 300);
+            var snapshot = await CaptureDiagnosticsAsync(request, CancellationToken.None);
+            var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null)
+            {
+                SetSampleStatus("Clipboard is unavailable; diagnostics JSON was not copied.");
+                AppendDebugEntry("diagnostics copy failed: clipboard unavailable");
+                return;
+            }
+
+            await clipboard.SetTextAsync(json);
+            SetSampleStatus("Diagnostic JSON copied to clipboard.");
+            AppendDebugEntry("diagnostic JSON copied to clipboard");
+        }
+        catch (Exception ex)
+        {
+            SetSampleStatus($"Diagnostic copy failed: {ex.Message}");
+            AppendDebugEntry($"diagnostics copy failed: {ex.Message}");
+        }
     }
 
     private async void OnAppendVisibleContextClick(object? sender, RoutedEventArgs e)
@@ -499,6 +549,102 @@ public partial class MainWindow : Window
         _hostDialogRoutingCheckBox.IsEnabled = enabled;
         _appendVisibleContextButton.IsEnabled = enabled;
         _backButton.IsEnabled = enabled && _activeSessionId is not null && _navigationBackStack.Count > 0;
+    }
+
+    private async Task StartDiagnosticsServerIfEnabledAsync()
+    {
+        if (!_diagnosticsSettings.HttpEnabled || _diagnosticsServer is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            _diagnosticsServer = new SampleHostDiagnosticsServer(_diagnosticsSettings, CaptureDiagnosticsAsync, AppendDebugEntry);
+            await _diagnosticsServer.StartAsync();
+        }
+        catch (Exception ex)
+        {
+            AppendDebugEntry($"diagnostics HTTP start failed: {ex.Message}");
+        }
+    }
+
+    internal async Task<SampleHostDiagnosticSnapshot> CaptureDiagnosticsAsync(
+        SampleHostDiagnosticsRequest request,
+        CancellationToken cancellationToken)
+    {
+        var control = await ControlSurface.ExportDiagnosticSnapshotAsync(request.ToControlOptions(), cancellationToken);
+        var hostState = await Dispatcher.UIThread.InvokeAsync(() => CaptureHostState(request));
+        var endpoint = _diagnosticsServer?.Endpoint;
+        var redaction = new SampleHostDiagnosticsRedaction(
+            request.IncludeText,
+            request.MaxTextChars,
+            request.IncludeToolInputs,
+            request.IncludePaths,
+            request.IncludeRawPayload);
+        return new SampleHostDiagnosticSnapshot(
+            new SampleHostDiagnosticsHealth(
+                "OpenCodeAvalonia.SampleHost.Diagnostics",
+                typeof(MainWindow).Assembly.GetName().Version?.ToString() ?? "0.0.0",
+                _startedAtUtc,
+                _activeSessionId,
+                Environment.ProcessId,
+                ReadOnly: true),
+            new SampleHostDiagnosticsConfig(
+                _diagnosticsSettings.HttpEnabled,
+                "127.0.0.1",
+                endpoint?.Port ?? _diagnosticsSettings.Port,
+                string.IsNullOrWhiteSpace(_diagnosticsSettings.Token) ? "generated-per-process" : "provided",
+                [
+                    "/debug/health",
+                    "/debug/config",
+                    "/debug/sample-host",
+                    "/debug/session",
+                    "/debug/messages",
+                    "/debug/work-boundaries",
+                    "/debug/projection",
+                    "/debug/events",
+                    "/debug/diagnostic-snapshot",
+                ],
+                redaction),
+            hostState,
+            control,
+            redaction);
+    }
+
+    private SampleHostDiagnosticsState CaptureHostState(SampleHostDiagnosticsRequest request)
+    {
+        return new SampleHostDiagnosticsState(
+            _activeSessionId,
+            ControlSurface.ActiveSessionId,
+            request.IncludePaths ? WorkspacePath : null,
+            !request.IncludePaths,
+            request.IncludePaths ? StorageRoot : null,
+            !request.IncludePaths,
+            AutosaveEnabled,
+            HostDialogRoutingEnabled,
+            ContextByteCount,
+            _navigationBackStack.Count,
+            _sampleStatusText.Text,
+            _navigationStatusText.Text,
+            RedactDiagnosticLogEntries(_debugEntries, _diagnosticsServer?.Token ?? _diagnosticsSettings.Token, request.DebugLogLimit));
+    }
+
+    internal static IReadOnlyList<string> RedactDiagnosticLogEntries(
+        IEnumerable<string> entries,
+        string? diagnosticsToken,
+        int limit)
+    {
+        var boundedLimit = Math.Clamp(limit, 0, 300);
+        if (string.IsNullOrWhiteSpace(diagnosticsToken))
+        {
+            return entries.Take(boundedLimit).ToArray();
+        }
+
+        return entries
+            .Take(boundedLimit)
+            .Select(entry => entry.Replace(diagnosticsToken, "[diagnostics-token-redacted]", StringComparison.Ordinal))
+            .ToArray();
     }
 
     private void UpdateNavigationStatus()

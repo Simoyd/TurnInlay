@@ -50,6 +50,7 @@ Primary decisions: `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy
 - Visible generated context uses `AppendVisibleContextAsync` and the OpenCode message route with `noReply = true`; it appends real visible history, leaves the composer alone, does not submit a prompt, and does not fabricate diagnostics or compaction facts.
 - Provider-only `StageContextAsync` remains an advanced custom-artifact seam, not the normal sample/debug context path.
 - The sample host demonstrates one embedded control, host-owned workspace/storage/configuration, delegated external opens, optional approval/question bridge routing, host-owned child-session navigation proof, and current-RID dev-sidecar smoke startup.
+- The sample host now has an opt-in debug-only local HTTP diagnostics surface for live transcript/runtime/control inspection. It is disabled by default, loopback-only, bearer-token gated, read-only, redacted by default, and documented in `docs/playbooks/sample-host-live-diagnostics.md`; it is not a stable product API or host tool-control seam.
 
 Contract detail lives in `docs/reference/control-contract.md`.
 
@@ -62,6 +63,7 @@ Contract detail lives in `docs/reference/control-contract.md`.
 - Accessibility remains a repo value: obvious accessibility improvements should be included when adjacent to touched UI, but formal Windows accessibility validation and evidence are deferred until after first RC.
 - Public API minimization and classification are intentionally deferred until after route-first seams, reduction, major features, and review; current advanced/pre-release surfaces remain documented but are not being stabilized in the current plan.
 - `SampleHost` remains a one-control debug/proof sample. Starter polish and any separate sample orchestration helper are future work, not current product authority.
+- MCP diagnostics are future adapter work only; the current implemented live diagnostics transport is HTTP/copy JSON over the sample-owned provider.
 - Historical-plan supersession cleanup is ongoing; use `plans/README.md` before relying on old dated plans.
 
 The current post-route gap ledger is `plans/2026-04-28-post-route-boundary-gap-check-plan.md`. The branch-specific virtualized compaction recall gap analysis is `plans/2026-04-28-virtualized-compaction-recall-gap-analysis-plan.md`.

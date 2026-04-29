@@ -53,6 +53,53 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task DiagnosticsCaptureSseRefreshAndTurnsHistoryWithoutRawPayloadByDefault()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "Inspect state"),
+            server.CreateAssistantMessage("msg-final", "Ready", "msg-user", "stop"),
+        ]);
+        server.SetTurnsPayload(server.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "work-1",
+                    startMessageID = "msg-user",
+                    intermediateMessageIDs = Array.Empty<string>(),
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-final",
+                    status = "complete",
+                },
+            },
+        });
+        await using var session = await server.CreateSessionAsync();
+
+        server.PushEvent("message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = "msg-final",
+                sessionID = session.SessionId,
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.EventType == "message.updated"),
+            TimeSpan.FromSeconds(3));
+
+        var snapshot = session.ExportDiagnosticSnapshot(historyLimit: 100, includeRawPayload: false);
+        Assert.Contains(snapshot.Events, entry => entry.Kind == "sse" && entry.EventType == "message.updated" && entry.SessionMatched == true && entry.RawPayload is null);
+        Assert.Contains(snapshot.Events, entry => entry.Kind == "refresh" && entry.Action == "queued");
+        Assert.Contains(snapshot.Events, entry => entry.Kind == "turns" && entry.Action.StartsWith("loaded:", StringComparison.Ordinal));
+        Assert.Contains(snapshot.Refreshes, entry => entry.Phase == "complete" && entry.WorkBoundariesAfter == 1);
+    }
+
+    [Fact]
     public async Task RuntimeSessionNormalizesAndUpdatesSessionTitle()
     {
         using var server = new FakeOpenCodeServer();
