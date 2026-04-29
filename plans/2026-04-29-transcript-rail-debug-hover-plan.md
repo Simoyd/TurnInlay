@@ -20,7 +20,7 @@
 | Timestamp included in debug data | Complete | `OpenCodeControlViewModel.cs`; focused diagnostics projection tests |
 | Durable docs updated | Complete | `docs/reference/control-contract.md` |
 | Validation run | Complete | Focused controls tests and fast suite passed; one runtime test failed once during fast-suite run and passed on exact rerun before a clean fast-suite rerun |
-| Task branch committed | Pending | Local commit hash |
+| Task branch committed | Complete | `db2b9611143b`; follow-up ledger-only correction committed separately |
 
 ## Manual Blocker And Bypass Ledger
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
