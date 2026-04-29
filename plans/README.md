@@ -7,7 +7,7 @@ Plans are dated execution records. They are not automatically current authority 
 | --- | --- |
 | Post-route gap ledger | `plans/2026-04-28-post-route-boundary-gap-check-plan.md` |
 | Overflow compaction raw-rendering fix | `plans/2026-04-28-compaction-overflow-raw-rendering-plan.md` |
-| Original prompt/final output after compaction correction | `plans/2026-04-29-compaction-prompt-output-fix-plan.md` plus `plans/2026-04-28-original-prompt-after-compaction-plan.md` |
+| Original prompt/final output after compaction correction | `plans/2026-04-29-hide-pre-compaction-prompt-plan.md`, `plans/2026-04-29-compaction-prompt-output-fix-plan.md`, and `plans/2026-04-28-original-prompt-after-compaction-plan.md` |
 | Virtualized compaction recall UI implementation | `plans/2026-04-28-virtualized-compaction-recall-plan.md` |
 | Virtualized compaction recall gap analysis | `plans/2026-04-28-virtualized-compaction-recall-gap-analysis-plan.md` |
 | Route-first `/turns` implementation record | `plans/2026-04-28-route-first-turn-boundary-seam-plan.md` |
