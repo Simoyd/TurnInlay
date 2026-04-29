@@ -876,9 +876,7 @@ public partial class OpenCodeControl : UserControl
             throw new NotSupportedException("The active session does not support compaction recall.");
         }
 
-        var range = await recallSession.RecallCompactedRangeAsync(reference, cancellationToken).ConfigureAwait(false);
-        await Dispatcher.UIThread.InvokeAsync(() => _viewModel.AppendCompactedRange(range, FeatureToggles, DiagnosticsEnabled));
-        return range;
+        return await recallSession.RecallCompactedRangeAsync(reference, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<OpenCodeSessionSnapshot> ExportSessionSnapshotAsync(CancellationToken cancellationToken = default)
@@ -2766,16 +2764,6 @@ public partial class OpenCodeControl : UserControl
         RaiseOnUiThread(
             SessionNavigationRequested,
             new OpenCodeSessionNavigationRequestedEventArgs(new OpenCodeSessionNavigationRequest(reference, OpenCodeSessionNavigationDirection.Specific, "child-session")));
-    }
-
-    private void OnRecallCompactionClick(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { CommandParameter: OpenCodeCompactionRangeReference reference })
-        {
-            return;
-        }
-
-        RunUiAction(() => RecallCompactedRangeAsync(reference));
     }
 
     private void OnRetryCompactionRecallClick(object? sender, RoutedEventArgs e)

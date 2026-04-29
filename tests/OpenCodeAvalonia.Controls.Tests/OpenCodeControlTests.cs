@@ -1801,7 +1801,7 @@ Here is wide code.
     }
 
     [Fact]
-    public async Task CompactionRecallAffordanceLoadsReadOnlyRange()
+    public async Task PublicCompactionRecallReturnsReadOnlyRangeWithoutAppending()
     {
         await _session.Dispatch(async () =>
         {
@@ -1813,16 +1813,18 @@ Here is wide code.
 
             window.Show();
             await Task.Delay(100);
-            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var initialMessages = ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages").ToArray();
+            var message = Assert.Single(initialMessages);
             var compactionBlock = ReadTranscriptBlocks(message).Single(block => string.Equals(ReadEnumName(block, "Kind"), "Compaction", StringComparison.Ordinal));
             var compaction = ReadProperty<object>(compactionBlock, "Compaction");
-            var recall = new Button { CommandParameter = ReadProperty<object>(compaction, "Reference") };
-            InvokeNonPublicHandler(control, "OnRecallCompactionClick", recall, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(150);
+            var range = await control.RecallCompactedRangeAsync(ReadProperty<OpenCodeCompactionRangeReference>(compaction, "Reference"));
+            await Task.Delay(50);
 
             Assert.NotNull(fakeSession.LastCompactionRecallReference);
             Assert.Equal("marker-1", fakeSession.LastCompactionRecallReference!.MarkerId);
-            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && string.Equals(block.Text, "recalled earlier turn", StringComparison.Ordinal));
+            Assert.Equal("recalled earlier turn", Assert.Single(range.Messages).Parts.OfType<OpenCodeTextMessagePart>().Single().Text);
+            Assert.Equal(initialMessages.Length, ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages").Count());
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && string.Equals(block.Text, "recalled earlier turn", StringComparison.Ordinal));
 
             window.Close();
             await fakeSession.DisposeAsync();

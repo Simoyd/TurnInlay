@@ -666,56 +666,6 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         ApplyExpansionOverridesToMessages();
     }
 
-    public void AppendCompactedRange(
-        OpenCodeCompactedTranscriptRange range,
-        OpenCodeFeatureToggles toggles,
-        bool diagnosticsEnabled)
-    {
-        ArgumentNullException.ThrowIfNull(range);
-        var notice = string.IsNullOrWhiteSpace(range.Notice)
-            ? "Recalled compacted transcript range."
-            : range.Notice.Trim();
-        var messages = new List<OpenCodeMessage>
-        {
-            new(
-                $"compaction-recall-{range.Reference.MarkerId}-notice",
-                OpenCodeMessageRole.System,
-                DateTimeOffset.UtcNow,
-                [new OpenCodeTextMessagePart(notice)],
-                new OpenCodeMessageMetadata(null, null),
-                Array.Empty<OpenCodeDiagnosticItem>(),
-                OpenCodeMessageActionAvailability.Copy),
-        };
-        messages.AddRange(range.Messages);
-
-        var capabilities = new OpenCodeSessionCapabilities
-        {
-            SupportsMarkdown = true,
-            SupportsReasoning = true,
-            SupportsCompactionMarkers = true,
-            SupportsDiagnostics = true,
-            SupportsMessageActions = true,
-        };
-        var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled);
-        foreach (var message in messages)
-        {
-            var renderState = GetOrCreateRenderState(message, renderOptions);
-            var id = message.Id;
-            if (_messagesById.TryGetValue(id, out var existing))
-            {
-                existing.Apply(renderState);
-                continue;
-            }
-
-            var created = new OpenCodeMessageViewItem(id);
-            created.Apply(renderState);
-            _messagesById[id] = created;
-            Messages.Add(created);
-        }
-
-        SyncInlineThinkingIndicator();
-    }
-
     public void SetToolDetailExpansion(OpenCodeToolDetailViewItem detail, bool isExpanded)
     {
         ArgumentNullException.ThrowIfNull(detail);
