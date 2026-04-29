@@ -5536,6 +5536,8 @@ Bottom code block
             var now = DateTimeOffset.UtcNow;
             fakeSession.Messages =
             [
+                new OpenCodeMessage("msg-prior-user", OpenCodeMessageRole.User, now.AddMinutes(-8), [new OpenCodeTextMessagePart("Earlier prompt")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-prior-final", OpenCodeMessageRole.Assistant, now.AddMinutes(-7), [new OpenCodeTextMessagePart("Earlier answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-prior-user", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
                 new OpenCodeMessage("msg-start", OpenCodeMessageRole.User, now.AddMinutes(-6), [new OpenCodeTextMessagePart("Start work")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
                 new OpenCodeMessage("msg-pre", OpenCodeMessageRole.Assistant, now.AddMinutes(-5), [new OpenCodeTextMessagePart("Raw pre-compaction work")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
                 new OpenCodeMessage("msg-compact", OpenCodeMessageRole.User, now.AddMinutes(-4), [new OpenCodeCompactionMessagePart(true, true) { MarkerId = "marker-1", TailStartMessageId = "tail-1" }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
@@ -5559,19 +5561,33 @@ Bottom code block
             await Task.Delay(100);
 
             var messages = ReadViewModelMessages(control).ToArray();
-            Assert.Equal(4, messages.Length);
+            Assert.Equal(5, messages.Length);
             Assert.StartsWith("oca-compacted:", ReadProperty<string>(messages[0], "Id"), StringComparison.Ordinal);
             Assert.Equal("CompactionEvent", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
-            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[2])), "Kind"));
-            Assert.Equal("msg-final", ReadProperty<string>(messages[3], "Id"));
+            Assert.Equal("OriginalPrompt", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[2])), "Kind"));
+            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[3])), "Kind"));
+            Assert.Equal("msg-final", ReadProperty<string>(messages[4], "Id"));
 
             var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
+            var originalPrompt = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[2])), "OriginalPrompt");
             Assert.Equal("Compacted - Overflow summary", ReadProperty<string>(compacted, "DisplayText"));
+            Assert.Equal("Start work", ReadProperty<string>(originalPrompt, "Text"));
             var visibleText = window.GetVisualDescendants().OfType<TextBlock>().Where(block => block.IsVisible).Select(block => block.Text).ToArray();
             Assert.Contains("Compacted - Overflow summary", visibleText);
+            Assert.Contains("Original prompt", visibleText);
             Assert.Contains("Final answer", visibleText);
+            Assert.DoesNotContain("Earlier prompt", visibleText);
+            Assert.DoesNotContain("Earlier answer", visibleText);
             Assert.DoesNotContain("Compacted - context overflow", visibleText);
             Assert.DoesNotContain("replayed prompt", visibleText);
+
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            var compactedMessages = ReadProperty<IEnumerable<object>>(compacted, "Messages").ToArray();
+            Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-prior-user", StringComparison.Ordinal));
+            Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-prior-final", StringComparison.Ordinal));
+            Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start", StringComparison.Ordinal));
 
             window.Close();
             await fakeSession.DisposeAsync();

@@ -928,8 +928,9 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             .Select(boundary => new
             {
                 Boundary = boundary,
-                HiddenMessageIds = GetHiddenMessageIds(boundary)
-                    .Where(id => sourceIds.Contains(id) && !boundaryTerminalIds.Contains(id))
+                HiddenMessageIds = GetHiddenMessageIds(boundary, source)
+                    .Where(id => sourceIds.Contains(id)
+                        && (boundary.CompactionCollapse is { IsComplete: true } || !boundaryTerminalIds.Contains(id)))
                     .ToArray(),
             })
             .Where(item => item.HiddenMessageIds.Length > 0)
@@ -946,6 +947,11 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         var projected = new List<OpenCodeMessage>(source.Count + completeBoundaries.Length);
         foreach (var message in source)
         {
+            if (hiddenMessageIds.Contains(message.Id))
+            {
+                continue;
+            }
+
             if (boundaryByStart.TryGetValue(message.Id, out var boundary))
             {
                 if (boundary.CompactionCollapse is { IsComplete: true } compaction)
@@ -953,11 +959,6 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
                     AddCompactionProjection(projected, boundary, compaction, source, sourceById, message.CreatedAt);
                     continue;
                 }
-            }
-
-            if (hiddenMessageIds.Contains(message.Id))
-            {
-                continue;
             }
 
             projected.Add(message);
@@ -1055,16 +1056,33 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(predicate);
     }
 
-    private static IReadOnlyList<string> GetHiddenMessageIds(OpenCodeTranscriptWorkBoundary boundary)
+    private static IReadOnlyList<string> GetHiddenMessageIds(OpenCodeTranscriptWorkBoundary boundary, IReadOnlyList<OpenCodeMessage> source)
     {
-        return boundary.CompactionCollapse is { IsComplete: true } compaction
-            ? compaction.PreCompactionMessageIds
-                .Concat([compaction.CompactionMessageId, compaction.SummaryMessageId])
-                .Concat(compaction.SyntheticPromptMessageIds)
-                .Concat(compaction.ReplayPromptMessageIds)
-                .Concat(compaction.PostCompactionMessageIds)
-                .ToArray()
-            : boundary.IntermediateMessageIds;
+        if (boundary.CompactionCollapse is not { IsComplete: true } compaction)
+        {
+            return boundary.IntermediateMessageIds;
+        }
+
+        var hiddenIds = new List<string>();
+        var compactionIndex = FindMessageIndex(source, compaction.CompactionMessageId);
+        if (compactionIndex >= 0)
+        {
+            hiddenIds.AddRange(source
+                .Take(compactionIndex)
+                .Select(message => message.Id)
+                .Where(id => !string.Equals(id, boundary.StartMessageId, StringComparison.Ordinal)));
+        }
+
+        hiddenIds.AddRange(compaction.PreCompactionMessageIds);
+        hiddenIds.Add(compaction.CompactionMessageId);
+        hiddenIds.Add(compaction.SummaryMessageId);
+        hiddenIds.AddRange(compaction.SyntheticPromptMessageIds);
+        hiddenIds.AddRange(compaction.ReplayPromptMessageIds);
+        hiddenIds.AddRange(compaction.PostCompactionMessageIds);
+        return hiddenIds
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
     }
 
     private static void AddCompactionProjection(
@@ -1084,8 +1102,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             projected.Add(CreateCompactionEventMessage(boundary.WorkId, compactionEventMessages, promptCreatedAt));
         }
 
-        if (compaction.ReplayPromptMessageIds.Count == 0
-            && TryCreateOriginalPromptMessage(boundary.WorkId, sourceById.GetValueOrDefault(boundary.StartMessageId), promptCreatedAt) is { } originalPrompt)
+        if (TryCreateOriginalPromptMessage(boundary.WorkId, sourceById.GetValueOrDefault(boundary.StartMessageId), promptCreatedAt) is { } originalPrompt)
         {
             projected.Add(originalPrompt);
         }

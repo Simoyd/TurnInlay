@@ -100,7 +100,7 @@ First automatic compaction:
 ```text
 Compacted - <summary preview>
 Compaction
-Original prompt  (display-only, only if OpenCode did not replay it)
+Original prompt  (display-only)
 Working
 <final assistant output>
 ```
@@ -110,7 +110,7 @@ Repeated compaction:
 ```text
 Compacted - <summary preview>
 Compaction
-Original prompt  (display-only, only if OpenCode did not replay it)
+Original prompt  (display-only)
 Working
 <final assistant output>
 ```
@@ -137,7 +137,7 @@ Older compaction topology appears inside expanded local compacted detail when pr
 | 5 | Runtime recall | No-local-detail row calls `compacted_range` when a valid session/reference exists; result hydrates row-local detail only; no transcript append | Fake session/fake server tests including unsupported/failure/empty/notice states |
 | 6 | Single-open/reset behavior | Opening row B closes row A, discards runtime-recalled data, ignores late row A recall results, and resets nested expansion state | Async/race and snapshot tests |
 | 7 | Compaction event row | Compaction marker and assistant summary render as intact messages inside collapsed `Compaction` row | Controls tests |
-| 8 | Original prompt projection | Display-only `Original prompt` user-style bubble appears only when facts identify a hidden prompt and no replay prompt is present | Controls tests |
+| 8 | Original prompt projection | Display-only `Original prompt` user-style bubble appears when facts identify a hidden prompt, including replay compactions | Controls tests |
 | 9 | Docs | `docs/reference/control-contract.md` and current-state docs match implemented behavior | Docs review |
 
 ## Key File Areas
@@ -194,7 +194,7 @@ Older compaction topology appears inside expanded local compacted detail when pr
 | Direct public compaction recall read-only behavior | Implemented | `OpenCodeControl.RecallCompactedRangeAsync(...)` now returns the recalled range without appending to the transcript; `PublicCompactionRecallReturnsReadOnlyRangeWithoutAppending` passed. | Direct host callers receive data only and own any host-side display choice. |
 | Single-open, reset, stale-result behavior | Implemented | Opening a `Compacted` row closes other expanded `Compacted` rows, clears volatile runtime-recall/nested state, and recall generation checks ignore late closed/switched results. | Race behavior is implemented with generation guards but not exhaustively stress-tested. |
 | Collapsed `Compaction` event row | Implemented | Projection emits a collapsed `Compaction` event row that expands to original compaction marker/user message plus assistant summary and is not snapshot-persisted. | Only focused controls coverage. |
-| Display-only `Original prompt` projection | Implemented | Projection emits a user-style `Original prompt` row when no replay prompt exists, with copy target and no retry. | Exact prompt formatting follows text-part join behavior. |
+| Display-only `Original prompt` projection | Implemented | Projection emits a user-style `Original prompt` row for normal and replay compactions, with copy target and no retry. | Exact prompt formatting follows text-part join behavior. |
 | Docs | Implemented | This plan, `docs/reference/control-contract.md`, and `docs/architecture/current-state.md` updated. | None known. |
 | Validation | Passed | `dotnet build OpenCodeAvalonia.sln`, `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false`, focused controls tests, exact reruns for earlier failures, and `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed. | Plain Debug dev-sidecar refresh now passed after Windows long paths were enabled; no remaining validation blocker is known. |
 

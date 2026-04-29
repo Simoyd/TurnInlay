@@ -134,7 +134,7 @@ Current evidence:
 - Control tests cover projection and expansion-key export surfaces, and runtime snapshot tests preserve authoritative-boundary capability for simpler non-compaction facts.
 - `plans/2026-04-28-compaction-overflow-raw-rendering-plan.md` records the completed overflow raw-rendering correction.
 - `RuntimeBuildsOverflowCompactionBoundaryFromReplayMetadata` proves replay metadata reaches `ReplayPromptMessageIds` for overflow compaction facts.
-- `TranscriptProjectsOverflowReplayCompactionBoundaryAsSummaryRow` proves complete overflow compaction facts render as a compact `Compacted - <summary preview>` row and hide raw `Compacted - context overflow`/replay prompt text.
+- `TranscriptProjectsOverflowReplayCompactionBoundaryAsSummaryRow` proves complete overflow compaction facts render as a compact `Compacted - <summary preview>` row, include the display-only `Original prompt`, and hide raw `Compacted - context overflow`/replay prompt text plus archived rows above the compacted row.
 - Live provider overflow replay remains unclaimed until a later user/manual compaction proof is requested.
 
 Missing proof:
