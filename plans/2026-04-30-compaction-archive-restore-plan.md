@@ -22,7 +22,7 @@
 | Run targeted compaction tests | Complete | Initial run failed one over-specific detail-region count assertion; rerun passed: `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Compaction"` |
 | Run fast suite per test-selection playbook | Complete | Passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` |
 | Run matching slow risk group per test-selection playbook | Complete | Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` |
-| Commit local task branch without push | Ready | Final reviewed diff is ready for the required local task-branch commit; final handoff records the commit hash |
+| Commit local task branch without push | Complete | Local task-branch commit created by `scripts/agent-commit-task.ps1`; final handoff records the current commit hash |
 
 ## Validation
 - `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Compaction"` initially failed `TranscriptProjectsCompactionBoundaryWithExpandableArchiveFirst` because the assertion expected one `WorkingTranscriptDetailRegion`; after updating the assertion to expect both archive and post-compaction nested detail regions, the rerun passed: 13 passed, 0 failed.
