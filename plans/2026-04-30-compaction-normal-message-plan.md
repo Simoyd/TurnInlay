@@ -18,7 +18,7 @@
 | Extra compaction heading/event row removed for complete compactions | Complete | Focused compaction control tests passed |
 | Docs aligned with new compaction UI truth | Complete | Updated current state, control contract, product boundary, accessibility note, and plan index |
 | Validation run | Complete | `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Compaction"`; `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; `dotnet build OpenCodeAvalonia.sln` |
-| Local task-branch commit | Pending | Commit after final status/diff review |
+| Local task-branch commit | Complete | Task branch commit created after final status/diff review |
 
 ## Manual Blocker And Bypass Ledger
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
