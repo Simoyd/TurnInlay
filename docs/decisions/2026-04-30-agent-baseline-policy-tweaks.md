@@ -7,6 +7,8 @@ Read-only investigations and reviews are a separate operating mode from write wo
 
 Foundational workflow-policy changes require stronger review: changes to agent workflow, reasoning policy, filesystem boundaries, worktree or branch authority, merge/cleanup procedure, completion integrity, or subagent dispatch policy require `2` to `3` read-only `investigate` lanes using `gpt-5.5` with `xhigh` reasoning before implementation unless the user explicitly scopes a smaller emergency fix.
 
+User shorthand such as `xhigh agent`, `high-reasoning agent`, or `xhigh review lane` means a read-only `investigate` subagent by default unless the user explicitly asks for a write-capable implementation lane or names a different agent type.
+
 Repo-specific agent operating policy remains centralized in `AGENTS.md`. The unused `.github/agents/` catalog is not part of the current repo baseline; if repo-local agent definitions are reintroduced later, they must require reading `AGENTS.md` in full before substantive work and rereading it in full after every compact, compaction, resume, or context loss.
 
 Windows cleanup wording must keep the cleanup target explicit: task-worktree cleanup and Git operations target the completed task worktree. Repo-local scripts may coordinate the flow only when task-worktree Git operations use explicit targets such as `git -C <task-worktree>`.
@@ -18,5 +20,6 @@ The previous baseline made read-only reviews too heavy by implying write-work ce
 - Read-only reviews can stay fast and non-mutating while still respecting `AGENTS.md` and filesystem boundaries.
 - Durable gap ledgers and documentation fixes still use the normal worktree-first workflow once implementation is requested.
 - Foundational workflow changes get explicit high-reasoning review before broad policy edits.
+- Ambiguous user requests for an `xhigh agent` route to the `investigate` agent instead of silently falling back to normal implementation agents or unspecified defaults.
 - Agent instruction drift is reduced by keeping the active repo policy in `AGENTS.md` and `.github/copilot-instructions.md` only.
 - Windows closeout remains safe because scripts and manual commands must target the completed task worktree, not the protected root checkout.

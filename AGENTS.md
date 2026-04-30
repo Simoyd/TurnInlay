@@ -291,6 +291,7 @@ See `docs/architecture/product-boundary.md` and `docs/reference/control-contract
 ## Subagent Defaults
 - When the user explicitly asks for subagents in this repo, default to `gpt-5.5`.
 - Use `xhigh` reasoning for product planning, architecture, contract design, bug diagnosis, agent workflow policy, repository operating policy, branch/worktree authority, completion-integrity rules, filesystem-boundary decisions, merge/cleanup procedure, and other work where weak planning would create false boundaries or expensive rewrites.
+- Treat user shorthand such as `xhigh agent`, `high-reasoning agent`, or `xhigh review lane` as a request for a read-only `investigate` subagent unless the user explicitly asks for a write-capable implementation lane or names a different agent type. If the tool does not expose a reasoning selector, dispatch the `investigate` agent and state the requested `gpt-5.5`/`xhigh` intent in the prompt.
 - Use `high` reasoning for normal implementation work unless the task is clearly trivial.
 - If the tooling exposes explicit controls, set the model and reasoning level deliberately instead of relying on inheritance.
 - Prefer `2` to `3` agents for normal parallel work.

@@ -49,9 +49,11 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 ## Model And Reasoning Defaults
 - default sub-agent model: `gpt-5.5`
 - default planning, architecture, agent workflow policy, repository operating policy, branch/worktree authority, completion-integrity, filesystem-boundary, merge/cleanup, and subagent dispatch reasoning level: `xhigh`
+- user shorthand such as `xhigh agent`, `high-reasoning agent`, or `xhigh review lane` means a read-only `investigate` subagent by default unless the user explicitly asks for a write-capable implementation lane or names a different agent type
 - default normal implementation reasoning level: `high`
 
 If the tool exposes explicit model or reasoning controls, set them deliberately.
+If the tool does not expose explicit model or reasoning controls, select `investigate` for the shorthand above and include the requested `gpt-5.5`/`xhigh` intent in the dispatch prompt.
 
 ## Default Shape
 1. ownership and work unit

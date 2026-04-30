@@ -36,7 +36,7 @@ This is a prompting skill, not product authority. Repo docs, plans, code, tests,
 - Do not push or merge unless explicitly authorized.
 
 ## Six-Agent Review Pattern
-Use six xhigh agents when the implementation spans multiple product or proof surfaces.
+Use six read-only `investigate` subagents when the implementation spans multiple product or proof surfaces. In this repo, `xhigh agent` shorthand means a read-only `investigate` subagent by default unless the user explicitly asks for write-capable implementation lanes or names a different agent type.
 
 Agent 1: Runtime seam gap review.
 
@@ -76,7 +76,7 @@ Before substantive work, read AGENTS.md in full and follow it. After every compa
 
 Fetch latest origin/dev and integrate it into the assigned task branch before reviewing. Do not edit in the protected root checkout, another workspace, main, or dev. Do not mutate files outside the repo or assigned worktree. If external mutation is required, report Blocked and provide a prompt for a separate outside-repo operator.
 
-Dispatch 6 gpt-5.5 xhigh agents for the review:
+Dispatch 6 read-only `investigate` agents for the review, with `gpt-5.5` and `xhigh` reasoning when the tool exposes those controls:
 
 Agent 1: Review runtime seam completion against the target plans and current code/tests/docs.
 Agent 2: Review locked incomplete work categories against the target plans and current code/tests/docs.
