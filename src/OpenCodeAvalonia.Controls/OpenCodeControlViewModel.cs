@@ -1433,10 +1433,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
         hiddenIds.AddRange(compaction.PreCompactionMessageIds);
         hiddenIds.Add(compaction.CompactionMessageId);
-        if (boundary.Status == OpenCodeTranscriptWorkBoundaryStatus.Complete)
-        {
-            hiddenIds.Add(compaction.SummaryMessageId);
-        }
+        hiddenIds.Add(compaction.SummaryMessageId);
         hiddenIds.AddRange(compaction.SyntheticPromptMessageIds);
         hiddenIds.AddRange(compaction.ReplayPromptMessageIds);
         hiddenIds.AddRange(GetImplicitCompactionPromptMessageIds(boundary, compaction, source, sourceById));
@@ -1519,21 +1516,15 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         DateTimeOffset promptCreatedAt)
     {
         var projectionId = GetBoundaryProjectionId(boundary);
-        var compactedMessages = CreateCompactedTranscriptMessages(boundary, compaction, source, sourceById, promptCreatedAt);
-        projected.Add(CreateCompactionSummaryMessage(projectionId, compaction, compactedMessages, promptCreatedAt));
-
-        var compactionEventMessages = boundary.Status == OpenCodeTranscriptWorkBoundaryStatus.Complete
-            ? GetMessagesById([compaction.SummaryMessageId], sourceById)
-            : Array.Empty<OpenCodeMessage>();
-        if (compactionEventMessages.Count > 0)
-        {
-            projected.Add(CreateCompactionEventMessage(projectionId, compactionEventMessages, promptCreatedAt));
-        }
-
         var originalPromptSource = FindOriginalPromptMessage(boundary, compaction, source, sourceById);
         if (TryCreateOriginalPromptMessage(projectionId, originalPromptSource, promptCreatedAt) is { } originalPrompt)
         {
             projected.Add(originalPrompt);
+        }
+
+        if (sourceById.TryGetValue(compaction.SummaryMessageId, out var summaryMessage))
+        {
+            projected.Add(summaryMessage);
         }
 
         var postCompaction = GetMessagesById(compaction.PostCompactionMessageIds, sourceById);
