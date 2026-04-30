@@ -5965,7 +5965,8 @@ Bottom code block
             Assert.Equal("Start work", ReadProperty<string>(originalPrompt, "Text"));
             var visibleText = window.GetVisualDescendants().OfType<TextBlock>().Where(block => block.IsVisible).Select(block => block.Text).ToArray();
             Assert.Contains("Compacted - Overflow summary", visibleText);
-            Assert.Contains("Original prompt", visibleText);
+            Assert.Contains("Start work", visibleText);
+            Assert.DoesNotContain("Original prompt", visibleText);
             Assert.Contains("Final answer", visibleText);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy original prompt");
             Assert.DoesNotContain("Earlier prompt", visibleText);
@@ -6402,7 +6403,7 @@ Bottom code block
             Assert.Equal("test", ReadProperty<string>(originalPrompt, "Text"));
             var visibleText = window.GetVisualDescendants().OfType<TextBlock>().Where(block => block.IsVisible).Select(block => block.Text).ToArray();
             Assert.Equal(1, visibleText.Count(text => string.Equals(text, "test", StringComparison.Ordinal)));
-            Assert.Contains("Original prompt", visibleText);
+            Assert.DoesNotContain("Original prompt", visibleText);
             Assert.Contains("Final answer", visibleText);
 
             window.Close();
