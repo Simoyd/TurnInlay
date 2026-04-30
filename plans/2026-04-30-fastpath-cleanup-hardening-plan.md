@@ -25,7 +25,7 @@ Date: 2026-04-30
 | Add residual non-Git recovery | Complete | `scripts/agent-recover-merge-closeout.ps1` handles direct-child residual task directories after branch reachability proof |
 | Update workflow docs | Complete | Closeout invocation and residual recovery docs updated |
 | Validate parser, guards, and whitespace | Complete | Parser, `git diff --check`, task-copy script-location guard, and recovery parent-path guard passed; protected-root no-evidence guard was already covered by the prior fastpath plan and will be exercised by the next real root-copy closeout after merge |
-| Commit local task branch | Complete | Implementation commit `53d05636387b`; validation-results follow-up commit pending |
+| Commit local task branch | Complete | Implementation commit `53d05636387b`; validation-results follow-up commit `082b9873a8e1` |
 
 ## Manual Blocker And Bypass Ledger
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
