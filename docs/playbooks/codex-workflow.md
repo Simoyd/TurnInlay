@@ -90,6 +90,7 @@ Worktrees are required for normal write tasks:
 - if validation fails after an otherwise complete change, document the failure and still commit the best complete task state unless a safe commit is blocked by secrets, unrelated user changes, unresolved conflicts, or out-of-scope files
 - do not push task branches to the server unless the user explicitly asks to push that specific branch
 - treat a bare `push it` request after a task-branch commit as authorization to merge the committed task branch to remote `dev` (`origin/dev`) through the normal merge-to-dev procedure
+- for already-clean, already-integrated, already-validated task branches, the fast-path merge script may close out the authorized `push it` flow using explicit prior-validation evidence; if those preconditions are not true, use the full merge script
 - merge back to remote `dev` only when the user explicitly asks for merge-to-dev or gives the bare `push it` instruction after this agent created a task-branch commit
 - perform merge and conflict-resolution work from inside the task worktree
 - when merge-to-dev is authorized, fetch `origin/dev`, integrate it into the task branch, verify `origin/dev` is an ancestor of the finalized task branch with `git merge-base --is-ancestor origin/dev HEAD`, then fast-forward-push the task branch to remote `dev`

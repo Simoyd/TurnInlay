@@ -107,6 +107,22 @@ scripts/agent-merge-to-dev.ps1 -SkipValidation -PriorValidationEvidence "dotnet 
 
 Skipping validation without `-PriorValidationEvidence` is blocked.
 
+When the branch is already prepared and the user wants a quick `push` closeout, use the fast path instead of the full script only if all of these are true:
+
+- the task worktree is clean
+- `origin/dev` is already an ancestor of `HEAD`
+- validation already ran after that final integration point
+- any changed `upstream/opencode` gitlink has explicit `Proven` or `CapabilityGated` sidecar posture
+
+```powershell
+scripts/agent-merge-to-dev-fastpath.ps1 `
+  -PriorValidationEvidence "dotnet build and Speed!=Slow passed after origin/dev integration" `
+  -ExpectedTaskCommit abc1234 `
+  -ExpectedOriginDevCommit def5678
+```
+
+`-ExpectedTaskCommit` and `-ExpectedOriginDevCommit` are optional but recommended when the agent has the values. If the remote moved, if `origin/dev` is not already contained in the task branch, or if validation evidence is missing, the fast path blocks and tells the agent to run the full merge script or re-integrate, revalidate, and rerun fast path. The fast path never runs default validation and reports validation as caller-supplied evidence.
+
 The default build plus fast suite is only the baseline. Before merge, apply `docs/playbooks/test-selection.md`: if touched code affects a tagged slow risk group, run the matching slow/risk validation before merge or use a custom validation command that covers it.
 
 If the parent branch changed `upstream/opencode`, pass the runtime artifact posture explicitly:
@@ -128,7 +144,7 @@ The script performs this safe path:
 7. Align initialized root submodules to recorded gitlinks when needed.
 8. Deinitialize task-worktree submodules, remove the completed task worktree, prune worktree metadata, and delete the local task branch when reachability is proven.
 
-If the remote push already succeeded but root sync or cleanup was interrupted, do not rerun validation/push. Use the recovery script with the task worktree, branch, and expected `origin/dev` commit:
+If the remote push already succeeded but root sync or cleanup was interrupted, do not rerun validation/push. Both merge scripts report a recovery command shape; use the recovery script with the task worktree, branch, and expected `origin/dev` commit:
 
 ```powershell
 scripts/agent-recover-merge-closeout.ps1 -TaskWorktree "C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-example" -TaskBranch ai/example -ExpectedOriginDevCommit abc1234

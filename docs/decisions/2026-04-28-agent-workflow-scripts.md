@@ -16,6 +16,7 @@ The scripts are the supported operator tooling for the existing policy. They do 
 | `scripts/agent-commit-task.ps1` | Commit staged or explicitly selected task-worktree changes with branch/root/secret-name/conflict guards. |
 | `scripts/agent-opencode-submodule.ps1` | Initialize `upstream/opencode`, prepare `avalonia/...` upstream branches, publish submodule commits for gitlink fetchability, and verify parent gitlink reachability. |
 | `scripts/agent-merge-to-dev.ps1` | Run the authorized merge-to-`origin/dev` closeout: integrate current `origin/dev`, validate, verify changed gitlinks, fast-forward push `HEAD:dev`, root-sync when safe, and clean up the completed task worktree. |
+| `scripts/agent-merge-to-dev-fastpath.ps1` | Run a strict prepared-branch closeout only when the task branch is already clean, already contains current `origin/dev`, and prior validation evidence is supplied. It does not auto-integrate or run validation. |
 | `scripts/agent-recover-merge-closeout.ps1` | Retry root-sync, task-worktree cleanup, pruning, and local branch deletion after a successful remote push when closeout was blocked or interrupted. |
 | `scripts/agent-workflow-common.ps1` | Shared guard functions. It is dot-sourced by the entrypoint scripts, not normally run directly. |
 
@@ -30,6 +31,7 @@ The scripts are the supported operator tooling for the existing policy. They do 
 - For upstream runtime-consuming source changes, `agent-opencode-submodule.ps1 -Action PublishCurrent` proves source commit fetchability only; sidecar artifact proof or capability-gated fail-closed behavior is still required.
 - `PublishCurrent` must publish the currently checked-out `avalonia/...` submodule branch without resetting it to the parent gitlink.
 - `agent-merge-to-dev.ps1 -SkipValidation` requires explicit prior validation evidence, and changed-gitlink merges require an explicit sidecar proof posture.
+- `agent-merge-to-dev-fastpath.ps1` requires explicit prior validation evidence, refuses to integrate `origin/dev`, refuses missing changed-gitlink sidecar proof posture, and is only for already-prepared task branches. If its ancestry or expected-commit guards fail, use the full merge script or reintegrate and revalidate before rerunning fast path.
 
 ## Why Scripts Instead Of Manual Loops
 

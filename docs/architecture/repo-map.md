@@ -56,7 +56,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `docs/reference/website-content-and-seo-handoff.md` | Website/content strategy handoff; not product contract authority |
 | `docs/decisions/` | ADRs and locked policy; older ADRs may carry supersession notes when later policy narrowed them |
 | `docs/playbooks/` | Operating playbooks, including docs maintenance, test selection, dispatch prompts, and Codex workflow summaries |
-| `docs/playbooks/agent-workflow-scripts.md` | Script-backed task worktree, commit, upstream submodule, and merge-to-dev workflow guide |
+| `docs/playbooks/agent-workflow-scripts.md` | Script-backed task worktree, commit, upstream submodule, full merge-to-dev, and fast prepared-branch closeout guide |
 | `docs/playbooks/sample-host-live-diagnostics.md` | Debug-only loopback diagnostics usage for the sample host |
 | `plans/README.md` | Current plan authority index, area routing, and high-risk historical-plan warnings |
 
