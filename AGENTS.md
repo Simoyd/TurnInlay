@@ -56,7 +56,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - The repo-wide docs optimization record now lives in `plans/2026-04-28-repo-wide-docs-optimization-plan.md`; `docs/architecture/current-state.md` is intentionally a short current-truth dashboard, `docs/architecture/repo-map.md` is path wayfinding only, and `plans/README.md` owns current plan routing plus high-risk historical-plan warnings.
 - Manual decisions, unavailable resources, policy blockers, and bypass/fallback behavior must now be recorded in the active plan's `Manual Blocker And Bypass Ledger` for every nontrivial work unit. This is locked by `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` and implemented through `plans/2026-04-28-manual-blocker-and-parallel-workflow-plan.md`.
 - User manual QA can be accepted as validation evidence only through an explicit manual QA acceptance checkpoint that names the claim, covered scope, uncovered scope, and asks for direct user acceptance. This is locked by `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md`; agents must not infer acceptance from casual mentions, and must not keep defensive fallback code solely because they personally lack provider/runtime access after scoped manual QA is accepted.
-- Windows task-worktree cleanup with initialized `upstream/opencode` submodules and Bun `node_modules` requires the safe sequence in `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md`: cleanup must target the completed task worktree, not the protected root checkout, and long-path-safe deletion is allowed only for the already-merged task worktree after reachability and cleanliness checks.
+- Windows task-worktree cleanup with initialized `upstream/opencode` submodules and Bun `node_modules` requires the safe sequence in `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md`: cleanup and Git operations must target the completed task worktree, not the protected root checkout, and repo-local scripts may coordinate the flow only when they pass explicit `git -C <task-worktree>` targets for task-worktree operations. Long-path-safe deletion is allowed only for the already-merged task worktree after reachability and cleanliness checks.
 - Routine worktree, commit, upstream submodule publication, and merge-to-`origin/dev` operations now have repo-local workflow scripts. Use `docs/playbooks/agent-workflow-scripts.md` and `docs/decisions/2026-04-28-agent-workflow-scripts.md`; script blockers are authoritative process blockers to report or fix, not prompts to bypass the workflow manually.
 - Final responses after branch, worktree, commit, push, merge, or blocked write work must end with one single-sentence state line that tells the user the quality/state and where the work currently lives.
 - Completion integrity is now a locked repo workflow requirement: agents must audit requested scope before reporting completion, and incomplete requested work, stale docs, missing required validation, or missing safe handoff must be reported as incomplete or blocked rather than as `No problems`.
@@ -64,6 +64,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 ## Fundamental Guardrails
 1. Docs must stay current on every substantive response.
    If scope, boundaries, architecture, contracts, workflow, or validation expectations change, update repo docs in the same turn.
+   Exception: purely read-only investigations and reviews do not update docs unless the user explicitly asks for implementation; report stale docs or recommended edits instead.
 
 2. Every agent must read the full current `AGENTS.md` before substantive work.
    After every compact, compaction, resume, or context loss, reload and read this file in full before continuing; summaries or remembered policy are not enough.
@@ -108,6 +109,13 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - Reading or checking an exact external path is allowed only when needed to verify a documented blocker, prove that a previously recorded external dependency is absent, or avoid a write. Do not broaden that into exploratory listing of parent directories outside the allowed boundary.
 
 ## Worktree-First Agent Workflow
+
+### 0. Read-Only Investigation Or Review Mode
+- Read-only investigations, audits, reviews, and diagnosis-only tasks do not require creating or entering a task worktree, creating a plan file, updating durable docs, committing, or otherwise mutating files.
+- This exception applies only while the agent performs no writes. Do not create, edit, delete, format, stage, commit, push, merge, clean up worktrees, initialize submodules, install dependencies, or run commands whose purpose is to mutate files.
+- Read-only commands and file inspections may run from the protected root checkout when no write task is active, while still respecting the absolute filesystem write boundary and the rule to read `AGENTS.md` in full before substantive work.
+- If a read-only investigation finds stale docs, missing validation, unsafe workflow wording, or recommended edits, report those findings and proposed changes rather than applying them unless the user explicitly asks for implementation.
+- If the user asks to implement findings or if the task becomes write work, switch to the normal worktree-first workflow before any mutation.
 
 ### 1. Normal Write Task
 - Use remote `dev` (`origin/dev`) as the integration authority.
@@ -229,7 +237,8 @@ When the user says “merge to dev”, says `push it` with no other context afte
 - If the root checkout is dirty, not on local `dev`, or local `dev` is not an ancestor of `origin/dev`, do not touch it. Report that remote `dev` was updated but the root checkout was not fast-forwarded, including the exact branch/status/divergence state.
 - After the remote `origin/dev` update and root checkout review/sync decision are complete, close the completed task workspace by removing the thread's task worktree. This cleanup is part of an authorized merge-to-dev flow, not a separate optional step.
 - Before removing the task worktree, verify there are no uncommitted changes in that worktree and that the finalized task branch commit is reachable from `origin/dev`. If either check fails, do not remove the worktree; stop and report the exact blocker.
-- If the completed task worktree has an initialized `upstream/opencode` submodule, perform task-worktree submodule cleanup against the task worktree path, such as `git -C <task-worktree> submodule deinit -f -- upstream/opencode`; do not run task-worktree submodule deinit from the protected root checkout because it can disturb root submodule registration.
+- If the completed task worktree has an initialized `upstream/opencode` submodule, perform task-worktree submodule cleanup against the task worktree path, such as `git -C <task-worktree> submodule deinit -f -- upstream/opencode`; do not run task-worktree submodule cleanup with the protected root checkout as the Git target because it can disturb root submodule registration.
+- Repo-local closeout scripts may coordinate cleanup from an allowed checkout only when every task-worktree Git operation is explicitly targeted at the completed task worktree, for example with `git -C <task-worktree>`.
 - On Windows, if `upstream/opencode/node_modules` or other initialized submodule content prevents normal `git worktree remove`, first confirm the task branch tip is reachable from `origin/dev` and the task worktree has no uncommitted parent or tracked submodule source changes, then remove only the completed task worktree or its dependency tree with a long-path-safe command such as `cmd /c rmdir /s /q "\\?\<task-worktree>"`; this does not authorize deleting global package caches, user-profile folders, sibling repos, runtime sidecar caches, manually preserved artifacts, or another agent's worktree.
 - After removing the task worktree, run the appropriate Git worktree prune or list check so stale worktree metadata is not left behind.
 - Deleting the local task branch is allowed only after the task worktree is removed and the task branch tip is confirmed reachable from `origin/dev`; otherwise leave the branch and report why.
@@ -281,7 +290,7 @@ See `docs/architecture/product-boundary.md` and `docs/reference/control-contract
 
 ## Subagent Defaults
 - When the user explicitly asks for subagents in this repo, default to `gpt-5.5`.
-- Use `xhigh` reasoning for product planning, architecture, contract design, bug diagnosis, and other work where weak planning would create false boundaries or expensive rewrites.
+- Use `xhigh` reasoning for product planning, architecture, contract design, bug diagnosis, agent workflow policy, repository operating policy, branch/worktree authority, completion-integrity rules, filesystem-boundary decisions, merge/cleanup procedure, and other work where weak planning would create false boundaries or expensive rewrites.
 - Use `high` reasoning for normal implementation work unless the task is clearly trivial.
 - If the tooling exposes explicit controls, set the model and reasoning level deliberately instead of relying on inheritance.
 - Prefer `2` to `3` agents for normal parallel work.
@@ -289,6 +298,12 @@ See `docs/architecture/product-boundary.md` and `docs/reference/control-contract
 - Read-only subagents may share the coordinator's current repo state for audits. Write-capable parallel implementation requires separate agent threads with separate task worktrees and task branches; each branch may be temporarily broken during implementation, but each handoff must be committed/validated, incomplete, or blocked with its own ledger state.
 - Keep the coordinating integration agent responsible for synthesis, durable docs, and final boundary decisions.
 - Keep the coordinating integration agent responsible for the Completion Integrity Gate; subagent reports do not authorize clean completion wording by themselves.
+
+## Foundational Workflow Policy Change Gate
+- Changes to agent workflow, reasoning policy, filesystem boundaries, worktree or branch authority, merge/cleanup procedure, completion integrity, or subagent dispatch policy require `2` to `3` read-only `investigate` review lanes using `gpt-5.5` with `xhigh` reasoning before implementation unless the user explicitly scopes a smaller emergency fix.
+- These review lanes are read-only by default: they may inspect repo files and git state, but they must not write files, create worktrees, update plans, run formatters, commit, push, merge, or perform cleanup.
+- The coordinating agent owns synthesis and implementation after the read-only lanes report evidence, risks, and recommended wording. The lanes are review evidence, not authority to bypass the normal write workflow, plan, validation, or commit requirements once implementation starts.
+- If the user explicitly scopes a smaller emergency fix, document that narrowed scope in the active plan or final response, keep the edit minimal, and do not treat it as broad permission to rewrite unrelated workflow policy.
 
 ## Canonical Repo Layout
 If starting from the current empty baseline, use this structure.
@@ -323,6 +338,8 @@ If starting from the current empty baseline, use this structure.
 
 ## Planning Default
 Before any multi-file task or any task that changes product boundaries:
+
+This default applies to write work. Pure read-only investigation or review mode follows the exception above and reports stale docs or recommended edits without mutating files unless the user asks for implementation.
 
 1. enter the thread's assigned exclusive task worktree, or fetch and create one under `C:\Users\operator\source\repos\worktrees` from `origin/dev` only if this thread does not already have one
    Prefer `scripts/agent-start-task-worktree.ps1` for this step.

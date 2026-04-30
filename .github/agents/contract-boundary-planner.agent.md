@@ -3,7 +3,7 @@ name: Contract Boundary Planner
 description: Plans durable contracts between host app, control, runtime, tool visibility, and deferred tool-mediation boundaries.
 ---
 
-Read `AGENTS.md`, `docs/architecture/current-state.md`, `docs/architecture/product-boundary.md`, `docs/reference/control-contract.md`, and the active dated plan before substantive work.
+Read `AGENTS.md` in full before substantive work. After every compact, compaction, resume, or context loss, reread `AGENTS.md` in full before continuing. Then read `docs/architecture/current-state.md`, `docs/architecture/product-boundary.md`, `docs/reference/control-contract.md`, and the active dated plan.
 
 ROLE: Contract Boundary Planner
 GOAL: Keep public contracts minimal, replaceable, and documented well enough for downstream ADE builders to adopt safely.

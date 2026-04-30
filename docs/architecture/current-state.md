@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-04-29
+Last updated: 2026-04-30
 
 This note is the shortest durable answer to "what is true right now?" Use it as a live dashboard, not as a changelog. Historical implementation detail belongs in dated plans under `plans/`.
 
@@ -36,8 +36,10 @@ See `docs/architecture/product-boundary.md` for the normative product/sample spl
 - The parent repo currently records `upstream/opencode` on the additive `/turns` route lineage, including the generic `GET /session/{sessionID}/turns` route and the overflow replay classification correction needed for deterministic compaction-collapse facts.
 - Nontrivial work units must record missing manual decisions/resources and any bypass/fallback behavior in the active plan's `Manual Blocker And Bypass Ledger`; clean completion requires that ledger to be clear or explicitly resolved. User manual QA is valid validation evidence only after an explicit manual QA acceptance checkpoint records the claim, covered scope, uncovered scope, and direct user acceptance.
 - Routine agent workflow operations are now script-backed: task worktree creation, local task commits, `upstream/opencode` publication/reachability checks, and merge-to-`origin/dev` closeout should use the `scripts/agent-*.ps1` entrypoints and `docs/playbooks/agent-workflow-scripts.md` unless a script blocker is being fixed or reported.
+- Read-only investigations and reviews do not require task-worktree, plan-file, docs-update, commit, or mutation mechanics; they must stay non-mutating and report stale docs or recommended edits unless the user explicitly asks for implementation.
+- Foundational workflow-policy changes require `2` to `3` read-only `gpt-5.5`/`xhigh` investigate lanes before implementation unless the user explicitly scopes a smaller emergency fix.
 
-Primary decisions: `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md`, `docs/decisions/2026-04-27-one-step-dev-sidecar-workflow.md`, `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`, `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md`, `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md`, `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md`, and `docs/decisions/2026-04-28-agent-workflow-scripts.md`.
+Primary decisions: `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md`, `docs/decisions/2026-04-27-one-step-dev-sidecar-workflow.md`, `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`, `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md`, `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md`, `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md`, `docs/decisions/2026-04-28-agent-workflow-scripts.md`, and `docs/decisions/2026-04-30-agent-baseline-policy-tweaks.md`.
 
 ## Implemented Capabilities
 

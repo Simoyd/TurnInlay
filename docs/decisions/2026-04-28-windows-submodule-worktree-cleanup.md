@@ -7,7 +7,7 @@ Completed task worktrees that contain initialized submodules, especially `upstre
 
 This cleanup is allowed only after the remote `origin/dev` update succeeds, the task worktree has no uncommitted parent-repo changes, and the finalized task branch tip is reachable from `origin/dev`.
 
-Agents must run task-worktree submodule cleanup against the task worktree path, not from the protected root checkout. In particular, do not run a task-worktree cleanup `git submodule deinit` with the protected root checkout as the command workdir, because it can disturb root submodule registration.
+Agents must run task-worktree cleanup and Git operations against the task worktree path, not the protected root checkout. In particular, do not run a task-worktree cleanup `git submodule deinit` with the protected root checkout as the Git target, because it can disturb root submodule registration. Repo-local closeout scripts may coordinate cleanup safely only when they pass explicit task-worktree targets such as `git -C <task-worktree>` for task-worktree operations.
 
 On Windows, if initialized submodule dependency trees prevent normal `git worktree remove`, agents may use long-path-safe removal for the completed task worktree path after Git metadata cleanup or after normal removal fails. This remains inside the authorized task-worktree boundary; it does not authorize deleting package caches, user-profile folders, sibling repos, or arbitrary external directories.
 
@@ -20,7 +20,8 @@ Without a written sequence, agents may run cleanup commands from the wrong check
 - Before cleanup, verify the completed task branch tip is reachable from `origin/dev`.
 - Before cleanup, verify the task worktree has no uncommitted parent-repo changes.
 - If `upstream/opencode` is initialized inside the task worktree, inspect that exact submodule path for uncommitted tracked source changes before deleting dependency trees.
-- Run task-worktree submodule cleanup with the task worktree as the command target, for example `git -C <task-worktree> submodule deinit -f -- upstream/opencode`, not from the protected root checkout.
+- Run task-worktree submodule cleanup with the task worktree as the Git target, for example `git -C <task-worktree> submodule deinit -f -- upstream/opencode`, not with the protected root checkout as the target.
+- Repo-local scripts may orchestrate the sequence from an allowed checkout, but they must pass explicit task-worktree targets for task-worktree Git operations and must not infer or mutate the protected root checkout except for the documented post-cleanup root-status/submodule verification.
 - Prefer normal `git worktree remove <task-worktree>` after submodule deinitialization.
 - If Windows `node_modules` content blocks normal removal, first remove dependency trees inside the completed task worktree, such as `<task-worktree>\upstream\opencode\node_modules`, using a long-path-safe Windows command when needed.
 - If Git worktree metadata has already been removed but the physical task directory remains, remove only that completed task-worktree directory with a long-path-safe Windows path, such as `cmd /c rmdir /s /q "\\?\<task-worktree>"`.

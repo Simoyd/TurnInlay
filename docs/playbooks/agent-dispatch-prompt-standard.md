@@ -13,16 +13,17 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 1. tell the assignee to read `AGENTS.md` in full first and reread it in full after every compact, compaction, resume, or context loss
 2. point the assignee to the current repo authority docs for the owned area
 3. say that the prompt is procedural only and does not replace repo authority
-4. for write work, require the thread's exclusive task worktree, creating one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev` when the thread does not already have one, prohibit edits in the protected root checkout, other workspaces, or directly on `main`/`dev`, and forbid all out-of-repo file mutations even when the user requests or authorizes them
-5. require the thread to keep using its assigned task worktree until the user asks to merge, end, or explicitly switch
-6. require one owned work unit with a clear boundary
-7. require end-to-end completion inside that boundary, including docs, validation, and a commit to the task branch
-8. require a flat done ledger or acceptance check for the owned unit before final reporting
-9. require a `Manual Blocker And Bypass Ledger` for nontrivial work, with either `clear` status or concrete open resource/decision/fallback rows in every substantive status/final report
-10. require explicit blocker, bypass/fallback, and incomplete-work notes if the unit cannot close fully
-11. require the final response to end with one single-sentence state line naming the quality/state and where the work lives
-12. require `Blocked` reporting plus a prompt for a separate outside-repo agent or operator when requested work needs mutation outside the allowed repo/worktree boundary
-13. forbid `No problems`, `complete`, `done`, or equivalent clean wording unless every requested item is implemented, validated, documented, safely handed off, explicitly out of scope, and free of unresolved manual blocker/bypass rows
+4. for read-only investigation or review work, forbid file mutation and do not require a task worktree, plan file, docs update, or commit unless the user explicitly asks for implementation
+5. for write work, require the thread's exclusive task worktree, creating one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev` when the thread does not already have one, prohibit edits in the protected root checkout, other workspaces, or directly on `main`/`dev`, and forbid all out-of-repo file mutations even when the user requests or authorizes them
+6. require the thread to keep using its assigned task worktree until the user asks to merge, end, or explicitly switch
+7. require one owned work unit with a clear boundary
+8. require end-to-end completion inside that boundary, including docs, validation, and a commit to the task branch for write work
+9. require a flat done ledger or acceptance check for the owned unit before final reporting
+10. require a `Manual Blocker And Bypass Ledger` for nontrivial write work, with either `clear` status or concrete open resource/decision/fallback rows in every substantive status/final report
+11. require explicit blocker, bypass/fallback, and incomplete-work notes if the unit cannot close fully
+12. require the final response to end with one single-sentence state line naming the quality/state and where the work lives
+13. require `Blocked` reporting plus a prompt for a separate outside-repo agent or operator when requested work needs mutation outside the allowed repo/worktree boundary
+14. forbid `No problems`, `complete`, `done`, or equivalent clean wording unless every requested item is implemented, validated, documented, safely handed off, explicitly out of scope, and free of unresolved manual blocker/bypass rows
 
 ## What Every Dispatch Should Avoid
 - Do not paste long implementation checklists when those checklists already exist in a plan.
@@ -47,7 +48,7 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 
 ## Model And Reasoning Defaults
 - default sub-agent model: `gpt-5.5`
-- default planning or architecture reasoning level: `xhigh`
+- default planning, architecture, agent workflow policy, repository operating policy, branch/worktree authority, completion-integrity, filesystem-boundary, merge/cleanup, and subagent dispatch reasoning level: `xhigh`
 - default normal implementation reasoning level: `high`
 
 If the tool exposes explicit model or reasoning controls, set them deliberately.

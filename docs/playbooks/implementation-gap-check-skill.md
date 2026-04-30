@@ -11,6 +11,11 @@ This is a prompting skill, not product authority. Repo docs, plans, code, tests,
 - Separate implemented work from documented-only, fake-server-only, source-only, unvalidated, or artifact-unproven work.
 - Produce a new durable gap document that future agents can execute without rediscovering the same incomplete items.
 
+## Modes
+- Read-only review mode is for investigation, diagnosis, audit, or review requests where the user has not asked for durable documentation changes. It may inspect files and git state, but it must not create a task worktree, create or update a plan, edit docs, initialize submodules, stage, commit, push, merge, or otherwise mutate files. Report stale docs, missing evidence, and recommended edits in the response.
+- Durable gap-ledger mode is for requests that explicitly ask to write findings into `plans/` or `docs/`, implement recommended documentation changes, or otherwise create a handoff artifact. It is write work and must follow the normal worktree-first workflow, including an active dated plan, manual blocker/bypass ledger, validation, and a local task-branch commit.
+- If read-only review mode discovers that the next honest step is a durable ledger or docs correction, stop at recommendations unless the user explicitly asks for implementation.
+
 ## Required Style
 - Be direct and skeptical without being theatrical.
 - Prefer `incomplete`, `blocked`, `under-proven`, and `documented but not validated` over vague status language.
@@ -21,12 +26,13 @@ This is a prompting skill, not product authority. Repo docs, plans, code, tests,
 
 ## Required Repo Guardrails
 - Read `AGENTS.md` in full first and reread it after every compact, compaction, resume, or context loss.
-- Use the thread's assigned exclusive task worktree. If none exists, create one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev`.
-- Do not edit in the protected root checkout, another agent's worktree, or directly on `main`/`dev`.
+- In read-only review mode, do not mutate files and do not create a task worktree solely for the review.
+- In durable gap-ledger mode, use the thread's assigned exclusive task worktree. If none exists, create one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev`.
+- Do not edit in the protected root checkout, another agent's worktree, or directly on `main`/`dev` when in durable gap-ledger mode.
 - Do not mutate files outside the repo or assigned worktree.
-- Fetch latest `origin/dev` and integrate it into the assigned task branch before reviewing landed work.
-- Keep all durable findings under `plans/` or `docs/`; avoid stray top-level notes.
-- Commit the resulting docs to the local task branch after validation unless a safe commit is blocked.
+- Fetch latest `origin/dev` before reviewing when feasible. In durable gap-ledger mode, integrate it into the assigned task branch before reviewing landed work when the task branch needs to carry the resulting docs.
+- Keep all durable findings under `plans/` or `docs/`; avoid stray top-level notes. In read-only review mode, keep findings in the response only.
+- Commit resulting docs to the local task branch after validation in durable gap-ledger mode unless a safe commit is blocked.
 - Do not push or merge unless explicitly authorized.
 
 ## Six-Agent Review Pattern
@@ -57,6 +63,8 @@ Agent 6: Artifact/provenance review.
 Focus on source-vs-artifact matrices, submodule state, custom sidecar proof, and unsupported artifact fail-closed behavior. Include release multi-RID proof and checksums/integrity only when the active plan explicitly includes release-sidecar scope.
 
 ## Reusable Prompt
+
+This prompt is for durable gap-ledger mode. For read-only review mode, remove the worktree, plan-file, docs-update, validation-for-commit, and commit instructions, and require findings to be reported without file mutation.
 
 ```text
 Get latest code in this thread's assigned task worktree, then run an implementation gap check for:
