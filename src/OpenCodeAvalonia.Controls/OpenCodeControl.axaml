@@ -621,9 +621,6 @@
 
                         <Border x:Name="OriginalPromptBlock" IsVisible="{Binding IsOriginalPrompt}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#1A202A" BorderBrush="#26303D" BorderThickness="1" CornerRadius="10" HorizontalAlignment="Right">
                           <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}" DataContext="{Binding OriginalPrompt}">
-                            <DockPanel>
-                              <TextBlock DockPanel.Dock="Left" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Original prompt" />
-                            </DockPanel>
                             <TextBlock FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding Text}" TextWrapping="Wrap" />
                           </StackPanel>
                         </Border>
