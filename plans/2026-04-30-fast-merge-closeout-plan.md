@@ -25,7 +25,7 @@ Date: 2026-04-30
 | Keep full merge script as default safe path | Complete | Docs describe fast path as strict prepared-branch closeout only |
 | Update workflow authority docs | Complete | `AGENTS.md`, workflow decision, workflow playbook, Codex workflow, repo map, and plan index updated |
 | Validate script syntax and fail-closed evidence guard | Complete | Parser, `git diff --check`, and no-evidence guard smoke test passed |
-| Commit local task branch | Complete | Implementation commit `4015157d0e94`; validation-results follow-up commit pending |
+| Commit local task branch | Complete | Implementation commit `4015157d0e94`; validation-results follow-up commit `ac8e06a6c478` |
 
 ## Manual Blocker And Bypass Ledger
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
