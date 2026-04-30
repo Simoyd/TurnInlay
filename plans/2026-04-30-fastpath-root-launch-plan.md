@@ -18,8 +18,8 @@ Date: 2026-04-30
 | Create task worktree | Complete | `ai/fastpath-root-launch` at `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-fastpath-root-launch` |
 | Add explicit task worktree targeting | Complete | `scripts/agent-merge-to-dev-fastpath.ps1` accepts `-TaskWorktree` and validates that path with existing task-worktree guards |
 | Update docs for root-launched fastpath | Complete | Workflow docs, decision/current-state docs, AGENTS, and plan index updated |
-| Validate parser and guards | In progress | Parser, `git diff --check`, and task-copy script-location guards passed; protected-root success-path proof is deferred to this task's actual push because root does not contain the new script until integration |
-| Commit local task branch | Pending | Commit after validation |
+| Validate parser and guards | Complete | Parser, `git diff --check`, task-copy script-location guard, and root-working-directory `-TaskWorktree` context smoke passed; protected-root success-path proof is deferred to this task's actual push because root does not contain the new script until integration |
+| Commit local task branch | Complete | Implementation commit `01695745756e`; ledger follow-up commit pending |
 
 ## Manual Blocker And Bypass Ledger
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
