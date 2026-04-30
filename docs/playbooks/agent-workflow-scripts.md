@@ -107,7 +107,7 @@ Use `-SkipValidation` only when validation already ran after the final integrati
 
 Skipping validation without `-PriorValidationEvidence` is blocked.
 
-When the branch is already prepared and the user wants a quick `push` closeout, use the fast path instead of the full script only if all of these are true:
+When the branch is already prepared and the user wants a quick `push` closeout, run the fast path from the protected root working directory and pass the task worktree explicitly. Use the fast path instead of the full script only if all of these are true:
 
 - the task worktree is clean
 - `origin/dev` is already an ancestor of `HEAD`
@@ -116,12 +116,13 @@ When the branch is already prepared and the user wants a quick `push` closeout, 
 
 ```powershell
 & "C:\Users\operator\source\repos\OpenCodeAvalonia\scripts\agent-merge-to-dev-fastpath.ps1" `
+  -TaskWorktree "C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-example" `
   -PriorValidationEvidence "dotnet build and Speed!=Slow passed after origin/dev integration" `
   -ExpectedTaskCommit abc1234 `
   -ExpectedOriginDevCommit def5678
 ```
 
-`-ExpectedTaskCommit` and `-ExpectedOriginDevCommit` are optional but recommended when the agent has the values. If the remote moved, if `origin/dev` is not already contained in the task branch, if validation evidence is missing, or if the fast path was launched from the task worktree's own script copy, the fast path blocks before push and tells the agent to use the full merge script or re-integrate, revalidate, and rerun fast path from the protected-root script copy. The fast path never runs default validation and reports validation as caller-supplied evidence.
+`-TaskWorktree` is optional for old task-worktree-launched usage, but preferred for Windows closeout because it lets the shell run from the protected root instead of the directory being deleted. `-ExpectedTaskCommit` and `-ExpectedOriginDevCommit` are optional but recommended when the agent has the values. If the remote moved, if `origin/dev` is not already contained in the task branch, if validation evidence is missing, or if the fast path was launched from the task worktree's own script copy, the fast path blocks before push and tells the agent to use the full merge script or re-integrate, revalidate, and rerun fast path from the protected-root script copy. The fast path never runs default validation and reports validation as caller-supplied evidence.
 
 The default build plus fast suite is only the baseline. Before merge, apply `docs/playbooks/test-selection.md`: if touched code affects a tagged slow risk group, run the matching slow/risk validation before merge or use a custom validation command that covers it.
 

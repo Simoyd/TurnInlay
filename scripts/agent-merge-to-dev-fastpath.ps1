@@ -2,6 +2,8 @@
 param(
     [string]$PriorValidationEvidence,
 
+    [string]$TaskWorktree,
+
     [string]$ExpectedTaskCommit,
 
     [string]$ExpectedOriginDevCommit,
@@ -151,7 +153,7 @@ function Assert-ScriptIsNotInsideTaskWorktree {
     if (Test-PathUnder $PSCommandPath $TaskRoot) {
         Stop-FastPath "script-location" "Fast-path closeout must not execute the script copy inside the task worktree it will remove." @{
             scriptPath = $PSCommandPath
-            resume = "From the task worktree, run & `"$RootScript`" with the same fastpath arguments so the executing script is outside the completed worktree."
+            resume = "Run from the protected root with & `"$RootScript`" -TaskWorktree `"$TaskRoot`" plus the same fastpath arguments so neither the executing script nor process current directory is inside the completed worktree."
         }
     }
 }
@@ -259,7 +261,13 @@ function Remove-FastPathWorktree {
     return "task worktree removed with fallback; metadata pruned"
 }
 
-$context = Assert-WorkflowTaskWorktree (Get-Location).Path $WorktreeParent $ProtectedRoot
+$taskWorktreeLocation = if ([string]::IsNullOrWhiteSpace($TaskWorktree)) {
+    (Get-Location).Path
+}
+else {
+    $TaskWorktree
+}
+$context = Assert-WorkflowTaskWorktree $taskWorktreeLocation $WorktreeParent $ProtectedRoot
 $script:FastPathState.taskBranch = $context.Branch
 $script:FastPathState.taskWorktree = $context.RepoRoot
 $protectedRootScript = Join-Path $ProtectedRoot "scripts\agent-merge-to-dev-fastpath.ps1"
