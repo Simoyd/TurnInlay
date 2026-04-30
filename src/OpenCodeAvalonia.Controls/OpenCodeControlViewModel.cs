@@ -1516,13 +1516,17 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         DateTimeOffset promptCreatedAt)
     {
         var projectionId = GetBoundaryProjectionId(boundary);
+        var compactedMessages = CreateCompactedTranscriptMessages(boundary, compaction, source, sourceById, promptCreatedAt);
+        projected.Add(CreateCompactionSummaryMessage(projectionId, compaction, compactedMessages, promptCreatedAt));
+
         var originalPromptSource = FindOriginalPromptMessage(boundary, compaction, source, sourceById);
         if (TryCreateOriginalPromptMessage(projectionId, originalPromptSource, promptCreatedAt) is { } originalPrompt)
         {
             projected.Add(originalPrompt);
         }
 
-        if (sourceById.TryGetValue(compaction.SummaryMessageId, out var summaryMessage))
+        if (boundary.Status != OpenCodeTranscriptWorkBoundaryStatus.Complete
+            && sourceById.TryGetValue(compaction.SummaryMessageId, out var summaryMessage))
         {
             projected.Add(summaryMessage);
         }

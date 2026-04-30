@@ -1,5 +1,7 @@
 # Compaction Normal Message Plan
 
+Superseded on 2026-04-30 by `plans/2026-04-30-compaction-archive-restore-plan.md`. The normal-message projection shape recorded here was rejected; current compaction projection keeps the expandable `Compacted - <summary preview>` archive row before the original prompt while preserving live summary streaming behavior.
+
 ## Scope
 - Make complete compaction summaries render as normal assistant messages instead of collapsible `Compacted - <summary preview>` rows.
 - Remove the separate complete-compaction heading/event presentation that adds an extra left rail tier around the summary.
