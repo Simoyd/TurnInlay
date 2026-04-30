@@ -6104,6 +6104,94 @@ Bottom code block
     }
 
     [Fact]
+    public async Task TranscriptCompactionEventRefreshesNestedSummaryTextWhileSyntheticRowIdIsStable()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Compacting");
+            var now = DateTimeOffset.UtcNow;
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage("msg-start", OpenCodeMessageRole.User, now.AddMinutes(-4), [new OpenCodeTextMessagePart("Start work")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-pre", OpenCodeMessageRole.Assistant, now.AddMinutes(-3), [new OpenCodeTextMessagePart("Raw pre-compaction work")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-compact", OpenCodeMessageRole.User, now.AddMinutes(-2), [new OpenCodeCompactionMessagePart(true, false) { MarkerId = "marker-1", TailStartMessageId = "tail-1" }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-summary", OpenCodeMessageRole.Assistant, now.AddMinutes(-1), [new OpenCodeTextMessagePart("First summary chunk")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsAuthoritativeWorkBoundaries = true,
+                SupportsCompactionMarkers = true,
+            };
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary("work-1", "msg-start", ["msg-pre"], ["msg-compact"], null, OpenCodeTranscriptWorkBoundaryStatus.Incomplete)
+                {
+                    CompactionCollapse = new OpenCodeTranscriptCompactionCollapse("msg-compact", "msg-summary", "First summary", "First summary chunk", ["msg-pre"], [], [], [], "marker-1", "tail-1"),
+                },
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var initialMessages = ReadViewModelMessages(control).ToArray();
+            var initialCompactionEventRow = Assert.Single(initialMessages, message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionEvent")));
+            var initialCompactionEventId = ReadProperty<string>(initialCompactionEventRow, "Id");
+            Assert.Contains("First summary chunk", VisibleText(window));
+
+            fakeSession.Messages =
+            [
+                fakeSession.Messages[0],
+                fakeSession.Messages[1],
+                fakeSession.Messages[2],
+                fakeSession.Messages[3] with { Parts = [new OpenCodeTextMessagePart("First summary chunk plus streamed text")] },
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await Task.Delay(100);
+
+            var updatedMessages = ReadViewModelMessages(control).ToArray();
+            var updatedCompactionEventRow = Assert.Single(updatedMessages, message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionEvent")));
+            Assert.Equal(initialCompactionEventId, ReadProperty<string>(updatedCompactionEventRow, "Id"));
+            Assert.Contains("First summary chunk plus streamed text", VisibleText(window));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EmptyAssistantProtocolMessageShowsOneLineNoticeWithoutPlainText()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var now = DateTimeOffset.UtcNow;
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage("msg-empty", OpenCodeMessageRole.Assistant, now, [], new OpenCodeMessageMetadata(null, null) { FinishReason = null }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var message = Assert.Single(ReadViewModelMessages(control));
+            var block = Assert.Single(ReadTranscriptBlocks(message));
+            Assert.Equal("ProtocolNotice", ReadEnumName(block, "Kind"));
+            Assert.Equal(string.Empty, ReadProperty<string>(message, "PlainText"));
+            Assert.Contains("Response opened. No visible Content.", VisibleText(window));
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task StreamingCompactionArchiveSupersedesOverlappingPriorWorkingProjection()
     {
         await _session.Dispatch(async () =>

@@ -2010,7 +2010,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             parts[partIndex] = updated;
             ReplaceLiveMessagePartList(messageIndex, message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
             RebuildCombinedState();
-            RefreshProvisionalStreamingCompactionBoundary();
+            RefreshStreamingCompactionBoundaries();
             _pendingStreamingDeltaCharacters += delta.Length;
             var now = DateTimeOffset.UtcNow;
             shouldNotify = _pendingStreamingDeltaCharacters >= StreamingDeltaNotifyCharacterThreshold
@@ -2038,13 +2038,24 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         RebuildCombinedState();
         UpdateCapabilitiesFromMessages(Messages);
-        RefreshProvisionalStreamingCompactionBoundary();
+        RefreshStreamingCompactionBoundaries();
         _pendingStreamingDeltaCharacters = 0;
         _lastStreamingDeltaNotificationUtc = DateTimeOffset.MinValue;
     }
 
-    private void RefreshProvisionalStreamingCompactionBoundary()
+    private void RefreshStreamingCompactionBoundaries()
     {
+        if (TryOverlayLiveCompactionSummaryText(WorkBoundaries, Messages, out var updatedBoundaries))
+        {
+            WorkBoundaries = updatedBoundaries;
+            if (!Capabilities.SupportsAuthoritativeWorkBoundaries)
+            {
+                Capabilities = Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
+            }
+
+            return;
+        }
+
         if (TryCreateProvisionalStreamingCompactionBoundary(Messages, out var boundary))
         {
             WorkBoundaries = new[] { boundary };
@@ -2061,6 +2072,74 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             Capabilities = Capabilities with { SupportsAuthoritativeWorkBoundaries = false };
         }
+    }
+
+    private static bool TryOverlayLiveCompactionSummaryText(
+        IReadOnlyList<OpenCodeTranscriptWorkBoundary> boundaries,
+        IReadOnlyList<OpenCodeMessage> messages,
+        out IReadOnlyList<OpenCodeTranscriptWorkBoundary> updatedBoundaries)
+    {
+        updatedBoundaries = boundaries;
+        if (boundaries.Count == 0 || messages.Count == 0)
+        {
+            return false;
+        }
+
+        Dictionary<string, OpenCodeMessage>? messagesById = null;
+        OpenCodeMessage? FindMessage(string id)
+        {
+            messagesById ??= messages.ToDictionary(message => message.Id, StringComparer.Ordinal);
+            return messagesById.GetValueOrDefault(id);
+        }
+
+        var hasLiveSummary = false;
+        OpenCodeTranscriptWorkBoundary[]? rewritten = null;
+        for (var index = 0; index < boundaries.Count; index++)
+        {
+            var boundary = boundaries[index];
+            var collapse = boundary.CompactionCollapse;
+            if (collapse is null)
+            {
+                continue;
+            }
+
+            var summaryMessage = FindMessage(collapse.SummaryMessageId);
+            if (summaryMessage is null || !summaryMessage.Metadata.IsSummaryMessage)
+            {
+                continue;
+            }
+
+            var liveSummary = GetMessageText(summaryMessage);
+            if (string.IsNullOrWhiteSpace(liveSummary))
+            {
+                continue;
+            }
+
+            hasLiveSummary = true;
+            var livePreview = CreateSummaryPreview(liveSummary);
+            if (string.Equals(collapse.FullSummary, liveSummary, StringComparison.Ordinal)
+                && string.Equals(collapse.SummaryPreview, livePreview, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            rewritten ??= boundaries.ToArray();
+            rewritten[index] = boundary with
+            {
+                CompactionCollapse = collapse with
+                {
+                    SummaryPreview = livePreview,
+                    FullSummary = liveSummary,
+                },
+            };
+        }
+
+        if (rewritten is not null)
+        {
+            updatedBoundaries = rewritten;
+        }
+
+        return hasLiveSummary;
     }
 
     private void ClearWorkBoundaries()
@@ -2426,10 +2505,15 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             ApplyStatus(statusTask.Result);
             WorkBoundaries = await LoadAuthoritativeWorkBoundariesAsync(cancellationToken).ConfigureAwait(false)
                 ?? Array.Empty<OpenCodeTranscriptWorkBoundary>();
+            if (TryOverlayLiveCompactionSummaryText(WorkBoundaries, Messages, out var updatedBoundaries))
+            {
+                WorkBoundaries = updatedBoundaries;
+            }
+
             UpdateCapabilitiesFromMessages(Messages);
             if (WorkBoundaries.Count == 0)
             {
-                RefreshProvisionalStreamingCompactionBoundary();
+                RefreshStreamingCompactionBoundaries();
             }
 
             await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);

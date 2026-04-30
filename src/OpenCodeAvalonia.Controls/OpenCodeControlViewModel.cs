@@ -2156,6 +2156,7 @@ internal enum OpenCodeTranscriptBlockKind
     Compaction,
     ChildSession,
     File,
+    ProtocolNotice,
 }
 
 internal sealed class OpenCodeTranscriptBlockViewItem
@@ -2250,6 +2251,10 @@ internal sealed class OpenCodeTranscriptBlockViewItem
 
     public bool IsFile => Kind == OpenCodeTranscriptBlockKind.File;
 
+    public bool IsProtocolNotice => Kind == OpenCodeTranscriptBlockKind.ProtocolNotice;
+
+    public string ProtocolNoticeText => TextBlocks.Count > 0 ? TextBlocks[0].DisplayText : string.Empty;
+
     public bool CanCopyText => (IsText || IsGeneratedContext) && !string.IsNullOrWhiteSpace(TextForCopy);
 
     public OpenCodeTranscriptBlockViewItem WithAssistantCopyActionHost()
@@ -2315,6 +2320,11 @@ internal sealed class OpenCodeTranscriptBlockViewItem
     public static OpenCodeTranscriptBlockViewItem CreateFile(string messageId, int ordinal, OpenCodeExternalTargetViewItem file)
     {
         return new OpenCodeTranscriptBlockViewItem($"{messageId}:file:{ordinal.ToString(CultureInfo.InvariantCulture)}", messageId, OpenCodeTranscriptBlockKind.File, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, null, null, null, null, file, false);
+    }
+
+    public static OpenCodeTranscriptBlockViewItem CreateProtocolNotice(string messageId, string text)
+    {
+        return new OpenCodeTranscriptBlockViewItem($"{messageId}:protocol-notice", messageId, OpenCodeTranscriptBlockKind.ProtocolNotice, [OpenCodeTextBlockViewItem.CreateParagraph(messageId, text)], null, null, null, null, null, null, null, null, null, null, null, false);
     }
 }
 
@@ -3819,6 +3829,7 @@ internal sealed class OpenCodeMessageRenderState
     private const string SyntheticCompactionSummaryMessagePrefix = "oca-compacted:";
     private const string SyntheticCompactionEventMessagePrefix = "oca-compaction-event:";
     private const string SyntheticOriginalPromptMessagePrefix = "oca-original-prompt:";
+    private const string EmptyProtocolAssistantNoticeText = "Response opened. No visible Content.";
     private const string HostVisibleContextMetadataSource = "host_visible_context";
     private const int LargeGeneratedContextCollapseThreshold = 16 * 1024;
     private const int GeneratedContextPreviewLength = 640;
@@ -4123,6 +4134,11 @@ internal sealed class OpenCodeMessageRenderState
 
         FlushPendingTextParts();
 
+        if (blocks.Count == 0 && message.Role == OpenCodeMessageRole.Assistant)
+        {
+            blocks.Add(OpenCodeTranscriptBlockViewItem.CreateProtocolNotice(message.Id, EmptyProtocolAssistantNoticeText));
+        }
+
         var toolSegmentArray = toolSegments.ToArray();
 
         var primaryExternalTarget = ResolvePrimaryExternalTarget(textBlocks, files);
@@ -4360,7 +4376,7 @@ internal sealed class OpenCodeMessageRenderState
                     hash.Add(summary.SourceMessageId, StringComparer.Ordinal);
                     foreach (var compactedMessage in summary.Messages)
                     {
-                        hash.Add(compactedMessage.Id, StringComparer.Ordinal);
+                        hash.Add(ComputeFingerprint(compactedMessage, options));
                     }
 
                     break;
@@ -4368,7 +4384,7 @@ internal sealed class OpenCodeMessageRenderState
                     hash.Add(9);
                     foreach (var eventMessage in compactionEvent.Messages)
                     {
-                        hash.Add(eventMessage.Id, StringComparer.Ordinal);
+                        hash.Add(ComputeFingerprint(eventMessage, options));
                     }
 
                     break;
