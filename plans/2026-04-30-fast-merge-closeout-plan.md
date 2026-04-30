@@ -24,8 +24,8 @@ Date: 2026-04-30
 | Add fast-path script | Complete | `scripts/agent-merge-to-dev-fastpath.ps1` |
 | Keep full merge script as default safe path | Complete | Docs describe fast path as strict prepared-branch closeout only |
 | Update workflow authority docs | Complete | `AGENTS.md`, workflow decision, workflow playbook, Codex workflow, repo map, and plan index updated |
-| Validate script syntax and fail-closed evidence guard | In progress | Parser and `git diff --check` passed; no-evidence guard smoke test runs after first clean commit |
-| Commit local task branch | Pending | Commit after validation |
+| Validate script syntax and fail-closed evidence guard | Complete | Parser, `git diff --check`, and no-evidence guard smoke test passed |
+| Commit local task branch | Complete | Implementation commit `4015157d0e94`; validation-results follow-up commit pending |
 
 ## Manual Blocker And Bypass Ledger
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
@@ -40,4 +40,4 @@ Date: 2026-04-30
 ## Validation Results
 - PowerShell parser check for `scripts/agent-merge-to-dev-fastpath.ps1` passed after fixing PowerShell quote escaping in resume strings.
 - `git diff --check` passed; Git emitted line-ending normalization warnings only.
-- No-evidence guard smoke test pending until the task worktree is clean after the first commit.
+- No-evidence guard smoke test passed from a clean task worktree. It blocked at `validation-evidence`, reported `pushAttempted: no`, `pushSucceeded: no`, `rootSyncAttempted: no`, `cleanupAttempted: no`, the task branch/worktree, and the resume instruction to pass `-PriorValidationEvidence` or use the full merge script.
