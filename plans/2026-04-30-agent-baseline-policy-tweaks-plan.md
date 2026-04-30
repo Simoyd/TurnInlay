@@ -5,7 +5,7 @@ Date: 2026-04-30
 ## Scope
 - Add a read-only investigation/review exception to `AGENTS.md` so pure reviews do not require worktree, plan, docs, commit, or mutation mechanics.
 - Raise foundational repo-operating policy changes to `xhigh` reasoning and require pre-implementation read-only review lanes.
-- Make repo-specific agent definitions explicitly require full `AGENTS.md` reading before work and rereading after compact, resume, or context loss.
+- Remove the unused `.github/agents/` catalog while keeping `.github/copilot-instructions.md`, and keep active repo-specific agent operating policy centralized in `AGENTS.md`.
 - Clarify implementation-gap-check modes and Windows task-worktree cleanup targeting.
 
 ## Assumptions And Unknowns
@@ -19,7 +19,7 @@ Date: 2026-04-30
 | Read-only investigation exception added to `AGENTS.md` | Complete | `AGENTS.md` now has `Read-Only Investigation Or Review Mode` and a guardrail exception. | `git diff --check`; targeted `git grep` policy wording check | None |
 | Foundational policy reasoning defaults updated | Complete | `AGENTS.md` `Subagent Defaults` explicitly includes foundational repo-operating policy categories. | `git diff --check`; targeted `git grep` policy wording check | None |
 | Foundational workflow-policy change gate added | Complete | `AGENTS.md` now has `Foundational Workflow Policy Change Gate`. | `git diff --check`; targeted `git grep` policy wording check | None |
-| `.github/agents/*.agent.md` reading/rereading wording updated | Complete | Six repo-specific agent definitions require full `AGENTS.md` read and reread after compact/resume/context loss. | `git diff --check`; targeted `git grep` agent wording check | None |
+| Unused `.github/agents/` catalog removed while leaving `.github/copilot-instructions.md` | Complete | Six unused repo-specific `.agent.md` files were deleted, and stale catalog references were removed from current docs. | `git diff --check`; targeted `git grep` stale-catalog check | None |
 | `implementation-gap-check-skill.md` distinguishes read-only review mode from durable gap-ledger mode | Complete | `docs/playbooks/implementation-gap-check-skill.md` now has a `Modes` section and adjusted guardrails. | `git diff --check`; targeted `git grep` policy wording check | None |
 | Windows cleanup target wording clarified | Complete | `AGENTS.md` and `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` clarify explicit task-worktree Git targets. | `git diff --check`; targeted `git grep` cleanup wording check | None |
 | Directly related docs updated minimally | Complete | `docs/architecture/current-state.md`, `docs/playbooks/agent-dispatch-prompt-standard.md`, and `docs/decisions/2026-04-30-agent-baseline-policy-tweaks.md` reflect the policy change. | `git diff --check`; targeted `git grep` policy wording check | None |

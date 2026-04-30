@@ -12,7 +12,6 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `LICENSE` | MIT license |
 | `NOTICE` | Upstream OpenCode attribution and non-affiliation notice |
 | `.github/copilot-instructions.md` | Thin pointer back to `AGENTS.md` |
-| `.github/agents/` | Repo-specific planning agent definitions |
 | `docs/architecture/` | Current truth, product boundary, repo wayfinding, and explanatory architecture notes |
 | `docs/decisions/` | Durable decisions and policy records |
 | `docs/playbooks/` | Repeatable operating procedures |
@@ -71,17 +70,6 @@ Do not use this repo map as a dated-plan catalog. The plan archive is intentiona
 | Landed `/turns` route seam and sidecar proof | `plans/2026-04-28-route-first-turn-boundary-seam-plan.md` |
 | First-RC docs/RID scope cleanup | `plans/2026-04-28-first-rc-docs-and-rid-scope-cleanup-plan.md` |
 | Plan archive routing and historical cautions | `plans/README.md` |
-
-## Custom Agent Catalog
-
-| Agent file | Focus |
-| --- | --- |
-| `.github/agents/control-surface-planner.agent.md` | Embeddable control boundary and public surface |
-| `.github/agents/session-lifecycle-planner.agent.md` | Session ownership, startup, shutdown, and resumability |
-| `.github/agents/contract-boundary-planner.agent.md` | Host-control-runtime contract boundaries |
-| `.github/agents/sample-orchestration-planner.agent.md` | Minimal sample orchestration loop |
-| `.github/agents/ux-operator-reviewer.agent.md` | Operator UX, approvals, diagnostics, accessibility, theming |
-| `.github/agents/delivery-packaging-planner.agent.md` | Repo structure, milestones, packaging, validation |
 
 ## Fresh Reading Order
 

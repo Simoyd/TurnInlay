@@ -15,7 +15,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - A forked upstream OpenCode research repo is now attached locally under `upstream/opencode`.
 - Step 1 upstream research is complete and captured in `docs/architecture/upstream-opencode-investigation.md`.
 - DayTrading is the primary authority for repo-operating patterns and planning discipline.
-- Burn Window and PnL-Drive were used as secondary references for agent catalogs, repo wayfinding, and Avalonia-oriented doc organization.
+- Burn Window and PnL-Drive were used as secondary references for repo wayfinding and Avalonia-oriented doc organization.
 - The durable product boundary is captured in `docs/architecture/product-boundary.md`.
 - The repo is now publicly positioned as a control-first ADE framework foundation while still rejecting one final canonical ADE shell shape.
 - The repo root now includes an MIT `LICENSE`, and `README.md` is expected to stay aligned with live implementation truth.
@@ -314,8 +314,7 @@ If starting from the current empty baseline, use this structure.
 ├─ LICENSE
 ├─ README.md
 ├─ .github/
-│  ├─ copilot-instructions.md
-│  └─ agents/
+│  └─ copilot-instructions.md
 ├─ docs/
 │  ├─ architecture/
 │  ├─ decisions/

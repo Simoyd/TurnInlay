@@ -4,7 +4,7 @@
 Accepted
 
 ## Supersession Note
-This remains the bootstrap decision for the repo layout and initial control-first boundary. Current product positioning is now the control-first ADE framework foundation in `docs/architecture/product-boundary.md` and `docs/decisions/2026-04-22-control-first-ade-framework-foundation-positioning.md`; current workflow mechanics are governed by `AGENTS.md` and later worktree/branch decision records.
+This remains the bootstrap decision for the repo layout and initial control-first boundary. Current product positioning is now the control-first ADE framework foundation in `docs/architecture/product-boundary.md` and `docs/decisions/2026-04-22-control-first-ade-framework-foundation-positioning.md`; current workflow mechanics are governed by `AGENTS.md` and later worktree/branch decision records. The initially proposed `.github/agents/` catalog has been removed; `.github/copilot-instructions.md` remains as the only GitHub-hosted agent instruction pointer.
 
 ## Context
 The repository started empty but the product direction was already clear:
@@ -18,7 +18,7 @@ To avoid inventing a doc structure from scratch, the repo bootstrap reviewed the
 
 - `DayTrading` as the primary authority for planning discipline, root `AGENTS.md`, current-state docs, repo maps, and dispatch standards
 - `Burn Window` for fresh-start reading order and durable current-state plus architecture wayfinding
-- `PnL-Drive` for Avalonia-oriented agent docs and `.github/agents/*.agent.md` catalog patterns
+- `PnL-Drive` for Avalonia-oriented agent docs and catalog patterns
 
 ## Decision
 1. Use a root `AGENTS.md` as the canonical instruction surface and core starting point for agents.
@@ -30,7 +30,7 @@ To avoid inventing a doc structure from scratch, the repo bootstrap reviewed the
 7. Treat CLI clients, individual agents, and orchestration implementations as black-box backends behind narrow adapters.
 8. Treat the sample orchestration layer as illustrative glue rather than a reusable framework.
 9. Keep future product code under `src/`, sample code under `samples/`, and verification under `tests/`.
-10. Add a focused custom agent catalog under `.github/agents/` for the six product-planning lanes this repo expects to reuse.
+10. Keep repo-specific agent operating policy centralized in `AGENTS.md`; no `.github/agents/` catalog is currently maintained.
 11. Use dated plans under `plans/` for nontrivial work and keep multi-agent coordination durable there.
 
 ## Consequences
