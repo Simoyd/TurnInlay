@@ -22,7 +22,7 @@ The scripts are the supported operator tooling for the existing policy. They do 
 
 ## Operating Rules
 
-- Use these scripts from the assigned task worktree after it exists; use `agent-start-task-worktree.ps1` only for initial task-worktree creation.
+- Use these scripts with the assigned task worktree as the current working directory after it exists; for merge closeout scripts, invoke the protected-root script copy so cleanup is not trying to delete its own executing task-worktree script file. Use `agent-start-task-worktree.ps1` only for initial task-worktree creation.
 - `agent-start-task-worktree.ps1` must be launched from the protected root checkout's script copy and must not be used by an existing task worktree to create a second sibling task worktree.
 - Treat script failures as workflow blockers, not as permission to bypass policy manually.
 - If a script reports `[agent-workflow:blocked]`, preserve the stage, reason, command, working directory, branch, commit, remote, and next-action details in the plan/final response.
@@ -31,7 +31,7 @@ The scripts are the supported operator tooling for the existing policy. They do 
 - For upstream runtime-consuming source changes, `agent-opencode-submodule.ps1 -Action PublishCurrent` proves source commit fetchability only; sidecar artifact proof or capability-gated fail-closed behavior is still required.
 - `PublishCurrent` must publish the currently checked-out `avalonia/...` submodule branch without resetting it to the parent gitlink.
 - `agent-merge-to-dev.ps1 -SkipValidation` requires explicit prior validation evidence, and changed-gitlink merges require an explicit sidecar proof posture.
-- `agent-merge-to-dev-fastpath.ps1` requires explicit prior validation evidence, refuses to integrate `origin/dev`, refuses missing changed-gitlink sidecar proof posture, and is only for already-prepared task branches. If its ancestry or expected-commit guards fail, use the full merge script or reintegrate and revalidate before rerunning fast path.
+- `agent-merge-to-dev-fastpath.ps1` requires explicit prior validation evidence, refuses to integrate `origin/dev`, refuses missing changed-gitlink sidecar proof posture, blocks before push when executed from inside the task worktree it will delete, and is only for already-prepared task branches. If its ancestry, script-location, or expected-commit guards fail, use the full merge script or reintegrate and revalidate before rerunning fast path from the protected-root script copy.
 
 ## Why Scripts Instead Of Manual Loops
 

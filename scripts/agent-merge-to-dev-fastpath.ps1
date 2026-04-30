@@ -138,6 +138,24 @@ function Assert-CleanupCoordinator {
     }
 }
 
+function Assert-ScriptIsNotInsideTaskWorktree {
+    param(
+        [string]$TaskRoot,
+        [string]$RootScript
+    )
+
+    if ([string]::IsNullOrWhiteSpace($PSCommandPath)) {
+        return
+    }
+
+    if (Test-PathUnder $PSCommandPath $TaskRoot) {
+        Stop-FastPath "script-location" "Fast-path closeout must not execute the script copy inside the task worktree it will remove." @{
+            scriptPath = $PSCommandPath
+            resume = "From the task worktree, run & `"$RootScript`" with the same fastpath arguments so the executing script is outside the completed worktree."
+        }
+    }
+}
+
 function Sync-FastPathProtectedRoot {
     param(
         [string]$Root,
@@ -244,6 +262,8 @@ function Remove-FastPathWorktree {
 $context = Assert-WorkflowTaskWorktree (Get-Location).Path $WorktreeParent $ProtectedRoot
 $script:FastPathState.taskBranch = $context.Branch
 $script:FastPathState.taskWorktree = $context.RepoRoot
+$protectedRootScript = Join-Path $ProtectedRoot "scripts\agent-merge-to-dev-fastpath.ps1"
+Assert-ScriptIsNotInsideTaskWorktree $context.RepoRoot $protectedRootScript
 if (-not [string]::IsNullOrWhiteSpace($context.Status)) {
     Stop-FastPath "preflight-status" "Task worktree must be clean before fast-path closeout." @{
         status = $context.Status

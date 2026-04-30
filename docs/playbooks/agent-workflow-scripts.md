@@ -80,10 +80,10 @@ This script does not build or prove the supported sidecar artifact. If parent ru
 
 ## Merge To `origin/dev`
 
-After the task branch is committed and the user has authorized merge-to-dev or a bare `push it`, run from the assigned task worktree:
+After the task branch is committed and the user has authorized merge-to-dev or a bare `push it`, keep the current working directory in the assigned task worktree but invoke the protected-root script copy:
 
 ```powershell
-scripts/agent-merge-to-dev.ps1
+& "C:\Users\operator\source\repos\OpenCodeAvalonia\scripts\agent-merge-to-dev.ps1"
 ```
 
 Default validation is:
@@ -96,13 +96,13 @@ dotnet test OpenCodeAvalonia.sln --filter Speed!=Slow
 Use a custom validation command only when the active plan justifies a narrower or stronger command:
 
 ```powershell
-scripts/agent-merge-to-dev.ps1 -ValidationCommand "scripts/dotnet-test-measured.ps1" -ValidationArguments @("OpenCodeAvalonia.sln", "--filter", "Risk=RuntimeSidecar")
+& "C:\Users\operator\source\repos\OpenCodeAvalonia\scripts\agent-merge-to-dev.ps1" -ValidationCommand "scripts/dotnet-test-measured.ps1" -ValidationArguments @("OpenCodeAvalonia.sln", "--filter", "Risk=RuntimeSidecar")
 ```
 
 Use `-SkipValidation` only when validation already ran after the final integration point and pass the evidence explicitly:
 
 ```powershell
-scripts/agent-merge-to-dev.ps1 -SkipValidation -PriorValidationEvidence "dotnet build and Risk=RuntimeSidecar passed after origin/dev integration"
+& "C:\Users\operator\source\repos\OpenCodeAvalonia\scripts\agent-merge-to-dev.ps1" -SkipValidation -PriorValidationEvidence "dotnet build and Risk=RuntimeSidecar passed after origin/dev integration"
 ```
 
 Skipping validation without `-PriorValidationEvidence` is blocked.
@@ -115,20 +115,20 @@ When the branch is already prepared and the user wants a quick `push` closeout, 
 - any changed `upstream/opencode` gitlink has explicit `Proven` or `CapabilityGated` sidecar posture
 
 ```powershell
-scripts/agent-merge-to-dev-fastpath.ps1 `
+& "C:\Users\operator\source\repos\OpenCodeAvalonia\scripts\agent-merge-to-dev-fastpath.ps1" `
   -PriorValidationEvidence "dotnet build and Speed!=Slow passed after origin/dev integration" `
   -ExpectedTaskCommit abc1234 `
   -ExpectedOriginDevCommit def5678
 ```
 
-`-ExpectedTaskCommit` and `-ExpectedOriginDevCommit` are optional but recommended when the agent has the values. If the remote moved, if `origin/dev` is not already contained in the task branch, or if validation evidence is missing, the fast path blocks and tells the agent to run the full merge script or re-integrate, revalidate, and rerun fast path. The fast path never runs default validation and reports validation as caller-supplied evidence.
+`-ExpectedTaskCommit` and `-ExpectedOriginDevCommit` are optional but recommended when the agent has the values. If the remote moved, if `origin/dev` is not already contained in the task branch, if validation evidence is missing, or if the fast path was launched from the task worktree's own script copy, the fast path blocks before push and tells the agent to use the full merge script or re-integrate, revalidate, and rerun fast path from the protected-root script copy. The fast path never runs default validation and reports validation as caller-supplied evidence.
 
 The default build plus fast suite is only the baseline. Before merge, apply `docs/playbooks/test-selection.md`: if touched code affects a tagged slow risk group, run the matching slow/risk validation before merge or use a custom validation command that covers it.
 
 If the parent branch changed `upstream/opencode`, pass the runtime artifact posture explicitly:
 
 ```powershell
-scripts/agent-merge-to-dev.ps1 -SidecarProofState Proven
+& "C:\Users\operator\source\repos\OpenCodeAvalonia\scripts\agent-merge-to-dev.ps1" -SidecarProofState Proven
 ```
 
 Allowed values are `NotApplicable`, `Proven`, `CapabilityGated`, or `Blocked`. The script blocks `Blocked`, but agents still own deciding whether a changed gitlink is runtime-consuming and whether the proof is sufficient under the active plan.
@@ -147,8 +147,10 @@ The script performs this safe path:
 If the remote push already succeeded but root sync or cleanup was interrupted, do not rerun validation/push. Both merge scripts report a recovery command shape; use the recovery script with the task worktree, branch, and expected `origin/dev` commit:
 
 ```powershell
-scripts/agent-recover-merge-closeout.ps1 -TaskWorktree "C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-example" -TaskBranch ai/example -ExpectedOriginDevCommit abc1234
+& "C:\Users\operator\source\repos\OpenCodeAvalonia\scripts\agent-recover-merge-closeout.ps1" -TaskWorktree "C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-example" -TaskBranch ai/example -ExpectedOriginDevCommit abc1234
 ```
+
+Recovery also handles the Windows partial-cleanup state where the task directory still exists but is no longer a Git worktree. In that case it only removes the residual direct-child task directory after proving the local task branch is reachable from `origin/dev`.
 
 ## Blocked Output
 
