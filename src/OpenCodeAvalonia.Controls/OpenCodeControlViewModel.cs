@@ -791,9 +791,16 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             message.SetInlineThinkingIndicator(
                 ReferenceEquals(message, activeMessage),
-                ThinkingIndicatorText,
+                ReferenceEquals(message, activeMessage) ? ResolveInlineThinkingIndicatorText(message, ThinkingIndicatorText) : ThinkingIndicatorText,
                 ThinkingIndicatorDots);
         }
+    }
+
+    private static string ResolveInlineThinkingIndicatorText(OpenCodeMessageViewItem message, string text)
+    {
+        return message.IsSummaryMessage && string.Equals(text, "Waiting for final response", StringComparison.OrdinalIgnoreCase)
+            ? "Thinking"
+            : text;
     }
 
     private void RaiseStartupOverlayPropertyChanges()
@@ -1426,7 +1433,10 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
         hiddenIds.AddRange(compaction.PreCompactionMessageIds);
         hiddenIds.Add(compaction.CompactionMessageId);
-        hiddenIds.Add(compaction.SummaryMessageId);
+        if (boundary.Status == OpenCodeTranscriptWorkBoundaryStatus.Complete)
+        {
+            hiddenIds.Add(compaction.SummaryMessageId);
+        }
         hiddenIds.AddRange(compaction.SyntheticPromptMessageIds);
         hiddenIds.AddRange(compaction.ReplayPromptMessageIds);
         hiddenIds.AddRange(GetImplicitCompactionPromptMessageIds(boundary, compaction, source, sourceById));
@@ -1512,7 +1522,9 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         var compactedMessages = CreateCompactedTranscriptMessages(boundary, compaction, source, sourceById, promptCreatedAt);
         projected.Add(CreateCompactionSummaryMessage(projectionId, compaction, compactedMessages, promptCreatedAt));
 
-        var compactionEventMessages = GetMessagesById([compaction.SummaryMessageId], sourceById);
+        var compactionEventMessages = boundary.Status == OpenCodeTranscriptWorkBoundaryStatus.Complete
+            ? GetMessagesById([compaction.SummaryMessageId], sourceById)
+            : Array.Empty<OpenCodeMessage>();
         if (compactionEventMessages.Count > 0)
         {
             projected.Add(CreateCompactionEventMessage(projectionId, compactionEventMessages, promptCreatedAt));
@@ -2901,6 +2913,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     private OpenCodeExternalTargetViewItem? _primaryExternalTarget;
     private bool _showInlineThinkingIndicator;
     private bool _isDiagnosticsDisclosureOpen;
+    private bool _isSummaryMessage;
     private string _inlineThinkingIndicatorText = "Thinking";
     private string _inlineThinkingIndicatorDots = ".";
 
@@ -2973,6 +2986,8 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 
     public bool IsDiagnosticsDisclosureOpen => _isDiagnosticsDisclosureOpen;
 
+    public bool IsSummaryMessage => _isSummaryMessage;
+
     public string DiagnosticsLabel => DiagnosticItems.Count == 1
         ? "Debug 1"
         : $"Debug {DiagnosticItems.Count.ToString(CultureInfo.InvariantCulture)}";
@@ -3011,6 +3026,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         _actions = renderState.Actions;
         _plainText = renderState.PlainText;
         _primaryExternalTarget = renderState.PrimaryExternalTarget;
+        _isSummaryMessage = renderState.IsSummaryMessage;
         if (_diagnosticItems.Count == 0)
         {
             SetDiagnosticsDisclosureOpen(false);
@@ -3040,6 +3056,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasFiles));
         OnPropertyChanged(nameof(HasDiagnostics));
         OnPropertyChanged(nameof(IsDiagnosticsDisclosureOpen));
+        OnPropertyChanged(nameof(IsSummaryMessage));
         OnPropertyChanged(nameof(DiagnosticsLabel));
         OnPropertyChanged(nameof(CanCopy));
         OnPropertyChanged(nameof(CanCopyInFooter));
@@ -3899,7 +3916,8 @@ internal sealed class OpenCodeMessageRenderState
         IReadOnlyList<OpenCodeDiagnosticViewItem> diagnosticItems,
         OpenCodeMessageActionAvailability actions,
         string plainText,
-        OpenCodeExternalTargetViewItem? primaryExternalTarget)
+        OpenCodeExternalTargetViewItem? primaryExternalTarget,
+        bool isSummaryMessage)
     {
         Fingerprint = fingerprint;
         Role = role;
@@ -3917,6 +3935,7 @@ internal sealed class OpenCodeMessageRenderState
         Actions = actions;
         PlainText = plainText;
         PrimaryExternalTarget = primaryExternalTarget;
+        IsSummaryMessage = isSummaryMessage;
     }
 
     public int Fingerprint { get; }
@@ -3950,6 +3969,8 @@ internal sealed class OpenCodeMessageRenderState
     public string PlainText { get; }
 
     public OpenCodeExternalTargetViewItem? PrimaryExternalTarget { get; }
+
+    public bool IsSummaryMessage { get; }
 
     public static OpenCodeMessageRenderState Create(
         OpenCodeMessage message,
@@ -3989,7 +4010,8 @@ internal sealed class OpenCodeMessageRenderState
                 Array.Empty<OpenCodeDiagnosticViewItem>(),
                 OpenCodeMessageActionAvailability.None,
                 string.Empty,
-                null);
+                null,
+                false);
         }
 
         if (IsSyntheticCompactionSummaryMessage(message))
@@ -4025,7 +4047,8 @@ internal sealed class OpenCodeMessageRenderState
                 Array.Empty<OpenCodeDiagnosticViewItem>(),
                 OpenCodeMessageActionAvailability.None,
                 summaryPart.FullSummary,
-                null);
+                null,
+                false);
         }
 
         if (IsSyntheticCompactionEventMessage(message))
@@ -4052,7 +4075,8 @@ internal sealed class OpenCodeMessageRenderState
                 Array.Empty<OpenCodeDiagnosticViewItem>(),
                 OpenCodeMessageActionAvailability.None,
                 "Compaction",
-                null);
+                null,
+                false);
         }
 
         if (IsSyntheticOriginalPromptMessage(message))
@@ -4076,7 +4100,8 @@ internal sealed class OpenCodeMessageRenderState
                 CreateDiagnosticItems(message, options.ShowDiagnostics, originalPromptTimestamp),
                 OpenCodeMessageActionAvailability.Copy,
                 promptPart.Text,
-                null);
+                null,
+                false);
         }
 
         var textSegments = message.Parts
@@ -4214,7 +4239,8 @@ internal sealed class OpenCodeMessageRenderState
             diagnosticItems,
             actions,
             string.Join(Environment.NewLine, textSegments.Concat(reasoningSegments)),
-            primaryExternalTarget);
+            primaryExternalTarget,
+            message.Metadata.IsSummaryMessage);
     }
 
     private static IReadOnlyList<OpenCodeDiagnosticViewItem> CreateDiagnosticItems(OpenCodeMessage message, bool showDiagnostics, string timestamp)
@@ -4351,6 +4377,7 @@ internal sealed class OpenCodeMessageRenderState
         hash.Add(IsSyntheticOriginalPromptMessage(message));
         hash.Add((int)message.Role);
         hash.Add(message.CreatedAt.UtcTicks);
+        hash.Add(message.Metadata.IsSummaryMessage);
         hash.Add(CultureInfo.CurrentCulture.Name, StringComparer.Ordinal);
         hash.Add(options.ShowMarkdown);
         hash.Add(options.ShowReasoning);
