@@ -553,14 +553,30 @@ public sealed class OpenCodeRuntimeSessionTests
             server.CreateUserMessage("msg-start", "start work"),
             server.CreateAssistantMessage("msg-pre", "calling tool", "msg-start", "tool-calls"),
             server.CreateCompactionMessage("msg-compact", markerId: "marker-1", tailStartId: "tail-1", overflow: true),
-            server.CreateSummaryMessage("msg-summary", string.Empty, "msg-compact"),
+            server.CreateSummaryMessage("msg-summary", string.Empty, "msg-compact", finishReason: null),
         ]);
         server.SetStatus(session.SessionId, new { type = "busy" });
         server.PushEvent("message.updated", new { sessionID = session.SessionId });
 
         await WaitUntilAsync(
-            () => session.Messages.Any(message => message.Id == "msg-summary") && session.WorkBoundaries.Count == 0,
+            () => session.Messages.Any(message => message.Id == "msg-summary")
+                && session.WorkBoundaries.Count == 1
+                && session.WorkBoundaries[0].CompactionCollapse is not null,
             TimeSpan.FromSeconds(3));
+
+        var pendingBoundary = Assert.Single(session.WorkBoundaries);
+        Assert.False(pendingBoundary.IsComplete);
+        Assert.Equal("msg-start", pendingBoundary.StartMessageId);
+        Assert.Equal(["msg-pre"], pendingBoundary.IntermediateMessageIds);
+        Assert.Equal(["msg-compact"], pendingBoundary.CompactionBoundaryMessageIds);
+        Assert.Null(pendingBoundary.FinalOutputMessageId);
+        Assert.True(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        var pendingCompaction = pendingBoundary.CompactionCollapse!;
+        Assert.Equal("msg-compact", pendingCompaction.CompactionMessageId);
+        Assert.Equal("msg-summary", pendingCompaction.SummaryMessageId);
+        Assert.Equal("Compacted", pendingCompaction.FullSummary);
+        Assert.Equal("Compacted", pendingCompaction.SummaryPreview);
+        Assert.Equal(["msg-pre"], pendingCompaction.PreCompactionMessageIds);
 
         server.PushEvent("message.part.delta", new
         {
@@ -572,7 +588,11 @@ public sealed class OpenCodeRuntimeSessionTests
         });
 
         await WaitUntilAsync(
-            () => session.WorkBoundaries.Count == 1 && session.WorkBoundaries[0].CompactionCollapse is not null,
+            () => session.WorkBoundaries.Count == 1
+                && string.Equals(
+                    session.WorkBoundaries[0].CompactionCollapse?.FullSummary,
+                    "---\n## Goal\nRespond to a simple API test interaction.",
+                    StringComparison.Ordinal),
             TimeSpan.FromSeconds(3));
 
         var boundary = Assert.Single(session.WorkBoundaries);
@@ -3632,7 +3652,7 @@ public sealed class OpenCodeRuntimeSessionTests
             };
         }
 
-        public object CreateSummaryMessage(string id, string text, string parentId)
+        public object CreateSummaryMessage(string id, string text, string parentId, string? finishReason = "stop")
         {
             return new
             {
@@ -3642,7 +3662,7 @@ public sealed class OpenCodeRuntimeSessionTests
                     role = "assistant",
                     parentID = parentId,
                     summary = true,
-                    finish = "stop",
+                    finish = finishReason,
                     agent = "assistant",
                     time = new
                     {

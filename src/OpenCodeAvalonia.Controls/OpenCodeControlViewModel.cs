@@ -2563,7 +2563,9 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public bool ShouldRequestFallbackRecall => IsExpanded && CanRecall && !HasLocalMessages && !IsRecallLoading && !_fallbackLoaded && !HasRecallError;
 
-    public string DisplayText => $"Compacted - {SummaryPreview}";
+    public string DisplayText => string.Equals(SummaryPreview, "Compacted", StringComparison.Ordinal)
+        ? "Compacted"
+        : $"Compacted - {SummaryPreview}";
 
     public bool IsExpanded
     {
@@ -4032,7 +4034,7 @@ internal sealed class OpenCodeMessageRenderState
             var compactionEvent = new OpenCodeCompactionEventViewItem(
                 $"v1:compaction-event|message:{message.Id}",
                 eventPart.Messages,
-                nestedMessages => CreateNestedMessageViewItems(nestedMessages, options, getMarkdownParseResult, restoreToolExpansionOverride, restoreTranscriptDetailExpansionOverride));
+                nestedMessages => CreateNestedMessageViewItems(nestedMessages, options, getMarkdownParseResult, restoreToolExpansionOverride, restoreTranscriptDetailExpansionOverride, suppressEmptySummaryNotices: true));
             restoreTranscriptDetailExpansionOverride(compactionEvent);
             return new OpenCodeMessageRenderState(
                 fingerprint,
@@ -4284,13 +4286,15 @@ internal sealed class OpenCodeMessageRenderState
         OpenCodeMessageRenderOptions options,
         Func<string, OpenCodeMarkdownParseResult> getMarkdownParseResult,
         Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride,
-        Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride)
+        Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride,
+        bool suppressEmptySummaryNotices = false)
     {
+        var suppressEmptyAssistantNotice = suppressEmptySummaryNotices && message.Metadata.IsSummaryMessage;
         var renderState = Create(
             message,
             options,
-            ComputeFingerprint(message, options, suppressEmptyAssistantNotice: false),
-            suppressEmptyAssistantNotice: false,
+            ComputeFingerprint(message, options, suppressEmptyAssistantNotice),
+            suppressEmptyAssistantNotice,
             getMarkdownParseResult,
             restoreToolExpansionOverride,
             restoreTranscriptDetailExpansionOverride);
@@ -4304,7 +4308,8 @@ internal sealed class OpenCodeMessageRenderState
         OpenCodeMessageRenderOptions options,
         Func<string, OpenCodeMarkdownParseResult> getMarkdownParseResult,
         Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride,
-        Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride)
+        Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride,
+        bool suppressEmptySummaryNotices = false)
     {
         return messages
             .Select(message => CreateNestedMessageViewItem(
@@ -4312,7 +4317,8 @@ internal sealed class OpenCodeMessageRenderState
                 options,
                 getMarkdownParseResult,
                 restoreToolExpansionOverride,
-                restoreTranscriptDetailExpansionOverride))
+                restoreTranscriptDetailExpansionOverride,
+                suppressEmptySummaryNotices))
             .ToArray();
     }
 

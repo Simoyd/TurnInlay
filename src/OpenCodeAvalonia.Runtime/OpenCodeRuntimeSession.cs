@@ -35,6 +35,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private static readonly TimeSpan RefreshDebounceDelay = TimeSpan.FromMilliseconds(75);
     private static readonly TimeSpan StreamingDeltaNotifyInterval = TimeSpan.FromMilliseconds(50);
     private const int StreamingDeltaNotifyCharacterThreshold = 12;
+    private const string PendingCompactionSummaryText = "Compacted";
     private const string UpstreamIdentifierAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     private const int UpstreamIdentifierRandomLength = 14;
     private static readonly UpstreamSessionStatus IdleStatus = new("idle");
@@ -2056,7 +2057,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             return;
         }
 
-        if (TryCreateProvisionalStreamingCompactionBoundary(Messages, out var boundary))
+        if (TryCreateProvisionalStreamingCompactionBoundary(Messages, _upstreamBusy && IsLiveTranscriptState(State), out var boundary))
         {
             WorkBoundaries = new[] { boundary };
             if (!Capabilities.SupportsAuthoritativeWorkBoundaries)
@@ -2149,6 +2150,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static bool TryCreateProvisionalStreamingCompactionBoundary(
         IReadOnlyList<OpenCodeMessage> messages,
+        bool allowPendingSummary,
         out OpenCodeTranscriptWorkBoundary boundary)
     {
         boundary = default!;
@@ -2165,7 +2167,14 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             var summaryText = GetMessageText(summaryMessage);
             if (string.IsNullOrWhiteSpace(summaryText))
             {
-                continue;
+                if (!allowPendingSummary
+                    || summaryIndex != messages.Count - 1
+                    || !string.IsNullOrWhiteSpace(summaryMessage.Metadata.FinishReason))
+                {
+                    continue;
+                }
+
+                summaryText = PendingCompactionSummaryText;
             }
 
             var compactionIndex = FindMessageIndex(messages, summaryMessage.Metadata.ParentMessageId!);
@@ -2217,6 +2226,14 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         return false;
+    }
+
+    private static bool IsLiveTranscriptState(OpenCodeSessionState state)
+    {
+        return state is OpenCodeSessionState.Initializing
+            or OpenCodeSessionState.Running
+            or OpenCodeSessionState.WaitingForTool
+            or OpenCodeSessionState.Cancelling;
     }
 
     private static int FindStreamingCompactionStartIndex(IReadOnlyList<OpenCodeMessage> messages, int compactionIndex)
