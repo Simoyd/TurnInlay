@@ -508,9 +508,9 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             SyncDecisionReviewPendingItems();
         }
 
-        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript))
+        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.State))
         {
-            SyncMessages(session.Messages, GetWorkBoundaries(session), session.Capabilities, toggles, diagnosticsEnabled);
+            SyncMessages(session.Messages, GetWorkBoundaries(session), session.Capabilities, toggles, diagnosticsEnabled, session.State);
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
@@ -853,22 +853,24 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
         OpenCodeSessionCapabilities capabilities,
         OpenCodeFeatureToggles toggles,
-        bool diagnosticsEnabled)
+        bool diagnosticsEnabled,
+        OpenCodeSessionState sessionState)
     {
         var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled);
         var projected = ProjectMessagesForWorkBoundaries(source, workBoundaries, renderOptions);
+        var suppressEmptyAssistantNoticeMessageId = ResolveLiveEmptyAssistantNoticeSuppressionMessageId(projected, sessionState);
 
         if (HasSameMessageOrder(projected))
         {
-            ApplyProjectedMessages(projected, renderOptions);
+            ApplyProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId);
         }
         else if (IsAppendOnlyProjection(projected))
         {
-            AppendProjectedMessages(projected, renderOptions);
+            AppendProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId);
         }
         else
         {
-            RebuildProjectedMessages(projected, renderOptions);
+            RebuildProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId);
         }
 
         _lastProjectionDiagnostics = BuildProjectionDiagnostics(source, workBoundaries, projected, renderOptions, new OpenCodeDiagnosticCaptureOptions());
@@ -915,32 +917,48 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
     private void ApplyProjectedMessages(
         IReadOnlyList<OpenCodeMessage> projected,
-        OpenCodeMessageRenderOptions renderOptions)
+        OpenCodeMessageRenderOptions renderOptions,
+        string? suppressEmptyAssistantNoticeMessageId)
     {
         for (var index = 0; index < projected.Count; index++)
         {
-            Messages[index].Apply(GetOrCreateRenderState(projected[index], renderOptions));
+            var message = projected[index];
+            Messages[index].Apply(GetOrCreateRenderState(
+                message,
+                renderOptions,
+                ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId)));
         }
     }
 
     private void AppendProjectedMessages(
         IReadOnlyList<OpenCodeMessage> projected,
-        OpenCodeMessageRenderOptions renderOptions)
+        OpenCodeMessageRenderOptions renderOptions,
+        string? suppressEmptyAssistantNoticeMessageId)
     {
-        ApplyProjectedMessages(projected.Take(Messages.Count).ToArray(), renderOptions);
+        ApplyProjectedMessages(projected.Take(Messages.Count).ToArray(), renderOptions, suppressEmptyAssistantNoticeMessageId);
 
         for (var index = Messages.Count; index < projected.Count; index++)
         {
-            Messages.Add(GetOrCreateMessageViewItem(projected[index], renderOptions));
+            var message = projected[index];
+            Messages.Add(GetOrCreateMessageViewItem(
+                message,
+                renderOptions,
+                ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId)));
         }
     }
 
     private void RebuildProjectedMessages(
         IReadOnlyList<OpenCodeMessage> projected,
-        OpenCodeMessageRenderOptions renderOptions)
+        OpenCodeMessageRenderOptions renderOptions,
+        string? suppressEmptyAssistantNoticeMessageId)
     {
         var projectedIds = projected.Select(message => message.Id).ToHashSet(StringComparer.Ordinal);
-        var next = projected.Select(message => GetOrCreateMessageViewItem(message, renderOptions)).ToArray();
+        var next = projected
+            .Select(message => GetOrCreateMessageViewItem(
+                message,
+                renderOptions,
+                ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId)))
+            .ToArray();
         foreach (var staleId in _messagesById.Keys.Where(id => !projectedIds.Contains(id)).ToArray())
         {
             _messagesById.Remove(staleId);
@@ -955,7 +973,8 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
     private OpenCodeMessageViewItem GetOrCreateMessageViewItem(
         OpenCodeMessage message,
-        OpenCodeMessageRenderOptions renderOptions)
+        OpenCodeMessageRenderOptions renderOptions,
+        bool suppressEmptyAssistantNotice)
     {
         if (!_messagesById.TryGetValue(message.Id, out var item))
         {
@@ -963,8 +982,35 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             _messagesById[message.Id] = item;
         }
 
-        item.Apply(GetOrCreateRenderState(message, renderOptions));
+        item.Apply(GetOrCreateRenderState(message, renderOptions, suppressEmptyAssistantNotice));
         return item;
+    }
+
+    private static string? ResolveLiveEmptyAssistantNoticeSuppressionMessageId(
+        IReadOnlyList<OpenCodeMessage> projected,
+        OpenCodeSessionState sessionState)
+    {
+        if (!IsLiveAssistantTailState(sessionState) || projected.Count == 0)
+        {
+            return null;
+        }
+
+        var tail = projected[^1];
+        return tail.Role == OpenCodeMessageRole.Assistant ? tail.Id : null;
+    }
+
+    private static bool IsLiveAssistantTailState(OpenCodeSessionState state)
+    {
+        return state is OpenCodeSessionState.Initializing
+            or OpenCodeSessionState.Running
+            or OpenCodeSessionState.WaitingForTool
+            or OpenCodeSessionState.Cancelling;
+    }
+
+    private static bool ShouldSuppressEmptyAssistantNotice(OpenCodeMessage message, string? suppressMessageId)
+    {
+        return suppressMessageId is not null
+            && string.Equals(message.Id, suppressMessageId, StringComparison.Ordinal);
     }
 
     public OpenCodeProjectionDiagnosticSnapshot ExportProjectionDiagnostics(OpenCodeDiagnosticCaptureOptions options)
@@ -1960,9 +2006,9 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         SyncCollection(AvailableModels, providerModels);
     }
 
-    private OpenCodeMessageRenderState GetOrCreateRenderState(OpenCodeMessage message, OpenCodeMessageRenderOptions options)
+    private OpenCodeMessageRenderState GetOrCreateRenderState(OpenCodeMessage message, OpenCodeMessageRenderOptions options, bool suppressEmptyAssistantNotice)
     {
-        var fingerprint = OpenCodeMessageRenderState.ComputeFingerprint(message, options);
+        var fingerprint = OpenCodeMessageRenderState.ComputeFingerprint(message, options, suppressEmptyAssistantNotice);
         if (_messageRenderCache.TryGetValue(message.Id, out var cached) && cached.Fingerprint == fingerprint)
         {
             TouchRenderCache(message.Id);
@@ -1973,6 +2019,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             message,
             options,
             fingerprint,
+            suppressEmptyAssistantNotice,
             GetOrCreateMarkdownParseResult,
             RestoreToolExpansionOverride,
             RestoreTranscriptDetailExpansionOverride);
@@ -3906,6 +3953,7 @@ internal sealed class OpenCodeMessageRenderState
         OpenCodeMessage message,
         OpenCodeMessageRenderOptions options,
         int fingerprint,
+        bool suppressEmptyAssistantNotice,
         Func<string, OpenCodeMarkdownParseResult> getMarkdownParseResult,
         Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride,
         Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride)
@@ -4134,7 +4182,7 @@ internal sealed class OpenCodeMessageRenderState
 
         FlushPendingTextParts();
 
-        if (blocks.Count == 0 && message.Role == OpenCodeMessageRole.Assistant)
+        if (blocks.Count == 0 && message.Role == OpenCodeMessageRole.Assistant && !suppressEmptyAssistantNotice)
         {
             blocks.Add(OpenCodeTranscriptBlockViewItem.CreateProtocolNotice(message.Id, EmptyProtocolAssistantNoticeText));
         }
@@ -4241,7 +4289,8 @@ internal sealed class OpenCodeMessageRenderState
         var renderState = Create(
             message,
             options,
-            ComputeFingerprint(message, options),
+            ComputeFingerprint(message, options, suppressEmptyAssistantNotice: false),
+            suppressEmptyAssistantNotice: false,
             getMarkdownParseResult,
             restoreToolExpansionOverride,
             restoreTranscriptDetailExpansionOverride);
@@ -4285,10 +4334,11 @@ internal sealed class OpenCodeMessageRenderState
         return role.ToString();
     }
 
-    public static int ComputeFingerprint(OpenCodeMessage message, OpenCodeMessageRenderOptions options)
+    public static int ComputeFingerprint(OpenCodeMessage message, OpenCodeMessageRenderOptions options, bool suppressEmptyAssistantNotice)
     {
         var hash = new HashCode();
         hash.Add(message.Id, StringComparer.Ordinal);
+        hash.Add(suppressEmptyAssistantNotice);
         hash.Add(IsSyntheticWorkingMessage(message));
         hash.Add(IsSyntheticCompactionSummaryMessage(message));
         hash.Add(IsSyntheticCompactionEventMessage(message));
@@ -4363,7 +4413,7 @@ internal sealed class OpenCodeMessageRenderState
                     hash.Add(7);
                     foreach (var hiddenMessage in working.Messages)
                     {
-                        hash.Add(ComputeFingerprint(hiddenMessage, options));
+                        hash.Add(ComputeFingerprint(hiddenMessage, options, suppressEmptyAssistantNotice: false));
                     }
 
                     break;
@@ -4376,7 +4426,7 @@ internal sealed class OpenCodeMessageRenderState
                     hash.Add(summary.SourceMessageId, StringComparer.Ordinal);
                     foreach (var compactedMessage in summary.Messages)
                     {
-                        hash.Add(ComputeFingerprint(compactedMessage, options));
+                        hash.Add(ComputeFingerprint(compactedMessage, options, suppressEmptyAssistantNotice: false));
                     }
 
                     break;
@@ -4384,7 +4434,7 @@ internal sealed class OpenCodeMessageRenderState
                     hash.Add(9);
                     foreach (var eventMessage in compactionEvent.Messages)
                     {
-                        hash.Add(ComputeFingerprint(eventMessage, options));
+                        hash.Add(ComputeFingerprint(eventMessage, options, suppressEmptyAssistantNotice: false));
                     }
 
                     break;

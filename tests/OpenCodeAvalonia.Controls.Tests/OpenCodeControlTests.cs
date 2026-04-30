@@ -6192,6 +6192,102 @@ Bottom code block
     }
 
     [Fact]
+    public async Task EmptyAssistantLiveTailSuppressesProtocolNoticeWhileThinking()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Thinking");
+            var now = DateTimeOffset.UtcNow;
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage("msg-empty", OpenCodeMessageRole.Assistant, now, [], new OpenCodeMessageMetadata(null, null) { FinishReason = null }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var message = Assert.Single(ReadViewModelMessages(control));
+            Assert.Empty(ReadTranscriptBlocks(message));
+            Assert.True(ReadProperty<bool>(message, "ShowInlineThinkingIndicator"));
+            Assert.Equal(string.Empty, ReadProperty<string>(message, "PlainText"));
+            Assert.DoesNotContain("Response opened. No visible Content.", VisibleText(window));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EmptyAssistantLiveTailShowsProtocolNoticeAfterRunSettles()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Thinking");
+            var now = DateTimeOffset.UtcNow;
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage("msg-empty", OpenCodeMessageRole.Assistant, now, [], new OpenCodeMessageMetadata(null, null) { FinishReason = null }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+            Assert.DoesNotContain("Response opened. No visible Content.", VisibleText(window));
+
+            await fakeSession.CancelAsync();
+            await Task.Delay(100);
+
+            var message = Assert.Single(ReadViewModelMessages(control));
+            var block = Assert.Single(ReadTranscriptBlocks(message));
+            Assert.Equal("ProtocolNotice", ReadEnumName(block, "Kind"));
+            Assert.False(ReadProperty<bool>(message, "ShowInlineThinkingIndicator"));
+            Assert.Contains("Response opened. No visible Content.", VisibleText(window));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EmptyAssistantLiveTailShowsProtocolNoticeAfterLaterMessageArrives()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Thinking");
+            var now = DateTimeOffset.UtcNow;
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage("msg-empty", OpenCodeMessageRole.Assistant, now, [], new OpenCodeMessageMetadata(null, null) { FinishReason = null }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+            Assert.DoesNotContain("Response opened. No visible Content.", VisibleText(window));
+
+            fakeSession.AppendAssistantMessage("msg-next", "Future response");
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            Assert.Equal(2, messages.Length);
+            var block = Assert.Single(ReadTranscriptBlocks(messages[0]));
+            Assert.Equal("ProtocolNotice", ReadEnumName(block, "Kind"));
+            Assert.Contains("Response opened. No visible Content.", VisibleText(window));
+            Assert.Contains("Future response", VisibleText(window));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task StreamingCompactionArchiveSupersedesOverlappingPriorWorkingProjection()
     {
         await _session.Dispatch(async () =>
