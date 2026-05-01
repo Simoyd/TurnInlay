@@ -25,7 +25,7 @@
 | Preserve final output, optional post-working, duplicate suppression, raw fallback, live summary/thinking, recall, and stable ids | Complete | Focused compaction suite passes after updates and still covers final output, post-working, duplicate replay suppression, invalid raw fallback, live summary/thinking, read-only recall, and stable synthetic ids |
 | Update durable docs and supersession routing | Complete | Updated `docs/architecture/current-state.md`, `docs/reference/control-contract.md`, `plans/README.md`, and supersession notes in recent compaction plans |
 | Run required validation | Complete | Build, focused compaction tests, fast suite, and `Risk=TranscriptScroll` passed; warning nuance recorded below |
-| Commit local task branch without push | Pending | Use `scripts/agent-commit-task.ps1` after status/diff review |
+| Commit local task branch without push | Complete | Local task branch commit `23375e7853f2` created by `scripts/agent-commit-task.ps1`; final plan-evidence update is committed in a follow-up commit |
 
 ## Validation Plan
 - `dotnet build OpenCodeAvalonia.sln`
