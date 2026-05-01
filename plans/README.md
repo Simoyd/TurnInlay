@@ -14,6 +14,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Compaction archive nested summary/replay prompt correction | `plans/2026-05-01-compaction-archive-nested-summary-prompt-plan.md` |
 | Compaction archive carry-forward correction | `plans/2026-05-01-compaction-archive-carry-forward-correction-plan.md` |
 | Compaction convergence fixes | `plans/2026-05-01-compaction-convergence-fixes-plan.md` |
+| Transcript copy side-action bottom alignment | `plans/2026-05-01-transcript-copy-bottom-align-plan.md` |
 | Original prompt/final output after compaction correction | `plans/2026-04-29-hide-pre-compaction-prompt-plan.md`, `plans/2026-04-29-compaction-prompt-output-fix-plan.md`, and `plans/2026-04-28-original-prompt-after-compaction-plan.md` |
 | Virtualized compaction recall UI implementation | `plans/2026-04-28-virtualized-compaction-recall-plan.md` |
 | Virtualized compaction recall gap analysis | `plans/2026-04-28-virtualized-compaction-recall-gap-analysis-plan.md` |

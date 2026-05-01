@@ -4649,7 +4649,9 @@ public sealed class MessageSideActionPanel : Panel
         content?.Arrange(new Rect(startX, 0, contentWidth, finalSize.Height));
         if (actionsVisible)
         {
-            actions!.Arrange(new Rect(startX + contentWidth + gap, 0, actionWidth, actions.DesiredSize.Height));
+            var contentHeight = Math.Min(finalSize.Height, content?.DesiredSize.Height ?? finalSize.Height);
+            var actionY = Math.Max(0, contentHeight - actions!.DesiredSize.Height);
+            actions.Arrange(new Rect(startX + contentWidth + gap, actionY, actionWidth, actions.DesiredSize.Height));
         }
 
         return finalSize;

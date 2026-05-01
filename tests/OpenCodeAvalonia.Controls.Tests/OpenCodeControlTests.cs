@@ -470,7 +470,7 @@ Here is wide code.
             var bubbleBounds = GetBoundsRelativeTo(textBubble, control);
             var actionBounds = GetBoundsRelativeTo(actionCluster, control);
             Assert.InRange(actionBounds.Left - bubbleBounds.Right, 0, 8);
-            Assert.InRange(Math.Abs(actionBounds.Top - bubbleBounds.Top), 0, 2.5);
+            Assert.InRange(Math.Abs(actionBounds.Bottom - bubbleBounds.Bottom), 0, 2.5);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Control>(), control => control.Name == "MessageFooterRow");
 
             window.Close();
@@ -2174,7 +2174,7 @@ Here is wide code.
             var copyBounds = GetBoundsRelativeTo(copyButton!, control);
             var indicatorBounds = GetBoundsRelativeTo(indicator, control);
             Assert.InRange(copyBounds.Left - bubbleBounds.Right, 0, 8);
-            Assert.InRange(Math.Abs(copyBounds.Top - bubbleBounds.Top), 0, 2.5);
+            Assert.InRange(Math.Abs(copyBounds.Bottom - bubbleBounds.Bottom), 0, 2.5);
             Assert.True(bubbleBounds.Bottom <= indicatorBounds.Top + 1);
 
             var initialDots = indicatorDots!.Text;
@@ -3502,9 +3502,15 @@ Here is wide code.
             var assistantBubbleBounds = GetBoundsRelativeTo(assistantBubble, control);
             var assistantActionBounds = GetBoundsRelativeTo(assistantActions, control);
             Assert.InRange(assistantActionBounds.Left - assistantBubbleBounds.Right, 0, 8);
-            Assert.InRange(Math.Abs(assistantActionBounds.Top - assistantBubbleBounds.Top), 0, 2.5);
+            Assert.InRange(Math.Abs(assistantActionBounds.Bottom - assistantBubbleBounds.Bottom), 0, 2.5);
 
             var userActions = Assert.Single(actionClusters, cluster => cluster.GetVisualDescendants().OfType<Button>().Any(button => IsEffectivelyVisible(button) && ReadStringProperty(button.DataContext!, "Role") == "User"));
+            var userBubble = FindTranscriptTextBubble(window, "Inspect the repo");
+            var userBubbleBounds = GetBoundsRelativeTo(userBubble, control);
+            var userActionBounds = GetBoundsRelativeTo(userActions, control);
+            Assert.InRange(userActionBounds.Left - userBubbleBounds.Right, 0, 8);
+            Assert.InRange(Math.Abs(userActionBounds.Bottom - userBubbleBounds.Bottom), 0, 2.5);
+
             var userActionNames = userActions.GetVisualDescendants()
                 .OfType<Button>()
                 .Where(IsEffectivelyVisible)
@@ -3521,7 +3527,7 @@ Here is wide code.
 
     [Fact]
     [Trait("Risk", "ControlRichSurface")]
-    public async Task ShortAssistantResponseShowsCopyActionAlignedToBubble()
+    public async Task ShortAssistantResponseShowsCopyActionBottomAlignedToBubble()
     {
         await _session.Dispatch(async () =>
         {
@@ -3552,7 +3558,7 @@ Here is wide code.
             var bubbleBounds = GetBoundsRelativeTo(bubble, control);
             var actionBounds = GetBoundsRelativeTo(actionCluster, control);
             Assert.InRange(actionBounds.Left - bubbleBounds.Right, 0, 8);
-            Assert.InRange(Math.Abs(actionBounds.Top - bubbleBounds.Top), 0, 2.5);
+            Assert.InRange(Math.Abs(actionBounds.Bottom - bubbleBounds.Bottom), 0, 2.5);
 
             window.Close();
             await control.ResetAsync();
@@ -3594,7 +3600,7 @@ Here is wide code.
             var bubbleBounds = GetBoundsRelativeTo(bubble, control);
             var actionBounds = GetBoundsRelativeTo(actionCluster, control);
             Assert.InRange(actionBounds.Left - bubbleBounds.Right, 0, 8);
-            Assert.InRange(Math.Abs(actionBounds.Top - bubbleBounds.Top), 0, 2.5);
+            Assert.InRange(Math.Abs(actionBounds.Bottom - bubbleBounds.Bottom), 0, 2.5);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && button.Name == "DiagnosticsFooterButton");
 
             window.Close();
@@ -3642,7 +3648,7 @@ Here is wide code.
             var bubbleBounds = GetBoundsRelativeTo(lastBubble, control);
             var actionBounds = GetBoundsRelativeTo(actionCluster, control);
             Assert.InRange(actionBounds.Left - bubbleBounds.Right, 0, 8);
-            Assert.InRange(Math.Abs(actionBounds.Top - bubbleBounds.Top), 0, 2.5);
+            Assert.InRange(Math.Abs(actionBounds.Bottom - bubbleBounds.Bottom), 0, 2.5);
 
             window.Close();
             await control.ResetAsync();
@@ -5882,7 +5888,7 @@ Bottom code block
             var originalPromptBounds = GetBoundsRelativeTo(originalPromptBlock, control);
             var originalPromptCopyBounds = GetBoundsRelativeTo(originalPromptCopy, control);
             Assert.InRange(originalPromptCopyBounds.Left - originalPromptBounds.Right, 0, 8);
-            Assert.InRange(Math.Abs(originalPromptCopyBounds.Top - originalPromptBounds.Top), 0, 2.5);
+            Assert.InRange(Math.Abs(originalPromptCopyBounds.Bottom - originalPromptBounds.Bottom), 0, 2.5);
             Assert.True(ReadBoolProperty(nestedOriginalPromptMessage, "HasDiagnostics"));
             var fallbackDiagnostics = ReadProperty<IEnumerable<object>>(nestedOriginalPromptMessage, "DiagnosticItems").ToArray();
             Assert.Contains(fallbackDiagnostics, item => string.Equals(ReadStringProperty(item, "Label"), "Projection", StringComparison.Ordinal));
