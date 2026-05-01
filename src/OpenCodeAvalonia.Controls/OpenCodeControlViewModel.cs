@@ -1099,6 +1099,8 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         var projectionByAnchor = projectionItems
             .GroupBy(item => item.AnchorMessageId, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var compactionContexts = BuildCompactionProjectionContexts(projectionItems, source, sourceById)
+            .ToDictionary(context => context.AnchorMessageId, StringComparer.Ordinal);
         var hiddenMessageIds = projectionItems
             .SelectMany(item => item.HiddenMessageIds)
             .ToHashSet(StringComparer.Ordinal);
@@ -1110,7 +1112,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
                 var boundary = item.Boundary;
                 if (boundary.CompactionCollapse is { IsComplete: true } compaction)
                 {
-                    AddCompactionProjection(projected, boundary, compaction, source, sourceById, message.CreatedAt);
+                    AddCompactionProjection(projected, boundary, compaction, source, sourceById, message.CreatedAt, compactionContexts[item.AnchorMessageId]);
                     continue;
                 }
 
@@ -1135,6 +1137,14 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         OpenCodeTranscriptWorkBoundary Boundary,
         string AnchorMessageId,
         IReadOnlyList<string> HiddenMessageIds);
+
+    private sealed record CompactionProjectionContext(
+        string AnchorMessageId,
+        bool HasFollowingCompaction,
+        OpenCodeMessage? SummaryMessage,
+        OpenCodeMessage? PromptMessage,
+        OpenCodeMessage? CarriedSummaryMessage,
+        OpenCodeMessage? CarriedPromptMessage);
 
     private OpenCodeProjectionDiagnosticSnapshot BuildProjectionDiagnostics(
         IReadOnlyList<OpenCodeMessage> source,
@@ -1288,6 +1298,54 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     private static bool IsCompactionProjectionItem(TranscriptProjectionItem item)
     {
         return item.Boundary.CompactionCollapse is { IsComplete: true };
+    }
+
+    private static IReadOnlyList<CompactionProjectionContext> BuildCompactionProjectionContexts(
+        IReadOnlyList<TranscriptProjectionItem> projectionItems,
+        IReadOnlyList<OpenCodeMessage> source,
+        IReadOnlyDictionary<string, OpenCodeMessage> sourceById)
+    {
+        var compactionItems = projectionItems
+            .Where(IsCompactionProjectionItem)
+            .OrderBy(item => FindMessageIndex(source, item.AnchorMessageId))
+            .ToArray();
+        if (compactionItems.Length == 0)
+        {
+            return Array.Empty<CompactionProjectionContext>();
+        }
+
+        var ownFacts = compactionItems
+            .Select(item =>
+            {
+                var compaction = item.Boundary.CompactionCollapse!;
+                var projectionId = GetCompactionProjectionId(item.Boundary, compaction);
+                var promptCreatedAt = sourceById.TryGetValue(item.AnchorMessageId, out var anchorMessage)
+                    ? anchorMessage.CreatedAt
+                    : DateTimeOffset.MinValue;
+                sourceById.TryGetValue(compaction.SummaryMessageId, out var summaryMessage);
+                return new
+                {
+                    item,
+                    summaryMessage,
+                    promptMessage = CreateCompactionArchivePromptMessage(item.Boundary, compaction, source, sourceById, promptCreatedAt, projectionId),
+                };
+            })
+            .ToArray();
+
+        var contexts = new List<CompactionProjectionContext>(ownFacts.Length);
+        for (var index = 0; index < ownFacts.Length; index++)
+        {
+            var previous = index > 0 ? ownFacts[index - 1] : null;
+            contexts.Add(new CompactionProjectionContext(
+                ownFacts[index].item.AnchorMessageId,
+                index < ownFacts.Length - 1,
+                ownFacts[index].summaryMessage,
+                ownFacts[index].promptMessage,
+                previous?.summaryMessage,
+                previous?.promptMessage));
+        }
+
+        return contexts.ToReadOnly();
     }
 
     private static string GetCompactionProjectionAnchorMessageId(OpenCodeTranscriptWorkBoundary boundary)
@@ -1518,15 +1576,32 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         OpenCodeTranscriptCompactionCollapse compaction,
         IReadOnlyList<OpenCodeMessage> source,
         IReadOnlyDictionary<string, OpenCodeMessage> sourceById,
-        DateTimeOffset promptCreatedAt)
+        DateTimeOffset promptCreatedAt,
+        CompactionProjectionContext context)
     {
         var projectionId = GetCompactionProjectionId(boundary, compaction);
-        var archivePromptMessage = CreateCompactionArchivePromptMessage(boundary, compaction, source, sourceById, promptCreatedAt, projectionId);
-        var compactedMessages = CreateCompactedTranscriptMessages(boundary, compaction, source, sourceById, promptCreatedAt, projectionId, archivePromptMessage);
+        var carriedMessages = new[] { context.CarriedSummaryMessage, context.CarriedPromptMessage }
+            .Where(message => message is not null)
+            .Select(message => message!)
+            .ToArray();
+        var compactedMessages = CreateCompactedTranscriptMessages(boundary, compaction, source, sourceById, promptCreatedAt, projectionId, carriedMessages);
         projected.Add(CreateCompactionSummaryMessage(projectionId, compaction, compactedMessages, promptCreatedAt));
 
+        if (!context.HasFollowingCompaction)
+        {
+            if (context.SummaryMessage is not null)
+            {
+                projected.Add(context.SummaryMessage);
+            }
+
+            if (context.PromptMessage is not null)
+            {
+                projected.Add(context.PromptMessage);
+            }
+        }
+
         var postCompaction = GetMessagesById(compaction.PostCompactionMessageIds, sourceById);
-        if (postCompaction.Count > 0)
+        if (!context.HasFollowingCompaction && postCompaction.Count > 0)
         {
             projected.Add(CreateWorkingSpanMessage(projectionId, "post", postCompaction, promptCreatedAt));
         }
@@ -1564,12 +1639,12 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         IReadOnlyDictionary<string, OpenCodeMessage> sourceById,
         DateTimeOffset promptCreatedAt,
         string projectionId,
-        OpenCodeMessage? archivePromptMessage)
+        IReadOnlyList<OpenCodeMessage> carriedMessages)
     {
         var compactionIndex = FindMessageIndex(source, compaction.CompactionMessageId);
         if (compactionIndex < 0)
         {
-            return AppendCompactionArchiveDetailMessages(GetCompactionSystemMessages(compaction, sourceById), compaction, sourceById, archivePromptMessage);
+            return BuildCompactionArchiveDetailMessages(GetCompactionSystemMessages(compaction, sourceById), carriedMessages);
         }
 
         var preCompactionIds = compaction.PreCompactionMessageIds.ToHashSet(StringComparer.Ordinal);
@@ -1579,7 +1654,8 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         for (var index = 0; index < compactionIndex; index++)
         {
             var message = source[index];
-            if (preCompactionIds.Contains(message.Id))
+            if (preCompactionIds.Contains(message.Id)
+                || IsRawCompactionProjectionSystemMessage(message))
             {
                 continue;
             }
@@ -1598,8 +1674,8 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         }
 
         return compacted.Count == 0
-            ? AppendCompactionArchiveDetailMessages(GetCompactionSystemMessages(compaction, sourceById), compaction, sourceById, archivePromptMessage)
-            : AppendCompactionArchiveDetailMessages(compacted, compaction, sourceById, archivePromptMessage);
+            ? BuildCompactionArchiveDetailMessages(GetCompactionSystemMessages(compaction, sourceById), carriedMessages)
+            : BuildCompactionArchiveDetailMessages(compacted, carriedMessages);
     }
 
     private static OpenCodeMessage? CreateCompactionArchivePromptMessage(
@@ -1624,26 +1700,27 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         return TryCreateOriginalPromptMessage(projectionId, originalPromptSource, promptCreatedAt, isDisplayOnlyFallback: true);
     }
 
-    private static IReadOnlyList<OpenCodeMessage> AppendCompactionArchiveDetailMessages(
+    private static IReadOnlyList<OpenCodeMessage> BuildCompactionArchiveDetailMessages(
         IReadOnlyList<OpenCodeMessage> archivedMessages,
-        OpenCodeTranscriptCompactionCollapse compaction,
-        IReadOnlyDictionary<string, OpenCodeMessage> sourceById,
-        OpenCodeMessage? archivePromptMessage)
+        IReadOnlyList<OpenCodeMessage> carriedMessages)
     {
-        var messages = archivedMessages.ToList();
-        if (sourceById.TryGetValue(compaction.SummaryMessageId, out var summaryMessage)
-            && !messages.Any(message => string.Equals(message.Id, summaryMessage.Id, StringComparison.Ordinal)))
+        var messages = new List<OpenCodeMessage>(carriedMessages.Count + archivedMessages.Count);
+        foreach (var message in carriedMessages.Concat(archivedMessages))
         {
-            messages.Add(summaryMessage);
-        }
-
-        if (archivePromptMessage is not null
-            && !messages.Any(message => string.Equals(message.Id, archivePromptMessage.Id, StringComparison.Ordinal)))
-        {
-            messages.Add(archivePromptMessage);
+            if (!messages.Any(existing => string.Equals(existing.Id, message.Id, StringComparison.Ordinal)))
+            {
+                messages.Add(message);
+            }
         }
 
         return messages.ToReadOnly();
+    }
+
+    private static bool IsRawCompactionProjectionSystemMessage(OpenCodeMessage message)
+    {
+        return message.Metadata.IsSummaryMessage
+               || message.Parts.OfType<OpenCodeCompactionMessagePart>().Any()
+               || message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.IsCompactionContinue || part.IsCompactionReplay);
     }
 
     private static OpenCodeMessage? FindFallbackOriginalPromptMessage(

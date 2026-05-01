@@ -5794,23 +5794,25 @@ Bottom code block
             Assert.False(control.Resources.TryGetResource("OpenCodeControlTranscriptNestedRegionMargin", null, out _));
 
             var messages = ReadViewModelMessages(control).ToArray();
-            Assert.Equal(3, messages.Length);
+            Assert.Equal(5, messages.Length);
             Assert.StartsWith("oca-compacted:", ReadProperty<string>(messages[0], "Id"), StringComparison.Ordinal);
             Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[0])), "Kind"));
             Assert.Equal("Assistant", ReadProperty<string>(messages[0], "Role"));
             Assert.False(ReadBoolProperty(messages[0], "ShowHeader"));
-            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
-            Assert.Equal("Assistant", ReadProperty<string>(messages[1], "Role"));
-            Assert.False(ReadBoolProperty(messages[1], "ShowHeader"));
-            Assert.Equal("msg-final", ReadProperty<string>(messages[2], "Id"));
+            Assert.Equal("msg-summary", ReadProperty<string>(messages[1], "Id"));
+            Assert.StartsWith("oca-original-prompt:", ReadProperty<string>(messages[2], "Id"), StringComparison.Ordinal);
+            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[3])), "Kind"));
+            Assert.Equal("Assistant", ReadProperty<string>(messages[3], "Role"));
+            Assert.False(ReadBoolProperty(messages[3], "ShowHeader"));
+            Assert.Equal("msg-final", ReadProperty<string>(messages[4], "Id"));
             var topLevelIds = messages.Select(message => ReadProperty<string>(message, "Id")).ToArray();
-            Assert.DoesNotContain("msg-summary", topLevelIds);
-            Assert.DoesNotContain(topLevelIds, id => id.StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            Assert.Contains("msg-summary", topLevelIds);
+            Assert.Contains(topLevelIds, id => id.StartsWith("oca-original-prompt:", StringComparison.Ordinal));
 
             var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
             Assert.Equal("Compacted - Summary preview", ReadProperty<string>(compacted, "DisplayText"));
             Assert.False(ReadProperty<bool>(compacted, "IsExpanded"));
-            var secondWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Working");
+            var secondWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[3])), "Working");
 
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
@@ -5818,9 +5820,9 @@ Bottom code block
             Assert.True(ReadProperty<bool>(compacted, "IsExpanded"));
             var compactedMessages = ReadProperty<IEnumerable<object>>(compacted, "Messages").ToArray();
             Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start", StringComparison.Ordinal));
-            var nestedSummary = Assert.Single(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
-            Assert.Equal("Text", ReadEnumName(Assert.Single(ReadTranscriptBlocks(nestedSummary)), "Kind"));
-            var nestedOriginalPromptMessage = Assert.Single(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            Assert.DoesNotContain(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
+            Assert.DoesNotContain(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            var nestedOriginalPromptMessage = messages[2];
             Assert.Equal("User", ReadProperty<string>(nestedOriginalPromptMessage, "Role"));
             Assert.Equal(6, ReadProperty<int>(nestedOriginalPromptMessage, "TranscriptBracketColumn"));
             Assert.False(ReadBoolProperty(nestedOriginalPromptMessage, "CanRetry"));
@@ -5911,20 +5913,22 @@ Bottom code block
             await Task.Delay(100);
 
             var messages = ReadViewModelMessages(control).ToArray();
-            Assert.Equal(3, messages.Length);
+            Assert.Equal(5, messages.Length);
             Assert.StartsWith("oca-compacted:", ReadProperty<string>(messages[0], "Id"), StringComparison.Ordinal);
             Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[0])), "Kind"));
-            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
-            Assert.Equal("msg-final", ReadProperty<string>(messages[2], "Id"));
+            Assert.Equal("msg-summary", ReadProperty<string>(messages[1], "Id"));
+            Assert.StartsWith("oca-original-prompt:", ReadProperty<string>(messages[2], "Id"), StringComparison.Ordinal);
+            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[3])), "Kind"));
+            Assert.Equal("msg-final", ReadProperty<string>(messages[4], "Id"));
             var topLevelIds = messages.Select(message => ReadProperty<string>(message, "Id")).ToArray();
-            Assert.DoesNotContain("msg-summary", topLevelIds);
-            Assert.DoesNotContain(topLevelIds, id => id.StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            Assert.Contains("msg-summary", topLevelIds);
+            Assert.Contains(topLevelIds, id => id.StartsWith("oca-original-prompt:", StringComparison.Ordinal));
 
             var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
             Assert.Equal("Compacted - Overflow summary", ReadProperty<string>(compacted, "DisplayText"));
             var visibleText = window.GetVisualDescendants().OfType<TextBlock>().Where(block => block.IsVisible).Select(block => block.Text).ToArray();
             Assert.Contains("Compacted - Overflow summary", visibleText);
-            Assert.DoesNotContain("replayed prompt", visibleText);
+            Assert.Contains("replayed prompt", visibleText);
             Assert.DoesNotContain("Original prompt", visibleText);
             Assert.Contains("Final answer", visibleText);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy original prompt");
@@ -5938,9 +5942,9 @@ Bottom code block
             await Task.Delay(100);
             var compactedMessages = ReadProperty<IEnumerable<object>>(compacted, "Messages").ToArray();
             Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-prior-final", StringComparison.Ordinal));
-            var nestedSummary = Assert.Single(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
-            Assert.Equal("Text", ReadEnumName(Assert.Single(ReadTranscriptBlocks(nestedSummary)), "Kind"));
-            var nestedOriginalPromptMessage = Assert.Single(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            Assert.DoesNotContain(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
+            Assert.DoesNotContain(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            var nestedOriginalPromptMessage = messages[2];
             var originalPrompt = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(nestedOriginalPromptMessage)), "OriginalPrompt");
             Assert.Equal("replayed prompt", ReadProperty<string>(originalPrompt, "Text"));
             var replayDiagnostics = ReadProperty<IEnumerable<object>>(nestedOriginalPromptMessage, "DiagnosticItems").ToArray();
@@ -5977,7 +5981,14 @@ Bottom code block
                 new OpenCodeMessage("msg-summary-2", OpenCodeMessageRole.Assistant, now.AddMinutes(-3), [new OpenCodeTextMessagePart("Second summary full text")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact-2", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
                 new OpenCodeMessage("msg-continue-2", OpenCodeMessageRole.User, now.AddMinutes(-2), [new OpenCodeTextMessagePart("continue") { IsSynthetic = true, Metadata = new Dictionary<string, string> { ["compaction_continue"] = "true" } }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
                 new OpenCodeMessage("msg-replay-2", OpenCodeMessageRole.User, now.AddMinutes(-1), [new OpenCodeTextMessagePart("Replay prompt two") { Metadata = new Dictionary<string, string> { ["compaction_replay"] = "true", ["compaction_replay_source_message_id"] = "msg-start-2" } }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
-                new OpenCodeMessage("msg-final-2", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("Latest final answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-replay-2", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-final-2", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("Second final answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-replay-2", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-start-3", OpenCodeMessageRole.User, now.AddMinutes(1), [new OpenCodeTextMessagePart("Third prompt")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-pre-3", OpenCodeMessageRole.Assistant, now.AddMinutes(2), [new OpenCodeTextMessagePart("Third raw work")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start-3", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-compact-3", OpenCodeMessageRole.User, now.AddMinutes(3), [new OpenCodeCompactionMessagePart(true, true) { MarkerId = "marker-3", TailStartMessageId = "tail-3" }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-summary-3", OpenCodeMessageRole.Assistant, now.AddMinutes(4), [new OpenCodeTextMessagePart("Third summary full text")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact-3", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-continue-3", OpenCodeMessageRole.User, now.AddMinutes(5), [new OpenCodeTextMessagePart("continue") { IsSynthetic = true, Metadata = new Dictionary<string, string> { ["compaction_continue"] = "true" } }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-replay-3", OpenCodeMessageRole.User, now.AddMinutes(6), [new OpenCodeTextMessagePart("Replay prompt three") { Metadata = new Dictionary<string, string> { ["compaction_replay"] = "true", ["compaction_replay_source_message_id"] = "msg-start-3" } }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-final-3", OpenCodeMessageRole.Assistant, now.AddMinutes(7), [new OpenCodeTextMessagePart("Latest final answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-replay-3", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
             ];
             fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
             fakeSession.WorkBoundaries =
@@ -5989,6 +6000,10 @@ Bottom code block
                 new OpenCodeTranscriptWorkBoundary("work-2", "msg-start-2", ["msg-pre-2"], ["msg-compact-2"], "msg-final-2", OpenCodeTranscriptWorkBoundaryStatus.Complete)
                 {
                     CompactionCollapse = new OpenCodeTranscriptCompactionCollapse("msg-compact-2", "msg-summary-2", "Second summary", "Second summary full text", ["msg-pre-2"], [], ["msg-continue-2"], ["msg-replay-2"], "marker-2", "tail-2"),
+                },
+                new OpenCodeTranscriptWorkBoundary("work-3", "msg-start-3", ["msg-pre-3"], ["msg-compact-3"], "msg-final-3", OpenCodeTranscriptWorkBoundaryStatus.Complete)
+                {
+                    CompactionCollapse = new OpenCodeTranscriptCompactionCollapse("msg-compact-3", "msg-summary-3", "Third summary", "Third summary full text", ["msg-pre-3"], [], ["msg-continue-3"], ["msg-replay-3"], "marker-3", "tail-3"),
                 },
             ];
             var control = new OpenCodeControl { Session = fakeSession };
@@ -6002,17 +6017,24 @@ Bottom code block
                 .SelectMany(ReadTranscriptBlocks)
                 .Where(block => IsTranscriptBlockKind(block, "CompactionSummary"))
                 .ToArray();
-            Assert.Equal(2, compactionBlocks.Length);
+            Assert.Equal(3, compactionBlocks.Length);
             Assert.Contains(compactionBlocks, block => string.Equals(ReadProperty<string>(ReadProperty<object>(block, "CompactionSummary"), "DisplayText"), "Compacted - First summary", StringComparison.Ordinal));
             Assert.Contains(compactionBlocks, block => string.Equals(ReadProperty<string>(ReadProperty<object>(block, "CompactionSummary"), "DisplayText"), "Compacted - Second summary", StringComparison.Ordinal));
+            Assert.Contains(compactionBlocks, block => string.Equals(ReadProperty<string>(ReadProperty<object>(block, "CompactionSummary"), "DisplayText"), "Compacted - Third summary", StringComparison.Ordinal));
 
             var topLevelIds = messages.Select(message => ReadProperty<string>(message, "Id")).ToArray();
+            Assert.Equal(6, topLevelIds.Length);
+            Assert.StartsWith("oca-compacted:", topLevelIds[0], StringComparison.Ordinal);
+            Assert.StartsWith("oca-compacted:", topLevelIds[1], StringComparison.Ordinal);
+            Assert.StartsWith("oca-compacted:", topLevelIds[2], StringComparison.Ordinal);
             Assert.DoesNotContain("msg-summary-1", topLevelIds);
             Assert.DoesNotContain("msg-summary-2", topLevelIds);
-            Assert.DoesNotContain(topLevelIds, id => id.StartsWith("oca-original-prompt:", StringComparison.Ordinal));
-            Assert.Contains("msg-final-2", topLevelIds);
+            Assert.Contains("msg-summary-3", topLevelIds);
+            Assert.Single(topLevelIds, id => id.StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            Assert.Contains("msg-final-3", topLevelIds);
+            Assert.DoesNotContain("msg-final-2", topLevelIds);
             Assert.DoesNotContain("msg-final-1", topLevelIds);
-            foreach (var hiddenId in new[] { "msg-start-1", "msg-pre-1", "msg-compact-1", "msg-continue-1", "msg-replay-1", "msg-start-2", "msg-pre-2", "msg-compact-2", "msg-continue-2", "msg-replay-2" })
+            foreach (var hiddenId in new[] { "msg-start-1", "msg-pre-1", "msg-compact-1", "msg-continue-1", "msg-replay-1", "msg-start-2", "msg-pre-2", "msg-compact-2", "msg-continue-2", "msg-replay-2", "msg-start-3", "msg-pre-3", "msg-compact-3", "msg-continue-3", "msg-replay-3" })
             {
                 Assert.DoesNotContain(hiddenId, topLevelIds);
             }
@@ -6022,9 +6044,12 @@ Bottom code block
             Assert.Contains("Compacted - Second summary", visibleText);
             Assert.DoesNotContain("First summary full text", visibleText);
             Assert.DoesNotContain("Second summary full text", visibleText);
+            Assert.Contains("Third summary full text", visibleText);
             Assert.DoesNotContain("Replay prompt one", visibleText);
             Assert.DoesNotContain("Replay prompt two", visibleText);
+            Assert.Contains("Replay prompt three", visibleText);
             Assert.Contains("Latest final answer", visibleText);
+            Assert.DoesNotContain("Second final answer", visibleText);
             Assert.DoesNotContain("First final answer", visibleText);
             Assert.DoesNotContain("First raw work", visibleText);
             Assert.DoesNotContain("Second raw work", visibleText);
@@ -6034,24 +6059,43 @@ Bottom code block
 
             var firstCompacted = ReadProperty<object>(compactionBlocks[0], "CompactionSummary");
             var secondCompacted = ReadProperty<object>(compactionBlocks[1], "CompactionSummary");
+            var thirdCompacted = ReadProperty<object>(compactionBlocks[2], "CompactionSummary");
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = firstCompacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
             Assert.True(ReadProperty<bool>(firstCompacted, "IsExpanded"));
             Assert.False(ReadProperty<bool>(secondCompacted, "IsExpanded"));
+            Assert.False(ReadProperty<bool>(thirdCompacted, "IsExpanded"));
             var firstCompactedMessages = ReadProperty<IEnumerable<object>>(firstCompacted, "Messages").ToArray();
-            Assert.Contains(firstCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary-1", StringComparison.Ordinal));
-            var firstPromptMessage = Assert.Single(firstCompactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
-            Assert.Equal("Replay prompt one", ReadProperty<string>(ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(firstPromptMessage)), "OriginalPrompt"), "Text"));
+            Assert.DoesNotContain(firstCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary-1", StringComparison.Ordinal));
+            Assert.DoesNotContain(firstCompactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
 
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = secondCompacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
             Assert.False(ReadProperty<bool>(firstCompacted, "IsExpanded"));
             Assert.True(ReadProperty<bool>(secondCompacted, "IsExpanded"));
+            Assert.False(ReadProperty<bool>(thirdCompacted, "IsExpanded"));
             var secondCompactedMessages = ReadProperty<IEnumerable<object>>(secondCompacted, "Messages").ToArray();
-            Assert.Contains(secondCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary-2", StringComparison.Ordinal));
+            Assert.Equal("msg-summary-1", ReadProperty<string>(secondCompactedMessages[0], "Id"));
+            Assert.DoesNotContain(secondCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary-2", StringComparison.Ordinal));
             var secondPromptMessage = Assert.Single(secondCompactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
-            Assert.Equal("Replay prompt two", ReadProperty<string>(ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(secondPromptMessage)), "OriginalPrompt"), "Text"));
-            Assert.Equal(2, ReadViewModelMessages(control).SelectMany(ReadTranscriptBlocks).Count(block => IsTranscriptBlockKind(block, "CompactionSummary")));
+            Assert.Equal(secondPromptMessage, secondCompactedMessages[1]);
+            Assert.Equal("Replay prompt one", ReadProperty<string>(ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(secondPromptMessage)), "OriginalPrompt"), "Text"));
+            Assert.DoesNotContain(secondCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-continue-1", StringComparison.Ordinal));
+            Assert.DoesNotContain(secondCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-replay-1", StringComparison.Ordinal));
+
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = thirdCompacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            Assert.False(ReadProperty<bool>(secondCompacted, "IsExpanded"));
+            Assert.True(ReadProperty<bool>(thirdCompacted, "IsExpanded"));
+            var thirdCompactedMessages = ReadProperty<IEnumerable<object>>(thirdCompacted, "Messages").ToArray();
+            Assert.Equal("msg-summary-2", ReadProperty<string>(thirdCompactedMessages[0], "Id"));
+            var thirdCarriedPrompt = Assert.Single(thirdCompactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            Assert.Equal(thirdCarriedPrompt, thirdCompactedMessages[1]);
+            Assert.Equal("Replay prompt two", ReadProperty<string>(ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(thirdCarriedPrompt)), "OriginalPrompt"), "Text"));
+            Assert.DoesNotContain(thirdCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary-3", StringComparison.Ordinal));
+            Assert.DoesNotContain(thirdCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-continue-2", StringComparison.Ordinal));
+            Assert.DoesNotContain(thirdCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-replay-2", StringComparison.Ordinal));
+            Assert.Equal(3, ReadViewModelMessages(control).SelectMany(ReadTranscriptBlocks).Count(block => IsTranscriptBlockKind(block, "CompactionSummary")));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -6156,29 +6200,28 @@ Bottom code block
             await Task.Delay(100);
 
             var messages = ReadViewModelMessages(control).ToArray();
-            Assert.Single(messages);
+            Assert.Equal(2, messages.Length);
             Assert.StartsWith("oca-compacted:", ReadProperty<string>(messages[0], "Id"), StringComparison.Ordinal);
             Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[0])), "Kind"));
-            Assert.True(ReadProperty<bool>(messages[0], "ShowInlineThinkingIndicator"));
-            Assert.Equal("Thinking", ReadProperty<string>(messages[0], "InlineThinkingIndicatorText"));
+            Assert.Equal("msg-summary", ReadProperty<string>(messages[1], "Id"));
+            Assert.True(ReadProperty<bool>(messages[1], "ShowInlineThinkingIndicator"));
+            Assert.Equal("Thinking", ReadProperty<string>(messages[1], "InlineThinkingIndicatorText"));
             Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-prior-final", StringComparison.Ordinal));
             Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-compact", StringComparison.Ordinal));
-            Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
             var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
             Assert.Equal("Compacted - Streaming summary", ReadProperty<string>(compacted, "DisplayText"));
             var visibleText = window.GetVisualDescendants().OfType<TextBlock>().Where(block => block.IsVisible).Select(block => block.Text).ToArray();
             Assert.Contains("Compacted - Streaming summary", visibleText);
-            Assert.DoesNotContain("Streaming summary text", visibleText);
+            Assert.Contains("Streaming summary text", visibleText);
             Assert.DoesNotContain("Start work", visibleText);
             Assert.DoesNotContain("Earlier answer", visibleText);
             var indicator = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "InlineThinkingIndicatorCard" && border.IsVisible));
-            Assert.Equal(ReadProperty<string>(messages[0], "Id"), ReadProperty<string>(indicator.DataContext!, "Id"));
+            Assert.Equal(ReadProperty<string>(messages[1], "Id"), ReadProperty<string>(indicator.DataContext!, "Id"));
             Assert.Equal("Thinking", ReadProperty<string>(indicator.DataContext!, "InlineThinkingIndicatorText"));
 
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
-            var nestedSummary = Assert.Single(ReadProperty<IEnumerable<object>>(compacted, "Messages"), message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
-            Assert.Equal("Text", ReadEnumName(Assert.Single(ReadTranscriptBlocks(nestedSummary)), "Kind"));
+            Assert.DoesNotContain(ReadProperty<IEnumerable<object>>(compacted, "Messages"), message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
             Assert.Contains("Streaming summary text", VisibleText(window));
 
             window.Close();
@@ -6220,12 +6263,12 @@ Bottom code block
             await Task.Delay(100);
 
             var messages = ReadViewModelMessages(control).ToArray();
-            Assert.Single(messages);
+            Assert.Equal(2, messages.Length);
             Assert.StartsWith("oca-compacted:", ReadProperty<string>(messages[0], "Id"), StringComparison.Ordinal);
             Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[0])), "Kind"));
-            Assert.True(ReadProperty<bool>(messages[0], "ShowInlineThinkingIndicator"));
+            Assert.Equal("msg-summary", ReadProperty<string>(messages[1], "Id"));
+            Assert.True(ReadProperty<bool>(messages[1], "ShowInlineThinkingIndicator"));
             Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-compact", StringComparison.Ordinal));
-            Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
 
             var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
             Assert.Equal("Compacted", ReadProperty<string>(compacted, "DisplayText"));
@@ -6238,8 +6281,7 @@ Bottom code block
 
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
-            var nestedSummary = Assert.Single(ReadProperty<IEnumerable<object>>(compacted, "Messages"), message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
-            Assert.Empty(ReadTranscriptBlocks(nestedSummary));
+            Assert.DoesNotContain(ReadProperty<IEnumerable<object>>(compacted, "Messages"), message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -6281,14 +6323,15 @@ Bottom code block
             await Task.Delay(100);
 
             var messages = ReadViewModelMessages(control).ToArray();
-            Assert.Single(messages);
+            Assert.Equal(3, messages.Length);
             Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[0])), "Kind"));
-            Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
+            Assert.Equal("msg-summary", ReadProperty<string>(messages[1], "Id"));
+            Assert.StartsWith("oca-original-prompt:", ReadProperty<string>(messages[2], "Id"), StringComparison.Ordinal);
             Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-replay", StringComparison.Ordinal));
             var visibleText = VisibleText(window);
             Assert.Contains("Compacted - Streaming summary", visibleText);
-            Assert.DoesNotContain("replayed prompt", visibleText);
-            Assert.DoesNotContain("Streaming summary text", visibleText);
+            Assert.Contains("replayed prompt", visibleText);
+            Assert.Contains("Streaming summary text", visibleText);
             Assert.DoesNotContain("Start work", visibleText);
             Assert.DoesNotContain("Raw pre-compaction work", visibleText);
 
@@ -6296,8 +6339,9 @@ Bottom code block
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
             var compactedMessages = ReadProperty<IEnumerable<object>>(compacted, "Messages").ToArray();
-            Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
-            var nestedOriginalPromptMessage = Assert.Single(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            Assert.DoesNotContain(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
+            Assert.DoesNotContain(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            var nestedOriginalPromptMessage = messages[2];
             Assert.Equal("OriginalPrompt", ReadEnumName(Assert.Single(ReadTranscriptBlocks(nestedOriginalPromptMessage)), "Kind"));
             var originalPrompt = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(nestedOriginalPromptMessage)), "OriginalPrompt");
             Assert.Equal("replayed prompt", ReadProperty<string>(originalPrompt, "Text"));
@@ -6345,21 +6389,21 @@ Bottom code block
             await Task.Delay(100);
 
             var messages = ReadViewModelMessages(control).ToArray();
-            Assert.Single(messages);
+            Assert.Equal(2, messages.Length);
             Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[0])), "Kind"));
-            Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
+            Assert.Equal("msg-summary", ReadProperty<string>(messages[1], "Id"));
             Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-continue", StringComparison.Ordinal));
             var visibleText = VisibleText(window);
             Assert.Contains("Compacted - Streaming summary", visibleText);
             Assert.DoesNotContain("Start work", visibleText);
-            Assert.DoesNotContain("Streaming summary text", visibleText);
+            Assert.Contains("Streaming summary text", visibleText);
             Assert.DoesNotContain("continue", visibleText);
             Assert.DoesNotContain("Raw pre-compaction work", visibleText);
 
             var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
-            Assert.Contains(ReadProperty<IEnumerable<object>>(compacted, "Messages"), message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
+            Assert.DoesNotContain(ReadProperty<IEnumerable<object>>(compacted, "Messages"), message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -6401,15 +6445,16 @@ Bottom code block
             await Task.Delay(100);
 
             var initialMessages = ReadViewModelMessages(control).ToArray();
-            Assert.Single(initialMessages);
+            Assert.Equal(3, initialMessages.Length);
             var initialArchive = initialMessages[0];
             var initialArchiveId = ReadProperty<string>(initialArchive, "Id");
             var initialCompacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(initialArchive)), "CompactionSummary");
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = initialCompacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
             var initialCompactedMessages = ReadProperty<IEnumerable<object>>(initialCompacted, "Messages").ToArray();
-            Assert.Contains(initialCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
-            var initialOriginalId = ReadProperty<string>(Assert.Single(initialCompactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal)), "Id");
+            Assert.DoesNotContain(initialCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
+            Assert.DoesNotContain(initialCompactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            var initialOriginalId = ReadProperty<string>(initialMessages[2], "Id");
 
             fakeSession.Messages =
             [
@@ -6432,9 +6477,11 @@ Bottom code block
             await Task.Delay(100);
 
             var updatedMessages = ReadViewModelMessages(control).ToArray();
-            Assert.Equal(3, updatedMessages.Length);
+            Assert.Equal(5, updatedMessages.Length);
             Assert.Same(initialArchive, updatedMessages[0]);
             Assert.Equal(initialArchiveId, ReadProperty<string>(updatedMessages[0], "Id"));
+            Assert.Equal("msg-summary", ReadProperty<string>(updatedMessages[1], "Id"));
+            Assert.Equal(initialOriginalId, ReadProperty<string>(updatedMessages[2], "Id"));
             var updatedCompacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(updatedMessages[0])), "CompactionSummary");
             if (!ReadProperty<bool>(updatedCompacted, "IsExpanded"))
             {
@@ -6443,10 +6490,10 @@ Bottom code block
             }
 
             var updatedCompactedMessages = ReadProperty<IEnumerable<object>>(updatedCompacted, "Messages").ToArray();
-            Assert.Contains(updatedCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
-            Assert.Equal(initialOriginalId, ReadProperty<string>(Assert.Single(updatedCompactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal)), "Id"));
-            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(updatedMessages[1])), "Kind"));
-            Assert.Equal("msg-final", ReadProperty<string>(updatedMessages[2], "Id"));
+            Assert.DoesNotContain(updatedCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
+            Assert.DoesNotContain(updatedCompactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(updatedMessages[3])), "Kind"));
+            Assert.Equal("msg-final", ReadProperty<string>(updatedMessages[4], "Id"));
             Assert.DoesNotContain(updatedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-replay", StringComparison.Ordinal));
             Assert.Contains("Final answer", VisibleText(window));
 
@@ -6489,13 +6536,13 @@ Bottom code block
             await Task.Delay(100);
 
             var initialMessages = ReadViewModelMessages(control).ToArray();
-            Assert.Single(initialMessages);
+            Assert.Equal(2, initialMessages.Length);
             Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(initialMessages[0])), "Kind"));
             Assert.Contains(initialMessages, message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionSummary")));
             Assert.DoesNotContain(initialMessages, message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionEvent")));
             var initialCompacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(initialMessages[0])), "CompactionSummary");
             Assert.Contains("First summary chunk", ReadProperty<string>(initialCompacted, "FullSummary"));
-            Assert.DoesNotContain("First summary chunk", VisibleText(window));
+            Assert.Contains("First summary chunk", VisibleText(window));
 
             fakeSession.Messages =
             [
@@ -6508,16 +6555,16 @@ Bottom code block
             await Task.Delay(100);
 
             var updatedMessages = ReadViewModelMessages(control).ToArray();
-            Assert.Single(updatedMessages);
+            Assert.Equal(2, updatedMessages.Length);
             Assert.Same(initialMessages[0], updatedMessages[0]);
             Assert.Contains(updatedMessages, message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionSummary")));
             Assert.DoesNotContain(updatedMessages, message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionEvent")));
             var updatedCompacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(updatedMessages[0])), "CompactionSummary");
-            Assert.DoesNotContain("First summary chunk plus streamed text", VisibleText(window));
+            Assert.Contains("First summary chunk plus streamed text", VisibleText(window));
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = updatedCompacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
-            var updatedNestedSummary = Assert.Single(ReadProperty<IEnumerable<object>>(updatedCompacted, "Messages"), message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
-            Assert.Contains("First summary chunk plus streamed text", ReadProperty<string>(updatedNestedSummary, "PlainText"));
+            Assert.DoesNotContain(ReadProperty<IEnumerable<object>>(updatedCompacted, "Messages"), message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
+            Assert.Contains("First summary chunk plus streamed text", ReadProperty<string>(updatedMessages[1], "PlainText"));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -6688,16 +6735,16 @@ Bottom code block
             await Task.Delay(100);
 
             var messages = ReadViewModelMessages(control).ToArray();
-            Assert.Single(messages);
+            Assert.Equal(2, messages.Length);
             Assert.StartsWith("oca-compacted:", ReadProperty<string>(messages[0], "Id"), StringComparison.Ordinal);
             Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[0])), "Kind"));
             Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-prior-user", StringComparison.Ordinal));
             Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-prior-final", StringComparison.Ordinal));
             Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-compact", StringComparison.Ordinal));
-            Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
+            Assert.Equal("msg-summary", ReadProperty<string>(messages[1], "Id"));
 
             var visibleText = window.GetVisualDescendants().OfType<TextBlock>().Where(block => block.IsVisible).Select(block => block.Text).ToArray();
-            Assert.DoesNotContain("Streaming summary text", visibleText);
+            Assert.Contains("Streaming summary text", visibleText);
             Assert.Contains("Compacted - Streaming summary", visibleText);
             Assert.DoesNotContain("Start work", visibleText);
             Assert.DoesNotContain("Earlier prompt", visibleText);
@@ -6714,7 +6761,7 @@ Bottom code block
             Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-prior-user", StringComparison.Ordinal));
             Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-prior-final", StringComparison.Ordinal));
             Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start", StringComparison.Ordinal));
-            Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
+            Assert.DoesNotContain(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
             Assert.Contains("Streaming summary text", VisibleText(window));
 
             window.Close();
@@ -6756,17 +6803,18 @@ Bottom code block
             await Task.Delay(100);
 
             var messages = ReadViewModelMessages(control).ToArray();
-            Assert.Equal(3, messages.Length);
+            Assert.Equal(5, messages.Length);
             Assert.StartsWith("oca-compacted:", ReadProperty<string>(messages[0], "Id"), StringComparison.Ordinal);
             Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[0])), "Kind"));
-            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
-            Assert.Equal("msg-final", ReadProperty<string>(messages[2], "Id"));
-            Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
+            Assert.Equal("msg-summary", ReadProperty<string>(messages[1], "Id"));
+            Assert.StartsWith("oca-original-prompt:", ReadProperty<string>(messages[2], "Id"), StringComparison.Ordinal);
+            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[3])), "Kind"));
+            Assert.Equal("msg-final", ReadProperty<string>(messages[4], "Id"));
             Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-unlisted-replay", StringComparison.Ordinal));
 
             var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
             var visibleText = window.GetVisualDescendants().OfType<TextBlock>().Where(block => block.IsVisible).Select(block => block.Text).ToArray();
-            Assert.Equal(0, visibleText.Count(text => string.Equals(text, "test", StringComparison.Ordinal)));
+            Assert.Equal(1, visibleText.Count(text => string.Equals(text, "test", StringComparison.Ordinal)));
             Assert.Contains("Compacted - Summary preview", visibleText);
             Assert.DoesNotContain("Original prompt", visibleText);
             Assert.Contains("Final answer", visibleText);
@@ -6776,8 +6824,9 @@ Bottom code block
             await Task.Delay(100);
             var compactedMessages = ReadProperty<IEnumerable<object>>(compacted, "Messages").ToArray();
             Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start", StringComparison.Ordinal));
-            Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
-            var nestedOriginalPromptMessage = Assert.Single(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            Assert.DoesNotContain(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
+            Assert.DoesNotContain(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            var nestedOriginalPromptMessage = messages[2];
             var originalPrompt = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(nestedOriginalPromptMessage)), "OriginalPrompt");
             Assert.Equal("test", ReadProperty<string>(originalPrompt, "Text"));
             Assert.DoesNotContain(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-unlisted-replay", StringComparison.Ordinal));
@@ -6821,19 +6870,20 @@ Bottom code block
             await Task.Delay(100);
 
             var messages = ReadViewModelMessages(control).ToArray();
-            Assert.Equal(3, messages.Length);
+            Assert.Equal(5, messages.Length);
             Assert.StartsWith("oca-compacted:", ReadProperty<string>(messages[0], "Id"), StringComparison.Ordinal);
             Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[0])), "Kind"));
-            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
-            Assert.Equal("msg-final", ReadProperty<string>(messages[2], "Id"));
-            Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
+            Assert.Equal("msg-summary", ReadProperty<string>(messages[1], "Id"));
+            Assert.StartsWith("oca-original-prompt:", ReadProperty<string>(messages[2], "Id"), StringComparison.Ordinal);
+            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[3])), "Kind"));
+            Assert.Equal("msg-final", ReadProperty<string>(messages[4], "Id"));
             Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start", StringComparison.Ordinal));
             Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-continue", StringComparison.Ordinal));
             Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-replay", StringComparison.Ordinal));
 
             var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
             var visibleText = window.GetVisualDescendants().OfType<TextBlock>().Where(block => block.IsVisible).Select(block => block.Text).ToArray();
-            Assert.Equal(0, visibleText.Count(text => string.Equals(text, "test", StringComparison.Ordinal)));
+            Assert.Equal(1, visibleText.Count(text => string.Equals(text, "test", StringComparison.Ordinal)));
             Assert.Contains("Compacted - Summary preview", visibleText);
             Assert.Contains("pong", visibleText);
             Assert.DoesNotContain("continue", visibleText);
@@ -6844,8 +6894,9 @@ Bottom code block
 
             var compactedMessages = ReadProperty<IEnumerable<object>>(compacted, "Messages").ToArray();
             Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start", StringComparison.Ordinal));
-            Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
-            var nestedOriginalPromptMessage = Assert.Single(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            Assert.DoesNotContain(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
+            Assert.DoesNotContain(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            var nestedOriginalPromptMessage = messages[2];
             var originalPrompt = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(nestedOriginalPromptMessage)), "OriginalPrompt");
             Assert.Equal("test", ReadProperty<string>(originalPrompt, "Text"));
             var nestedWorkingMessage = Assert.Single(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));

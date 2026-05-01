@@ -20,9 +20,9 @@ No upstream OpenCode source or sidecar changes are expected.
 | Item | Status | Owner | File scope | Deliverable | Verification | Blocker | Done when | Manual decision/resource need | Bypass/fallback used or proposed | User confirmation state |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Projection shape | Complete | This agent | `src/OpenCodeAvalonia.Controls/OpenCodeControlViewModel.cs` | Root projection excludes real summary and synthetic original/replay prompt rows for valid compactions; archive detail includes them in deterministic order | `FullyQualifiedName~Compaction` passed | None | Root ids exclude `msg-summary*` and `oca-original-prompt:*`; expanded archive detail contains summary and replay/fallback prompt | None | None | Not needed |
-| Repeated compactions | Complete | This agent | Controls tests | Multiple valid compactions still produce multiple archive rows and single-open expansion still works | `FullyQualifiedName~Compaction` passed | None | Each archive owns its nested summary/prompt; root keeps separate archive rows only | None | None | Not needed |
+| Repeated compactions | Superseded | This agent | Controls tests | Multiple valid compactions still produce multiple archive rows and single-open expansion still works | `FullyQualifiedName~Compaction` passed at the time | None | Superseded by the carry-forward correction plan; archives no longer own their own nested summary/prompt | None | None | Not needed |
 | Preserved behavior | Complete | This agent | Controls tests | Continue hidden, replay preferred, fallback diagnosed, invalid facts raw, final output visible, compaction-vs-working priority preserved | `FullyQualifiedName~Compaction` passed | None | Existing and updated assertions pass | None | None | Not needed |
-| Docs | Complete | This agent | `docs/reference/control-contract.md`, `docs/architecture/current-state.md`, `plans/README.md`, recent compaction plans | Current docs say summary and replay/fallback prompt are nested inside archive detail, not root rows | Diff review | None | Docs align with implementation | None | None | Not needed |
+| Docs | Superseded | This agent | `docs/reference/control-contract.md`, `docs/architecture/current-state.md`, `plans/README.md`, recent compaction plans | Same-day carry-forward correction supersedes this plan's self-nesting docs | Diff review | None | See `plans/2026-05-01-compaction-archive-carry-forward-correction-plan.md` for current docs/implementation truth | None | None | Not needed |
 | Validation | Complete | This agent | Test/build commands | Run requested validation commands | Command output | None | Required commands pass or no-match projects are recorded honestly | None | `dotnet build-server shutdown` retry was not needed | Not needed |
 | Commit | Complete | This agent | Task branch | Local task-branch commit without push | `git status`, commit script, final handoff | None | Commit hash recorded in final handoff and worktree status clean | None | None | Not needed |
 
@@ -42,3 +42,7 @@ No upstream OpenCode source or sidecar changes are expected.
 ## Supersession Note
 
 This plan narrows the recent compaction projection records where they describe root-level real summary rows or root-level replay/fallback original prompt rows after the archive row. The current target shape nests those rows in the expanded `Compacted` archive detail.
+
+## Later Correction
+
+`plans/2026-05-01-compaction-archive-carry-forward-correction-plan.md` supersedes this plan's self-nesting interpretation. Current projection carries each non-latest compaction's summary and replay/fallback prompt into the following compaction archive, while the latest compaction's summary and replay/fallback prompt remain root rows because no later archive can absorb them yet.
