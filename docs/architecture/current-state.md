@@ -83,7 +83,7 @@ The current post-route gap ledger is `plans/2026-04-28-post-route-boundary-gap-c
 
 - Standard validation remains `dotnet build OpenCodeAvalonia.sln` plus `dotnet test OpenCodeAvalonia.sln`, with the gated test-selection workflow in `docs/playbooks/test-selection.md` for fast and risk-targeted slow suites.
 - The route-first `/turns` slice has recorded current-RID live custom-sidecar proof in `plans/2026-04-28-route-first-turn-boundary-seam-plan.md`.
-- Product packaging/CI scaffolding exists, but release evidence and formal accessibility evidence are not part of the current post-route plan. Current validation closure should focus on Windows/current-RID engineering risk groups and sidecar provenance for the seams being changed.
+- Product packaging/CI scaffolding exists, but GitHub CI is currently manual-only through `workflow_dispatch` and does not run on push or pull request events. Release evidence and formal accessibility evidence are not part of the current post-route plan. Current validation closure should focus on local Windows/current-RID engineering risk groups and sidecar provenance for the seams being changed.
 - Docs-only cleanup should at minimum run whitespace/link/stale-wording checks. Product build/tests are not required for wording-only changes unless commands, validation policy, or contract claims change.
 
 ## Current Reading Order

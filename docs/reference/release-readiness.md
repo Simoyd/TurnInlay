@@ -13,7 +13,8 @@ This note records the current pre-release packaging and validation stance.
 - The one-step Debug sample sidecar workflow is a development convenience and proof path, not release artifact distribution.
 
 ## CI
-- `.github/workflows/ci.yml` runs restore, Release build, fast tests, and product pack smoke on Windows.
+- `.github/workflows/ci.yml` is temporarily manual-only through `workflow_dispatch`; it does not run automatically for push or pull request events.
+- When manually dispatched, the workflow runs restore, Release build, fast tests, and product pack smoke on Windows.
 - Slow risk groups, live custom-sidecar proof, and multi-platform/manual sample smoke are not part of this first CI workflow.
 
 ## Runtime Sidecar Stance
