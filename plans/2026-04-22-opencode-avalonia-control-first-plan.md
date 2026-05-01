@@ -3,8 +3,8 @@
 ## Status
 In Progress
 
-This remains the broader product plan. The execution authority for the first five implementation steps now lives in `plans/2026-04-22-first-five-implementation-lock-plan.md`.
-The active execution authority for the remaining work now lives in `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md`.
+This is a historical broader product plan, not current workflow or external-repo authority. The execution authority for the first five implementation steps now lives in `plans/2026-04-22-first-five-implementation-lock-plan.md`.
+The active execution authority for remaining work has since been superseded by later current routing in `plans/README.md`, and `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md` clarifies that DayTrading, BurnWindow, and PnL-Drive are historical source inspirations rather than live external authorities.
 
 ## Why This Plan Exists
 This repo needs a durable starting plan for building a custom OpenCode fork whose supported product boundary is a control-first ADE framework foundation anchored by an embeddable Avalonia control for downstream ADE builders.
@@ -16,8 +16,8 @@ This repo is not trying to ship one final canonical ADE product or one required 
 The fork strategy should also preserve upstream mergeability by leaving most OpenCode code intact and preferring small generic seams over broad refactors.
 
 ## Planning Inputs
-- primary reference authority: tracked Markdown from `DayTrading`
-- secondary structure references: tracked Markdown from `Burn Window` and `PnL-Drive`
+- strongest historical operating-discipline input: tracked Markdown from `DayTrading`
+- secondary structure inputs: tracked Markdown from `Burn Window` and `PnL-Drive`
 - planning shape: six focused product-planning lanes synthesized into one plan
 
 ## Step 1 Findings

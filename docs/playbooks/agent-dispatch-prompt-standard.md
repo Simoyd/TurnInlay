@@ -56,16 +56,26 @@ If the tool exposes explicit model or reasoning controls, set them deliberately.
 If the tool does not expose explicit model or reasoning controls, select `investigate` for the shorthand above and include the requested `gpt-5.5`/`xhigh` intent in the dispatch prompt.
 
 ## Default Shape
-1. ownership and work unit
-2. reading order and authority surfaces
-3. execution expectation
-4. boundary or dependency rule
+1. goal
+2. context and authority surfaces
+3. constraints and boundaries
+4. done-when or acceptance criteria
 5. validation expectation
-6. done-ledger or acceptance-check expectation
-7. manual blocker/bypass ledger expectation
-8. task-branch commit expectation
+6. handoff expectation
+7. manual blocker/bypass ledger expectation for write work
+8. task-branch commit expectation for write work
 9. closeout expectation
-10. final one-sentence state line expectation
+10. final one-sentence state line expectation when branch/worktree/commit/push/merge/blocked/incomplete state is reported
+
+Use `Goal / Context / Constraints / Done when / Validation / Handoff` as the default mental template. Keep the prompt procedural and route detailed product facts to durable files.
+
+## Read-Only Dispatch Shape
+- State the review or investigation goal.
+- Tell the assignee to read `AGENTS.md` in full and treat the prompt as procedural only.
+- Name the exact repo paths or docs they may inspect.
+- Forbid mutation explicitly, including fetch, build/test output, package restore, submodule initialization, sidecar setup, worktree creation, plan edits, staging, commits, pushes, merges, and cleanup.
+- Ask for findings, evidence references, oddities/concerns, and recommended future ledger rows if blockers or bypasses are discovered.
+- Do not require a task worktree, active plan, ledger update, docs update, validation-for-commit, or commit.
 
 For complex work, the prompt should name the plan file that owns the details and instruct the assignee to execute that plan. The plan, not the prompt, should carry detailed sequencing, findings, decisions, and done-when criteria.
 

@@ -24,10 +24,11 @@ When docs disagree, use this order:
 
 1. `AGENTS.md` for workflow mechanics, write boundaries, branch authority, completion integrity, and final handoff rules.
 2. `docs/decisions/` for locked product, runtime, sidecar, and process policy.
-3. `docs/architecture/current-state.md` for live implementation truth and current gaps.
-4. `docs/reference/control-contract.md` for host-facing API and lifecycle contracts.
-5. `plans/README.md` for current plan routing and historical-plan warnings.
-6. Dated plans as execution evidence only, unless a current authority routes to one.
+3. `docs/architecture/product-boundary.md` for the normative product-vs-sample and host-vs-control split.
+4. `docs/architecture/current-state.md` for live implementation truth and current gaps.
+5. `docs/reference/control-contract.md` for host-facing API and lifecycle contracts.
+6. `plans/README.md` for current plan routing and historical-plan warnings.
+7. Dated plans as execution evidence only, unless a current authority routes to one.
 
 ## Documentation Shape
 The repo follows a lightweight docs-as-code model: docs live in Git, change with the code they describe, and should be reviewed as part of implementation work.
@@ -54,4 +55,4 @@ Use the Diataxis split as the default organization guide:
 - Do not pre-announce future features as shipped behavior.
 - Keep release claims tied to recorded validation evidence.
 - Keep `repo-map.md` as path wayfinding; do not duplicate the full plan archive outside `plans/README.md`.
-- For nontrivial active work, keep manual blockers, unavailable resources, product decisions, and bypass/fallback use in the active plan's `Manual Blocker And Bypass Ledger`.
+- For nontrivial write or durable handoff work, keep manual blockers, unavailable resources, product decisions, and bypass/fallback use in the active plan's `Manual Blocker And Bypass Ledger`; read-only reviews report recommended ledger rows without creating plans.
