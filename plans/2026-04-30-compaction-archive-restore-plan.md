@@ -1,5 +1,7 @@
 # Compaction Archive Restore Plan
 
+Superseded/narrowed on 2026-05-01 by `plans/2026-05-01-compaction-archive-nested-summary-prompt-plan.md` where this plan describes the real summary message, original prompt, or replay prompt as separate root rows after the archive. Current valid compaction projection nests those summary and replay/fallback prompt details inside the expanded archive row.
+
 ## Supersession Note
 - `plans/2026-04-30-compaction-replay-summary-projection-plan.md` supersedes this plan for post-archive ordering and prompt-anchor provenance. Current projection keeps the archive row first, always re-adds the real summary assistant row after it when available, prefers real `compaction_replay` prompt content after the archive/summary region, hides `compaction_continue` text without using it as an early fake prompt trigger, and marks complete no-replay original/source fallback as display-only projection diagnostics.
 

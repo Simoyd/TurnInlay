@@ -800,7 +800,9 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
     private static string ResolveInlineThinkingIndicatorText(OpenCodeMessageViewItem message, string text)
     {
-        return message.IsSummaryMessage && string.Equals(text, "Waiting for final response", StringComparison.OrdinalIgnoreCase)
+        var isSummarySurface = message.IsSummaryMessage
+                               || message.Blocks.Any(static block => block.IsCompactionSummary);
+        return isSummarySurface && string.Equals(text, "Waiting for final response", StringComparison.OrdinalIgnoreCase)
             ? "Thinking"
             : text;
     }
@@ -1519,29 +1521,9 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         DateTimeOffset promptCreatedAt)
     {
         var projectionId = GetCompactionProjectionId(boundary, compaction);
-        var compactedMessages = CreateCompactedTranscriptMessages(boundary, compaction, source, sourceById, promptCreatedAt, projectionId);
+        var archivePromptMessage = CreateCompactionArchivePromptMessage(boundary, compaction, source, sourceById, promptCreatedAt, projectionId);
+        var compactedMessages = CreateCompactedTranscriptMessages(boundary, compaction, source, sourceById, promptCreatedAt, projectionId, archivePromptMessage);
         projected.Add(CreateCompactionSummaryMessage(projectionId, compaction, compactedMessages, promptCreatedAt));
-
-        if (sourceById.TryGetValue(compaction.SummaryMessageId, out var summaryMessage))
-        {
-            projected.Add(summaryMessage);
-        }
-
-        if (FindCompactionReplayPromptMessage(boundary, compaction, source, sourceById) is { } replayPrompt)
-        {
-            if (TryCreateOriginalPromptMessage(projectionId, replayPrompt, promptCreatedAt, isDisplayOnlyFallback: false) is { } projectedReplayPrompt)
-            {
-                projected.Add(projectedReplayPrompt);
-            }
-        }
-        else if (ShouldShowFallbackPromptAfterCompaction(boundary, sourceById))
-        {
-            var originalPromptSource = FindFallbackOriginalPromptMessage(boundary, compaction, source, sourceById);
-            if (TryCreateOriginalPromptMessage(projectionId, originalPromptSource, promptCreatedAt, isDisplayOnlyFallback: true) is { } fallbackPrompt)
-            {
-                projected.Add(fallbackPrompt);
-            }
-        }
 
         var postCompaction = GetMessagesById(compaction.PostCompactionMessageIds, sourceById);
         if (postCompaction.Count > 0)
@@ -1581,12 +1563,13 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         IReadOnlyList<OpenCodeMessage> source,
         IReadOnlyDictionary<string, OpenCodeMessage> sourceById,
         DateTimeOffset promptCreatedAt,
-        string projectionId)
+        string projectionId,
+        OpenCodeMessage? archivePromptMessage)
     {
         var compactionIndex = FindMessageIndex(source, compaction.CompactionMessageId);
         if (compactionIndex < 0)
         {
-            return GetCompactionSystemMessages(compaction, sourceById);
+            return AppendCompactionArchiveDetailMessages(GetCompactionSystemMessages(compaction, sourceById), compaction, sourceById, archivePromptMessage);
         }
 
         var preCompactionIds = compaction.PreCompactionMessageIds.ToHashSet(StringComparer.Ordinal);
@@ -1615,8 +1598,52 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         }
 
         return compacted.Count == 0
-            ? GetCompactionSystemMessages(compaction, sourceById)
-            : compacted.ToReadOnly();
+            ? AppendCompactionArchiveDetailMessages(GetCompactionSystemMessages(compaction, sourceById), compaction, sourceById, archivePromptMessage)
+            : AppendCompactionArchiveDetailMessages(compacted, compaction, sourceById, archivePromptMessage);
+    }
+
+    private static OpenCodeMessage? CreateCompactionArchivePromptMessage(
+        OpenCodeTranscriptWorkBoundary boundary,
+        OpenCodeTranscriptCompactionCollapse compaction,
+        IReadOnlyList<OpenCodeMessage> source,
+        IReadOnlyDictionary<string, OpenCodeMessage> sourceById,
+        DateTimeOffset promptCreatedAt,
+        string projectionId)
+    {
+        if (FindCompactionReplayPromptMessage(boundary, compaction, source, sourceById) is { } replayPrompt)
+        {
+            return TryCreateOriginalPromptMessage(projectionId, replayPrompt, promptCreatedAt, isDisplayOnlyFallback: false);
+        }
+
+        if (!ShouldShowFallbackPromptAfterCompaction(boundary, sourceById))
+        {
+            return null;
+        }
+
+        var originalPromptSource = FindFallbackOriginalPromptMessage(boundary, compaction, source, sourceById);
+        return TryCreateOriginalPromptMessage(projectionId, originalPromptSource, promptCreatedAt, isDisplayOnlyFallback: true);
+    }
+
+    private static IReadOnlyList<OpenCodeMessage> AppendCompactionArchiveDetailMessages(
+        IReadOnlyList<OpenCodeMessage> archivedMessages,
+        OpenCodeTranscriptCompactionCollapse compaction,
+        IReadOnlyDictionary<string, OpenCodeMessage> sourceById,
+        OpenCodeMessage? archivePromptMessage)
+    {
+        var messages = archivedMessages.ToList();
+        if (sourceById.TryGetValue(compaction.SummaryMessageId, out var summaryMessage)
+            && !messages.Any(message => string.Equals(message.Id, summaryMessage.Id, StringComparison.Ordinal)))
+        {
+            messages.Add(summaryMessage);
+        }
+
+        if (archivePromptMessage is not null
+            && !messages.Any(message => string.Equals(message.Id, archivePromptMessage.Id, StringComparison.Ordinal)))
+        {
+            messages.Add(archivePromptMessage);
+        }
+
+        return messages.ToReadOnly();
     }
 
     private static OpenCodeMessage? FindFallbackOriginalPromptMessage(
@@ -4115,7 +4142,7 @@ internal sealed class OpenCodeMessageRenderState
                 summaryPart.FullSummary,
                 reference,
                 summaryPart.Messages,
-                nestedMessages => CreateNestedMessageViewItems(nestedMessages, options, getMarkdownParseResult, restoreToolExpansionOverride, restoreTranscriptDetailExpansionOverride));
+                nestedMessages => CreateNestedMessageViewItems(nestedMessages, options, getMarkdownParseResult, restoreToolExpansionOverride, restoreTranscriptDetailExpansionOverride, suppressEmptySummaryNotices: true));
             restoreTranscriptDetailExpansionOverride(summary);
             return new OpenCodeMessageRenderState(
                 fingerprint,

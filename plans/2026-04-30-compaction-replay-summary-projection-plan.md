@@ -1,5 +1,7 @@
 # Compaction Replay Summary Projection Plan
 
+Superseded/narrowed on 2026-05-01 by `plans/2026-05-01-compaction-archive-nested-summary-prompt-plan.md` where this plan describes the real summary message or replay/fallback prompt as separate root rows. Current valid compaction projection nests the real summary and replay/fallback prompt inside the expanded `Compacted` archive detail.
+
 ## Scope
 - Correct deterministic compaction projection so complete compactions keep the archive row and the real assistant summary row visible.
 - Prefer real `compaction_replay` prompt content as the post-summary prompt anchor, including differences from the original source prompt.
