@@ -6,7 +6,7 @@ Branch: `ai/cleanup-readiness-plan`
 
 Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-cleanup-readiness-plan`
 
-Status: Wave 1 implemented and validated in this branch; later waves pending.
+Status: Wave 1 initial packages are implemented and validated, but Wave 1 closure is incomplete pending W1E-W1G below; later waves pending.
 
 ## Purpose
 
@@ -25,7 +25,7 @@ The cleanup target is current code/design quality, API discipline, capability tr
 
 ## Current Evidence
 
-This plan is based on two read-only xhigh-intent investigation waves. No agents mutated files, fetched, restored, built, tested, initialized submodules, committed, or cleaned up worktrees.
+This plan began from two read-only xhigh-intent investigation waves and now also records post-implementation read-only Wave 1 closure reviews. The investigation agents did not mutate files, fetch, restore, build, test, initialize submodules, commit, or clean up worktrees.
 
 | Wave | Lane | Task id | Scope | Result summary |
 | --- | --- | --- | --- | --- |
@@ -37,6 +37,8 @@ This plan is based on two read-only xhigh-intent investigation waves. No agents 
 | 2 | Runtime work packages | `session-id-1173` | Runtime implementation packaging | Produced sidecar cleanup, route latch, recall, command/action resolver, snapshot, event replay, descriptor, and runtime split packages. |
 | 2 | Control work packages | `session-id-1172` | Control implementation packaging | Produced preflight, compaction-event removal, test split, projection split, partial split, diagnostics isolation, virtualization, and XAML extraction packages. |
 | 2 | Sample docs packages | `session-id-1171` | Sample/docs implementation packaging | Produced sample startup, diagnostics, visible-context fallback, docs-routing, and `.gitkeep` cleanup packages. |
+| Wave 1 closure | Gap review | `session-id-1170` | Read-only Wave 1 implementation gap analysis | Found one blocking diagnostics path-redaction gap, one visible `ControlBuiltin` label gap, and one current-routed stale-plan gap. |
+| Wave 1 closure | Closure planning | `session-id-1169` | Read-only Wave 1 remaining-gap closure planning | Bottomed out W1E-W1G as the minimal packages needed to make Wave 1 100%. |
 
 ## Dispatch Rules For This Plan
 
@@ -55,9 +57,9 @@ This plan is based on two read-only xhigh-intent investigation waves. No agents 
 | Create isolated task worktree | Complete | `ai/cleanup-readiness-plan` in `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-cleanup-readiness-plan`. | None. |
 | Run xhigh investigation waves with max four agents at once | Complete | Wave table above; two waves of four agents each. | Future implementation waves should follow the same cap. |
 | Create durable cleanup/readiness plan | Complete | This file plus the `plans/README.md` current-routing row. | None for the planning artifact; implementation packages remain pending. |
-| Implement Wave 1 cleanup packages | Complete | Packages 1A-1D completed in this branch; see Wave 1 Implementation Log. | Later waves remain pending. |
-| Validate Wave 1 cleanup packages | Complete | Build, SampleHost tests, Controls tests, focused Runtime tests, and fast suite passed; see validation evidence below. | Later waves require their own package validation. |
-| Commit Wave 1 implementation packages | Complete | Local task-branch commit `c5d77ab5d74d` created for Wave 1 implementation. | None for Wave 1; later waves require their own commits. |
+| Implement Wave 1 cleanup packages | Incomplete | Packages 1A-1D completed in this branch; W1E-W1G remain after read-only gap analysis. | Implement W1E-W1G before calling Wave 1 100%. |
+| Validate Wave 1 cleanup packages | Incomplete | Original build, SampleHost tests, Controls tests, focused Runtime tests, and fast suite passed for 1A-1D; W1E-W1G are not implemented or validated yet. | Re-run W1E-W1G validation after closure implementation. |
+| Commit Wave 1 implementation packages | Incomplete | Local task-branch commits `c5d77ab5d74d` and `53244a2f3d9d` exist for initial Wave 1 work and evidence; W1E-W1G are not yet implemented. | Commit closure implementation after validation. |
 
 ## Wave 1 Implementation Log
 
@@ -78,6 +80,39 @@ Validation evidence:
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-build`: passed, 172 tests.
 - `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --no-build --filter "FullyQualifiedName~StageContextCreatesSessionAndDoesNotSubmitPrompt|FullyQualifiedName~StructuredPromptSubmissionPostsTextAndFileParts|FullyQualifiedName~StructuredPromptPartsArePostedInOrder|FullyQualifiedName~RuntimeLoadsAgentsAndCommandsIntoCapabilities"`: passed, 4 tests.
 - `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --no-build --filter "Speed!=Slow"`: passed, 290 tests.
+
+## Wave 1 Closure Supplement: Remaining Verified Gaps
+
+Date: 2026-05-01
+
+Status: Pending. Read-only closure review verified that packages 1A-1D moved the branch in the right direction but did not make Wave 1 100% complete.
+
+Questions for user before implementation: none. The remaining items are routine repo-local corrections under the existing Wave 1 scope.
+
+Manual blocker/bypass ledger impact: none. No provider credential, live sidecar proof, upstream publication, external mutation, formal accessibility validation, or manual QA is required for this closure.
+
+| Gap | Severity | Expected done state | Current evidence | Missing proof | Next closure step |
+| --- | --- | --- | --- | --- | --- |
+| Diagnostics path redaction is not complete | High | `IncludePaths=false` diagnostics contain no file target, workspace/storage root, external-open target, bearer token, or path-bearing debug-log text. | `SampleHostDiagnosticsRequest.IncludePaths` exists but `ToControlOptions()` drops it; control file diagnostics gate `FileTarget` on `IncludeText`; sample debug-log redaction only redacts the diagnostics token while log entries can contain workspace and external-open paths. | No test covers file targets or path-bearing debug log entries with `IncludePaths=false`. | Implement W1E. |
+| Private composer built-ins leak old placeholder label | Medium | User-facing composer suggestion metadata does not show `ControlBuiltin`. | Public enum values were removed, but control/runtime built-in slash suggestions still set visible `KindText` to `ControlBuiltin`, and controls tests assert that string. | No negative assertion prevents the removed placeholder term from leaking into UI metadata. | Implement W1F. |
+| Current-routed historical plan has stale current facts | Low | Current-routed docs do not contradict removed `OpenCodeCommandSource.Host` or no-arg SampleHost default behavior. | The post-route gap ledger still says `OpenCodeCommandSource.Host` remains public and still describes the old machine-specific SampleHost default, while Wave 1 changed both. | No supersession note or targeted correction reconciles the old current-routed text. | Implement W1G. |
+
+| Package | Status | Owner model | Likely files | Implementation steps | Required validation | Done when |
+| --- | --- | --- | --- | --- | --- | --- |
+| W1E. Diagnostics path-redaction closure | Pending | Coordinator or one write-capable implementation agent; keep sequential with W1F because both can touch controls/sample tests. | `src/OpenCodeAvalonia.Controls/OpenCodeControlDiagnostics.cs`; `src/OpenCodeAvalonia.Controls/OpenCodeControl.Diagnostics.cs`; `samples/OpenCodeAvalonia.SampleHost/SampleHostDiagnostics.cs`; `samples/OpenCodeAvalonia.SampleHost/MainWindow.axaml.cs`; Controls and SampleHost tests; diagnostics playbook; this plan. | Add `IncludePaths` to control diagnostic capture options; pass `SampleHostDiagnosticsRequest.IncludePaths` through using named arguments; gate file diagnostic `FileTarget` on `IncludePaths`; redact or omit path-bearing debug-log content when `IncludePaths=false`; update diagnostics wording. | `dotnet build OpenCodeAvalonia.sln`; Controls test project; SampleHost tests with `OpenCodeAvaloniaEnsureDevSidecar=false`; fast suite with `Speed!=Slow`; focused redaction tests for file targets and debug log paths. | Copy/HTTP diagnostics with `includePaths=false` contain no file targets, workspace/storage roots, external-open targets, bearer tokens, or path-bearing debug-log text; `includePaths=true` remains explicit opt-in. |
+| W1F. Composer private-label cleanup | Pending | Same implementation branch as W1E, or one small control-only package. | `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs`; Controls tests; this plan. | Replace visible `KindText` values of `ControlBuiltin` with user-facing labels such as `Control` for `/new` and `Action` or `Session action` for runtime-action slash affordances; keep private internal type names if useful; update assertions and add a negative assertion. | Controls tests; fast suite. | No visible composer suggestion row shows `ControlBuiltin`, and control/runtime action execution behavior is unchanged. |
+| W1G. Current-routed plan supersession | Pending | Coordinator docs package, ideally after W1E/W1F code fixes. | `plans/2026-04-28-post-route-boundary-gap-check-plan.md`; this plan; optionally `plans/README.md` if routing wording needs a caution. | Add targeted supersession notes or rewrite exact stale bullets so current-routed docs no longer state as current fact that `OpenCodeCommandSource.Host` remains public or that no-arg SampleHost still has a machine-specific workspace/autostart default; preserve historical context; do not rewrite unrelated historical plans wholesale. | `git diff --check`; stale-wording search for `OpenCodeCommandSource.Host remains public` and machine-specific default workspace wording in current-routed files; include full Wave 1 closure validation if bundled with code fixes. | Current-routed docs agree with current Wave 1 code facts while preserving historical execution evidence. |
+
+Wave 1 closure boundaries:
+- Do not design or implement a future host layout.
+- Do not add a host command provider, host command executor, host tool override, embedded terminal, or mutating diagnostics endpoint.
+- Do not move Wave 2+ items into this closure, including optional list-method collapse, runtime capability latches, recall cleanup, visible-context fallback cleanup, API preview classification, helper lockdown, decomposition, virtualization, or runtime route additions.
+- Do not change upstream OpenCode or sidecar artifact behavior.
+- Do not remove or redesign the SampleHost debug diagnostics surface; only make its current redaction claims true.
+- Do not remove the sample default preferred model as part of Wave 1 unless scope is explicitly expanded; the Wave 1 default-workspace issue is only the no-arg machine-specific workspace/autostart posture.
+- Do not rewrite historical plans wholesale; only correct current-routed hazardous stale wording.
+
+Wave 1 100% gate: packages 1A-1D plus W1E-W1G are implemented, docs are current, required validation passes or is honestly recorded, the manual blocker/bypass ledger is clear, and the task branch is committed locally.
 
 ## Manual Blocker And Bypass Ledger
 
