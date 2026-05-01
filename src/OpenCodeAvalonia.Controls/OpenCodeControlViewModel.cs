@@ -859,37 +859,52 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         }
 
         var turnMessages = messages.Skip(latestUserIndex + 1).ToArray();
-        if (turnMessages.Any(IsCompactionActivityMessage))
+        for (var index = turnMessages.Length - 1; index >= 0; index--)
+        {
+            var message = turnMessages[index];
+
+            if (message.Role == OpenCodeMessageRole.Assistant)
+            {
+                return ResolveAssistantActivityStatusText(message);
+            }
+
+            if (IsCompactionActivityMessage(message))
+            {
+                return "Compacting context";
+            }
+
+            if (IsCompactionContinuationMessage(message))
+            {
+                return "Working";
+            }
+        }
+
+        return "Starting response";
+    }
+
+    private static string ResolveAssistantActivityStatusText(OpenCodeMessage message)
+    {
+        if (IsCompactionActivityMessage(message))
         {
             return "Compacting context";
         }
 
-        var assistantMessages = turnMessages
-            .Where(message => message.Role == OpenCodeMessageRole.Assistant)
-            .ToArray();
-        if (assistantMessages.Length == 0)
-        {
-            return "Starting response";
-        }
-
-        if (assistantMessages.Any(HasActiveToolPart))
+        if (HasActiveToolPart(message))
         {
             return "Using tools";
         }
 
-        if (assistantMessages.Any(HasCompletedToolPart))
+        if (HasToolContinuationEvidence(message))
         {
             return "Working";
         }
 
-        var latestAssistant = assistantMessages[^1];
-        if (HasVisibleAssistantText(latestAssistant))
+        if (HasVisibleAssistantText(message))
         {
             return "Responding";
         }
 
-        if (HasReasoningOnlyActivity(latestAssistant)
-            || assistantMessages.Any(HasReasoningActivity))
+        if (HasReasoningOnlyActivity(message) || HasReasoningActivity(message))
         {
             return "Thinking";
         }
@@ -903,6 +918,13 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
                || message.Parts.OfType<OpenCodeCompactionMessagePart>().Any();
     }
 
+    private static bool IsCompactionContinuationMessage(OpenCodeMessage message)
+    {
+        return message.Parts
+            .OfType<OpenCodeTextMessagePart>()
+            .Any(part => part.IsCompactionContinue || part.IsCompactionReplay);
+    }
+
     private static bool HasActiveToolPart(OpenCodeMessage message)
     {
         return message.Parts
@@ -910,11 +932,13 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             .Any(part => part.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running);
     }
 
-    private static bool HasCompletedToolPart(OpenCodeMessage message)
+    private static bool HasToolContinuationEvidence(OpenCodeMessage message)
     {
-        return message.Parts
-            .OfType<OpenCodeToolMessagePart>()
-            .Any(part => part.Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error);
+        var finishReason = NormalizeToken(message.Metadata.FinishReason);
+        return finishReason is "toolcalls" or "toolcall"
+               || message.Parts
+                   .OfType<OpenCodeToolMessagePart>()
+                   .Any(part => part.Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error);
     }
 
     private static bool HasVisibleAssistantText(OpenCodeMessage message)
@@ -939,6 +963,17 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         return message.Parts
             .OfType<OpenCodeReasoningMessagePart>()
             .Any(part => !string.IsNullOrWhiteSpace(part.Text));
+    }
+
+    private static string NormalizeToken(string? value)
+    {
+        return string.IsNullOrWhiteSpace(value)
+            ? string.Empty
+            : value.Trim()
+                .Replace("-", string.Empty, StringComparison.Ordinal)
+                .Replace("_", string.Empty, StringComparison.Ordinal)
+                .Replace(" ", string.Empty, StringComparison.Ordinal)
+                .ToLowerInvariant();
     }
 
     private static OpenCodeQuestionRequestViewItem? BuildQuestionViewItem(
