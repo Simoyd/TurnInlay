@@ -31,8 +31,6 @@ internal static class OpenCodeRuntimeSidecarResolver
 
     public static string ExpectedForkSourceCommit => ExpectedForkCommit;
 
-    public static IReadOnlyList<OpenCodeRuntimeSidecarAsset> SupportedRuntimeMatrix => SupportedAssets;
-
     public static bool TryGetCurrentAsset(out OpenCodeRuntimeSidecarAsset asset)
     {
         var rid = TryGetCurrentRuntimeIdentifier();
@@ -57,7 +55,7 @@ internal static class OpenCodeRuntimeSidecarResolver
         if (!TryGetCurrentAsset(out var asset))
         {
             throw new PlatformNotSupportedException(
-                $"The custom OpenCodeAvalonia sidecar matrix does not yet include an asset for '{RuntimeInformation.RuntimeIdentifier}'. Supported RIDs: {string.Join(", ", SupportedAssets.Select(item => item.RuntimeIdentifier))}.");
+                $"The custom OpenCodeAvalonia sidecar metadata does not yet include an asset for current RID '{RuntimeInformation.RuntimeIdentifier}'. Known RIDs: {string.Join(", ", SupportedAssets.Select(item => item.RuntimeIdentifier))}.");
         }
 
         if (TryResolveFromOverride(asset, out var overridePath))

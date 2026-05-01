@@ -37,7 +37,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
 
-            Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var currentAsset), "The supported runtime smoke test requires the current RID to be in the locked matrix.");
+            Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var currentAsset), "The supported runtime smoke test requires known current-RID sidecar metadata.");
 
             var configuration = new OpenCodeRuntimeConfiguration
             {
@@ -160,7 +160,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
 
-            Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var currentAsset), "The live staged-context route test requires the current RID to be in the locked matrix.");
+            Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var currentAsset), "The live staged-context route test requires known current-RID sidecar metadata.");
 
             var resolvedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(CancellationToken.None);
             Assert.Equal(currentAsset.RuntimeIdentifier, resolvedSidecar.Asset.RuntimeIdentifier);
@@ -400,7 +400,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
-            Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var currentAsset), "The live visible-context route test requires the current RID to be in the locked matrix.");
+            Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var currentAsset), "The live visible-context route test requires known current-RID sidecar metadata.");
 
             var resolvedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(CancellationToken.None);
             var expectedCacheRoot = OperatingSystem.IsWindows()
@@ -527,7 +527,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
-            Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var currentAsset), "The live authoritative-turn route test requires the current RID to be in the locked matrix.");
+            Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var currentAsset), "The live authoritative-turn route test requires known current-RID sidecar metadata.");
 
             var resolvedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(CancellationToken.None);
             Assert.Equal(currentAsset.RuntimeIdentifier, resolvedSidecar.Asset.RuntimeIdentifier);
@@ -597,15 +597,14 @@ public sealed class OpenCodeRuntimeSmokeTests
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
-    public void CustomRidMatrixUsesForkReleaseMetadata()
+    public void CurrentRidUsesForkReleaseMetadata()
     {
-        foreach (var asset in OpenCodeRuntimeSidecarResolver.SupportedRuntimeMatrix)
-        {
-            var uri = OpenCodeRuntimeSidecarResolver.GetAssetDownloadUri(asset);
-            Assert.Contains("Simoyd/opencode", uri.ToString(), StringComparison.Ordinal);
-            Assert.Contains("v1.14.24-avalonia.20260427.1", uri.ToString(), StringComparison.Ordinal);
-            Assert.DoesNotContain("anomalyco/opencode", uri.ToString(), StringComparison.OrdinalIgnoreCase);
-        }
+        Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var asset), "The supported runtime sidecar test requires known current-RID sidecar metadata.");
+
+        var uri = OpenCodeRuntimeSidecarResolver.GetAssetDownloadUri(asset);
+        Assert.Contains("Simoyd/opencode", uri.ToString(), StringComparison.Ordinal);
+        Assert.Contains("v1.14.24-avalonia.20260427.1", uri.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("anomalyco/opencode", uri.ToString(), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

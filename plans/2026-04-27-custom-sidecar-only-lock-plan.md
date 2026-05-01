@@ -57,7 +57,7 @@ Date: 2026-04-27
 
 ## Validation Results
 - `dotnet build OpenCodeAvalonia.sln`: passed with `0` warnings and `0` errors; the sample-host Debug build initialized/built the repo-recorded fork sidecar, validated `--version` as `1.14.24-avalonia.dev`, wrote the dev stamp, and copied the app-local sidecar.
-- `dotnet test tests\OpenCodeAvalonia.Runtime.Tests\OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OfficialSidecarVersionIsRejectedByIdentityGate|FullyQualifiedName~ResolverFailsClosedWhenNoCustomSidecarIsAvailable|FullyQualifiedName~CustomRidMatrixUsesForkReleaseMetadata"`: passed with `3` tests.
+- `dotnet test tests\OpenCodeAvalonia.Runtime.Tests\OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OfficialSidecarVersionIsRejectedByIdentityGate|FullyQualifiedName~ResolverFailsClosedWhenNoCustomSidecarIsAvailable|FullyQualifiedName~CurrentRidUsesForkReleaseMetadata"`: passed with `3` equivalent sidecar identity/current-RID metadata tests; the metadata test was later renamed during Wave 3 cleanup to avoid implying first-RC full-matrix support.
 - `$env:OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT="...\samples\OpenCodeAvalonia.SampleHost\bin\Debug\net8.0"; dotnet test tests\OpenCodeAvalonia.Runtime.Tests\OpenCodeAvalonia.Runtime.Tests.csproj --filter "Risk=RuntimeSidecar"`: passed after fixing expected description text, with `7` tests.
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed with Core `10`, Runtime `75`, SampleHost `11`, and Controls `127` tests.
 - A remote published custom release and full provider-backed overflow reproduction remain out of scope for this lock pass; the default behavior is fail-closed without a valid custom sidecar.

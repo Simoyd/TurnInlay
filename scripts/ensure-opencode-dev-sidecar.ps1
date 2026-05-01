@@ -132,7 +132,7 @@ function Get-CurrentRid {
     }
 
     if ($null -eq $os -or $null -eq $arch) {
-        Fail "The current platform '$([System.Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier)' is not in the supported dev sidecar RID matrix."
+        Fail "The current platform '$([System.Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier)' does not have known dev sidecar metadata."
     }
 
     return "$os-$arch"

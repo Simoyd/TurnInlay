@@ -13,7 +13,7 @@ The currently measured slow tests are tagged with:
 - `Speed=Slow`: excluded from the normal fast iteration command.
 - `Risk=TranscriptScroll`: transcript scroll anchoring, bottom-locking, resize, and huge mixed transcript visual stress.
 - `Risk=TranscriptRendering`: long transcript realization and stable StackPanel rendering.
-- `Risk=RuntimeSidecar`: packaged runtime sidecar startup/create/stream/cancel smoke, live upstream asset reachability checks, and every runtime route/event seam that product code expects the supported sidecar to expose.
+- `Risk=RuntimeSidecar`: packaged runtime sidecar startup/create/stream/cancel smoke, current-RID custom sidecar provenance checks, and every runtime route/event seam that product code expects the supported sidecar to expose.
 - `Risk=RuntimePolling`: event-stream disconnect, fallback polling, and active-run settling.
 - `Risk=ControlRichSurface`: rich control capability/toggle surface rendering.
 
@@ -47,7 +47,7 @@ Run only the slow risk group that matches the changed code.
 | --- | --- |
 | Transcript scroll anchoring, bottom-locking, resize/reflow, detail expansion, huge transcript fixtures | `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` |
 | Long transcript item realization or transcript panel selection | `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering"` |
-| Runtime sidecar resolver, upstream asset reachability, packaged runtime startup, session create/submit/cancel smoke, or any product feature that calls a runtime route/event added or changed in upstream OpenCode | `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` |
+| Runtime sidecar resolver, current-RID custom sidecar provenance, packaged runtime startup, session create/submit/cancel smoke, or any product feature that calls a runtime route/event added or changed in upstream OpenCode | `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` |
 | Runtime SSE disconnect handling, polling fallback, active run status settling | `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling"` |
 | Rich control capability/toggle display surfaces | `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` |
 
@@ -73,7 +73,7 @@ Last measured: 2026-04-26 on a Windows task worktree after the working-block ori
 | `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling"` | `19.6s` | at least `600s` |
 | `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering\|Risk=TranscriptScroll\|Risk=ControlRichSurface"` | `297.9s` | at least `1800s` |
 
-These timings are local observations, not hard limits. Runtime sidecar and headless Avalonia UI tests can vary by machine load, local runtime cache state, network conditions, and display/layout timing.
+These timings are local observations, not hard limits. Runtime sidecar and headless Avalonia UI tests can vary by machine load, local custom sidecar artifact state, network conditions, and display/layout timing.
 
 ## Timeout Budget Rules
 

@@ -267,6 +267,13 @@ This wave is largely local but should run after the first behavior/API trims so 
 
 Wave 3 gate: current authority docs should route future agents away from stale host/sample/sidecar/API claims.
 
+Wave 3 decision and focused cleanup note, 2026-05-01:
+- 3B uses `EditorBrowsableState.Advanced` for retained advanced escape hatches rather than `Never`; advanced hosts may legitimately use those APIs, but normal consumers should be steered toward the main control/runtime path.
+- `OpenCodeCollections` is a stateless extension helper that copies an enumerable into a new read-only collection; it does not mutate internal repo state and remains a 3A internalization candidate.
+- The optional 3C current-RID sidecar wording cleanup is implemented in this coordinator branch: runtime/test/script/playbook wording now says current-RID sidecar metadata/provenance rather than implying first-RC broad sidecar coverage.
+- Focused 3C wording validation passed: `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build OpenCodeAvalonia.sln -m:1`; focused runtime sidecar identity/current-RID tests, 3 passed; `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --no-build --filter "Speed!=Slow" -m:1`, 301 passed; `git diff --check` passed with line-ending normalization warnings only; stale exact wording search returned no matches.
+- Manual blocker/bypass ledger impact: none.
+
 ### Wave 4: Control Decomposition Without Behavior Change
 
 These are move-only or near-move-only packages. They should not be mixed with projection behavior changes unless the coordinator records why.
