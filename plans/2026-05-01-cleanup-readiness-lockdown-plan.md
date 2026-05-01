@@ -6,7 +6,7 @@ Branch: `ai/cleanup-readiness-plan`
 
 Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-cleanup-readiness-plan`
 
-Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented and validated on `ai/wave2-cleanup-readiness` pending local task-branch handoff commit; later waves pending.
+Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; later waves pending.
 
 ## Purpose
 
@@ -224,7 +224,7 @@ Wave 2 done ledger:
 | Implement 2C compaction recall cleanup | Complete | Row-local recall now requires enabled recall, known supported route/capability state, valid reference, and no safe local archive detail; protocol-only compaction machinery does not count as safe local detail. | None. |
 | Implement 2D sample fallback and formatting verification | Complete | Replaced exception-message-based visible-context fallback with sample-owned unstarted/reset state and preserved `SampleHostDebugLogEntry.CreateExternalOpenEntry` at control and bridge log sites. | None. |
 | Update durable docs | Complete | Updated control contract, transcript projection, compatibility/current-state docs, and targeted historical supersession notes. | None. |
-| Validate and commit | Validation complete; commit pending | Validation evidence is recorded below; local task-branch commit is the final handoff step for this wave branch. | Commit locally without pushing. |
+| Validate and commit | Complete | Validation evidence is recorded below; task-branch handoff commits were created locally without pushing. | None. |
 
 Wave 2 validation evidence:
 
@@ -236,6 +236,7 @@ Wave 2 validation evidence:
 - `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed, 301 tests across Core, Runtime, Controls, and SampleHost test projects.
 - `git diff --check`: passed with line-ending normalization warnings only.
 - Stale-wording search for removed list APIs and exception-message fallback found only active-plan scope text, negative API guard assertions, sample test fixture text, live control error text, and centralized external-open formatting call sites after targeted supersession notes were added to current-routed historical plans.
+- Local handoff commits: `ede3bf6a9b5f` implements Wave 2; the follow-up docs-only commit records that the handoff commit is complete.
 
 Wave 2 Manual Blocker And Bypass Ledger:
 
