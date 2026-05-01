@@ -6,7 +6,7 @@ Branch: `ai/cleanup-readiness-plan`
 
 Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-cleanup-readiness-plan`
 
-Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; later waves pending.
+Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; later waves pending.
 
 ## Purpose
 
@@ -60,6 +60,7 @@ This plan began from two read-only xhigh-intent investigation waves and now also
 | Implement Wave 1 cleanup packages | Complete | Packages 1A-1D completed in the coordinator branch; W1E-W1G completed in closure branches, with final residual fixes on `ai/wave1-final-gap-fix`. | None for Wave 1. |
 | Validate Wave 1 cleanup packages | Complete | Original 1A-1D validation plus final W1E/W1G validation evidence recorded below. | None for Wave 1. |
 | Commit Wave 1 implementation packages | Complete | Coordinator commits `c5d77ab5d74d` and `53244a2f3d9d`; final residual closure is committed by the `ai/wave1-final-gap-fix` local task branch handoff. | None for Wave 1. |
+| Harden SampleHost diagnostics debug-log redaction metadata | Complete | W1H branch `ai/structured-diagnostics-redaction` adds structured debug-log metadata while preserving visible `_debugEntries` strings; validation evidence is recorded below. | None after the task-branch handoff commit. |
 
 ## Wave 1 Implementation Log
 
@@ -133,11 +134,44 @@ Final residual validation evidence from `ai/wave1-final-gap-fix`:
 - Stale-wording search across `plans/2026-04-27-code-reduction-deknot-options-plan.md`, `plans/2026-04-27-locked-in-incomplete-work-plan.md`, and this plan found remaining hits only as supersession notes, completion evidence, or historical work-package context.
 - Manual blocker/bypass ledger: clear.
 
+## Wave 1 Follow-Up Package: Structured SampleHost Diagnostics Log Redaction
+
+Date: 2026-05-01
+
+Status: Implemented and validated on branch `ai/structured-diagnostics-redaction`.
+
+Trigger evidence: the earlier W1E/W1G parser-based closure was insufficient for the stronger `IncludePaths=false` claim because the control and bridge external-open debug logs had already collapsed path-bearing fields into free-form visible strings. The string parser could redact the exact current prefix/suffix shapes, but it was not a durable structured export basis for known SampleHost path-bearing fields such as external-open target and `DisplayContext`.
+
+| Package | Status | Owner model | Likely files | Implementation steps | Required validation | Done when |
+| --- | --- | --- | --- | --- | --- | --- |
+| W1H. Structured SampleHost diagnostics log redaction | Complete | Single write-capable implementation agent on `ai/structured-diagnostics-redaction` in `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-structured-diagnostics-redaction`. | `samples/OpenCodeAvalonia.SampleHost/MainWindow.axaml.cs`; `samples/OpenCodeAvalonia.SampleHost/SampleHostBridge.cs`; `samples/OpenCodeAvalonia.SampleHost/SampleHostDebugLogEntry.cs`; `tests/OpenCodeAvalonia.SampleHost.Tests/SampleHostTests.cs`; diagnostics playbook; this plan. | Kept visible `_debugEntries` strings for the ListBox and tests; added internal structured metadata entries for diagnostics export; converted start/restart workspace and control/bridge external-open logs to structured entries; preserved the public bridge string-logger constructor while adding an internal structured logger path; mapped structured entries to diagnostic strings with token redaction always and path-sensitive fields redacted only when `IncludePaths=false`; kept known workspace/storage path replacement as legacy/simple-entry defense without external-open string parsing. | Build passed; focused diagnostics log export tests passed after a longest-first redaction fix; full SampleHost tests passed; fast suite passed; `git diff --check` passed with line-ending normalization warnings only. | Diagnostics export no longer depends on external-open prefix/suffix string parsing for the supported `IncludePaths=false` claim; `includePaths=true` preserves structured target/context paths; bearer token redaction remains unconditional; visible sample debug-log strings remain effectively unchanged; docs and validation evidence are recorded; task branch is handed off by local commit. |
+
+W1H validation evidence:
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build OpenCodeAvalonia.sln`: passed, 0 warnings, 0 errors.
+- First `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.SampleHost.Tests/OpenCodeAvalonia.SampleHost.Tests.csproj --filter "FullyQualifiedName~DiagnosticsLogExport"` attempt failed one new assertion because target-path redaction ran before a longer `DisplayContext` value that shared the same prefix; fixed by ordering structured field redaction longest-first.
+- Rerun `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.SampleHost.Tests/OpenCodeAvalonia.SampleHost.Tests.csproj --filter "FullyQualifiedName~DiagnosticsLogExport"`: passed, 3 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.SampleHost.Tests/OpenCodeAvalonia.SampleHost.Tests.csproj`: passed, 18 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed, 294 tests across Core, Runtime, Controls, and SampleHost test projects.
+- `git diff --check`: passed with line-ending normalization warnings only.
+
+W1H done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Create isolated task worktree and integrate coordinator branch | Complete | `ai/structured-diagnostics-redaction` was created from `origin/dev` and fast-forwarded to coordinator commit `304fa04beaef` from `ai/cleanup-readiness-plan`. | None. |
+| Preserve visible debug log behavior | Complete | `DebugLogEntries` still exposes timestamped strings from `_debugEntries`, and structured entries feed the same visible line text. | None. |
+| Add structured diagnostics metadata | Complete | New internal `SampleHostDebugLogEntry` and `SampleHostDebugLogSensitiveField` records carry redaction metadata. | None. |
+| Convert known path-bearing log sites | Complete | Start/restart workspace logs and control/bridge external-open logs attach structured path-sensitive fields. | None. |
+| Preserve bridge string logger behavior | Complete | Existing public `SampleHostBridge(Func<Window?>, Action<string>, ...)` remains and existing bridge external-open test still covers it; internal structured overload is used by `MainWindow`. | None. |
+| Update diagnostics export redaction tests | Complete | Structured redaction tests cover target path, `DisplayContext`, bridge external open, `includePaths=true`, and token redaction. | None. |
+| Update docs and active plan | Complete | Diagnostics playbook and this W1H package section describe structured redaction and the parser insufficiency. | None. |
+| Run required validation and commit | Complete | Build, focused diagnostics tests, full SampleHost tests, fast suite, and `git diff --check` passed as recorded above; final handoff is the local task branch commit. | None after the task-branch handoff commit. |
+
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| None for planning branch | None | None | None | None | Not needed | Clear | Continue |
+| None for planning branch and W1H | None | None | None | None | Not needed | Clear | Continue |
 
 Future implementation branches must add ledger rows if they require provider credentials, live sidecar/runtime proof the agent cannot run, upstream submodule publication credentials, release artifact signing/publishing, formal accessibility validation, or a product decision to keep/remove a public pre-release API for external consumers.
 

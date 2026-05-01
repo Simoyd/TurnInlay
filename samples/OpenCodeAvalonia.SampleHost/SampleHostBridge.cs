@@ -10,6 +10,7 @@ public sealed class SampleHostBridge : IOpenCodeHostBridge
 {
     private readonly Func<Window?> _ownerProvider;
     private readonly Action<string> _log;
+    private readonly Action<SampleHostDebugLogEntry>? _structuredLog;
     private readonly Func<OpenCodeExternalOpenRequest, CancellationToken, Task>? _openExternalAsync;
 
     public SampleHostBridge(
@@ -20,6 +21,16 @@ public sealed class SampleHostBridge : IOpenCodeHostBridge
         _ownerProvider = ownerProvider;
         _log = log;
         _openExternalAsync = openExternalAsync;
+    }
+
+    internal SampleHostBridge(
+        Func<Window?> ownerProvider,
+        Action<string> log,
+        Action<SampleHostDebugLogEntry> structuredLog,
+        Func<OpenCodeExternalOpenRequest, CancellationToken, Task>? openExternalAsync = null)
+        : this(ownerProvider, log, openExternalAsync)
+    {
+        _structuredLog = structuredLog;
     }
 
     public async Task<OpenCodeApprovalDecision> RequestApprovalAsync(
@@ -45,7 +56,7 @@ public sealed class SampleHostBridge : IOpenCodeHostBridge
     public async Task OpenExternalAsync(OpenCodeExternalOpenRequest request, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        _log($"bridge external open: {request.Kind} {request.Target}{FormatContext(request)}");
+        Log(SampleHostDebugLogEntry.CreateExternalOpenEntry("bridge external open", request));
 
         if (_openExternalAsync is not null)
         {
@@ -60,21 +71,15 @@ public sealed class SampleHostBridge : IOpenCodeHostBridge
         });
     }
 
-    private static string FormatContext(OpenCodeExternalOpenRequest request)
+    private void Log(SampleHostDebugLogEntry entry)
     {
-        var parts = new[]
-            {
-                string.IsNullOrWhiteSpace(request.SourceSurface) ? null : $"source={request.SourceSurface}",
-                string.IsNullOrWhiteSpace(request.SessionId) ? null : $"session={request.SessionId}",
-                string.IsNullOrWhiteSpace(request.MessageId) ? null : $"message={request.MessageId}",
-                string.IsNullOrWhiteSpace(request.MessagePartId) ? null : $"part={request.MessagePartId}",
-                string.IsNullOrWhiteSpace(request.ToolCallId) ? null : $"tool={request.ToolCallId}",
-                string.IsNullOrWhiteSpace(request.DisplayContext) ? null : $"context={request.DisplayContext}",
-            }
-            .Where(part => part is not null)
-            .ToArray();
+        if (_structuredLog is not null)
+        {
+            _structuredLog(entry);
+            return;
+        }
 
-        return parts.Length == 0 ? string.Empty : $" ({string.Join(", ", parts)})";
+        _log(entry.Message);
     }
 
     private static Task<T> InvokeOnUiThreadAsync<T>(Func<Task<T>> action)

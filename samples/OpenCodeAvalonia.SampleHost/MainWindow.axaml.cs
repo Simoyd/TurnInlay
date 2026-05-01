@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private const long MaximumContextBytes = 10_000_000;
 
     private readonly ObservableCollection<string> _debugEntries = new();
+    private readonly List<SampleHostDebugLogEntry> _structuredDebugEntries = new();
     private readonly bool _autoStartEnabled;
     private readonly OpenCodeModelSelection? _startupModel;
     private readonly SampleHostDiagnosticsSettings _diagnosticsSettings;
@@ -69,7 +70,7 @@ public partial class MainWindow : Window
         _copyDiagnosticsButton = this.FindControl<Button>("CopyDiagnosticsButton") ?? throw new InvalidOperationException("CopyDiagnosticsButton was not found.");
         _debugLogList = this.FindControl<ListBox>("DebugLogList") ?? throw new InvalidOperationException("DebugLogList was not found.");
 
-        HostBridge = new SampleHostBridge(() => this, AppendDebugEntry);
+        HostBridge = new SampleHostBridge(() => this, AppendDebugEntry, AppendDebugEntry);
         ControlSurface.HostBridge = HostBridge;
         ControlSurface.PlaceholderText = "Type a smoke-test prompt for the active workspace";
 
@@ -284,7 +285,9 @@ public partial class MainWindow : Window
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
         SetSampleStatus("Restarting control with pending sample configuration...");
-        AppendDebugEntry($"restart requested for workspace '{pendingConfiguration!.RuntimeConfiguration.WorkspacePath}' with model '{pendingConfiguration.RuntimeConfiguration.PreferredModel}'");
+        AppendDebugEntry(SampleHostDebugLogEntry.CreatePathEntry(
+            $"restart requested for workspace '{pendingConfiguration!.RuntimeConfiguration.WorkspacePath}' with model '{pendingConfiguration.RuntimeConfiguration.PreferredModel}'",
+            pendingConfiguration.RuntimeConfiguration.WorkspacePath));
 
         try
         {
@@ -345,6 +348,7 @@ public partial class MainWindow : Window
     private void OnClearLogClick(object? sender, RoutedEventArgs e)
     {
         _debugEntries.Clear();
+        _structuredDebugEntries.Clear();
         AppendDebugEntry("debug log cleared");
     }
 
@@ -487,7 +491,10 @@ public partial class MainWindow : Window
             AppendDebugEntry($"{kind} requested: {requestId}; hostBridge={args.HandledByHostBridge}");
         };
         ControlSurface.ExternalOpenRequested += (_, args) =>
-            AppendDebugEntry($"external open requested: {args.Request.Kind} {args.Request.Target}{FormatExternalOpenContext(args.Request)}; hostBridge={args.HandledByHostBridge}");
+            AppendDebugEntry(SampleHostDebugLogEntry.CreateExternalOpenEntry(
+                "external open requested",
+                args.Request,
+                $"; hostBridge={args.HandledByHostBridge}"));
         ControlSurface.MessageInvoked += (_, args) =>
             AppendDebugEntry($"message action: {args.Action} on {args.MessageId}");
         ControlSurface.SessionNavigationRequested += async (_, args) =>
@@ -629,7 +636,7 @@ public partial class MainWindow : Window
             _sampleStatusText.Text,
             _navigationStatusText.Text,
             RedactDiagnosticLogEntries(
-                _debugEntries,
+                _structuredDebugEntries,
                 _diagnosticsServer?.Token ?? _diagnosticsSettings.Token,
                 request.DebugLogLimit,
                 request.IncludePaths,
@@ -644,87 +651,26 @@ public partial class MainWindow : Window
         bool includePaths = true,
         params string?[] knownPaths)
     {
+        return RedactDiagnosticLogEntries(
+            entries.Select(SampleHostDebugLogEntry.Create),
+            diagnosticsToken,
+            limit,
+            includePaths,
+            knownPaths);
+    }
+
+    internal static IReadOnlyList<string> RedactDiagnosticLogEntries(
+        IEnumerable<SampleHostDebugLogEntry> entries,
+        string? diagnosticsToken,
+        int limit,
+        bool includePaths = true,
+        params string?[] knownPaths)
+    {
         var boundedLimit = Math.Clamp(limit, 0, 300);
         return entries
             .Take(boundedLimit)
-            .Select(entry => RedactDiagnosticLogEntry(entry, diagnosticsToken, includePaths, knownPaths))
+            .Select(entry => entry.ToDiagnosticString(diagnosticsToken, includePaths, knownPaths))
             .ToArray();
-    }
-
-    private static string RedactDiagnosticLogEntry(string entry, string? diagnosticsToken, bool includePaths, IReadOnlyList<string?> knownPaths)
-    {
-        var redacted = string.IsNullOrWhiteSpace(diagnosticsToken)
-            ? entry
-            : entry.Replace(diagnosticsToken, "[diagnostics-token-redacted]", StringComparison.Ordinal);
-        if (includePaths)
-        {
-            return redacted;
-        }
-
-        foreach (var knownPath in knownPaths)
-        {
-            if (!string.IsNullOrWhiteSpace(knownPath))
-            {
-                redacted = redacted.Replace(knownPath, "[path-redacted]", StringComparison.OrdinalIgnoreCase);
-            }
-        }
-
-        redacted = RedactDelimitedExternalOpenTarget(redacted, "external open requested: ", "; hostBridge=");
-        redacted = RedactBridgeExternalOpenTarget(redacted);
-
-        return redacted;
-    }
-
-    private static string RedactDelimitedExternalOpenTarget(string entry, string prefix, string targetSuffix)
-    {
-        var externalStart = entry.IndexOf(prefix, StringComparison.Ordinal);
-        if (externalStart >= 0)
-        {
-            var targetStart = externalStart + prefix.Length;
-            var targetEnd = entry.IndexOf(targetSuffix, targetStart, StringComparison.Ordinal);
-            if (targetEnd > targetStart)
-            {
-                return entry[..targetStart] + "[external-open-target-redacted]" + entry[targetEnd..];
-            }
-        }
-
-        return entry;
-    }
-
-    private static string RedactBridgeExternalOpenTarget(string entry)
-    {
-        const string bridgePrefix = "bridge external open: ";
-        var bridgeStart = entry.IndexOf(bridgePrefix, StringComparison.Ordinal);
-        if (bridgeStart < 0)
-        {
-            return entry;
-        }
-
-        var kindStart = bridgeStart + bridgePrefix.Length;
-        var targetStart = entry.IndexOf(' ', kindStart);
-        if (targetStart < 0 || targetStart >= entry.Length - 1)
-        {
-            return entry;
-        }
-
-        targetStart++;
-        var targetEnd = FindBridgeExternalOpenContextStart(entry, targetStart);
-        return entry[..targetStart] + "[external-open-target-redacted]" + entry[targetEnd..];
-    }
-
-    private static int FindBridgeExternalOpenContextStart(string entry, int targetStart)
-    {
-        var contextStart = entry.Length;
-        foreach (var marker in new[] { " (source=", " (session=", " (message=", " (part=", " (tool=", " (context=" })
-        {
-            var markerStart = entry.IndexOf(marker, targetStart, StringComparison.Ordinal);
-            if (markerStart >= 0 && markerStart < contextStart)
-            {
-                contextStart = markerStart;
-            }
-        }
-
-        return contextStart;
     }
 
     private void UpdateNavigationStatus()
@@ -755,14 +701,19 @@ public partial class MainWindow : Window
 
     private void AppendDebugEntry(string message)
     {
-        var line = $"{DateTimeOffset.Now:HH:mm:ss} {message}";
+        AppendDebugEntry(SampleHostDebugLogEntry.Create(message));
+    }
+
+    private void AppendDebugEntry(SampleHostDebugLogEntry entry)
+    {
+        var timestampedEntry = entry.WithTimestamp(DateTimeOffset.Now);
         if (Dispatcher.UIThread.CheckAccess())
         {
-            AddDebugEntry(line);
+            AddDebugEntry(timestampedEntry);
             return;
         }
 
-        Dispatcher.UIThread.Post(() => AddDebugEntry(line));
+        Dispatcher.UIThread.Post(() => AddDebugEntry(timestampedEntry));
     }
 
     protected virtual Task ResetControlForNavigationAsync()
@@ -803,7 +754,9 @@ public partial class MainWindow : Window
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
         SetSampleStatus(statusMessage);
-        AppendDebugEntry($"{logPrefix} initializing control for workspace '{pendingConfiguration!.RuntimeConfiguration.WorkspacePath}' with model '{pendingConfiguration.RuntimeConfiguration.PreferredModel}'");
+        AppendDebugEntry(SampleHostDebugLogEntry.CreatePathEntry(
+            $"{logPrefix} initializing control for workspace '{pendingConfiguration!.RuntimeConfiguration.WorkspacePath}' with model '{pendingConfiguration.RuntimeConfiguration.PreferredModel}'",
+            pendingConfiguration.RuntimeConfiguration.WorkspacePath));
 
         try
         {
@@ -882,29 +835,14 @@ public partial class MainWindow : Window
         builder.Append(text.AsSpan(0, Math.Min(remaining, text.Length)));
     }
 
-    private static string FormatExternalOpenContext(OpenCodeExternalOpenRequest request)
+    private void AddDebugEntry(SampleHostDebugLogEntry entry)
     {
-        var parts = new[]
-            {
-                string.IsNullOrWhiteSpace(request.SourceSurface) ? null : $"source={request.SourceSurface}",
-                string.IsNullOrWhiteSpace(request.SessionId) ? null : $"session={request.SessionId}",
-                string.IsNullOrWhiteSpace(request.MessageId) ? null : $"message={request.MessageId}",
-                string.IsNullOrWhiteSpace(request.MessagePartId) ? null : $"part={request.MessagePartId}",
-                string.IsNullOrWhiteSpace(request.ToolCallId) ? null : $"tool={request.ToolCallId}",
-                string.IsNullOrWhiteSpace(request.DisplayContext) ? null : $"context={request.DisplayContext}",
-            }
-            .Where(part => part is not null)
-            .ToArray();
-
-        return parts.Length == 0 ? string.Empty : $" ({string.Join(", ", parts)})";
-    }
-
-    private void AddDebugEntry(string line)
-    {
-        _debugEntries.Insert(0, line);
+        _debugEntries.Insert(0, entry.Message);
+        _structuredDebugEntries.Insert(0, entry);
         while (_debugEntries.Count > MaxDebugEntries)
         {
             _debugEntries.RemoveAt(_debugEntries.Count - 1);
+            _structuredDebugEntries.RemoveAt(_structuredDebugEntries.Count - 1);
         }
     }
 

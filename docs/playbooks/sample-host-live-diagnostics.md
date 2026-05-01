@@ -21,7 +21,7 @@ Optional flags:
 - `--diagnostics-port <port>`: use a fixed loopback port; omitted or `0` chooses a random port.
 - `--diagnostics-token <token>`: use a known token; omitted generates a random per-process token.
 
-The sample host debug log prints the endpoint, token, and an `Invoke-WebRequest` example when the listener starts. The listener is debug-only, read-only, loopback-bound, and token-gated. Exported diagnostic JSON redacts that token from copied or served debug-log entries, and path-bearing debug-log entries are redacted unless `includePaths=true` is explicitly requested.
+The sample host debug log prints the endpoint, token, and an `Invoke-WebRequest` example when the listener starts. The listener is debug-only, read-only, loopback-bound, and token-gated. Exported diagnostic JSON redacts that token from copied or served debug-log entries, and known path-bearing debug-log fields are redacted from structured log metadata unless `includePaths=true` is explicitly requested.
 
 ## Endpoints
 
@@ -62,6 +62,8 @@ Useful query options:
 - `historyLimit=300`
 - `debugLogLimit=300`
 
-When text is excluded, diagnostics include length and a stable short SHA-256 hash prefix instead of content. File targets, workspace paths, storage roots, and path-bearing debug-log targets are controlled by `includePaths`, not by `includeText`.
+When text is excluded, diagnostics include length and a stable short SHA-256 hash prefix instead of content. File targets, workspace paths, storage roots, and known path-bearing debug-log fields are controlled by `includePaths`, not by `includeText`.
+
+Debug-log redaction for known SampleHost path-bearing fields is metadata-backed: workspace start/restart paths, control external-open file targets, bridge external-open file targets, and external-open display context fields carry internal redaction markers when the visible log line is created. The exported diagnostics mapper uses those markers for `includePaths=false`; `includePaths=true` is the explicit opt-in that leaves those values visible. Known workspace/storage path replacement remains as a defensive fallback for legacy/simple free-form entries and exception text, but external-open redaction does not depend on prefix/suffix parsing of raw strings.
 
 The copy button intentionally includes bounded message text previews (`includeText=true`, `maxTextChars=240`) while excluding paths, tool inputs, and raw payloads. Use query parameters explicitly if a live HTTP diagnostic needs a different redaction shape.
