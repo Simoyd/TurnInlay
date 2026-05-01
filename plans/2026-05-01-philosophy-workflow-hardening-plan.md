@@ -26,7 +26,7 @@ Date: 2026-05-01
 - The best DayTrading imports are discipline patterns: docs as durable truth, support surfaces subordinate to product truth, evidence-backed capability claims, fail-closed status, explicit fallback/blocker reporting, and end-to-end completion.
 - The DayTrading branch/root workflow, user-overridable out-of-repo writes, and `rg`/`Grep` bans are intentionally not imported.
 - PnL-Drive contributes Avalonia/UI discipline: keyboard behavior as product behavior, snapshot-style UI evidence when useful, clear testing maps, and avoiding duplicated instruction-file drift.
-- BurnWindow could not be inspected at the expected sibling path in this pass, so it remains a secondary recorded influence for reading order and wayfinding only.
+- Follow-up source-backed BurnWindow inspection used the exact path `C:\Users\operator\source\repos\Unity\Burn Window`. It confirmed useful secondary lessons around fresh-start reading order, Unity/human workflow split, data-first implementation bias, validation routing, and avoiding UI/session hijacking, but did not change this repo's authoritative philosophy or workflow docs.
 - Online guidance supports this repo's worktree isolation, plan-before-large-change posture, explicit validation evidence, and read-only research lanes, while warning that long instruction files and permissive agent defaults need compact top-level guardrails and script-backed enforcement.
 
 ## Done Ledger
@@ -44,10 +44,11 @@ Date: 2026-05-01
 ## Manual Blocker And Bypass Ledger
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| BurnWindow absent | Full source-backed BurnWindow lineage review | Provide or restore exact BurnWindow sibling repo path if fresh BurnWindow source review is required | `C:\Users\operator\source\repos\BurnWindow`, lowercase variant, and `C:\Users\operator\source\repos\Burn Window` were unavailable, and parent-directory broad listing is intentionally avoided | Treat BurnWindow as secondary recorded influence only; do not import unverified implementation patterns | Not requested yet | Open, non-blocking for this docs hardening | Report as concern; revisit if the repo becomes available |
+| None | None | None | None | BurnWindow exact-path follow-up confirmed no material additional import needed | Not needed | Clear | Continue |
 
 ## Oddities And Concerns To Carry Forward
 - `AGENTS.md` had started to act like a plan archive. The hardening keeps critical facts there but routes current implementation detail to `current-state.md` and `plans/README.md`.
 - Read-only review playbooks were partly self-contradictory because they said not to mutate but also said to fetch latest code. Fetch is now treated as mutation for read-only lanes.
 - Some current control-contract compaction wording contained same-day supersession notes in the current contract. The update consolidates that behavior into current wording instead of patch-note prose.
 - OpenCodeAvalonia has a stricter workflow than DayTrading and PnL-Drive. That is intentional because this newer repo owns the current task-worktree, `origin/dev`, no-out-of-repo-write, and custom-sidecar policies.
+- BurnWindow is not an authority for this repo. Its source-backed follow-up supports the existing secondary-wayfinding framing rather than requiring another docs rewrite.
