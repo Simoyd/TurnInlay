@@ -1096,7 +1096,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
         if (HasSnapshotCapabilities(snapshot.Capabilities))
         {
-            Capabilities = snapshot.Capabilities;
+            Capabilities = NormalizeImportedRouteCapabilities(snapshot.Capabilities);
+            ApplyImportedRouteStates(Capabilities);
         }
 
         RebuildCombinedState();
@@ -4656,15 +4657,67 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         return capabilities.SupportsModelSelection
                || capabilities.SupportsVariantSelection
+               || capabilities.SupportsMarkdown
                || capabilities.SupportsReasoning
                || capabilities.SupportsCompactionMarkers
                || capabilities.SupportsApprovalHandling
                || capabilities.SupportsDiagnostics
                || capabilities.SupportsMessageActions
+               || capabilities.SupportsAgentSelection
+               || capabilities.SupportsAgentMentions
+               || capabilities.SupportsFileMentions
+               || capabilities.SupportsSlashCommands
+               || capabilities.SupportsShellCommands
+               || capabilities.SupportsChildSessions
+               || capabilities.SupportsCompactionRecall
+               || capabilities.SupportsAuthoritativeWorkBoundaries
+               || capabilities.SupportsRuntimeActions
+               || capabilities.SupportsTaskProgress
+               || capabilities.SupportsStagedContext
+               || capabilities.SupportsVisibleContextHistory
+               || capabilities.VisibleContextHistoryRouteState != OpenCodeRuntimeRouteSupport.Unknown
+               || capabilities.StagedContextRouteState != OpenCodeRuntimeRouteSupport.Unknown
+               || capabilities.CompactionRecallRouteState != OpenCodeRuntimeRouteSupport.Unknown
+               || capabilities.AuthoritativeWorkBoundariesRouteState != OpenCodeRuntimeRouteSupport.Unknown
+               || capabilities.TaskProgressRouteState != OpenCodeRuntimeRouteSupport.Unknown
                || capabilities.AvailableModels.Count > 0
                || capabilities.CurrentModel is not null
                || capabilities.AvailableVariants.Count > 0
-               || !string.IsNullOrWhiteSpace(capabilities.CurrentVariant);
+               || !string.IsNullOrWhiteSpace(capabilities.CurrentVariant)
+               || capabilities.AvailableAgents.Count > 0
+               || capabilities.CurrentAgent is not null
+               || capabilities.AvailableCommands.Count > 0
+               || capabilities.ChildSessions.Count > 0
+               || capabilities.RuntimeActions.Count > 0
+               || capabilities.TodoItems.Count > 0;
+    }
+
+    private static OpenCodeSessionCapabilities NormalizeImportedRouteCapabilities(OpenCodeSessionCapabilities capabilities)
+    {
+        return capabilities with
+        {
+            VisibleContextHistoryRouteState = NormalizeImportedRouteState(capabilities.VisibleContextHistoryRouteState, capabilities.SupportsVisibleContextHistory),
+            StagedContextRouteState = NormalizeImportedRouteState(capabilities.StagedContextRouteState, capabilities.SupportsStagedContext),
+            CompactionRecallRouteState = NormalizeImportedRouteState(capabilities.CompactionRecallRouteState, capabilities.SupportsCompactionRecall),
+            AuthoritativeWorkBoundariesRouteState = NormalizeImportedRouteState(capabilities.AuthoritativeWorkBoundariesRouteState, capabilities.SupportsAuthoritativeWorkBoundaries),
+            TaskProgressRouteState = NormalizeImportedRouteState(capabilities.TaskProgressRouteState, capabilities.SupportsTaskProgress),
+        };
+    }
+
+    private static OpenCodeRuntimeRouteSupport NormalizeImportedRouteState(OpenCodeRuntimeRouteSupport state, bool supportsRoute)
+    {
+        return state == OpenCodeRuntimeRouteSupport.Unknown && supportsRoute
+            ? OpenCodeRuntimeRouteSupport.Supported
+            : state;
+    }
+
+    private void ApplyImportedRouteStates(OpenCodeSessionCapabilities capabilities)
+    {
+        _visibleContextHistoryRouteState = capabilities.VisibleContextHistoryRouteState;
+        _stagedContextRouteState = capabilities.StagedContextRouteState;
+        _compactionRecallRouteState = capabilities.CompactionRecallRouteState;
+        _authoritativeWorkBoundaryRouteState = capabilities.AuthoritativeWorkBoundariesRouteState;
+        _taskProgressRouteState = capabilities.TaskProgressRouteState;
     }
 
     private async Task CaptureRecoverableBoundaryAsync(CancellationToken cancellationToken)

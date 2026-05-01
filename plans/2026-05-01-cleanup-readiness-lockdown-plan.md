@@ -238,6 +238,14 @@ Wave 2 validation evidence:
 - Stale-wording search for removed list APIs and exception-message fallback found only active-plan scope text, negative API guard assertions, sample test fixture text, live control error text, and centralized external-open formatting call sites after targeted supersession notes were added to current-routed historical plans.
 - Local handoff commits: `ede3bf6a9b5f` implements Wave 2; the follow-up docs-only commit records that the handoff commit is complete.
 
+Coordinator integration validation evidence:
+
+- The coordinator fast-forwarded `ai/wave2-cleanup-readiness` into `ai/cleanup-readiness-plan` and fixed one post-integration snapshot import regression: imported route-state capabilities now hydrate the runtime's private route-state latches, and the focused snapshot test imports from a fresh lazy runtime session with matching route facts.
+- The coordinator also widened one streaming-event test wait from 3 seconds to 10 seconds after the exact test passed alone but timed out under project-suite load; this records a test timing hardening, not a product behavior change.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build OpenCodeAvalonia.sln -m:1`: passed, 0 warnings, 0 errors.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --no-build --filter "Speed!=Slow"`: passed, 110 tests after the snapshot and streaming timing fixes.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --no-build --filter "Speed!=Slow" -m:1`: passed, 301 tests across Core, Runtime, Controls, and SampleHost projects.
+
 Wave 2 Manual Blocker And Bypass Ledger:
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |

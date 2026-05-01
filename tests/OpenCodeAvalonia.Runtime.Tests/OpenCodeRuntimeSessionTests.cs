@@ -1886,7 +1886,6 @@ public sealed class OpenCodeRuntimeSessionTests
                 Interlocked.Increment(ref transcriptChangeCount);
             }
         };
-
         server.PushEvent("message.updated", new
         {
             sessionID = session.SessionId,
@@ -1955,6 +1954,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 Interlocked.Increment(ref transcriptChangeCount);
             }
         };
+        var streamingTimeout = TimeSpan.FromSeconds(10);
 
         server.PushEvent("message.updated", new
         {
@@ -1996,7 +1996,7 @@ public sealed class OpenCodeRuntimeSessionTests
 
         await WaitUntilAsync(
             () => GetFirstTextPart(session, "msg_streaming_fragment") == "Hello streaming now",
-            TimeSpan.FromSeconds(3));
+            streamingTimeout);
 
         var changesBeforeFragmentUpdate = Volatile.Read(ref transcriptChangeCount);
         server.PushEvent("message.part.updated", new
@@ -2014,7 +2014,7 @@ public sealed class OpenCodeRuntimeSessionTests
 
         await WaitUntilAsync(
             () => Volatile.Read(ref transcriptChangeCount) > changesBeforeFragmentUpdate,
-            TimeSpan.FromSeconds(3));
+            streamingTimeout);
         Assert.Equal("Hello streaming now", GetFirstTextPart(session, "msg_streaming_fragment"));
 
         server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_streaming_fragment", "Hello streaming now!")]);
@@ -2025,7 +2025,7 @@ public sealed class OpenCodeRuntimeSessionTests
 
         await WaitUntilAsync(
             () => GetFirstTextPart(session, "msg_streaming_fragment") == "Hello streaming now!",
-            TimeSpan.FromSeconds(3));
+            streamingTimeout);
     }
 
     [Fact]
@@ -3024,13 +3024,7 @@ public sealed class OpenCodeRuntimeSessionTests
     public async Task ImportSnapshotPreservesAuthoritativeWorkBoundaryCapability()
     {
         using var server = new FakeOpenCodeServer();
-        await using var session = await server.CreateSessionAsync();
-        server.SetMessages(server.SessionId,
-        [
-            server.CreateUserMessage("msg-start", "restored prompt"),
-            server.CreateAssistantMessage("msg-hidden", "restored hidden work", "msg-start", "tool-calls"),
-            server.CreateAssistantMessage("msg-final", "restored final", "msg-start", "stop"),
-        ]);
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
         server.SetTurnsPayload(server.SessionId, new
         {
             turns = new[]
@@ -3082,7 +3076,11 @@ public sealed class OpenCodeRuntimeSessionTests
                     OpenCodeMessageActionAvailability.None),
             ],
             Array.Empty<OpenCodeToolActivity>(),
-            OpenCodeSessionCapabilities.Empty with { SupportsAuthoritativeWorkBoundaries = true },
+            OpenCodeSessionCapabilities.Empty with
+            {
+                SupportsAuthoritativeWorkBoundaries = true,
+                AuthoritativeWorkBoundariesRouteState = OpenCodeRuntimeRouteSupport.Supported,
+            },
             null,
             null,
             null,
@@ -3106,6 +3104,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await ((IOpenCodeSnapshotSession)session).ImportSnapshotAsync(snapshot);
 
         Assert.True(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.AuthoritativeWorkBoundariesRouteState);
         var boundary = Assert.Single(session.WorkBoundaries);
         Assert.Equal("msg-start", boundary.StartMessageId);
         Assert.Equal("msg-final", boundary.FinalOutputMessageId);
