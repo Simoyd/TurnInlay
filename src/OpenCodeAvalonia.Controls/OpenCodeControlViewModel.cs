@@ -474,11 +474,11 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
         if (scope.HasFlag(OpenCodeControlSyncScope.State))
         {
-            StatusText = session.StatusText;
+            StatusText = ResolveDisplayStatusText(session.State, session.StatusText, session.Messages);
             CanCancel = session.CanCancel;
             CanSubmit = allowUserInput && OpenCodeControlSubmissionRules.CanSubmitPrompt(session.State);
             State = session.State;
-            SyncThinkingIndicator(session.State, session.StatusText);
+            SyncThinkingIndicator(session.State, session.StatusText, session.Messages);
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.State)
@@ -773,14 +773,14 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         IsStarting = isStarting;
     }
 
-    private void SyncThinkingIndicator(OpenCodeSessionState state, string statusText)
+    private void SyncThinkingIndicator(OpenCodeSessionState state, string statusText, IReadOnlyList<OpenCodeMessage> messages)
     {
         IsThinking = state is OpenCodeSessionState.Initializing
             or OpenCodeSessionState.Running
             or OpenCodeSessionState.WaitingForTool
             or OpenCodeSessionState.Cancelling;
 
-        ThinkingIndicatorText = ResolveThinkingIndicatorText(state, statusText);
+        ThinkingIndicatorText = ResolveThinkingIndicatorText(state, statusText, messages);
     }
 
     private void SyncInlineThinkingIndicator()
@@ -793,18 +793,25 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             message.SetInlineThinkingIndicator(
                 ReferenceEquals(message, activeMessage),
-                ReferenceEquals(message, activeMessage) ? ResolveInlineThinkingIndicatorText(message, ThinkingIndicatorText) : ThinkingIndicatorText,
+                ThinkingIndicatorText,
                 ThinkingIndicatorDots);
         }
     }
 
-    private static string ResolveInlineThinkingIndicatorText(OpenCodeMessageViewItem message, string text)
+    private static string ResolveDisplayStatusText(OpenCodeSessionState state, string statusText, IReadOnlyList<OpenCodeMessage> messages)
     {
-        var isSummarySurface = message.IsSummaryMessage
-                               || message.Blocks.Any(static block => block.IsCompactionSummary);
-        return isSummarySurface && string.Equals(text, "Waiting for final response", StringComparison.OrdinalIgnoreCase)
-            ? "Thinking"
-            : text;
+        if (string.Equals(statusText, "Waiting for final response", StringComparison.OrdinalIgnoreCase))
+        {
+            return ResolveActivityStatusTextFromMessages(messages)
+                   ?? (state == OpenCodeSessionState.WaitingForTool ? "Using tools" : "Working");
+        }
+
+        if (string.Equals(statusText, "Running tools", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Using tools";
+        }
+
+        return statusText;
     }
 
     private void RaiseStartupOverlayPropertyChanges()
@@ -816,13 +823,14 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(StartupOverlayDetail));
     }
 
-    private static string ResolveThinkingIndicatorText(OpenCodeSessionState state, string statusText)
+    private static string ResolveThinkingIndicatorText(OpenCodeSessionState state, string statusText, IReadOnlyList<OpenCodeMessage> messages)
     {
-        if (!string.IsNullOrWhiteSpace(statusText)
-            && !string.Equals(statusText, state.ToString(), StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(statusText, "Ready", StringComparison.OrdinalIgnoreCase))
+        var displayStatusText = ResolveDisplayStatusText(state, statusText, messages);
+        if (!string.IsNullOrWhiteSpace(displayStatusText)
+            && !string.Equals(displayStatusText, state.ToString(), StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(displayStatusText, "Ready", StringComparison.OrdinalIgnoreCase))
         {
-            return statusText;
+            return displayStatusText;
         }
 
         return state switch
@@ -832,6 +840,105 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             OpenCodeSessionState.Cancelling => "Stopping",
             _ => "Thinking",
         };
+    }
+
+    private static string? ResolveActivityStatusTextFromMessages(IReadOnlyList<OpenCodeMessage> messages)
+    {
+        var latestUserIndex = -1;
+        for (var index = 0; index < messages.Count; index++)
+        {
+            if (IsUserAuthoredPromptMessage(messages[index]))
+            {
+                latestUserIndex = index;
+            }
+        }
+
+        if (latestUserIndex < 0)
+        {
+            return null;
+        }
+
+        var turnMessages = messages.Skip(latestUserIndex + 1).ToArray();
+        if (turnMessages.Any(IsCompactionActivityMessage))
+        {
+            return "Compacting context";
+        }
+
+        var assistantMessages = turnMessages
+            .Where(message => message.Role == OpenCodeMessageRole.Assistant)
+            .ToArray();
+        if (assistantMessages.Length == 0)
+        {
+            return "Starting response";
+        }
+
+        if (assistantMessages.Any(HasActiveToolPart))
+        {
+            return "Using tools";
+        }
+
+        if (assistantMessages.Any(HasCompletedToolPart))
+        {
+            return "Working";
+        }
+
+        var latestAssistant = assistantMessages[^1];
+        if (HasVisibleAssistantText(latestAssistant))
+        {
+            return "Responding";
+        }
+
+        if (HasReasoningOnlyActivity(latestAssistant)
+            || assistantMessages.Any(HasReasoningActivity))
+        {
+            return "Thinking";
+        }
+
+        return "Working";
+    }
+
+    private static bool IsCompactionActivityMessage(OpenCodeMessage message)
+    {
+        return message.Metadata.IsSummaryMessage
+               || message.Parts.OfType<OpenCodeCompactionMessagePart>().Any();
+    }
+
+    private static bool HasActiveToolPart(OpenCodeMessage message)
+    {
+        return message.Parts
+            .OfType<OpenCodeToolMessagePart>()
+            .Any(part => part.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running);
+    }
+
+    private static bool HasCompletedToolPart(OpenCodeMessage message)
+    {
+        return message.Parts
+            .OfType<OpenCodeToolMessagePart>()
+            .Any(part => part.Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error);
+    }
+
+    private static bool HasVisibleAssistantText(OpenCodeMessage message)
+    {
+        return message.Parts
+            .OfType<OpenCodeTextMessagePart>()
+            .Any(part => !string.IsNullOrWhiteSpace(part.Text)
+                         && !part.IsSynthetic
+                         && !part.IsCompactionContinue
+                         && !part.IsCompactionReplay);
+    }
+
+    private static bool HasReasoningOnlyActivity(OpenCodeMessage message)
+    {
+        return HasReasoningActivity(message)
+               && !HasVisibleAssistantText(message)
+               && !message.Parts.OfType<OpenCodeToolMessagePart>().Any();
+    }
+
+    private static bool HasReasoningActivity(OpenCodeMessage message)
+    {
+        return message.Parts
+            .OfType<OpenCodeReasoningMessagePart>()
+            .Any(part => !string.IsNullOrWhiteSpace(part.Text));
     }
 
     private static OpenCodeQuestionRequestViewItem? BuildQuestionViewItem(
@@ -2481,7 +2588,7 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         OpenCodeCompactionMarkerViewItem? compaction,
         OpenCodeSessionReference? childSession,
         OpenCodeExternalTargetViewItem? file,
-        bool hostsAssistantCopyAction)
+        bool hostsMessageActionCluster)
     {
         Key = key;
         MessageId = messageId;
@@ -2498,7 +2605,7 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         Compaction = compaction;
         ChildSession = childSession;
         File = file;
-        HostsAssistantCopyAction = hostsAssistantCopyAction;
+        HostsMessageActionCluster = hostsMessageActionCluster;
     }
 
     public string Key { get; }
@@ -2531,7 +2638,7 @@ internal sealed class OpenCodeTranscriptBlockViewItem
 
     public OpenCodeExternalTargetViewItem? File { get; }
 
-    public bool HostsAssistantCopyAction { get; }
+    public bool HostsMessageActionCluster { get; }
 
     public bool IsWorking => Kind == OpenCodeTranscriptBlockKind.Working;
 
@@ -2561,9 +2668,9 @@ internal sealed class OpenCodeTranscriptBlockViewItem
 
     public bool CanCopyText => (IsText || IsGeneratedContext) && !string.IsNullOrWhiteSpace(TextForCopy);
 
-    public OpenCodeTranscriptBlockViewItem WithAssistantCopyActionHost()
+    public OpenCodeTranscriptBlockViewItem WithMessageActionClusterHost()
     {
-        if (HostsAssistantCopyAction)
+        if (HostsMessageActionCluster)
         {
             return this;
         }
@@ -3239,8 +3346,6 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 
     public bool CanCopy => Actions.HasFlag(OpenCodeMessageActionAvailability.Copy);
 
-    public bool CanCopyInFooter => CanCopy && !Blocks.Any(static block => block.HostsAssistantCopyAction);
-
     public bool CanRetry => string.Equals(Role, nameof(OpenCodeMessageRole.User), StringComparison.OrdinalIgnoreCase)
         && Actions.HasFlag(OpenCodeMessageActionAvailability.Retry);
 
@@ -3304,7 +3409,6 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsSummaryMessage));
         OnPropertyChanged(nameof(DiagnosticsLabel));
         OnPropertyChanged(nameof(CanCopy));
-        OnPropertyChanged(nameof(CanCopyInFooter));
         OnPropertyChanged(nameof(CanRetry));
         OnPropertyChanged(nameof(CanOpenExternal));
         OnPropertyChanged(nameof(CanHostInlineThinkingIndicator));
@@ -4336,7 +4440,7 @@ internal sealed class OpenCodeMessageRenderState
                 false,
                 [promptPart.Text],
                 Array.Empty<OpenCodeTextBlockViewItem>(),
-                [OpenCodeTranscriptBlockViewItem.CreateOriginalPrompt(message.Id, originalPrompt)],
+                [OpenCodeTranscriptBlockViewItem.CreateOriginalPrompt(message.Id, originalPrompt).WithMessageActionClusterHost()],
                 Array.Empty<string>(),
                 Array.Empty<OpenCodeToolDetailViewItem>(),
                 Array.Empty<OpenCodeCompactionMarkerViewItem>(),
@@ -4464,7 +4568,7 @@ internal sealed class OpenCodeMessageRenderState
         var primaryExternalTarget = ResolvePrimaryExternalTarget(textBlocks, files);
         var actions = options.ShowMessageActions ? message.AvailableActions : OpenCodeMessageActionAvailability.None;
         var displayRole = ResolveDisplayRole(message.Role, textBlocks.Count, reasoningSegments.Count, toolSegments.Count, compactionSegments.Count, childSessions.Count, files.Count);
-        var renderBlocks = AttachAssistantCopyActionHosts(blocks, displayRole, actions);
+        var renderBlocks = AttachMessageActionHosts(blocks, actions);
         var timestamp = message.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture);
         var diagnosticItems = CreateDiagnosticItems(message, options.ShowDiagnostics, timestamp);
 
@@ -4531,13 +4635,23 @@ internal sealed class OpenCodeMessageRenderState
             Encoding.UTF8.GetByteCount(part.Text));
     }
 
-    private static IReadOnlyList<OpenCodeTranscriptBlockViewItem> AttachAssistantCopyActionHosts(
+    private static IReadOnlyList<OpenCodeTranscriptBlockViewItem> AttachMessageActionHosts(
         IReadOnlyList<OpenCodeTranscriptBlockViewItem> blocks,
-        string displayRole,
         OpenCodeMessageActionAvailability actions)
     {
         if (!actions.HasFlag(OpenCodeMessageActionAvailability.Copy)
-            || !string.Equals(displayRole, nameof(OpenCodeMessageRole.Assistant), StringComparison.OrdinalIgnoreCase))
+            || blocks.Count == 0)
+        {
+            return blocks.ToArray();
+        }
+
+        var hostIndex = FindLastMessageActionHost(blocks, static block => block.IsText || block.IsOriginalPrompt);
+        if (hostIndex < 0)
+        {
+            hostIndex = FindLastMessageActionHost(blocks, CanHostMessageActionCluster);
+        }
+
+        if (hostIndex < 0)
         {
             return blocks.ToArray();
         }
@@ -4546,10 +4660,36 @@ internal sealed class OpenCodeMessageRenderState
         for (var index = 0; index < blocks.Count; index++)
         {
             var block = blocks[index];
-            attached[index] = block.IsText ? block.WithAssistantCopyActionHost() : block;
+            attached[index] = index == hostIndex ? block.WithMessageActionClusterHost() : block;
         }
 
         return attached;
+    }
+
+    private static bool CanHostMessageActionCluster(OpenCodeTranscriptBlockViewItem block)
+    {
+        return block.IsText
+            || block.IsOriginalPrompt
+            || block.IsGeneratedContext
+            || block.IsReasoning
+            || block.IsTool
+            || block.IsChildSession
+            || block.IsFile
+            || block.IsCompaction
+            || block.IsProtocolNotice;
+    }
+
+    private static int FindLastMessageActionHost(IReadOnlyList<OpenCodeTranscriptBlockViewItem> blocks, Func<OpenCodeTranscriptBlockViewItem, bool> predicate)
+    {
+        for (var index = blocks.Count - 1; index >= 0; index--)
+        {
+            if (predicate(blocks[index]))
+            {
+                return index;
+            }
+        }
+
+        return -1;
     }
 
     private static OpenCodeMessageViewItem CreateNestedMessageViewItem(

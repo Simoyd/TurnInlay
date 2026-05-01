@@ -449,7 +449,10 @@
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                           <Grid ColumnDefinitions="6,3,6,3,6,*,6" RowDefinitions="Auto,Auto" ClipToBounds="False">
-                            <StackPanel Grid.Column="5" Grid.Row="0" Spacing="{DynamicResource OpenCodeControlTranscriptChildBlockSpacing}">
+                            <controls:MessageSideActionPanel Grid.Column="5" Grid.Row="0"
+                                                             ActionGap="{DynamicResource OpenCodeControlMessageFooterGap}"
+                                                             ContentHorizontalAlignment="{Binding DataContext.Role, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={x:Static controls:MessageHorizontalAlignmentConverter.Instance}}">
+                            <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptChildBlockSpacing}">
                               <StackPanel IsVisible="{Binding IsWorking}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
                              <Button x:Name="WorkingDetailToggleButton"
                                      Classes="toolDetailToggle"
@@ -586,13 +589,6 @@
                             </ItemsControl>
                             </StackPanel>
                           </Border>
-                          <Grid x:Name="AssistantBubbleCopyActionHost" IsVisible="{Binding HostsAssistantCopyAction}">
-                            <StackPanel x:Name="MessageActionCluster" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{DynamicResource OpenCodeControlMessageFooterGap}">
-                              <Button Classes="messageIconAction" Click="OnCopyMessageClick" CommandParameter="{Binding Id}" IsVisible="{Binding CanCopy}" ToolTip.Tip="Copy message" automation:AutomationProperties.Name="Copy message">
-                                <Path Width="13" Height="13" Stretch="Uniform" Fill="{DynamicResource OpenCodeControlTextMutedBrush}" Data="M4,4 L10,4 L10,12 L4,12 Z M2,2 L8,2 L8,4 L4,4 L4,10 L2,10 Z" />
-                              </Button>
-                            </StackPanel>
-                          </Grid>
                         </StackPanel>
 
                         <StackPanel IsVisible="{Binding IsReasoning}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
@@ -750,11 +746,17 @@
                         <Border x:Name="FilePartBlock" IsVisible="{Binding IsFile}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#1D2633" BorderBrush="#334256" BorderThickness="1" CornerRadius="10">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}" DataContext="{Binding File}">
                           <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
-                          <Button Grid.Column="1" Classes="ghost" Click="OnOpenExternalClick" CommandParameter="{Binding}" Content="Open" />
+                          <Button Grid.Column="1" Classes="ghost" Click="OnOpenExternalClick" CommandParameter="{Binding}" Content="Open" automation:AutomationProperties.Name="Open file part" />
                         </Grid>
                       </Border>
-                           </StackPanel>
-                            <Grid Grid.Column="0" Grid.ColumnSpan="6" Grid.Row="1" IsVisible="{Binding IsWorking}" ClipToBounds="False">
+                            </StackPanel>
+                            <StackPanel x:Name="MessageActionCluster" IsVisible="{Binding HostsMessageActionCluster}" Orientation="Horizontal" VerticalAlignment="Top" Spacing="{DynamicResource OpenCodeControlMessageFooterGap}">
+                              <Button Classes="messageIconAction" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Click="OnCopyMessageClick" CommandParameter="{Binding Id}" IsVisible="{Binding CanCopy}" ToolTip.Tip="Copy message" automation:AutomationProperties.Name="Copy message">
+                                <Path Width="13" Height="13" Stretch="Uniform" Fill="{DynamicResource OpenCodeControlTextMutedBrush}" Data="M4,4 L10,4 L10,12 L4,12 Z M2,2 L8,2 L8,4 L4,4 L4,10 L2,10 Z" />
+                              </Button>
+                            </StackPanel>
+                            </controls:MessageSideActionPanel>
+                             <Grid Grid.Column="0" Grid.ColumnSpan="6" Grid.Row="1" IsVisible="{Binding IsWorking}" ClipToBounds="False">
                              <ItemsControl x:Name="WorkingTranscriptDetailRegion"
                                            IsVisible="{Binding Working.IsExpanded}"
                                            ItemsSource="{Binding Working.Messages}"
@@ -800,23 +802,6 @@
                   </StackPanel>
                 </Border>
 
-                <controls:MessageFooterAlignmentGrid x:Name="MessageFooterRow"
-                      Margin="{DynamicResource OpenCodeControlMessageFooterContentLaneMargin}"
-                      HorizontalAlignment="Left"
-                      ColumnDefinitions="*"
-                      ColumnSpacing="{DynamicResource OpenCodeControlMessageFooterGap}"
-                      IsVisible="{Binding ., Converter={x:Static controls:MessageFooterVisibilityConverter.Instance}}"
-                      automation:AutomationProperties.Name="Message footer">
-                  <StackPanel x:Name="MessageActionCluster" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{DynamicResource OpenCodeControlMessageFooterGap}" IsVisible="{Binding ., Converter={x:Static controls:MessageActionVisibilityConverter.Instance}}">
-                    <Button Classes="messageIconAction" Click="OnRetryMessageClick" CommandParameter="{Binding Id}" IsVisible="{Binding CanRetry}" ToolTip.Tip="Retry message" automation:AutomationProperties.Name="Retry message">
-                      <Path Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource OpenCodeControlTextMutedBrush}" StrokeThickness="1.7" Data="M10,3 A4,4 0 1 1 6,7 M6,7 L3,7 M6,7 L6,4" />
-                    </Button>
-                    <Button Classes="messageIconAction" Click="OnCopyMessageClick" CommandParameter="{Binding Id}" IsVisible="{Binding CanCopyInFooter}" ToolTip.Tip="Copy message" automation:AutomationProperties.Name="Copy message">
-                      <Path Width="13" Height="13" Stretch="Uniform" Fill="{DynamicResource OpenCodeControlTextMutedBrush}" Data="M4,4 L10,4 L10,12 L4,12 Z M2,2 L8,2 L8,4 L4,4 L4,10 L2,10 Z" />
-                    </Button>
-                    <Button Classes="ghost" Click="OnOpenExternalClick" CommandParameter="{Binding PrimaryExternalTarget}" Content="Open" IsVisible="{Binding CanOpenExternal}" automation:AutomationProperties.Name="Open message target" />
-                  </StackPanel>
-                </controls:MessageFooterAlignmentGrid>
               </StackPanel>
             </Grid>
           </DataTemplate>

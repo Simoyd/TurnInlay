@@ -1016,11 +1016,99 @@ public sealed class OpenCodeRuntimeSessionTests
             server,
             session,
             () => session.State == OpenCodeSessionState.Running
-                  && session.StatusText == "Waiting for final response",
+                  && session.StatusText == "Working",
             TimeSpan.FromSeconds(10));
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => session.SubmitAsync("test"));
         Assert.Contains("Prompt submission is not allowed", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RuntimeShowsStartingResponseBeforeAssistantActivity()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await session.SubmitAsync("start the answer");
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+
+        server.SetMessages(session.SessionId, [server.CreateUserMessage(promptMessageId!, "start the answer")]);
+        server.SetStatus(session.SessionId, new { type = "idle" });
+
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
+            () => session.State == OpenCodeSessionState.Running
+                  && session.StatusText == "Starting response",
+            TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task RuntimeUsesObservableAssistantTextForBusyStatus()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "explain"),
+            server.CreateAssistantMessage("msg-assistant", "Streaming answer", "msg-user"),
+        ]);
+        server.SetStatus(session.SessionId, new { type = "busy" });
+
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
+            () => session.State == OpenCodeSessionState.Running
+                  && session.StatusText == "Responding",
+            TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task RuntimeUsesObservableReasoningForBusyStatus()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "think"),
+            server.CreateReasoningMessage("msg-reasoning", "Considering options", "msg-user"),
+        ]);
+        server.SetStatus(session.SessionId, new { type = "busy" });
+
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
+            () => session.State == OpenCodeSessionState.Running
+                  && session.StatusText == "Thinking",
+            TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task RuntimeShowsCompactingContextForCurrentTurnCompactionActivity()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "continue after overflow"),
+            server.CreateAssistantMessage("msg-pre", "Preparing compaction", "msg-user", "tool-calls"),
+            server.CreateCompactionMessage("msg-compact", "marker-1", "tail-1", overflow: true),
+            server.CreateSummaryMessage("msg-summary", "Streaming summary", "msg-compact", finishReason: null),
+        ]);
+        server.SetStatus(session.SessionId, new { type = "busy" });
+
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
+            () => session.State == OpenCodeSessionState.Running
+                  && session.StatusText == "Compacting context",
+            TimeSpan.FromSeconds(10));
     }
 
     [Fact]
@@ -3728,6 +3816,38 @@ public sealed class OpenCodeRuntimeSessionTests
                     new
                     {
                         type = "text",
+                        text,
+                    },
+                },
+            };
+        }
+
+        public object CreateReasoningMessage(string id, string text, string? parentId = null, string? finish = null)
+        {
+            return new
+            {
+                info = new
+                {
+                    id,
+                    role = "assistant",
+                    parentID = parentId,
+                    finish,
+                    agent = "assistant",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                    model = new
+                    {
+                        providerID = "opencode",
+                        modelID = "gpt-5-nano",
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "reasoning",
                         text,
                     },
                 },

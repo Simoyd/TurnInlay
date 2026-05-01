@@ -2604,20 +2604,6 @@ public partial class OpenCodeControl : UserControl
         });
     }
 
-    private void OnRetryMessageClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        RunUiAction(async () =>
-        {
-            if (sender is not Button button)
-            {
-                return;
-            }
-
-            await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(button.CommandParameter as string ?? string.Empty, "retry")).ConfigureAwait(false);
-            await RetryLastTurnAsync().ConfigureAwait(false);
-        });
-    }
-
     private void OnCopyCodeBlockClick(object? sender, RoutedEventArgs e)
     {
         RunUiAction(async () =>
@@ -4587,167 +4573,86 @@ public partial class OpenCodeControl : UserControl
     private readonly record struct TranscriptViewportAnchor(string MessageId, double Y);
 }
 
-public sealed class MessageActionVisibilityConverter : Avalonia.Data.Converters.IValueConverter
+public sealed class MessageSideActionPanel : Panel
 {
-    public static MessageActionVisibilityConverter Instance { get; } = new();
+    public static readonly StyledProperty<double> ActionGapProperty =
+        AvaloniaProperty.Register<MessageSideActionPanel, double>(nameof(ActionGap), 4);
 
-    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    public static readonly StyledProperty<HorizontalAlignment> ContentHorizontalAlignmentProperty =
+        AvaloniaProperty.Register<MessageSideActionPanel, HorizontalAlignment>(nameof(ContentHorizontalAlignment), HorizontalAlignment.Left);
+
+    public double ActionGap
     {
-        return value is OpenCodeMessageViewItem message
-            && (message.CanCopyInFooter || message.CanRetry || message.CanOpenExternal);
+        get => GetValue(ActionGapProperty);
+        set => SetValue(ActionGapProperty, value);
     }
 
-    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+    public HorizontalAlignment ContentHorizontalAlignment
     {
-        throw new NotSupportedException();
+        get => GetValue(ContentHorizontalAlignmentProperty);
+        set => SetValue(ContentHorizontalAlignmentProperty, value);
     }
-}
-
-public sealed class MessageFooterVisibilityConverter : Avalonia.Data.Converters.IValueConverter
-{
-    public static MessageFooterVisibilityConverter Instance { get; } = new();
-
-    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        return value is OpenCodeMessageViewItem message
-            && (message.CanCopyInFooter || message.CanRetry || message.CanOpenExternal);
-    }
-
-    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        throw new NotSupportedException();
-    }
-}
-
-public sealed class MessageFooterAlignmentGrid : Grid
-{
-    private const double WidthChangeTolerance = 0.5;
-    private double _contentAlignedWidth = double.NaN;
-    private string? _contentAlignedMessageId;
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        var desired = base.MeasureOverride(availableSize);
-        var alignedWidth = ResolveContentAlignedWidth() ?? GetCachedContentAlignedWidth();
-        if (alignedWidth is null)
+        var content = Children.Count > 0 ? Children[0] : null;
+        var actions = Children.Count > 1 ? Children[1] : null;
+        var actionsVisible = actions?.IsVisible == true;
+
+        var actionSize = default(Size);
+        if (actionsVisible)
         {
-            return desired;
+            actions!.Measure(availableSize);
+            actionSize = actions.DesiredSize;
         }
 
-        var width = Math.Max(desired.Width, alignedWidth.Value);
+        var gap = actionsVisible ? ActionGap : 0;
+        var contentAvailableWidth = double.IsInfinity(availableSize.Width)
+            ? availableSize.Width
+            : Math.Max(0, availableSize.Width - actionSize.Width - gap);
+
+        content?.Measure(new Size(contentAvailableWidth, availableSize.Height));
+        var contentSize = content?.DesiredSize ?? default;
+        var desiredWidth = contentSize.Width + (actionsVisible ? gap + actionSize.Width : 0);
+        var desiredHeight = Math.Max(contentSize.Height, actionSize.Height);
+
         if (!double.IsInfinity(availableSize.Width))
         {
-            width = Math.Min(width, availableSize.Width);
+            desiredWidth = Math.Min(desiredWidth, availableSize.Width);
         }
 
-        return new Size(width, desired.Height);
+        return new Size(desiredWidth, desiredHeight);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        var arranged = base.ArrangeOverride(finalSize);
-        var alignedWidth = ResolveContentAlignedWidth();
-        if (alignedWidth is not null && !AreClose(alignedWidth.Value, _contentAlignedWidth))
+        var content = Children.Count > 0 ? Children[0] : null;
+        var actions = Children.Count > 1 ? Children[1] : null;
+        var actionsVisible = actions?.IsVisible == true;
+        var actionWidth = actionsVisible ? actions!.DesiredSize.Width : 0;
+        var gap = actionsVisible ? ActionGap : 0;
+        var contentWidth = Math.Min(content?.DesiredSize.Width ?? 0, Math.Max(0, finalSize.Width - actionWidth - gap));
+        var totalWidth = contentWidth + (actionsVisible ? gap + actionWidth : 0);
+        var startX = ContentHorizontalAlignment switch
         {
-            _contentAlignedWidth = alignedWidth.Value;
-            InvalidateMeasure();
+            HorizontalAlignment.Right => Math.Max(0, finalSize.Width - totalWidth),
+            HorizontalAlignment.Center => Math.Max(0, (finalSize.Width - totalWidth) / 2),
+            HorizontalAlignment.Stretch => 0,
+            _ => 0,
+        };
+
+        if (ContentHorizontalAlignment == HorizontalAlignment.Stretch)
+        {
+            contentWidth = Math.Max(0, finalSize.Width - actionWidth - gap);
         }
 
-        return arranged;
-    }
-
-    private double? GetCachedContentAlignedWidth()
-    {
-        return double.IsNaN(_contentAlignedWidth) ? null : _contentAlignedWidth;
-    }
-
-    private double? ResolveContentAlignedWidth()
-    {
-        var message = ResolveMessage();
-        if (message is null)
+        content?.Arrange(new Rect(startX, 0, contentWidth, finalSize.Height));
+        if (actionsVisible)
         {
-            return null;
+            actions!.Arrange(new Rect(startX + contentWidth + gap, 0, actionWidth, actions.DesiredSize.Height));
         }
 
-        var group = this.GetVisualAncestors()
-            .OfType<Grid>()
-            .FirstOrDefault(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, message));
-        if (group is null)
-        {
-            return null;
-        }
-
-        var footerOrigin = this.TranslatePoint(new Point(0, 0), group);
-        if (footerOrigin is null)
-        {
-            return null;
-        }
-
-        var maxContentRight = 0d;
-        foreach (var target in group.GetVisualDescendants().OfType<Control>())
-        {
-            if (!IsMessageContentTarget(target, message.Id))
-            {
-                continue;
-            }
-
-            var targetOrigin = target.TranslatePoint(new Point(0, 0), group);
-            if (targetOrigin is null)
-            {
-                continue;
-            }
-
-            maxContentRight = Math.Max(maxContentRight, targetOrigin.Value.X + target.Bounds.Width);
-        }
-
-        var width = maxContentRight - footerOrigin.Value.X;
-        return width > 0 ? width : null;
-    }
-
-    private OpenCodeMessageViewItem? ResolveMessage()
-    {
-        if (DataContext is not OpenCodeMessageViewItem message)
-        {
-            _contentAlignedMessageId = null;
-            _contentAlignedWidth = double.NaN;
-            return null;
-        }
-
-        if (!string.Equals(_contentAlignedMessageId, message.Id, StringComparison.Ordinal))
-        {
-            _contentAlignedMessageId = message.Id;
-            _contentAlignedWidth = double.NaN;
-        }
-
-        return message;
-    }
-
-    private static bool IsMessageContentTarget(Control target, string messageId)
-    {
-        return target.IsVisible
-               && target.DataContext is OpenCodeTranscriptBlockViewItem block
-               && string.Equals(block.MessageId, messageId, StringComparison.Ordinal)
-               && IsContentTargetName(target.Name);
-    }
-
-    private static bool IsContentTargetName(string? name)
-    {
-        return name is "TranscriptTextBlock"
-            or "WorkingDetailToggleButton"
-            or "CompactionSummaryToggleButton"
-            or "CompactionEventToggleButton"
-            or "ReasoningDetailToggleButton"
-            or "OriginalPromptBlock"
-            or "ToolDetailToggleButton"
-            or "ToolDetailBubble"
-            or "CompactionMarkerBlock"
-            or "ChildSessionBlock"
-            or "FilePartBlock";
-    }
-
-    private static bool AreClose(double left, double right)
-    {
-        return Math.Abs(left - right) <= WidthChangeTolerance;
+        return finalSize;
     }
 }
 

@@ -443,7 +443,7 @@ Here is wide code.
 
     [Fact]
     [Trait("Risk", "ControlRichSurface")]
-    public async Task UserPromptFooterActionsPreserveContentEdgeAlignmentWhenTargetTemporarilyUnresolved()
+    public async Task UserPromptSideActionsStayBesideContentEdge()
     {
         await _session.Dispatch(async () =>
         {
@@ -463,23 +463,15 @@ Here is wide code.
             await WaitForLayoutAsync(4);
 
             var textBubble = FindTranscriptTextBubble(window, "user prompt 0");
-            var footer = Assert.Single(window.GetVisualDescendants()
-                .OfType<MessageFooterAlignmentGrid>()
-                .Where(grid => grid.IsVisible && grid.Name == "MessageFooterRow"));
             var actionCluster = Assert.Single(window.GetVisualDescendants()
                 .OfType<StackPanel>()
                 .Where(panel => IsEffectivelyVisible(panel) && panel.Name == "MessageActionCluster"));
 
-            var initialBubbleBounds = GetBoundsRelativeTo(textBubble, control);
-            var initialActionBounds = GetBoundsRelativeTo(actionCluster, control);
-            Assert.InRange(Math.Abs(initialActionBounds.Right - initialBubbleBounds.Right), 0, 2.5);
-
-            textBubble.IsVisible = false;
-            footer.InvalidateMeasure();
-            await WaitForLayoutAsync(2);
-
-            var updatedActionBounds = GetBoundsRelativeTo(actionCluster, control);
-            Assert.InRange(Math.Abs(updatedActionBounds.Right - initialBubbleBounds.Right), 0, 2.5);
+            var bubbleBounds = GetBoundsRelativeTo(textBubble, control);
+            var actionBounds = GetBoundsRelativeTo(actionCluster, control);
+            Assert.InRange(actionBounds.Left - bubbleBounds.Right, 0, 8);
+            Assert.InRange(Math.Abs(actionBounds.Top - bubbleBounds.Top), 0, 2.5);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Control>(), control => control.Name == "MessageFooterRow");
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -2129,7 +2121,7 @@ Here is wide code.
     }
 
     [Fact]
-    public async Task ThinkingIndicatorShowsInsideActiveAssistantMessageBelowBubbleCopyAction()
+    public async Task ThinkingIndicatorShowsInsideActiveAssistantMessageWithSideCopyAction()
     {
         await _session.Dispatch(async () =>
         {
@@ -2170,7 +2162,7 @@ Here is wide code.
             Assert.NotNull(copyButton);
             Assert.Null(retryButton);
             Assert.True(indicator!.IsVisible);
-            Assert.Equal("Running tools", indicatorText!.Text);
+            Assert.Equal("Using tools", indicatorText!.Text);
             Assert.NotNull(indicator.DataContext);
             Assert.Equal("Assistant", ReadProperty<string>(indicator.DataContext!, "Role"));
             Assert.DoesNotContain(
@@ -2181,8 +2173,9 @@ Here is wide code.
             var bubbleBounds = GetBoundsRelativeTo(bubble, control);
             var copyBounds = GetBoundsRelativeTo(copyButton!, control);
             var indicatorBounds = GetBoundsRelativeTo(indicator, control);
-            Assert.InRange(copyBounds.Top - bubbleBounds.Bottom, 0, 6);
-            Assert.True(copyBounds.Top < indicatorBounds.Top);
+            Assert.InRange(copyBounds.Left - bubbleBounds.Right, 0, 8);
+            Assert.InRange(Math.Abs(copyBounds.Top - bubbleBounds.Top), 0, 2.5);
+            Assert.True(bubbleBounds.Bottom <= indicatorBounds.Top + 1);
 
             var initialDots = indicatorDots!.Text;
             for (var attempt = 0; attempt < 10 && string.Equals(indicatorDots.Text, initialDots, StringComparison.Ordinal); attempt++)
@@ -3423,12 +3416,11 @@ Here is wide code.
     }
 
     [Fact]
-    public async Task RetryMessageClickRoutesFailuresThroughErrorRaised()
+    public async Task TranscriptRetryMessageButtonIsNotRenderedWhenRetryIsAvailable()
     {
         await _session.Dispatch(async () =>
         {
             var fakeSession = FakeSession.CreateBaseline();
-            fakeSession.RetryException = new InvalidOperationException("Retry failed for test.");
 
             var control = new OpenCodeControl
             {
@@ -3440,26 +3432,24 @@ Here is wide code.
                 Height = 700,
                 Content = control,
             };
-            var errors = new List<string>();
-
-            control.ErrorRaised += (_, args) => errors.Add(args.Message);
 
             window.Show();
             await Task.Delay(100);
 
-            var retryButton = window.GetVisualDescendants()
+            var retryButtons = window.GetVisualDescendants()
                 .OfType<Button>()
-                .FirstOrDefault(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Retry message");
+                .Where(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Retry message")
+                .ToArray();
+            var userCopyButton = Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button)
+                    && AutomationProperties.GetName(button) == "Copy message"
+                    && ReadStringProperty(button.DataContext!, "Role") == "User"));
 
-            Assert.NotNull(retryButton);
-            Assert.Equal("User", ReadStringProperty(retryButton!.DataContext!, "Role"));
-
-            retryButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(75);
-
-            Assert.Single(errors);
-            Assert.Equal("Retry failed for test.", errors[0]);
-            Assert.Equal(1, fakeSession.RetryLastTurnAsyncCallCount);
+            Assert.Empty(retryButtons);
+            Assert.Equal("msg-user", userCopyButton.CommandParameter);
+            Assert.True(ReadBoolProperty(userCopyButton.DataContext!, "CanRetry"), "The retry-capable user message should keep its non-visual retry state for command palette and programmatic retry paths.");
+            Assert.Equal(0, fakeSession.RetryLastTurnAsyncCallCount);
 
             window.Close();
             await control.ResetAsync();
@@ -3469,7 +3459,7 @@ Here is wide code.
     }
 
     [Fact]
-    public async Task TranscriptMessageActionsPutRetryOnUserMessageAndCopyAtBottom()
+    public async Task TranscriptMessageActionsRenderCopyOnlyBesideMessages()
     {
         await _session.Dispatch(async () =>
         {
@@ -3501,19 +3491,26 @@ Here is wide code.
                 .Where(panel => IsEffectivelyVisible(panel) && panel.Name == "MessageActionCluster")
                 .ToArray();
 
-            Assert.Single(retryButtons);
-            Assert.Equal("User", ReadStringProperty(retryButtons[0].DataContext!, "Role"));
+            Assert.Empty(retryButtons);
             Assert.Equal(["User", "Assistant"], copyButtons.Select(button => ReadStringProperty(button.DataContext!, "Role")).ToArray());
             Assert.All(copyButtons.Concat(retryButtons), button => Assert.IsNotType<string>(button.Content));
-            Assert.All(actionClusters, cluster => Assert.Equal(Avalonia.Layout.HorizontalAlignment.Right, cluster.HorizontalAlignment));
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && Equals(button.Content, "Copy text"));
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Open message target");
 
             var assistantBubble = FindTranscriptTextBubble(window, "I need approval before editing files.");
-            var assistantActions = Assert.Single(actionClusters, cluster => ReadStringProperty(cluster.DataContext!, "Role") == "Assistant");
+            var assistantActions = Assert.Single(actionClusters, cluster => cluster.GetVisualDescendants().OfType<Button>().Any(button => IsEffectivelyVisible(button) && ReadStringProperty(button.DataContext!, "Role") == "Assistant"));
             var assistantBubbleBounds = GetBoundsRelativeTo(assistantBubble, control);
             var assistantActionBounds = GetBoundsRelativeTo(assistantActions, control);
-            Assert.InRange(Math.Abs(assistantActionBounds.Right - assistantBubbleBounds.Right), 0, 1.5);
-            Assert.InRange(assistantActionBounds.Top - assistantBubbleBounds.Bottom, 0, 6);
+            Assert.InRange(assistantActionBounds.Left - assistantBubbleBounds.Right, 0, 8);
+            Assert.InRange(Math.Abs(assistantActionBounds.Top - assistantBubbleBounds.Top), 0, 2.5);
+
+            var userActions = Assert.Single(actionClusters, cluster => cluster.GetVisualDescendants().OfType<Button>().Any(button => IsEffectivelyVisible(button) && ReadStringProperty(button.DataContext!, "Role") == "User"));
+            var userActionNames = userActions.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(IsEffectivelyVisible)
+                .Select(AutomationProperties.GetName)
+                .ToArray();
+            Assert.Equal(["Copy message"], userActionNames);
 
             window.Close();
             await control.ResetAsync();
@@ -3554,9 +3551,8 @@ Here is wide code.
             Assert.Equal("Assistant", ReadStringProperty(copyButton.DataContext!, "Role"));
             var bubbleBounds = GetBoundsRelativeTo(bubble, control);
             var actionBounds = GetBoundsRelativeTo(actionCluster, control);
-            Assert.InRange(Math.Abs(actionBounds.Right - bubbleBounds.Right), 0, 1.5);
-            Assert.True(actionBounds.Left >= bubbleBounds.Left - 1, "The short assistant copy action should stay visually attached to the assistant bubble.");
-            Assert.InRange(actionBounds.Top - bubbleBounds.Bottom, 0, 6);
+            Assert.InRange(actionBounds.Left - bubbleBounds.Right, 0, 8);
+            Assert.InRange(Math.Abs(actionBounds.Top - bubbleBounds.Top), 0, 2.5);
 
             window.Close();
             await control.ResetAsync();
@@ -3567,7 +3563,7 @@ Here is wide code.
 
     [Fact]
     [Trait("Risk", "ControlRichSurface")]
-    public async Task AssistantCopyActionStaysBelowBubbleWhenDiagnosticsArePresent()
+    public async Task AssistantCopyActionStaysBesideBubbleWhenDiagnosticsArePresent()
     {
         await _session.Dispatch(async () =>
         {
@@ -3597,9 +3593,56 @@ Here is wide code.
             Assert.Equal("Assistant", ReadStringProperty(copyButton.DataContext!, "Role"));
             var bubbleBounds = GetBoundsRelativeTo(bubble, control);
             var actionBounds = GetBoundsRelativeTo(actionCluster, control);
-            Assert.InRange(Math.Abs(actionBounds.Right - bubbleBounds.Right), 0, 1.5);
-            Assert.InRange(actionBounds.Top - bubbleBounds.Bottom, 0, 6);
+            Assert.InRange(actionBounds.Left - bubbleBounds.Right, 0, 8);
+            Assert.InRange(Math.Abs(actionBounds.Top - bubbleBounds.Top), 0, 2.5);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && button.Name == "DiagnosticsFooterButton");
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task MultiTextAssistantMessageUsesOneSideCopyClusterOnLastTextBlock()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages =
+            [
+                fakeSession.Messages[0] with
+                {
+                    Parts =
+                    [
+                        new OpenCodeTextMessagePart("first text"),
+                        new OpenCodeToolMessagePart("call-side", "bash", OpenCodeToolStatus.Completed, "tool", "tool output", null),
+                        new OpenCodeTextMessagePart("second text"),
+                    ],
+                    AvailableActions = OpenCodeMessageActionAvailability.Copy,
+                },
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var copyButton = Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message"));
+            var actionCluster = Assert.Single(window.GetVisualDescendants()
+                .OfType<StackPanel>()
+                .Where(panel => IsEffectivelyVisible(panel) && panel.Name == "MessageActionCluster"));
+            var lastBubble = FindTranscriptTextBubble(window, "second text");
+
+            Assert.Equal("Assistant", ReadStringProperty(copyButton.DataContext!, "Role"));
+            var bubbleBounds = GetBoundsRelativeTo(lastBubble, control);
+            var actionBounds = GetBoundsRelativeTo(actionCluster, control);
+            Assert.InRange(actionBounds.Left - bubbleBounds.Right, 0, 8);
+            Assert.InRange(Math.Abs(actionBounds.Top - bubbleBounds.Top), 0, 2.5);
 
             window.Close();
             await control.ResetAsync();
@@ -5828,6 +5871,18 @@ Bottom code block
             Assert.False(ReadBoolProperty(nestedOriginalPromptMessage, "CanRetry"));
             var originalPrompt = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(nestedOriginalPromptMessage)), "OriginalPrompt");
             Assert.Equal("Start work", ReadProperty<string>(originalPrompt, "Text"));
+            var originalPromptCopy = Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button)
+                    && AutomationProperties.GetName(button) == "Copy message"
+                    && ReadStringProperty(button.DataContext!, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal)));
+            var originalPromptBlock = Assert.Single(window.GetVisualDescendants()
+                .OfType<Border>()
+                .Where(border => IsEffectivelyVisible(border) && border.Name == "OriginalPromptBlock"));
+            var originalPromptBounds = GetBoundsRelativeTo(originalPromptBlock, control);
+            var originalPromptCopyBounds = GetBoundsRelativeTo(originalPromptCopy, control);
+            Assert.InRange(originalPromptCopyBounds.Left - originalPromptBounds.Right, 0, 8);
+            Assert.InRange(Math.Abs(originalPromptCopyBounds.Top - originalPromptBounds.Top), 0, 2.5);
             Assert.True(ReadBoolProperty(nestedOriginalPromptMessage, "HasDiagnostics"));
             var fallbackDiagnostics = ReadProperty<IEnumerable<object>>(nestedOriginalPromptMessage, "DiagnosticItems").ToArray();
             Assert.Contains(fallbackDiagnostics, item => string.Equals(ReadStringProperty(item, "Label"), "Projection", StringComparison.Ordinal));
@@ -6297,6 +6352,37 @@ Bottom code block
     }
 
     [Fact]
+    public async Task LegacyWaitingForFinalResponseStatusIsNormalizedBeforeDisplay()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Waiting for final response");
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var status = control.FindControl<TextBlock>("StatusTextBlock");
+            Assert.NotNull(status);
+            Assert.Equal("Working", status!.Text);
+            Assert.DoesNotContain("Waiting for final response", VisibleText(window));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TranscriptProjectsInProgressCompactionWithLiveSummaryMessage()
     {
         await _session.Dispatch(async () =>
@@ -6337,7 +6423,7 @@ Bottom code block
             Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[0])), "Kind"));
             Assert.Equal("msg-summary", ReadProperty<string>(messages[1], "Id"));
             Assert.True(ReadProperty<bool>(messages[1], "ShowInlineThinkingIndicator"));
-            Assert.Equal("Thinking", ReadProperty<string>(messages[1], "InlineThinkingIndicatorText"));
+            Assert.Equal("Compacting context", ReadProperty<string>(messages[1], "InlineThinkingIndicatorText"));
             Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-prior-final", StringComparison.Ordinal));
             Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-compact", StringComparison.Ordinal));
             var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
@@ -6345,11 +6431,13 @@ Bottom code block
             var visibleText = window.GetVisualDescendants().OfType<TextBlock>().Where(block => block.IsVisible).Select(block => block.Text).ToArray();
             Assert.Contains("Compacted - Streaming summary", visibleText);
             Assert.Contains("Streaming summary text", visibleText);
+            Assert.Contains("Compacting context", visibleText);
+            Assert.DoesNotContain("Waiting for final response", visibleText);
             Assert.DoesNotContain("Start work", visibleText);
             Assert.DoesNotContain("Earlier answer", visibleText);
             var indicator = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "InlineThinkingIndicatorCard" && border.IsVisible));
             Assert.Equal(ReadProperty<string>(messages[1], "Id"), ReadProperty<string>(indicator.DataContext!, "Id"));
-            Assert.Equal("Thinking", ReadProperty<string>(indicator.DataContext!, "InlineThinkingIndicatorText"));
+            Assert.Equal("Compacting context", ReadProperty<string>(indicator.DataContext!, "InlineThinkingIndicatorText"));
 
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
@@ -7582,6 +7670,48 @@ Bottom code block
             Assert.Equal("open-external", invoked!.Action);
 
             window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task FooterOpenMessageTargetIsRemovedButInlineLinkAndFileOpenRemain()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.Messages =
+            [
+                fakeSession.Messages[0] with
+                {
+                    Parts =
+                    [
+                        new OpenCodeTextMessagePart("Read [Docs](https://example.com/docs).", OpenCodeTextFormat.Markdown),
+                        new OpenCodeFileMessagePart("C:/repo/README.md", "text/markdown", "README.md"),
+                    ],
+                    AvailableActions = OpenCodeMessageActionAvailability.Copy,
+                },
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var visibleButtons = window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(IsEffectivelyVisible)
+                .ToArray();
+
+            Assert.DoesNotContain(visibleButtons, button => AutomationProperties.GetName(button) == "Open message target");
+            Assert.Contains(visibleButtons, button => AutomationProperties.GetName(button) == "Open external target");
+            Assert.Contains(visibleButtons, button => AutomationProperties.GetName(button) == "Open file part");
+            Assert.Single(visibleButtons.Where(button => AutomationProperties.GetName(button) == "Copy message"));
+
+            window.Close();
+            await control.ResetAsync();
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
