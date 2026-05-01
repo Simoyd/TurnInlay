@@ -1,5 +1,8 @@
 # Minimal Compaction Trigger Plan
 
+## Supersession Note
+- `plans/2026-04-30-compaction-replay-summary-projection-plan.md` supersedes this plan where it allowed explicit `compaction_continue` metadata alone to create an early display-only original prompt. Current projection hides `compaction_continue` text as runtime machinery, preserves the real summary row, prefers real `compaction_replay` prompt content, and uses diagnostic-marked display-only original/source fallback only for complete no-replay boundaries.
+
 ## Scope
 - Implement the minimal compaction trigger rule in the control/runtime projection layer without changing upstream OpenCode source or sidecar artifacts.
 - Show the synthetic display-only original prompt only after either a valid complete compaction boundary exists or explicit `compaction_continue`/`compaction_replay` metadata is visible in normalized messages for that compaction.

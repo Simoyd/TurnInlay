@@ -1,5 +1,8 @@
 # Compaction Archive Restore Plan
 
+## Supersession Note
+- `plans/2026-04-30-compaction-replay-summary-projection-plan.md` supersedes this plan for post-archive ordering and prompt-anchor provenance. Current projection keeps the archive row first, always re-adds the real summary assistant row after it when available, prefers real `compaction_replay` prompt content after the archive/summary region, hides `compaction_continue` text without using it as an early fake prompt trigger, and marks complete no-replay original/source fallback as display-only projection diagnostics.
+
 ## Scope
 - Supersede `plans/2026-04-30-compaction-normal-message-plan.md` for compaction projection shape.
 - Restore the expandable `Compacted - <summary preview>` archive row as the first projected compaction surface, with original compacted transcript messages available when expanded.
