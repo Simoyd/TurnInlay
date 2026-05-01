@@ -27,6 +27,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Manual QA acceptance checkpoints | `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md` |
 | Agent workflow scripts | `plans/2026-04-28-agent-workflow-tooling-plan.md`, `plans/2026-04-30-fast-merge-closeout-plan.md`, `plans/2026-04-30-fastpath-cleanup-hardening-plan.md`, `plans/2026-04-30-fastpath-root-launch-plan.md`, plus `docs/playbooks/agent-workflow-scripts.md` |
 | Philosophy and workflow hardening | `plans/2026-05-01-philosophy-workflow-hardening-plan.md` and `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md` |
+| Temporary GitHub CI disablement | `plans/2026-05-01-disable-ci-plan.md` |
 | Sidecar gitlink guard/fix | `plans/2026-04-28-sidecar-gitlink-guard-test-plan.md` |
 | Windows worktree/submodule cleanup policy | `plans/2026-04-28-windows-submodule-worktree-cleanup-policy-plan.md` |
 | Accessibility validation posture | `docs/decisions/2026-04-28-accessibility-post-rc-validation-policy.md` |
