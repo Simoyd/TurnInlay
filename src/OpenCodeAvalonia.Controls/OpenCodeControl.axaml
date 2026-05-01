@@ -794,6 +794,16 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
+                <TextBlock x:Name="TurnFooterTextBlock"
+                           Margin="{DynamicResource OpenCodeControlMessageFooterContentLaneMargin}"
+                           FontFamily="Cascadia Mono,Consolas,monospace"
+                           FontSize="11"
+                           Foreground="{DynamicResource OpenCodeControlTextFaintBrush}"
+                           Text="{Binding TurnFooterText}"
+                           TextTrimming="CharacterEllipsis"
+                           IsVisible="{Binding HasTurnFooter}"
+                           automation:AutomationProperties.Name="Completed turn agent and model" />
+
                 <Border x:Name="InlineThinkingIndicatorCard" Margin="{DynamicResource OpenCodeControlTranscriptContentLaneMargin}" Padding="{DynamicResource OpenCodeControlInlineThinkingPadding}" Background="#182130" BorderBrush="#32445C" BorderThickness="1" CornerRadius="14" IsVisible="{Binding ShowInlineThinkingIndicator}" automation:AutomationProperties.Name="Inline thinking indicator">
                   <StackPanel Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlInlineThinkingGap}" VerticalAlignment="Center">
                     <Border Width="8" Height="8" Background="{DynamicResource OpenCodeControlAccentStrongBrush}" CornerRadius="999" />

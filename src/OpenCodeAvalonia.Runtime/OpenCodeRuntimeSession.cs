@@ -5434,7 +5434,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             return new OpenCodeModelSelection(
                 userModel.GetProperty("providerID").GetString() ?? string.Empty,
                 userModel.GetProperty("modelID").GetString() ?? string.Empty,
-                userModel.TryGetProperty("variant", out var variant) ? variant.GetString() : null);
+                GetOptionalString(userModel, "variant") ?? GetOptionalString(info, "variant"));
         }
 
         if (info.TryGetProperty("providerID", out var providerId)
@@ -5443,7 +5443,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             return new OpenCodeModelSelection(
                 providerId.GetString() ?? string.Empty,
                 modelId.GetString() ?? string.Empty,
-                null);
+                GetOptionalString(info, "variant"));
         }
 
         return null;

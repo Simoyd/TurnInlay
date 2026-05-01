@@ -966,6 +966,22 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             : Array.Empty<OpenCodeTranscriptWorkBoundary>();
     }
 
+    private static IReadOnlySet<string> GetCompleteFinalOutputMessageIds(IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries)
+    {
+        if (workBoundaries.Count == 0)
+        {
+            return new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        var ids = workBoundaries
+            .Where(boundary => boundary.Status == OpenCodeTranscriptWorkBoundaryStatus.Complete)
+            .Select(boundary => boundary.FinalOutputMessageId)
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id!)
+            .ToHashSet(StringComparer.Ordinal);
+        return ids;
+    }
+
     private void SyncMessages(
         IReadOnlyList<OpenCodeMessage> source,
         IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
@@ -974,7 +990,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         bool diagnosticsEnabled,
         OpenCodeSessionState sessionState)
     {
-        var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled);
+        var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetCompleteFinalOutputMessageIds(workBoundaries));
         var projected = ProjectMessagesForWorkBoundaries(source, workBoundaries, renderOptions);
         var suppressEmptyAssistantNoticeMessageId = ResolveLiveEmptyAssistantNoticeSuppressionMessageId(projected, sessionState);
 
@@ -2347,16 +2363,12 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
                 : SelectedModelProvider.DisplayName;
         }
 
-        var provider = string.IsNullOrWhiteSpace(SelectedModel.ProviderDisplayName)
-            ? SelectedModel.ProviderId
-            : SelectedModel.ProviderDisplayName;
-        var model = string.IsNullOrWhiteSpace(SelectedModel.DisplayName)
-            ? SelectedModel.ModelId
-            : SelectedModel.DisplayName;
-
-        return string.IsNullOrWhiteSpace(SelectedVariant)
-            ? $"{provider}/{model}"
-            : $"{provider}/{model}/{SelectedVariant}";
+        return OpenCodeModelDisplayFormatter.FormatConnectorModelVariant(
+            SelectedModel.ProviderId,
+            SelectedModel.ModelId,
+            SelectedVariant,
+            SelectedModel.ProviderDisplayName,
+            SelectedModel.DisplayName) ?? "Model";
     }
 
     private void SyncProviderModels(string? providerId)
@@ -3266,6 +3278,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     private bool _showInlineThinkingIndicator;
     private bool _isDiagnosticsDisclosureOpen;
     private bool _isSummaryMessage;
+    private string? _turnFooterText;
     private string _inlineThinkingIndicatorText = "Thinking";
     private string _inlineThinkingIndicatorDots = ".";
 
@@ -3340,6 +3353,10 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 
     public bool IsSummaryMessage => _isSummaryMessage;
 
+    public string? TurnFooterText => _turnFooterText;
+
+    public bool HasTurnFooter => !string.IsNullOrWhiteSpace(TurnFooterText);
+
     public string DiagnosticsLabel => DiagnosticItems.Count == 1
         ? "Debug 1"
         : $"Debug {DiagnosticItems.Count.ToString(CultureInfo.InvariantCulture)}";
@@ -3377,6 +3394,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         _plainText = renderState.PlainText;
         _primaryExternalTarget = renderState.PrimaryExternalTarget;
         _isSummaryMessage = renderState.IsSummaryMessage;
+        _turnFooterText = renderState.TurnFooterText;
         if (_diagnosticItems.Count == 0)
         {
             SetDiagnosticsDisclosureOpen(false);
@@ -3407,6 +3425,8 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasDiagnostics));
         OnPropertyChanged(nameof(IsDiagnosticsDisclosureOpen));
         OnPropertyChanged(nameof(IsSummaryMessage));
+        OnPropertyChanged(nameof(TurnFooterText));
+        OnPropertyChanged(nameof(HasTurnFooter));
         OnPropertyChanged(nameof(DiagnosticsLabel));
         OnPropertyChanged(nameof(CanCopy));
         OnPropertyChanged(nameof(CanRetry));
@@ -4077,12 +4097,14 @@ internal readonly record struct OpenCodeMessageRenderOptions(
     bool ShowCompactionMarkers,
     bool ShowCompactionRecall,
     bool ShowDiagnostics,
-    bool ShowMessageActions)
+    bool ShowMessageActions,
+    IReadOnlySet<string> CompleteFinalOutputMessageIds)
 {
     public static OpenCodeMessageRenderOptions Create(
         OpenCodeSessionCapabilities capabilities,
         OpenCodeFeatureToggles toggles,
-        bool diagnosticsEnabled)
+        bool diagnosticsEnabled,
+        IReadOnlySet<string> completeFinalOutputMessageIds)
     {
         return new OpenCodeMessageRenderOptions(
             toggles.ShowMarkdown && capabilities.SupportsMarkdown,
@@ -4090,11 +4112,40 @@ internal readonly record struct OpenCodeMessageRenderOptions(
             toggles.ShowCompactionMarkers && capabilities.SupportsCompactionMarkers,
             toggles.ShowCompactionRecall && capabilities.SupportsCompactionRecall,
             toggles.ShowDiagnostics && diagnosticsEnabled && capabilities.SupportsDiagnostics,
-            toggles.ShowMessageActions && capabilities.SupportsMessageActions);
+            toggles.ShowMessageActions && capabilities.SupportsMessageActions,
+            completeFinalOutputMessageIds);
     }
 }
 
 internal sealed record OpenCodeMessageRenderCacheEntry(int Fingerprint, OpenCodeMessageRenderState RenderState);
+
+internal static class OpenCodeModelDisplayFormatter
+{
+    public static string? FormatConnectorModelVariant(OpenCodeModelSelection? selection)
+    {
+        return selection is null
+            ? null
+            : FormatConnectorModelVariant(selection.ProviderId, selection.ModelId, selection.Variant, null, null);
+    }
+
+    public static string? FormatConnectorModelVariant(
+        string? providerId,
+        string? modelId,
+        string? variant,
+        string? providerDisplayName,
+        string? modelDisplayName)
+    {
+        var provider = string.IsNullOrWhiteSpace(providerDisplayName) ? providerId?.Trim() : providerDisplayName.Trim();
+        var model = string.IsNullOrWhiteSpace(modelDisplayName) ? modelId?.Trim() : modelDisplayName.Trim();
+        if (string.IsNullOrWhiteSpace(provider) || string.IsNullOrWhiteSpace(model))
+        {
+            return null;
+        }
+
+        var text = $"{provider}/{model}";
+        return string.IsNullOrWhiteSpace(variant) ? text : $"{text}/{variant.Trim()}";
+    }
+}
 
 internal sealed class OpenCodeMarkdownParseResult
 {
@@ -4266,7 +4317,8 @@ internal sealed class OpenCodeMessageRenderState
         OpenCodeMessageActionAvailability actions,
         string plainText,
         OpenCodeExternalTargetViewItem? primaryExternalTarget,
-        bool isSummaryMessage)
+        bool isSummaryMessage,
+        string? turnFooterText)
     {
         Fingerprint = fingerprint;
         Role = role;
@@ -4285,6 +4337,7 @@ internal sealed class OpenCodeMessageRenderState
         PlainText = plainText;
         PrimaryExternalTarget = primaryExternalTarget;
         IsSummaryMessage = isSummaryMessage;
+        TurnFooterText = turnFooterText;
     }
 
     public int Fingerprint { get; }
@@ -4320,6 +4373,8 @@ internal sealed class OpenCodeMessageRenderState
     public OpenCodeExternalTargetViewItem? PrimaryExternalTarget { get; }
 
     public bool IsSummaryMessage { get; }
+
+    public string? TurnFooterText { get; }
 
     public static OpenCodeMessageRenderState Create(
         OpenCodeMessage message,
@@ -4360,7 +4415,8 @@ internal sealed class OpenCodeMessageRenderState
                 OpenCodeMessageActionAvailability.None,
                 string.Empty,
                 null,
-                false);
+                false,
+                null);
         }
 
         if (IsSyntheticCompactionSummaryMessage(message))
@@ -4397,7 +4453,8 @@ internal sealed class OpenCodeMessageRenderState
                 OpenCodeMessageActionAvailability.None,
                 summaryPart.FullSummary,
                 null,
-                false);
+                false,
+                null);
         }
 
         if (IsSyntheticCompactionEventMessage(message))
@@ -4425,7 +4482,8 @@ internal sealed class OpenCodeMessageRenderState
                 OpenCodeMessageActionAvailability.None,
                 "Compaction",
                 null,
-                false);
+                false,
+                null);
         }
 
         if (IsSyntheticOriginalPromptMessage(message))
@@ -4450,7 +4508,8 @@ internal sealed class OpenCodeMessageRenderState
                 OpenCodeMessageActionAvailability.Copy,
                 promptPart.Text,
                 null,
-                false);
+                false,
+                null);
         }
 
         var textSegments = message.Parts
@@ -4589,7 +4648,8 @@ internal sealed class OpenCodeMessageRenderState
             actions,
             string.Join(Environment.NewLine, textSegments.Concat(reasoningSegments)),
             primaryExternalTarget,
-            message.Metadata.IsSummaryMessage);
+            message.Metadata.IsSummaryMessage,
+            CreateTurnFooterText(message, options));
     }
 
     private static IReadOnlyList<OpenCodeDiagnosticViewItem> CreateDiagnosticItems(OpenCodeMessage message, bool showDiagnostics, string timestamp)
@@ -4609,6 +4669,48 @@ internal sealed class OpenCodeMessageRenderState
         diagnosticItems[0] = new OpenCodeDiagnosticViewItem("Timestamp", timestamp);
         Array.Copy(runtimeDiagnostics, 0, diagnosticItems, 1, runtimeDiagnostics.Length);
         return diagnosticItems;
+    }
+
+    private static string? CreateTurnFooterText(OpenCodeMessage message, OpenCodeMessageRenderOptions options)
+    {
+        if (!ShouldShowTurnFooter(message, options))
+        {
+            return null;
+        }
+
+        var agent = string.IsNullOrWhiteSpace(message.Metadata.Agent) ? null : message.Metadata.Agent.Trim();
+        var model = OpenCodeModelDisplayFormatter.FormatConnectorModelVariant(message.Metadata.Model);
+        return (agent, model) switch
+        {
+            (not null, not null) => $"{agent} - {model}",
+            (not null, null) => agent,
+            (null, not null) => model,
+            _ => null,
+        };
+    }
+
+    private static bool ShouldShowTurnFooter(OpenCodeMessage message, OpenCodeMessageRenderOptions options)
+    {
+        if (message.Role != OpenCodeMessageRole.Assistant
+            || message.Metadata.IsSummaryMessage
+            || (string.IsNullOrWhiteSpace(message.Metadata.Agent) && message.Metadata.Model is null))
+        {
+            return false;
+        }
+
+        return IsAcceptedTerminalFinish(message.Metadata.FinishReason)
+               || options.CompleteFinalOutputMessageIds.Contains(message.Id);
+    }
+
+    private static bool IsAcceptedTerminalFinish(string? finishReason)
+    {
+        if (string.IsNullOrWhiteSpace(finishReason))
+        {
+            return false;
+        }
+
+        var normalized = finishReason.Trim().Replace('_', '-').ToLowerInvariant();
+        return normalized is not "tool-calls" and not "tool-call" and not "unknown";
     }
 
     private static bool ShouldCollapseGeneratedContext(OpenCodeTextMessagePart part)
@@ -4763,6 +4865,12 @@ internal sealed class OpenCodeMessageRenderState
         hash.Add((int)message.Role);
         hash.Add(message.CreatedAt.UtcTicks);
         hash.Add(message.Metadata.IsSummaryMessage);
+        hash.Add(message.Metadata.Agent, StringComparer.Ordinal);
+        hash.Add(message.Metadata.FinishReason, StringComparer.Ordinal);
+        hash.Add(message.Metadata.Model?.ProviderId, StringComparer.Ordinal);
+        hash.Add(message.Metadata.Model?.ModelId, StringComparer.Ordinal);
+        hash.Add(message.Metadata.Model?.Variant, StringComparer.Ordinal);
+        hash.Add(options.CompleteFinalOutputMessageIds.Contains(message.Id));
         hash.Add(CultureInfo.CurrentCulture.Name, StringComparer.Ordinal);
         hash.Add(options.ShowMarkdown);
         hash.Add(options.ShowReasoning);

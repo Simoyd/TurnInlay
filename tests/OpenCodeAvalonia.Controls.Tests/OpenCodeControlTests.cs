@@ -3562,6 +3562,98 @@ Here is wide code.
     }
 
     [Fact]
+    public async Task CompletedAssistantTurnShowsAgentAndConnectorModelFooter()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-final",
+                    OpenCodeMessageRole.Assistant,
+                    now,
+                    [new OpenCodeTextMessagePart("Final answer")],
+                    new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), "build") { FinishReason = "stop" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var message = Assert.Single(ReadViewModelMessages(control));
+            Assert.True(ReadBoolProperty(message, "HasTurnFooter"));
+            Assert.Equal("build - openai/gpt-5.5/low", ReadProperty<string>(message, "TurnFooterText"));
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => IsEffectivelyVisible(block) && block.Name == "TurnFooterTextBlock" && block.Text == "build - openai/gpt-5.5/low");
+
+            fakeSession.Messages =
+            [
+                fakeSession.Messages[0] with
+                {
+                    Metadata = new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.5", "high"), "build") { FinishReason = "stop" },
+                },
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitUntilAsync(
+                () => string.Equals(ReadProperty<string>(Assert.Single(ReadViewModelMessages(control)), "TurnFooterText"), "build - openai/gpt-5.5/high", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(2));
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CompletedAssistantTurnFooterHandlesMissingFieldsAndExclusions()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage("msg-model-only", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("model only")], new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), null) { FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-agent-only", OpenCodeMessageRole.Assistant, now.AddSeconds(1), [new OpenCodeTextMessagePart("agent only")], new OpenCodeMessageMetadata(null, "plan") { FinishReason = "end_turn" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-no-metadata", OpenCodeMessageRole.Assistant, now.AddSeconds(2), [new OpenCodeTextMessagePart("no metadata")], new OpenCodeMessageMetadata(null, null) { FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-tool-call", OpenCodeMessageRole.Assistant, now.AddSeconds(3), [new OpenCodeTextMessagePart("calling tool")], new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.5"), "build") { FinishReason = "tool_calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-intermediate", OpenCodeMessageRole.Assistant, now.AddSeconds(4), [new OpenCodeTextMessagePart("still streaming")], new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.5"), "build"), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-summary", OpenCodeMessageRole.Assistant, now.AddSeconds(5), [new OpenCodeTextMessagePart("summary")], new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.5"), "build") { FinishReason = "stop", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            Assert.Equal("openai/gpt-5.5/low", ReadProperty<string>(messages[0], "TurnFooterText"));
+            Assert.Equal("plan", ReadProperty<string>(messages[1], "TurnFooterText"));
+            Assert.False(ReadBoolProperty(messages[2], "HasTurnFooter"));
+            Assert.False(ReadBoolProperty(messages[3], "HasTurnFooter"));
+            Assert.False(ReadBoolProperty(messages[4], "HasTurnFooter"));
+            Assert.False(ReadBoolProperty(messages[5], "HasTurnFooter"));
+
+            var footerTexts = window.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => IsEffectivelyVisible(block) && block.Name == "TurnFooterTextBlock")
+                .Select(block => block.Text)
+                .ToArray();
+            Assert.Equal(["openai/gpt-5.5/low", "plan"], footerTexts);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     [Trait("Risk", "ControlRichSurface")]
     public async Task AssistantCopyActionStaysBesideBubbleWhenDiagnosticsArePresent()
     {
@@ -5085,7 +5177,7 @@ Bottom code block
                         Input = "ls -la",
                         Details = new Dictionary<string, string> { ["cwd"] = "C:\\workspace" },
                     }],
-                    new OpenCodeMessageMetadata(null, null),
+                    new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), "build") { FinishReason = "tool-calls" },
                     Array.Empty<OpenCodeDiagnosticItem>(),
                     OpenCodeMessageActionAvailability.Copy),
                 new OpenCodeMessage(
@@ -5093,7 +5185,7 @@ Bottom code block
                     OpenCodeMessageRole.Assistant,
                     DateTimeOffset.UtcNow,
                     [new OpenCodeTextMessagePart("Final answer")],
-                    new OpenCodeMessageMetadata(null, null),
+                    new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), "build") { FinishReason = "stop" },
                     Array.Empty<OpenCodeDiagnosticItem>(),
                     OpenCodeMessageActionAvailability.None),
             ];
@@ -5120,6 +5212,8 @@ Bottom code block
             Assert.StartsWith("oca-working:", ReadProperty<string>(messages[1], "Id"), StringComparison.Ordinal);
             Assert.Equal("msg-final", ReadProperty<string>(messages[2], "Id"));
             Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
+            Assert.False(ReadBoolProperty(messages[1], "HasTurnFooter"));
+            Assert.Equal("build - openai/gpt-5.5/low", ReadProperty<string>(messages[2], "TurnFooterText"));
             var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Working");
             var diagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions(IncludeText: true));
             Assert.Equal(["msg-start", "msg-tool", "msg-final"], diagnostics.Projection.RawMessageIds);
@@ -5145,6 +5239,7 @@ Bottom code block
                 && AutomationProperties.GetName(border) == "Working transcript detail region");
             var hiddenMessage = Assert.Single(ReadProperty<IEnumerable<object>>(working, "Messages"));
             Assert.Equal("Assistant", ReadProperty<string>(hiddenMessage, "Role"));
+            Assert.False(ReadBoolProperty(hiddenMessage, "HasTurnFooter"));
             Assert.Single(window.GetVisualDescendants()
                 .OfType<Grid>()
                 .Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, hiddenMessage)));
@@ -5944,14 +6039,14 @@ Bottom code block
             fakeSession.Messages =
             [
                 new OpenCodeMessage("msg-prior-user", OpenCodeMessageRole.User, now.AddMinutes(-8), [new OpenCodeTextMessagePart("Earlier prompt")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
-                new OpenCodeMessage("msg-prior-final", OpenCodeMessageRole.Assistant, now.AddMinutes(-7), [new OpenCodeTextMessagePart("Earlier answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-prior-user", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-prior-final", OpenCodeMessageRole.Assistant, now.AddMinutes(-7), [new OpenCodeTextMessagePart("Earlier answer")], new OpenCodeMessageMetadata(new OpenCodeModelSelection("anthropic", "claude-opus", "thinking"), "plan") { ParentMessageId = "msg-prior-user", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
                 new OpenCodeMessage("msg-start", OpenCodeMessageRole.User, now.AddMinutes(-6), [new OpenCodeTextMessagePart("Start work")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
                 new OpenCodeMessage("msg-pre", OpenCodeMessageRole.Assistant, now.AddMinutes(-5), [new OpenCodeTextMessagePart("Raw pre-compaction work")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
                 new OpenCodeMessage("msg-compact", OpenCodeMessageRole.User, now.AddMinutes(-4), [new OpenCodeCompactionMessagePart(true, true) { MarkerId = "marker-1", TailStartMessageId = "tail-1" }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
                 new OpenCodeMessage("msg-summary", OpenCodeMessageRole.Assistant, now.AddMinutes(-3), [new OpenCodeTextMessagePart("Overflow summary with full details")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
                 new OpenCodeMessage("msg-replay", OpenCodeMessageRole.User, now.AddMinutes(-2), [new OpenCodeTextMessagePart("replayed prompt") { Metadata = new Dictionary<string, string> { ["compaction_replay"] = "true", ["compaction_replay_source_message_id"] = "msg-start" } }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
                 new OpenCodeMessage("msg-post", OpenCodeMessageRole.Assistant, now.AddMinutes(-1), [new OpenCodeTextMessagePart("Raw post-compaction work")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-replay", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
-                new OpenCodeMessage("msg-final", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("Final answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-replay", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-final", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("Final answer")], new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), "build") { ParentMessageId = "msg-replay", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
             ];
             fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
             fakeSession.WorkBoundaries =
@@ -5978,6 +6073,9 @@ Bottom code block
             var topLevelIds = messages.Select(message => ReadProperty<string>(message, "Id")).ToArray();
             Assert.Contains("msg-summary", topLevelIds);
             Assert.Contains(topLevelIds, id => id.StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            Assert.False(ReadBoolProperty(messages[0], "HasTurnFooter"));
+            Assert.False(ReadBoolProperty(messages[1], "HasTurnFooter"));
+            Assert.Equal("build - openai/gpt-5.5/low", ReadProperty<string>(messages[4], "TurnFooterText"));
 
             var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
             Assert.Equal("Compacted - Overflow summary", ReadProperty<string>(compacted, "DisplayText"));
@@ -5996,7 +6094,8 @@ Bottom code block
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
             var compactedMessages = ReadProperty<IEnumerable<object>>(compacted, "Messages").ToArray();
-            Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-prior-final", StringComparison.Ordinal));
+            var archivedFinal = Assert.Single(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-prior-final", StringComparison.Ordinal));
+            Assert.Equal("plan - anthropic/claude-opus/thinking", ReadProperty<string>(archivedFinal, "TurnFooterText"));
             Assert.DoesNotContain(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
             Assert.DoesNotContain(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
             var nestedOriginalPromptMessage = messages[2];

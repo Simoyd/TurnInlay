@@ -125,6 +125,50 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimePreservesAssistantTopLevelVariantInMessageMetadata()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            new
+            {
+                info = new
+                {
+                    id = "msg-final",
+                    role = "assistant",
+                    parentID = "msg-user",
+                    finish = "stop",
+                    agent = "build",
+                    providerID = "openai",
+                    modelID = "gpt-5.5",
+                    variant = "low",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "text",
+                        text = "done",
+                    },
+                },
+            },
+        ]);
+
+        await using var session = await server.CreateSessionAsync();
+
+        var message = Assert.Single(session.Messages);
+        Assert.Equal("build", message.Metadata.Agent);
+        Assert.Equal("openai", message.Metadata.Model?.ProviderId);
+        Assert.Equal("gpt-5.5", message.Metadata.Model?.ModelId);
+        Assert.Equal("low", message.Metadata.Model?.Variant);
+        Assert.Equal("stop", message.Metadata.FinishReason);
+    }
+
+    [Fact]
     public async Task RuntimeSessionPassesConfiguredTitleToUpstreamCreate()
     {
         using var server = new FakeOpenCodeServer();
