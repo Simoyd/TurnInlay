@@ -70,6 +70,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - Final responses after branch, worktree, commit, push, merge, or blocked write work must end with one single-sentence state line that tells the user the quality/state and where the work currently lives.
 - Completion integrity is now a locked repo workflow requirement: agents must audit requested scope before reporting completion, and incomplete requested work, stale docs, missing required validation, or missing safe handoff must be reported as incomplete or blocked rather than as `No problems`.
 - The 2026-05-01 philosophy/workflow hardening pass confirms this newer repo supersedes the previous repos as authority while preserving DayTrading's evidence discipline, PnL-Drive's Avalonia/UI validation habits, and online agent-workflow guidance around isolated worktrees, bounded read-only lanes, explicit validation evidence, and compact critical instructions.
+- Agent-only docs optimization routes agents through `docs/README.md`, `docs/decisions/README.md`, and `docs/reference/transcript-projection.md`; avoid duplicating long current-behavior paragraphs across front-door docs when one authoritative reference can own the detail.
 
 ## Fundamental Guardrails
 1. Docs must stay current on every substantive response.
@@ -322,35 +323,8 @@ See `docs/architecture/product-boundary.md` and `docs/reference/control-contract
 - The coordinating agent owns synthesis and implementation after the read-only lanes report evidence, risks, and recommended wording. The lanes are review evidence, not authority to bypass the normal write workflow, plan, validation, or commit requirements once implementation starts.
 - If the user explicitly scopes a smaller emergency fix, document that narrowed scope in the active plan or final response, keep the edit minimal, and do not treat it as broad permission to rewrite unrelated workflow policy.
 
-## Canonical Repo Layout
-If starting from the current empty baseline, use this structure.
-
-```text
-.
-├─ AGENTS.md
-├─ LICENSE
-├─ README.md
-├─ .github/
-│  └─ copilot-instructions.md
-├─ docs/
-│  ├─ architecture/
-│  ├─ decisions/
-│  ├─ playbooks/
-│  └─ reference/
-├─ plans/
-├─ src/
-│  ├─ OpenCodeAvalonia.Core/
-│  ├─ OpenCodeAvalonia.Runtime/
-│  └─ OpenCodeAvalonia.Controls/
-├─ samples/
-│  ├─ OpenCodeAvalonia.SampleOrchestration/
-│  └─ OpenCodeAvalonia.SampleHost/
-└─ tests/
-   ├─ OpenCodeAvalonia.Core.Tests/
-   ├─ OpenCodeAvalonia.Runtime.Tests/
-   ├─ OpenCodeAvalonia.Controls.Tests/
-   └─ OpenCodeAvalonia.SampleOrchestration.Tests/
-```
+## Current Repo Layout
+Use `docs/architecture/repo-map.md` for the current path map. Do not create deferred paths such as `samples/OpenCodeAvalonia.SampleOrchestration` or its tests from an old canonical-layout block unless a current plan explicitly promotes that work.
 
 ## Planning Default
 Before any multi-file write task or any task that changes product boundaries:

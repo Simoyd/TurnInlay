@@ -42,7 +42,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 
 | Path | Purpose |
 | --- | --- |
-| `docs/README.md` | Human-facing docs index, authority hierarchy, docs-shape guidance, and first-RC guardrails |
+| `docs/README.md` | Agent-facing docs index, mode routes, authority hierarchy, docs-shape guidance, and first-RC guardrails |
 | `docs/architecture/current-state.md` | Short live-state dashboard and current gaps |
 | `docs/architecture/product-boundary.md` | Normative product-vs-sample boundary |
 | `docs/architecture/repo-map.md` | This file |
@@ -50,11 +50,12 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `docs/architecture/adapter-strategy-*.md` | Historical adapter-strategy rationale from 2026-04-22; not current runtime/sidecar authority |
 | `docs/architecture/*feature*.md` | Future-looking feature considerations, not shipped-feature promises |
 | `docs/reference/control-contract.md` | Current host-facing control/runtime contract, plus clearly labeled forward-looking notes where retained |
+| `docs/reference/transcript-projection.md` | Current transcript rendering, work-boundary collapse, and compaction projection rules |
 | `docs/reference/release-readiness.md` | Current package, CI, sidecar, and release-claim posture |
 | `docs/reference/compatibility-versioning.md` | Pre-release API, optional-interface, snapshot, sidecar, and package compatibility posture |
 | `docs/reference/accessibility-acceptance.md` | Accessibility criteria, current evidence status, and manual-validation expectations |
 | `docs/reference/website-content-and-seo-handoff.md` | Website/content strategy handoff; not product contract authority |
-| `docs/decisions/` | ADRs and locked policy; older ADRs may carry supersession notes when later policy narrowed them |
+| `docs/decisions/` | ADRs and locked policy; `docs/decisions/README.md` routes current process/product decisions |
 | `docs/playbooks/` | Operating playbooks, including docs maintenance, test selection, dispatch prompts, and Codex workflow summaries |
 | `docs/playbooks/agent-workflow-scripts.md` | Script-backed task worktree, commit, upstream submodule, full merge-to-dev, and fast prepared-branch closeout guide |
 | `docs/playbooks/sample-host-live-diagnostics.md` | Debug-only loopback diagnostics usage for the sample host |
@@ -78,5 +79,7 @@ Do not use this repo map as a dated-plan catalog. The plan archive is intentiona
 3. `docs/architecture/current-state.md`
 4. `docs/architecture/product-boundary.md`
 5. `docs/reference/control-contract.md`
-6. `docs/architecture/upstream-opencode-investigation.md`
-7. `plans/README.md`
+6. `docs/reference/transcript-projection.md`
+7. `docs/decisions/README.md`
+8. `docs/architecture/upstream-opencode-investigation.md`
+9. `plans/README.md`

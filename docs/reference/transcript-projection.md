@@ -1,0 +1,55 @@
+# Transcript Projection Reference
+
+This reference is the current agent route for transcript rendering, work-boundary collapse, and compaction projection behavior. It keeps detailed projection rules out of dashboard and plan-index docs.
+
+## Authority
+
+- `docs/reference/control-contract.md` owns public host-facing API and lifecycle contracts.
+- This file owns current transcript projection rules for agents reviewing or changing rendering behavior.
+- Dated compaction plans are execution evidence only unless `plans/README.md` routes to them for current gap context.
+
+## Current Rendering Contract
+
+- One normalized `OpenCodeMessage` projects as one compact top-level plain-rail group.
+- Child blocks preserve normalized part order. Text/markdown parts coalesce only while no non-text part intervenes.
+- User rails align to the right-side content edge; assistant, tool, `Working`, and compaction rows use the left rail tier stack.
+- Transcript density is a core guardrail: collapsed operational affordances stay as compact rows, not large cards; spacing should be reasoned about in text lines.
+- Message-level copy is one compact side action anchored to the selected content block; scoped code/tool copy and external-open affordances stay on the content that owns the target.
+- Diagnostics are secondary rail metadata, not normal transcript rows or footer actions.
+- Markdown renders as structured transcript content when supported and enabled, while raw HTML or unsupported HTML-like content stays safe text.
+- Rendering uses stable item reuse and bounded caches; normal refreshes must not rebuild the whole transcript when a targeted update is enough.
+
+## Work Boundaries
+
+- Runtime-backed work-span collapse requires deterministic runtime data, currently authoritative `/turns` facts from the supported custom sidecar path.
+- The runtime maps route facts to normalized `OpenCodeTranscriptWorkBoundary` values only when start message, intermediate ids, compaction boundary ids, final output id, and optional compaction-collapse facts are internally consistent and backed by visible transcript messages.
+- Malformed, inconsistent, missing, stale, or unsupported route facts fail closed for that refresh. The control renders raw message groups instead of guessing from static transcript shape.
+- The control hides only message ids represented by valid collapse facts or explicit runtime machinery rules. It must not hide unrelated same-text user content.
+
+## Compaction Projection
+
+- Deterministic compactions project expandable `Compacted - <summary preview>` archive rows when authoritative collapse facts are available.
+- Separate valid route-backed compaction-bearing boundaries project separate top-level archive rows. Opening one archive row closes other expanded archive rows without removing them.
+- Expanding an archive row reveals the original compacted transcript content with normal nested message/tool rendering.
+- Raw `compaction_replay`, raw `compaction_continue`, raw prompt-source, and raw compaction-marker machinery stay hidden when they are represented by semantic archive, summary, replay, or fallback projections.
+- Filtering is id-based for represented prompt source/replay/fallback ids. Same visible text alone is not a reason to hide unrelated messages.
+- Runtime replay prompt content is preferred when present before post-summary assistant output.
+- If a complete no-replay boundary needs a readable prompt anchor, the control may project a display-only archived/source fallback with projection diagnostics. This fallback is not a real runtime message.
+- Each non-latest compaction's real summary and replay/fallback prompt are carried into the following archive when one exists.
+- The latest compaction keeps its real summary and replay/fallback prompt as top-level rows before optional post-compaction `Working` and final output rows because no following archive can absorb them yet.
+- Final assistant output for the current turn stays visible unless a valid later boundary explicitly represents it.
+
+## Live Compaction
+
+- Live projection may start when the summary assistant envelope is open and explicit compaction marker plus summary-message parent metadata identify an in-progress boundary, even before summary text arrives.
+- Blank live summaries keep the archive plus real-summary-row shape without fabricating an original prompt until replay metadata or a complete boundary is known.
+- The real summary row owns the live inline activity indicator. It uses phase-safe wording such as `Compacting context` only while the latest relevant current-turn activity is the compaction marker or summary.
+- Later same-turn assistant text, reasoning, tool activity, replay/continue waits, or ambiguous continuation replace compaction wording with `Responding`, `Thinking`, `Using tools`, or `Working` as appropriate.
+- Existing route-backed facts keep their structure while live summary text overlays stale preview data. New unrepresented provisional compactions may merge with still-consistent boundaries instead of replacing the boundary set with a singleton.
+- Invalid `/turns` still fails closed when there is no current live compaction candidate.
+
+## Current Gaps
+
+- Snapshot import/reprojection proof remains separate from the route-backed live projection rules.
+- Provider-overflow proof is later user/manual live compaction proof and is not required for current route-backed compaction snapshot tests.
+- Future route-first seams include session-scoped event replay, compose resolution, command/action resolution, capability/session snapshot envelopes, and tool display descriptors.

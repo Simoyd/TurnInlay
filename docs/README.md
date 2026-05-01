@@ -1,6 +1,6 @@
 # Documentation Index
 
-This index is the human-facing entry point for repo docs. It keeps current authority separate from historical execution records.
+This index is the agent-facing entry point for repo docs. It keeps current authority separate from historical execution records and routes agents by operating mode before they read deep archive material.
 
 ## Start Here
 | Need | Read |
@@ -10,10 +10,12 @@ This index is the human-facing entry point for repo docs. It keeps current autho
 | Current repo truth | `docs/architecture/current-state.md` |
 | Product boundary | `docs/architecture/product-boundary.md` |
 | Public control/runtime contract | `docs/reference/control-contract.md` |
+| Transcript and compaction projection rules | `docs/reference/transcript-projection.md` |
 | Repo layout and wayfinding | `docs/architecture/repo-map.md` |
 | Release/RC posture | `docs/reference/release-readiness.md` |
 | Compatibility posture | `docs/reference/compatibility-versioning.md` |
 | Accessibility acceptance | `docs/reference/accessibility-acceptance.md` |
+| Decision routing | `docs/decisions/README.md` |
 | Current plan index | `plans/README.md` |
 | Manual blocker/bypass workflow | `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` |
 | Accessibility validation policy | `docs/decisions/2026-04-28-accessibility-post-rc-validation-policy.md` |
@@ -30,8 +32,21 @@ When docs disagree, use this order:
 6. `plans/README.md` for current plan routing and historical-plan warnings.
 7. Dated plans as execution evidence only, unless a current authority routes to one.
 
+## Agent Mode Routes
+
+| Mode | Read first | Then read | Mutation allowed |
+| --- | --- | --- | --- |
+| Read-only review or investigation | `AGENTS.md`, then this file | Area docs plus `plans/README.md` for historical cautions | No |
+| Normal write task | `AGENTS.md`, `docs/architecture/current-state.md` | Relevant architecture/reference docs, active plan, and `docs/playbooks/docs-maintenance.md` for docs edits | Only in the assigned task worktree |
+| Upstream OpenCode task | `AGENTS.md`, `docs/architecture/current-state.md` | `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md`, `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`, and `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` | Only in the task worktree and its initialized submodule checkout |
+| Merge or push closeout | `AGENTS.md` merge section | `docs/playbooks/agent-workflow-scripts.md` and the active plan validation evidence | Only through the documented closeout workflow |
+| Product-boundary review | `docs/architecture/product-boundary.md` | `docs/reference/control-contract.md`, `docs/reference/transcript-projection.md`, and `docs/architecture/current-state.md` | No unless implementation was requested |
+| Historical plan lookup | `plans/README.md` | The dated plan only after checking current route and hazard notes | No unless implementation was requested |
+
 ## Documentation Shape
 The repo follows a lightweight docs-as-code model: docs live in Git, change with the code they describe, and should be reviewed as part of implementation work.
+
+For agent-only use, optimize docs for exact routing, small authority surfaces, explicit state, and reusable checklists. Avoid duplicating long current-behavior paragraphs across multiple front-door docs; prefer one authoritative reference plus short links from dashboards and indexes.
 
 Use the Diataxis split as the default organization guide:
 
@@ -56,3 +71,4 @@ Use the Diataxis split as the default organization guide:
 - Keep release claims tied to recorded validation evidence.
 - Keep `repo-map.md` as path wayfinding; do not duplicate the full plan archive outside `plans/README.md`.
 - For nontrivial write or durable handoff work, keep manual blockers, unavailable resources, product decisions, and bypass/fallback use in the active plan's `Manual Blocker And Bypass Ledger`; read-only reviews report recommended ledger rows without creating plans.
+- Keep historical plans readable as evidence, but make current authority discoverable before an agent reaches stale implementation text.

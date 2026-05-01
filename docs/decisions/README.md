@@ -1,0 +1,42 @@
+# Decision Index
+
+This index routes agents to current durable decisions. Decision records are historical evidence plus policy; when later decisions narrow earlier ones, use the current route below and preserve older records as context.
+
+## Current Process Decisions
+
+| Area | Current decision |
+| --- | --- |
+| Worktree and branch authority | `docs/decisions/2026-04-23-worktree-branch-authority.md`, narrowed by later workflow-script and cleanup decisions |
+| Remote `dev` and protected root sync | `docs/decisions/2026-04-23-remote-dev-and-root-fast-forward.md` plus `AGENTS.md` merge rules |
+| No out-of-repo writes | `docs/decisions/2026-04-27-no-out-of-repo-writes.md` |
+| Completion integrity | `docs/decisions/2026-04-27-agent-completion-integrity-gate.md`, implemented by `AGENTS.md` |
+| Manual blocker and bypass ledger | `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` |
+| Manual QA acceptance checkpoints | `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md` |
+| Agent workflow scripts | `docs/decisions/2026-04-28-agent-workflow-scripts.md` |
+| Windows task-worktree cleanup | `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` |
+| Baseline agent policy tweaks | `docs/decisions/2026-04-30-agent-baseline-policy-tweaks.md` |
+| Philosophy and workflow hardening | `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md` |
+
+## Current Product And Runtime Decisions
+
+| Area | Current decision |
+| --- | --- |
+| Control-first framework boundary | `docs/decisions/2026-04-22-control-first-ade-framework-foundation-positioning.md` and `docs/decisions/2026-04-22-component-first-host-owned-ade-philosophy.md` |
+| Black-box control modes and stable resume | `docs/decisions/2026-04-22-black-box-control-modes-runtime-packaging-and-stable-resume.md` |
+| Rich control capabilities and host overrides | `docs/decisions/2026-04-22-rich-control-capabilities-and-host-overrides.md` |
+| Upstream minimal-refactor fork strategy | `docs/decisions/2026-04-22-upstream-minimal-refactor-fork-strategy.md` |
+| Upstream OpenCode workspace policy | `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md` |
+| Custom sidecar only runtime policy | `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md` |
+| One-step dev sidecar workflow | `docs/decisions/2026-04-27-one-step-dev-sidecar-workflow.md` |
+| Upstream runtime artifact intake gate | `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md` |
+| First-RC current-RID sidecar scope | `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md` |
+| Upstream submodule task-branch publication | `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` |
+| Accessibility validation timing | `docs/decisions/2026-04-28-accessibility-post-rc-validation-policy.md` |
+| Sample host Zellij subset | `docs/decisions/2026-04-23-sample-host-zellij-swap-layout-subset.md` |
+
+## Agent Rules
+
+- Treat `AGENTS.md` as the current operational procedure when it overlaps a process decision.
+- Treat `docs/architecture/current-state.md` as current implementation truth when it overlaps older implementation assumptions.
+- Treat `plans/README.md` as the dated-plan hazard index before reading old plans.
+- Do not infer that an older decision's silence on ledgers, worktrees, sidecars, or completion integrity relaxes current policy.

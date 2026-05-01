@@ -9,6 +9,8 @@ Use this playbook when repo docs become noisy, stale, or contradictory.
 - Use Diataxis as the default information architecture: reference, explanation, how-to/playbook, and tutorial/sample material should not blur together.
 - Avoid pre-announcing future work as current capability.
 - Use active voice, descriptive links, and exact file paths.
+- Optimize for agents first: mode selection, authority hierarchy, exact routes, and small current-state surfaces are more valuable than narrative completeness.
+- Prefer one authoritative reference plus short links from dashboards and indexes when detailed behavior is volatile.
 
 ## Where Content Goes
 | Content | Location |
@@ -16,8 +18,9 @@ Use this playbook when repo docs become noisy, stale, or contradictory.
 | Current live repo truth | `docs/architecture/current-state.md` |
 | Product and sample boundary | `docs/architecture/product-boundary.md` |
 | Exact public API/contract | `docs/reference/control-contract.md` |
+| Transcript rendering, work-boundary collapse, and compaction projection detail | `docs/reference/transcript-projection.md` |
 | Release, compatibility, accessibility posture | `docs/reference/` |
-| Durable decisions | `docs/decisions/` |
+| Durable decisions | `docs/decisions/`, routed by `docs/decisions/README.md` |
 | Repeatable commands/workflows | `docs/playbooks/` |
 | Dated implementation or review record | `plans/` |
 | Manual blockers, unavailable resources, and bypass/fallback state for active work | active dated plan under `plans/`, using the ledger from `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` |
@@ -50,4 +53,5 @@ First RC is single/current-RID only: it supports a validated custom `1.14.24-ava
 - Are release/accessibility/compatibility claims backed by recorded validation?
 - Does the doc belong in `reference`, `architecture`, `decisions`, `playbooks`, or `plans`?
 - Does `repo-map.md` stay path-focused while `plans/README.md` owns plan archive routing?
+- Does any long current-behavior detail belong in a dedicated reference doc instead of `AGENTS.md`, `current-state.md`, or `plans/README.md`?
 - For nontrivial active work, does the plan include a `Manual Blocker And Bypass Ledger`, and does status text say whether it is clear?

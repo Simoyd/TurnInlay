@@ -4,13 +4,13 @@
 
 > Active project. I plan to triage issues quickly, fix regressions fast, and keep the repo state transparent.
 
-OpenCodeAvalonia is a control-first, cross-platform, MIT-licensed embeddable AI session framework for OpenCode-backed developer workflow infrastructure and in-app AI integration in Avalonia/.NET hosts.
+OpenCodeAvalonia is a control-first, Avalonia/.NET, MIT-licensed embeddable AI session framework for OpenCode-backed developer workflow infrastructure and in-app AI integration. Avalonia keeps the control surface cross-platform-capable; current runtime sidecar validation is Windows/current-RID unless a later release record says otherwise.
 
 It provides the reusable layers most teams should not have to rebuild from scratch: an embeddable Avalonia control, a reusable OpenCode-backed runtime adapter, stable host-facing contracts, persistence and resume mechanics, and a landed debug-container starter host under `samples/`.
 
 The supported product boundary is the foundation itself, not a finished shell product or one required application shape.
 
-The goal is straightforward: become the best cross-platform open-source foundation for teams that want OpenCode-backed workflow infrastructure in their own toolchain instead of inside a vendor-defined shell.
+The goal is straightforward: become the best open-source foundation for teams that want OpenCode-backed workflow infrastructure in their own Avalonia/.NET toolchain instead of inside a vendor-defined shell.
 
 ## Status
 
@@ -49,11 +49,11 @@ OpenCodeAvalonia exists for teams that want reusable infrastructure, stable seam
 
 ## Why Avalonia
 
-Avalonia is the UI layer because this project is meant to be embedded into host-owned .NET software, not shipped as one fixed ADE or IDE shell. It gives the framework a cross-platform C#/XAML control surface for teams building internal tools, productivity apps, and developer workflow platforms around their own shell and policy.
+Avalonia is the UI layer because this project is meant to be embedded into host-owned .NET software, not shipped as one fixed ADE or IDE shell. It gives the framework a cross-platform-capable C#/XAML control surface for teams building internal tools, productivity apps, and developer workflow platforms around their own shell and policy; release support claims still follow the validation evidence in `docs/reference/release-readiness.md`.
 
 - Compared with WPF or WinUI, Avalonia keeps familiar XAML-style application patterns without being Windows-only.
 - Compared with browser-shell or non-.NET UI stacks, it keeps the operator surface, domain models, tests, and host integration in the .NET ecosystem.
-- Because Avalonia renders its own cross-platform UI, `OpenCodeControl` can provide a consistent branded operator surface while the host owns composition, identity, storage, and surrounding tools.
+- Because Avalonia renders its own cross-platform-capable UI, `OpenCodeControl` can provide a consistent branded operator surface while the host owns composition, identity, storage, and surrounding tools.
 - Avalonia's official MCP tooling can also support AI-assisted UI work through docs/API guidance and, with the separately licensed DevTools setup, live visual-tree inspection; that tooling is part of the Avalonia ecosystem, not an OpenCodeAvalonia runtime feature.
 
 The point is not that every team should choose Avalonia. It is that teams already building or standardizing on Avalonia/.NET hosts across supported platforms can add OpenCode-backed session infrastructure without adopting someone else's shell.
