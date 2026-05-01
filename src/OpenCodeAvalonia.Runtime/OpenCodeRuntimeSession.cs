@@ -2659,12 +2659,12 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         else if (ToolActivities.Any(activity => activity.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running))
         {
             nextState = OpenCodeSessionState.WaitingForTool;
-            statusText = "Running tools";
+            statusText = "Using tools";
         }
         else if (HasUnfinishedLatestUserTurn())
         {
             nextState = OpenCodeSessionState.Running;
-            statusText = "Waiting for final response";
+            statusText = ResolveLatestTurnActivityStatusText() ?? "Working";
         }
         else if (State == OpenCodeSessionState.Cancelling && _upstreamBusy)
         {
@@ -2681,7 +2681,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         else if (_upstreamBusy)
         {
             nextState = OpenCodeSessionState.Running;
-            statusText = "Running";
+            statusText = ResolveLatestTurnActivityStatusText() ?? "Working";
         }
 
         SetState(nextState, statusText);
@@ -2696,6 +2696,64 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private bool HasUnfinishedLatestUserTurn()
     {
+        if (!TryGetLatestTurnMessages(out var turnMessages))
+        {
+            return false;
+        }
+
+        var assistantMessages = turnMessages
+            .Where(message => message.Role == OpenCodeMessageRole.Assistant)
+            .ToArray();
+        return assistantMessages.Length == 0 || !HasTerminalAssistantTurnMessage(assistantMessages);
+    }
+
+    private string? ResolveLatestTurnActivityStatusText()
+    {
+        if (!TryGetLatestTurnMessages(out var turnMessages))
+        {
+            return null;
+        }
+
+        if (turnMessages.Any(IsCompactionActivityMessage))
+        {
+            return "Compacting context";
+        }
+
+        var assistantMessages = turnMessages
+            .Where(message => message.Role == OpenCodeMessageRole.Assistant)
+            .ToArray();
+        if (assistantMessages.Length == 0)
+        {
+            return "Starting response";
+        }
+
+        if (assistantMessages.Any(HasActiveToolPart))
+        {
+            return "Using tools";
+        }
+
+        if (assistantMessages.Any(HasToolContinuationEvidence))
+        {
+            return "Working";
+        }
+
+        var latestAssistant = assistantMessages[^1];
+        if (HasVisibleAssistantText(latestAssistant))
+        {
+            return "Responding";
+        }
+
+        if (HasReasoningOnlyActivity(latestAssistant)
+            || assistantMessages.Any(HasReasoningActivity))
+        {
+            return "Thinking";
+        }
+
+        return "Working";
+    }
+
+    private bool TryGetLatestTurnMessages(out IReadOnlyList<OpenCodeMessage> turnMessages)
+    {
         var latestUserIndex = -1;
         for (var index = 0; index < Messages.Count; index++)
         {
@@ -2707,14 +2765,56 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
         if (latestUserIndex < 0)
         {
+            turnMessages = Array.Empty<OpenCodeMessage>();
             return false;
         }
 
-        var assistantMessages = Messages
-            .Skip(latestUserIndex + 1)
-            .Where(message => message.Role == OpenCodeMessageRole.Assistant)
-            .ToArray();
-        return assistantMessages.Length == 0 || !HasTerminalAssistantTurnMessage(assistantMessages);
+        turnMessages = Messages.Skip(latestUserIndex + 1).ToArray();
+        return true;
+    }
+
+    private static bool IsCompactionActivityMessage(OpenCodeMessage message)
+    {
+        return message.Metadata.IsSummaryMessage
+               || message.Parts.OfType<OpenCodeCompactionMessagePart>().Any();
+    }
+
+    private static bool HasActiveToolPart(OpenCodeMessage message)
+    {
+        return message.Parts
+            .OfType<OpenCodeToolMessagePart>()
+            .Any(part => part.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running);
+    }
+
+    private static bool HasToolContinuationEvidence(OpenCodeMessage message)
+    {
+        var finishReason = NormalizeToken(message.Metadata.FinishReason);
+        return finishReason is "toolcalls" or "toolcall"
+               || message.Parts.OfType<OpenCodeToolMessagePart>().Any(part => part.Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error);
+    }
+
+    private static bool HasVisibleAssistantText(OpenCodeMessage message)
+    {
+        return message.Parts
+            .OfType<OpenCodeTextMessagePart>()
+            .Any(part => !string.IsNullOrWhiteSpace(part.Text)
+                         && !part.IsSynthetic
+                         && !part.IsCompactionContinue
+                         && !part.IsCompactionReplay);
+    }
+
+    private static bool HasReasoningOnlyActivity(OpenCodeMessage message)
+    {
+        return HasReasoningActivity(message)
+               && !HasVisibleAssistantText(message)
+               && !message.Parts.OfType<OpenCodeToolMessagePart>().Any();
+    }
+
+    private static bool HasReasoningActivity(OpenCodeMessage message)
+    {
+        return message.Parts
+            .OfType<OpenCodeReasoningMessagePart>()
+            .Any(part => !string.IsNullOrWhiteSpace(part.Text));
     }
 
     private static bool HasTerminalAssistantTurnMessage(IReadOnlyList<OpenCodeMessage> assistantMessages)
