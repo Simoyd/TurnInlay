@@ -470,12 +470,14 @@ public sealed class SampleHostTests : IDisposable
         const string workspacePath = "C:\\Users\\operator\\source\\repos\\chat";
         const string storagePath = "C:\\Users\\operator\\AppData\\Local\\OpenCodeAvalonia\\storage";
         const string externalPath = "C:\\Users\\operator\\source\\repos\\chat\\README.md";
+        const string bridgeExternalPath = "C:\\Users\\operator\\source\\repos\\chat\\docs\\guide.md";
 
         var entries = MainWindow.RedactDiagnosticLogEntries(
         [
             $"start initializing control for workspace '{workspacePath}' with model 'openai/gpt-5.5 (low)'",
             $"diagnostics storage root: {storagePath}; bearer token: secret-token",
             $"external open requested: File {externalPath}; hostBridge=False",
+            $"bridge external open: File {bridgeExternalPath} (source=sample, session=session-1)",
         ],
         "secret-token",
         300,
@@ -487,8 +489,10 @@ public sealed class SampleHostTests : IDisposable
         Assert.DoesNotContain(entries, entry => entry.Contains(workspacePath, StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(entries, entry => entry.Contains(storagePath, StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(entries, entry => entry.Contains(externalPath, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(entries, entry => entry.Contains(bridgeExternalPath, StringComparison.OrdinalIgnoreCase));
         Assert.Contains(entries, entry => entry.Contains("[path-redacted]", StringComparison.Ordinal));
         Assert.Contains(entries, entry => entry.Contains("[external-open-target-redacted]", StringComparison.Ordinal));
+        Assert.Contains(entries, entry => entry.Contains("bridge external open: File [external-open-target-redacted] (source=sample, session=session-1)", StringComparison.Ordinal));
     }
 
     [Fact]

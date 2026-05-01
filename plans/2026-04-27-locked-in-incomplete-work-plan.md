@@ -143,7 +143,7 @@ What is locked in:
 What is incomplete or stale:
 - `docs/architecture/product-boundary.md` still presents `OpenCodeAvalonia.SampleOrchestration` as a planned deliverable and has a sample orchestration boundary section for a component that does not exist.
 - Some website/cold-start docs still say the sample/reference path is planned or in progress when `SampleHost` is landed but `SampleOrchestration` is not.
-- README/sample defaults include machine-specific workspace and a fragile preferred model default for public starter use.
+- Superseded 2026-05-01: the old no-arg SampleHost machine-specific workspace/autostart default was removed. The sample preferred model default remains a separate local starter convenience, not part of that stale no-arg default issue.
 - The sample context button now appends visible conversation/history context through the custom sidecar's no-reply message route. Remaining internal staged-context naming or stale docs are risky because they can make future agents revive provider-only staging for the sample path.
 - The visible-context payload controls are still debug chrome unless public starter docs intentionally promote them.
 
@@ -159,7 +159,7 @@ Evidence paths:
 
 Done when:
 - Docs consistently say `SampleHost` is landed as a debug-container starter and `SampleOrchestration` is deferred/future criteria.
-- Public starter docs avoid machine-specific defaults or clearly mark them as local operator convenience.
+- Public starter docs avoid machine-specific no-arg workspace/autostart defaults or clearly mark any local operator convenience as explicit opt-in.
 - Sample context docs consistently describe visible conversation/history append for the sample path, while provider-only staged context remains advanced/fork-artifact work.
 
 Validation required:
@@ -195,7 +195,7 @@ Validation required:
 - API docs review before host interface stage claims expand.
 
 ### 6. Host Slash Commands And Host Tool Mediation Boundary
-Status: intentionally deferred, with one public placeholder risk.
+Status: intentionally deferred; the previous public command-source placeholder risk was superseded by Wave 1 cleanup.
 
 What is locked in:
 - Host-provided slash command execution is design-only in this phase.
@@ -203,7 +203,7 @@ What is locked in:
 - Runtime slash commands and shell execution remain runtime-owned through normalized optional session interfaces.
 
 What is incomplete or risky:
-- `OpenCodeCommandSource.Host` is public even though the control filters host commands from current suggestions/execution.
+- Superseded 2026-05-01: public `OpenCodeCommandSource.Host` was removed; future host command support must reintroduce a host source only with a concrete executor/discovery contract.
 - Docs reserve collision/source separation and future host command behavior without a concrete executor contract.
 - There is no host tool mediation contract, and docs should keep that as explicitly out-of-scope rather than half-promised.
 
@@ -214,7 +214,7 @@ Evidence paths:
 - `docs/architecture/product-boundary.md`
 
 Done when:
-- The repo decides whether `OpenCodeCommandSource.Host` remains a deliberate placeholder or is removed/internalized until the host command stage.
+- The repo keeps host command support deferred without a public placeholder until a real host command stage defines discovery, execution, collision, result-routing, and transcript/status behavior.
 - Docs keep host tool mediation out of v1 unless a future decision changes product scope.
 
 Validation required:
@@ -319,7 +319,7 @@ Validation required:
 | pending | Reconcile sample/reference docs | docs | SampleHost landed and SampleOrchestration deferred are consistently stated |
 | pending | Rename or qualify remaining staged-context sample references | sample/runtime | default users and future agents see visible context as the sample path and provider-only staged context as advanced/fork-artifact work |
 | pending | Define advanced host-provided session compatibility posture | contracts | supported/preview/unsupported custom-session expectations are explicit |
-| pending | Decide public `OpenCodeCommandSource.Host` posture | contracts | placeholder is removed/internalized or deliberately documented |
+| superseded 2026-05-01 | Decide public `OpenCodeCommandSource.Host` posture | contracts | public placeholder was removed during Wave 1 cleanup; future host command work must define a real contract before reintroduction |
 | pending | Reconcile host-interface API inventory and minimization | contracts | `ActiveSessionId`, `StageContextAsync`, optional list methods, and advanced session posture are honestly documented or changed |
 | pending | Define accessibility acceptance criteria | quality | keyboard/screen-reader/focus/disclosure expectations are testable |
 | pending | Write compatibility/versioning guidance | contracts/release | API, snapshot, sidecar, route, and package compatibility posture is documented |

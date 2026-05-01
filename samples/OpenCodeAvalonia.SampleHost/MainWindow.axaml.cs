@@ -669,19 +669,62 @@ public partial class MainWindow : Window
             }
         }
 
-        const string externalPrefix = "external open requested: ";
-        var externalStart = redacted.IndexOf(externalPrefix, StringComparison.Ordinal);
+        redacted = RedactDelimitedExternalOpenTarget(redacted, "external open requested: ", "; hostBridge=");
+        redacted = RedactBridgeExternalOpenTarget(redacted);
+
+        return redacted;
+    }
+
+    private static string RedactDelimitedExternalOpenTarget(string entry, string prefix, string targetSuffix)
+    {
+        var externalStart = entry.IndexOf(prefix, StringComparison.Ordinal);
         if (externalStart >= 0)
         {
-            var targetStart = externalStart + externalPrefix.Length;
-            var targetEnd = redacted.IndexOf("; hostBridge=", targetStart, StringComparison.Ordinal);
+            var targetStart = externalStart + prefix.Length;
+            var targetEnd = entry.IndexOf(targetSuffix, targetStart, StringComparison.Ordinal);
             if (targetEnd > targetStart)
             {
-                redacted = redacted[..targetStart] + "[external-open-target-redacted]" + redacted[targetEnd..];
+                return entry[..targetStart] + "[external-open-target-redacted]" + entry[targetEnd..];
             }
         }
 
-        return redacted;
+        return entry;
+    }
+
+    private static string RedactBridgeExternalOpenTarget(string entry)
+    {
+        const string bridgePrefix = "bridge external open: ";
+        var bridgeStart = entry.IndexOf(bridgePrefix, StringComparison.Ordinal);
+        if (bridgeStart < 0)
+        {
+            return entry;
+        }
+
+        var kindStart = bridgeStart + bridgePrefix.Length;
+        var targetStart = entry.IndexOf(' ', kindStart);
+        if (targetStart < 0 || targetStart >= entry.Length - 1)
+        {
+            return entry;
+        }
+
+        targetStart++;
+        var targetEnd = FindBridgeExternalOpenContextStart(entry, targetStart);
+        return entry[..targetStart] + "[external-open-target-redacted]" + entry[targetEnd..];
+    }
+
+    private static int FindBridgeExternalOpenContextStart(string entry, int targetStart)
+    {
+        var contextStart = entry.Length;
+        foreach (var marker in new[] { " (source=", " (session=", " (message=", " (part=", " (tool=", " (context=" })
+        {
+            var markerStart = entry.IndexOf(marker, targetStart, StringComparison.Ordinal);
+            if (markerStart >= 0 && markerStart < contextStart)
+            {
+                contextStart = markerStart;
+            }
+        }
+
+        return contextStart;
     }
 
     private void UpdateNavigationStatus()
