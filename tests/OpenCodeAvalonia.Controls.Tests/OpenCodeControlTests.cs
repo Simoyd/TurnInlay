@@ -2170,7 +2170,7 @@ Here is wide code.
             Assert.NotNull(copyButton);
             Assert.Null(retryButton);
             Assert.True(indicator!.IsVisible);
-            Assert.Equal("Running tools", indicatorText!.Text);
+            Assert.Equal("Using tools", indicatorText!.Text);
             Assert.NotNull(indicator.DataContext);
             Assert.Equal("Assistant", ReadProperty<string>(indicator.DataContext!, "Role"));
             Assert.DoesNotContain(
@@ -6297,6 +6297,37 @@ Bottom code block
     }
 
     [Fact]
+    public async Task LegacyWaitingForFinalResponseStatusIsNormalizedBeforeDisplay()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Waiting for final response");
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var status = control.FindControl<TextBlock>("StatusTextBlock");
+            Assert.NotNull(status);
+            Assert.Equal("Working", status!.Text);
+            Assert.DoesNotContain("Waiting for final response", VisibleText(window));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TranscriptProjectsInProgressCompactionWithLiveSummaryMessage()
     {
         await _session.Dispatch(async () =>
@@ -6337,7 +6368,7 @@ Bottom code block
             Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[0])), "Kind"));
             Assert.Equal("msg-summary", ReadProperty<string>(messages[1], "Id"));
             Assert.True(ReadProperty<bool>(messages[1], "ShowInlineThinkingIndicator"));
-            Assert.Equal("Thinking", ReadProperty<string>(messages[1], "InlineThinkingIndicatorText"));
+            Assert.Equal("Compacting context", ReadProperty<string>(messages[1], "InlineThinkingIndicatorText"));
             Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-prior-final", StringComparison.Ordinal));
             Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-compact", StringComparison.Ordinal));
             var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
@@ -6345,11 +6376,13 @@ Bottom code block
             var visibleText = window.GetVisualDescendants().OfType<TextBlock>().Where(block => block.IsVisible).Select(block => block.Text).ToArray();
             Assert.Contains("Compacted - Streaming summary", visibleText);
             Assert.Contains("Streaming summary text", visibleText);
+            Assert.Contains("Compacting context", visibleText);
+            Assert.DoesNotContain("Waiting for final response", visibleText);
             Assert.DoesNotContain("Start work", visibleText);
             Assert.DoesNotContain("Earlier answer", visibleText);
             var indicator = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "InlineThinkingIndicatorCard" && border.IsVisible));
             Assert.Equal(ReadProperty<string>(messages[1], "Id"), ReadProperty<string>(indicator.DataContext!, "Id"));
-            Assert.Equal("Thinking", ReadProperty<string>(indicator.DataContext!, "InlineThinkingIndicatorText"));
+            Assert.Equal("Compacting context", ReadProperty<string>(indicator.DataContext!, "InlineThinkingIndicatorText"));
 
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);

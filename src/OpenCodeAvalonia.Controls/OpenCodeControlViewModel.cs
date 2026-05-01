@@ -474,11 +474,11 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
 
         if (scope.HasFlag(OpenCodeControlSyncScope.State))
         {
-            StatusText = session.StatusText;
+            StatusText = ResolveDisplayStatusText(session.State, session.StatusText, session.Messages);
             CanCancel = session.CanCancel;
             CanSubmit = allowUserInput && OpenCodeControlSubmissionRules.CanSubmitPrompt(session.State);
             State = session.State;
-            SyncThinkingIndicator(session.State, session.StatusText);
+            SyncThinkingIndicator(session.State, session.StatusText, session.Messages);
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.State)
@@ -773,14 +773,14 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         IsStarting = isStarting;
     }
 
-    private void SyncThinkingIndicator(OpenCodeSessionState state, string statusText)
+    private void SyncThinkingIndicator(OpenCodeSessionState state, string statusText, IReadOnlyList<OpenCodeMessage> messages)
     {
         IsThinking = state is OpenCodeSessionState.Initializing
             or OpenCodeSessionState.Running
             or OpenCodeSessionState.WaitingForTool
             or OpenCodeSessionState.Cancelling;
 
-        ThinkingIndicatorText = ResolveThinkingIndicatorText(state, statusText);
+        ThinkingIndicatorText = ResolveThinkingIndicatorText(state, statusText, messages);
     }
 
     private void SyncInlineThinkingIndicator()
@@ -793,18 +793,25 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             message.SetInlineThinkingIndicator(
                 ReferenceEquals(message, activeMessage),
-                ReferenceEquals(message, activeMessage) ? ResolveInlineThinkingIndicatorText(message, ThinkingIndicatorText) : ThinkingIndicatorText,
+                ThinkingIndicatorText,
                 ThinkingIndicatorDots);
         }
     }
 
-    private static string ResolveInlineThinkingIndicatorText(OpenCodeMessageViewItem message, string text)
+    private static string ResolveDisplayStatusText(OpenCodeSessionState state, string statusText, IReadOnlyList<OpenCodeMessage> messages)
     {
-        var isSummarySurface = message.IsSummaryMessage
-                               || message.Blocks.Any(static block => block.IsCompactionSummary);
-        return isSummarySurface && string.Equals(text, "Waiting for final response", StringComparison.OrdinalIgnoreCase)
-            ? "Thinking"
-            : text;
+        if (string.Equals(statusText, "Waiting for final response", StringComparison.OrdinalIgnoreCase))
+        {
+            return ResolveActivityStatusTextFromMessages(messages)
+                   ?? (state == OpenCodeSessionState.WaitingForTool ? "Using tools" : "Working");
+        }
+
+        if (string.Equals(statusText, "Running tools", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Using tools";
+        }
+
+        return statusText;
     }
 
     private void RaiseStartupOverlayPropertyChanges()
@@ -816,13 +823,14 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(StartupOverlayDetail));
     }
 
-    private static string ResolveThinkingIndicatorText(OpenCodeSessionState state, string statusText)
+    private static string ResolveThinkingIndicatorText(OpenCodeSessionState state, string statusText, IReadOnlyList<OpenCodeMessage> messages)
     {
-        if (!string.IsNullOrWhiteSpace(statusText)
-            && !string.Equals(statusText, state.ToString(), StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(statusText, "Ready", StringComparison.OrdinalIgnoreCase))
+        var displayStatusText = ResolveDisplayStatusText(state, statusText, messages);
+        if (!string.IsNullOrWhiteSpace(displayStatusText)
+            && !string.Equals(displayStatusText, state.ToString(), StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(displayStatusText, "Ready", StringComparison.OrdinalIgnoreCase))
         {
-            return statusText;
+            return displayStatusText;
         }
 
         return state switch
@@ -832,6 +840,105 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
             OpenCodeSessionState.Cancelling => "Stopping",
             _ => "Thinking",
         };
+    }
+
+    private static string? ResolveActivityStatusTextFromMessages(IReadOnlyList<OpenCodeMessage> messages)
+    {
+        var latestUserIndex = -1;
+        for (var index = 0; index < messages.Count; index++)
+        {
+            if (IsUserAuthoredPromptMessage(messages[index]))
+            {
+                latestUserIndex = index;
+            }
+        }
+
+        if (latestUserIndex < 0)
+        {
+            return null;
+        }
+
+        var turnMessages = messages.Skip(latestUserIndex + 1).ToArray();
+        if (turnMessages.Any(IsCompactionActivityMessage))
+        {
+            return "Compacting context";
+        }
+
+        var assistantMessages = turnMessages
+            .Where(message => message.Role == OpenCodeMessageRole.Assistant)
+            .ToArray();
+        if (assistantMessages.Length == 0)
+        {
+            return "Starting response";
+        }
+
+        if (assistantMessages.Any(HasActiveToolPart))
+        {
+            return "Using tools";
+        }
+
+        if (assistantMessages.Any(HasCompletedToolPart))
+        {
+            return "Working";
+        }
+
+        var latestAssistant = assistantMessages[^1];
+        if (HasVisibleAssistantText(latestAssistant))
+        {
+            return "Responding";
+        }
+
+        if (HasReasoningOnlyActivity(latestAssistant)
+            || assistantMessages.Any(HasReasoningActivity))
+        {
+            return "Thinking";
+        }
+
+        return "Working";
+    }
+
+    private static bool IsCompactionActivityMessage(OpenCodeMessage message)
+    {
+        return message.Metadata.IsSummaryMessage
+               || message.Parts.OfType<OpenCodeCompactionMessagePart>().Any();
+    }
+
+    private static bool HasActiveToolPart(OpenCodeMessage message)
+    {
+        return message.Parts
+            .OfType<OpenCodeToolMessagePart>()
+            .Any(part => part.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running);
+    }
+
+    private static bool HasCompletedToolPart(OpenCodeMessage message)
+    {
+        return message.Parts
+            .OfType<OpenCodeToolMessagePart>()
+            .Any(part => part.Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error);
+    }
+
+    private static bool HasVisibleAssistantText(OpenCodeMessage message)
+    {
+        return message.Parts
+            .OfType<OpenCodeTextMessagePart>()
+            .Any(part => !string.IsNullOrWhiteSpace(part.Text)
+                         && !part.IsSynthetic
+                         && !part.IsCompactionContinue
+                         && !part.IsCompactionReplay);
+    }
+
+    private static bool HasReasoningOnlyActivity(OpenCodeMessage message)
+    {
+        return HasReasoningActivity(message)
+               && !HasVisibleAssistantText(message)
+               && !message.Parts.OfType<OpenCodeToolMessagePart>().Any();
+    }
+
+    private static bool HasReasoningActivity(OpenCodeMessage message)
+    {
+        return message.Parts
+            .OfType<OpenCodeReasoningMessagePart>()
+            .Any(part => !string.IsNullOrWhiteSpace(part.Text));
     }
 
     private static OpenCodeQuestionRequestViewItem? BuildQuestionViewItem(
