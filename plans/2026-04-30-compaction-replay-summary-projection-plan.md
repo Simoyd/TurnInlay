@@ -7,6 +7,9 @@
 - Add display-only diagnostics when projection must fall back to the original/source prompt because no replay prompt exists.
 - Preserve final assistant output, optional post-compaction `Working`, represented-row hiding, duplicate replay suppression, raw fallback for invalid facts, live summary/thinking behavior, recall read-only semantics, and stable synthetic archive/original ids.
 
+## Supersession Note
+- `plans/2026-04-30-multiple-compaction-archives-plan.md` narrows the projection selection behavior for repeated valid route-backed compactions: archive/replay/summary/fallback row shape from this plan remains current, but compaction projections are now de-duplicated by compaction projection identity and anchored at their own compaction marker so separate valid compactions can remain projected simultaneously under the existing single-open expansion policy.
+
 ## Assumptions And Unknowns
 - No upstream OpenCode source or sidecar changes are expected; this is a control projection, tests, and docs correction over existing normalized messages and `/turns` facts.
 - The real summary assistant message remains a runtime transcript message and should be re-added after the synthetic archive row for both complete and incomplete compaction projections.

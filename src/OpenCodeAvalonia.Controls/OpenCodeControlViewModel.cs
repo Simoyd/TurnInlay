@@ -1049,7 +1049,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         var sourceById = source.ToDictionary(message => message.Id, StringComparer.Ordinal);
         var completeBoundaries = workBoundaries
             .Where(boundary => CanProjectWorkBoundary(boundary, sourceById, renderOptions))
-            .GroupBy(boundary => boundary.StartMessageId, StringComparer.Ordinal)
+            .GroupBy(GetProjectionDeduplicationKey, StringComparer.Ordinal)
             .Select(group => group.First())
             .ToArray();
         if (completeBoundaries.Length == 0)
@@ -1075,7 +1075,7 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
                         .ToArray()
                     : GetHiddenMessageIds(boundary, source, sourceById);
                 var anchorMessageId = boundary.CompactionCollapse is { IsComplete: true }
-                    ? GetCompactionProjectionAnchorMessageId(boundary, rawHiddenMessageIds, source, sourceById)
+                    ? GetCompactionProjectionAnchorMessageId(boundary)
                     : boundary.StartMessageId;
                 var hiddenMessageIds = rawHiddenMessageIds
                     .Where(id => sourceIds.Contains(id)
@@ -1243,10 +1243,22 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
     {
         var claimedHiddenIds = new HashSet<string>(StringComparer.Ordinal);
         var selected = new List<TranscriptProjectionItem>();
-        foreach (var item in projectionItems
-                     .OrderByDescending(IsCompactionProjectionItem)
-                     .ThenBy(item => IsCompactionProjectionItem(item) ? -item.HiddenMessageIds.Count : FindMessageIndex(source, item.AnchorMessageId))
-                     .ThenBy(item => FindMessageIndex(source, item.AnchorMessageId)))
+
+        var items = projectionItems.ToArray();
+        foreach (var item in items
+                     .Where(IsCompactionProjectionItem)
+                     .OrderBy(item => FindMessageIndex(source, item.AnchorMessageId)))
+        {
+            selected.Add(item);
+            foreach (var hiddenId in item.HiddenMessageIds)
+            {
+                claimedHiddenIds.Add(hiddenId);
+            }
+        }
+
+        foreach (var item in items
+                     .Where(item => !IsCompactionProjectionItem(item))
+                     .OrderBy(item => FindMessageIndex(source, item.AnchorMessageId)))
         {
             if (claimedHiddenIds.Contains(item.AnchorMessageId)
                 || item.HiddenMessageIds.Any(claimedHiddenIds.Contains))
@@ -1264,35 +1276,21 @@ internal sealed class OpenCodeControlViewModel : INotifyPropertyChanged
         return selected.ToReadOnly();
     }
 
+    private static string GetProjectionDeduplicationKey(OpenCodeTranscriptWorkBoundary boundary)
+    {
+        return boundary.CompactionCollapse is { IsComplete: true } compaction
+            ? GetCompactionProjectionId(boundary, compaction)
+            : boundary.StartMessageId;
+    }
+
     private static bool IsCompactionProjectionItem(TranscriptProjectionItem item)
     {
         return item.Boundary.CompactionCollapse is { IsComplete: true };
     }
 
-    private static string GetCompactionProjectionAnchorMessageId(
-        OpenCodeTranscriptWorkBoundary boundary,
-        IReadOnlyList<string> hiddenMessageIds,
-        IReadOnlyList<OpenCodeMessage> source,
-        IReadOnlyDictionary<string, OpenCodeMessage> sourceById)
+    private static string GetCompactionProjectionAnchorMessageId(OpenCodeTranscriptWorkBoundary boundary)
     {
-        var anchorMessageId = boundary.StartMessageId;
-        var anchorIndex = FindMessageIndex(source, anchorMessageId);
-        foreach (var messageId in hiddenMessageIds)
-        {
-            if (!sourceById.ContainsKey(messageId))
-            {
-                continue;
-            }
-
-            var index = FindMessageIndex(source, messageId);
-            if (index >= 0 && (anchorIndex < 0 || index < anchorIndex))
-            {
-                anchorMessageId = messageId;
-                anchorIndex = index;
-            }
-        }
-
-        return anchorMessageId;
+        return boundary.CompactionCollapse?.CompactionMessageId ?? boundary.StartMessageId;
     }
 
     private static bool CanProjectWorkBoundary(
