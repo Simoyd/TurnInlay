@@ -24,7 +24,7 @@ Move message-level transcript copy/retry actions out of the footer and into one 
 | Add/update focused control tests | Done | Updated side-placement tests and added footer-open removal, multi-text assistant, and original-prompt placement coverage. |
 | Run targeted controls tests | Done | Focused `dotnet test` filter passed after one host-priority fix. |
 | Run fast suite or record limitation | Done | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed. |
-| Commit locally on task branch | Done | Committed task branch locally at `eb004469f8a9` using `scripts/agent-commit-task.ps1 -All`. |
+| Commit locally on task branch | Done | Implementation was committed locally at `eb004469f8a9` using `scripts/agent-commit-task.ps1 -All`; later plan/status commits may advance the task branch HEAD. |
 
 ## Implementation Notes
 
