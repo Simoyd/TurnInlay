@@ -25,6 +25,7 @@ Fix the activity wording regression where `Compacting context` can remain stuck 
 | Durable docs document latest-activity-scoped compaction wording | Complete | Updated `docs/architecture/current-state.md` and `docs/reference/control-contract.md`. |
 | Validation recorded | Complete | See validation evidence below. |
 | Local task branch commit created without push | Complete | This completed plan state is included in the local task-branch commit; final handoff records the commit hash. |
+| Integrate latest `origin/dev` before push | Complete | Merge-to-dev closeout fetched newer `origin/dev`; the only content conflict was `docs/reference/control-contract.md`, resolved by preserving the incoming current-contract compaction projection wording plus this task's latest-activity-scoped activity wording. |
 
 ## Validation Evidence
 
@@ -33,6 +34,9 @@ Fix the activity wording regression where `Compacting context` can remain stuck 
 - `dotnet test "tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj" --filter "FullyQualifiedName~TranscriptProjectsInProgressCompactionWithLiveSummaryMessage|FullyQualifiedName~LegacyCompactionFallbackUsesLatestPostCompactionAssistantActivity"` passed: 2 passed, 0 failed.
 - `dotnet build "OpenCodeAvalonia.sln" -m:1` passed with 0 errors and 8 warnings. Warnings were NU1900 vulnerability-data fetch failures for `https://www.myget.org/F/discord-net/api/v3/index.json`; the Debug build also refreshed the allowed worktree-local dev sidecar/app-local sample-host sidecar.
 - `dotnet test "OpenCodeAvalonia.sln" --no-build --filter "Speed!=Slow"` passed: Core 10, Runtime 107, SampleHost 15, Controls 155; 287 total passed, 0 failed.
+- During push closeout, `scripts/agent-merge-to-dev.ps1` initially blocked at `integrate-origin-dev` because newer `origin/dev` conflicted in `docs/reference/control-contract.md`; two read-only xhigh investigation lanes reviewed origin-dev and task-branch intent, and the conflict was resolved in the task worktree before revalidation.
+- Post-integration `dotnet build "OpenCodeAvalonia.sln" -m:1` passed with 0 errors and NU1900 vulnerability-data fetch warnings for the MyGet feed.
+- Post-integration `dotnet test "OpenCodeAvalonia.sln" --no-build --filter "Speed!=Slow"` initially had one Controls test fail during Avalonia Headless disposal (`FooterOpenMessageTargetIsRemovedButInlineLinkAndFileOpenRemain`); exact rerun of that test passed, and a full fast-suite rerun then passed: Core 10, Runtime 107, SampleHost 15, Controls 155; 287 total passed, 0 failed.
 
 ## Manual Blocker And Bypass Ledger
 

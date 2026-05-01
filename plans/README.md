@@ -2,7 +2,7 @@
 
 Plans are dated execution records. They are not automatically current authority after later work lands.
 
-## Current Authority
+## Current Routing
 | Area | Current file |
 | --- | --- |
 | Post-route gap ledger | `plans/2026-04-28-post-route-boundary-gap-check-plan.md` |
@@ -24,6 +24,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Manual blocker/bypass workflow | `plans/2026-04-28-manual-blocker-and-parallel-workflow-plan.md` |
 | Manual QA acceptance checkpoints | `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md` |
 | Agent workflow scripts | `plans/2026-04-28-agent-workflow-tooling-plan.md`, `plans/2026-04-30-fast-merge-closeout-plan.md`, `plans/2026-04-30-fastpath-cleanup-hardening-plan.md`, `plans/2026-04-30-fastpath-root-launch-plan.md`, plus `docs/playbooks/agent-workflow-scripts.md` |
+| Philosophy and workflow hardening | `plans/2026-05-01-philosophy-workflow-hardening-plan.md` and `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md` |
 | Sidecar gitlink guard/fix | `plans/2026-04-28-sidecar-gitlink-guard-test-plan.md` |
 | Windows worktree/submodule cleanup policy | `plans/2026-04-28-windows-submodule-worktree-cleanup-policy-plan.md` |
 | Accessibility validation posture | `docs/decisions/2026-04-28-accessibility-post-rc-validation-policy.md` |
@@ -66,7 +67,7 @@ High-risk historical areas that need visible caution before reuse:
 - official-sidecar or old runtime-cache validation matrices from before custom-sidecar-only policy
 
 ## Adding Plans
-- Create a dated plan for nontrivial work.
+- Create a dated plan for nontrivial write or durable handoff work. Read-only investigations report recommended edits without creating plans unless the user asks for implementation or a durable handoff artifact.
 - Include a flat done ledger.
 - Include a `Manual Blocker And Bypass Ledger` from `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md`, even when clear.
 - If user manual QA is used as validation evidence, ask and record the explicit checkpoint from `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md`.
