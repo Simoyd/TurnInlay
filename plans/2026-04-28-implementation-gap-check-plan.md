@@ -133,7 +133,7 @@ Evidence paths:
 Why it is not 100% complete:
 - `OpenCodeCommandSource.Host` remains public while host slash command execution is filtered and design-only.
 - `StageContextAsync` remains public beside normal control methods even though it is advanced/provider-only.
-- Optional `ListAgentsAsync` and `ListCommandsAsync` remain public optional-session methods while capabilities already project available agents/commands.
+- Supersession note, 2026-05-01 Wave 2 cleanup: optional public agent/command list methods have been removed; capabilities are now the discovery source for available agents and commands.
 - Advanced host-provided `Session` compatibility is documented as preview/deferred, but there is no third-party session compatibility fixture or acceptance suite.
 
 Done when:

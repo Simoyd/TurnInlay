@@ -20,7 +20,7 @@ This plan must not reclassify already-landed work as pending. Runtime-backed com
 - The control already has `/`, `@`, and `!` composer suggestions with explicit selected rows, contextual keyboard handling, metadata rows, and file-search loading/empty/error rows.
 - Runtime-backed actions are already normalized through `OpenCodeRuntimeActionKind`, `OpenCodeRuntimeActionOption`, `OpenCodeRuntimeActionResult`, and `IOpenCodeRuntimeActionSession`.
 - The control exposes runtime-backed actions as slash-first control built-ins: `/compact`, `/summarize`, `/undo`, `/redo`, `/fork`, `/share`, and `/unshare`.
-- Child sessions are already normalized through `OpenCodeSessionReference`, `OpenCodeSessionNavigationRequest`, `IOpenCodeSessionNavigationSession`, `OpenCodeChildSessionMessagePart`, and `SessionNavigationRequested`.
+- Child sessions are already normalized through `OpenCodeSessionReference`, `OpenCodeSessionNavigationRequest`, capability-backed `ChildSessions`, `OpenCodeChildSessionMessagePart`, and `SessionNavigationRequested`.
 - The sample host already demonstrates host-owned existing-session navigation by resetting and restarting one embedded control against `OpenCodeRuntimeConfiguration.ExistingSessionId`.
 - Compaction recall is already normalized through `OpenCodeCompactionRangeReference`, `OpenCodeCompactedTranscriptRange`, `IOpenCodeCompactionRecallSession`, and capability-gated control rendering.
 - The built-in runtime can start new conversations in runtime-ready/no-session mode and lazily create the upstream session on first prompt, runtime slash command, or one-shot shell command.

@@ -1820,6 +1820,59 @@ Here is wide code.
     }
 
     [Fact]
+    public void CompactionSummaryDoesNotRequestRecallWhenRouteSupportIsUnknown()
+    {
+        var summary = CreateCompactionSummaryViewItem(canRecall: false, localMessages: []);
+
+        summary.RestoreExpansionState(isExpanded: true, hasOperatorExpansionState: true);
+
+        Assert.False(summary.CanRecall);
+        Assert.False(summary.ShouldRequestFallbackRecall);
+        Assert.False(summary.CanRetryRecall);
+    }
+
+    [Fact]
+    public void CompactionSummaryTreatsProtocolOnlyLocalMessagesAsUnsafeForRecall()
+    {
+        var protocolMessages = new[]
+        {
+            CreateTestMessage("msg-compaction", OpenCodeMessageRole.User, [new OpenCodeCompactionMessagePart(true, true)]),
+            CreateTestMessage("msg-summary", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Summary")], metadata: new OpenCodeMessageMetadata(null, null) { IsSummaryMessage = true }),
+            CreateTestMessage("msg-replay", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("replay") { Metadata = new Dictionary<string, string> { ["compaction_replay"] = "true" } }]),
+        };
+        var summary = CreateCompactionSummaryViewItem(canRecall: true, protocolMessages);
+
+        summary.RestoreExpansionState(isExpanded: true, hasOperatorExpansionState: true);
+
+        Assert.True(summary.HasLocalMessages);
+        Assert.False(summary.HasSafeLocalMessages);
+        Assert.True(summary.ShouldRequestFallbackRecall);
+    }
+
+    [Fact]
+    public void CompactionSummaryKeepsSafeLocalArchivePrimaryOverRuntimeRecall()
+    {
+        var safeLocal = new[]
+        {
+            CreateTestMessage("msg-safe-archive", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("archived answer")]),
+        };
+        var summary = CreateCompactionSummaryViewItem(canRecall: true, safeLocal);
+
+        summary.RestoreExpansionState(isExpanded: true, hasOperatorExpansionState: true);
+        var generation = summary.BeginFallbackRecall();
+        var applied = summary.ApplyFallbackRecall(generation, new OpenCodeCompactedTranscriptRange(
+            new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact"),
+            [CreateTestMessage("msg-runtime-archive", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("runtime archive")])],
+            true,
+            null));
+
+        Assert.True(summary.HasSafeLocalMessages);
+        Assert.False(summary.ShouldRequestFallbackRecall);
+        Assert.False(applied);
+        Assert.Equal("msg-safe-archive", Assert.Single(summary.Messages).Id);
+    }
+
+    [Fact]
     public async Task RuntimeForkSlashCommandFeedsHostOwnedNavigationPath()
     {
         await _session.Dispatch(async () =>
@@ -8042,7 +8095,35 @@ Bottom code block
         }, CancellationToken.None);
     }
 
-    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeSessionNavigationSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession
+    private static OpenCodeCompactionSummaryViewItem CreateCompactionSummaryViewItem(bool canRecall, IReadOnlyList<OpenCodeMessage> localMessages)
+    {
+        return new OpenCodeCompactionSummaryViewItem(
+            "v1:test-compaction-summary",
+            "Summary preview",
+            "Full summary",
+            new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact"),
+            canRecall,
+            localMessages,
+            messages => messages.Select(message => new OpenCodeMessageViewItem(message.Id)).ToArray());
+    }
+
+    private static OpenCodeMessage CreateTestMessage(
+        string id,
+        OpenCodeMessageRole role,
+        IReadOnlyList<OpenCodeMessagePart> parts,
+        OpenCodeMessageMetadata? metadata = null)
+    {
+        return new OpenCodeMessage(
+            id,
+            role,
+            DateTimeOffset.UtcNow,
+            parts,
+            metadata ?? new OpenCodeMessageMetadata(null, null),
+            Array.Empty<OpenCodeDiagnosticItem>(),
+            OpenCodeMessageActionAvailability.None);
+    }
+
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession
     {
         private const string MarkdownSample = """
 # Build Plan
@@ -9148,22 +9229,12 @@ var value = {index};
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<OpenCodeAgentOption>> ListAgentsAsync(CancellationToken cancellationToken = default)
-        {
-            return Task.FromResult(Capabilities.AvailableAgents);
-        }
-
         public Task SetAgentAsync(string agentName, CancellationToken cancellationToken = default)
         {
             LastSelectedAgent = agentName;
             Capabilities = Capabilities with { CurrentAgent = agentName };
             RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
             return Task.CompletedTask;
-        }
-
-        public Task<IReadOnlyList<OpenCodeCommandOption>> ListCommandsAsync(CancellationToken cancellationToken = default)
-        {
-            return Task.FromResult(Capabilities.AvailableCommands);
         }
 
         public Task ExecuteCommandAsync(OpenCodeCommandInvocation invocation, CancellationToken cancellationToken = default)
@@ -9196,11 +9267,6 @@ var value = {index};
                                || file.Path.Contains(query, StringComparison.OrdinalIgnoreCase))
                 .Take(limit)
                 .ToArray());
-        }
-
-        public Task<IReadOnlyList<OpenCodeSessionReference>> ListChildSessionsAsync(CancellationToken cancellationToken = default)
-        {
-            return Task.FromResult(Capabilities.ChildSessions);
         }
 
         public Task<OpenCodeCompactedTranscriptRange> RecallCompactedRangeAsync(OpenCodeCompactionRangeReference reference, CancellationToken cancellationToken = default)

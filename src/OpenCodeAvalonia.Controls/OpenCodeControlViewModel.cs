@@ -2859,6 +2859,7 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
 
 internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCodeExpandableTranscriptDetail
 {
+    private const string SyntheticOriginalPromptMessagePrefix = "oca-original-prompt:";
     private bool _isExpanded;
     private bool _hasOperatorExpansionState;
     private IReadOnlyList<OpenCodeMessageViewItem> _messages = Array.Empty<OpenCodeMessageViewItem>();
@@ -2867,12 +2868,15 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
     private string? _recallErrorText;
     private string? _recallNoticeText;
     private bool _fallbackLoaded;
+    private readonly bool _canRecall;
+    private readonly bool _hasSafeLocalMessages;
 
     public OpenCodeCompactionSummaryViewItem(
         string expansionKey,
         string summaryPreview,
         string fullSummary,
         OpenCodeCompactionRangeReference? reference,
+        bool canRecall,
         IReadOnlyList<OpenCodeMessage> localMessages,
         Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeMessageViewItem>> messageFactory)
     {
@@ -2880,7 +2884,9 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
         SummaryPreview = summaryPreview;
         FullSummary = fullSummary;
         Reference = reference;
+        _canRecall = canRecall && reference is not null;
         LocalMessages = localMessages;
+        _hasSafeLocalMessages = localMessages.Any(IsSafeLocalArchiveDetailMessage);
         MessageFactory = messageFactory;
     }
 
@@ -2902,7 +2908,9 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public bool HasLocalMessages => LocalMessages.Count > 0;
 
-    public bool CanRecall => Reference is not null;
+    public bool HasSafeLocalMessages => _hasSafeLocalMessages;
+
+    public bool CanRecall => _canRecall;
 
     public bool IsRecallLoading
     {
@@ -2942,9 +2950,9 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public string EmptyRecallText => "No earlier messages were archived for this compaction.";
 
-    public bool CanRetryRecall => CanRecall && !HasLocalMessages && !IsRecallLoading;
+    public bool CanRetryRecall => CanRecall && !HasSafeLocalMessages && !IsRecallLoading;
 
-    public bool ShouldRequestFallbackRecall => IsExpanded && CanRecall && !HasLocalMessages && !IsRecallLoading && !_fallbackLoaded && !HasRecallError;
+    public bool ShouldRequestFallbackRecall => IsExpanded && CanRecall && !HasSafeLocalMessages && !IsRecallLoading && !_fallbackLoaded && !HasRecallError;
 
     public string DisplayText => string.Equals(SummaryPreview, "Compacted", StringComparison.Ordinal)
         ? "Compacted"
@@ -2984,7 +2992,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public bool ApplyFallbackRecall(int generation, OpenCodeCompactedTranscriptRange range)
     {
-        if (generation != _recallGeneration || !IsExpanded || HasLocalMessages)
+        if (generation != _recallGeneration || !IsExpanded || HasSafeLocalMessages)
         {
             return false;
         }
@@ -3002,7 +3010,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public bool ApplyFallbackRecallFailure(int generation, string message)
     {
-        if (generation != _recallGeneration || !IsExpanded || HasLocalMessages)
+        if (generation != _recallGeneration || !IsExpanded || HasSafeLocalMessages)
         {
             return false;
         }
@@ -3050,6 +3058,19 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
         OnPropertyChanged(nameof(ShowEmptyRecallState));
         OnPropertyChanged(nameof(CanRetryRecall));
         OnPropertyChanged(nameof(ShouldRequestFallbackRecall));
+    }
+
+    private static bool IsSafeLocalArchiveDetailMessage(OpenCodeMessage message)
+    {
+        if (message.Metadata.IsSummaryMessage
+            || message.Id.StartsWith(SyntheticOriginalPromptMessagePrefix, StringComparison.Ordinal)
+            || message.Parts.OfType<OpenCodeCompactionMessagePart>().Any()
+            || message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.IsCompactionContinue || part.IsCompactionReplay))
+        {
+            return false;
+        }
+
+        return message.Parts.Count > 0;
     }
 }
 
@@ -4375,6 +4396,7 @@ internal sealed class OpenCodeMessageRenderState
                 summaryPart.SummaryPreview,
                 summaryPart.FullSummary,
                 reference,
+                options.ShowCompactionRecall,
                 summaryPart.Messages,
                 nestedMessages => CreateNestedMessageViewItems(nestedMessages, options, getMarkdownParseResult, restoreToolExpansionOverride, restoreTranscriptDetailExpansionOverride, suppressEmptySummaryNotices: true));
             restoreTranscriptDetailExpansionOverride(summary);

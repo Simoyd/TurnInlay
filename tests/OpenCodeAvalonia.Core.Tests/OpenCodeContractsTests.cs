@@ -118,6 +118,14 @@ public sealed class OpenCodeContractsTests
     }
 
     [Fact]
+    public void DiscoveryListMethodsAreNotPublicOptionalSessionContracts()
+    {
+        Assert.DoesNotContain(typeof(IOpenCodeAgentSession).GetMethods(), method => method.Name == "ListAgentsAsync");
+        Assert.DoesNotContain(typeof(IOpenCodeCommandSession).GetMethods(), method => method.Name == "ListCommandsAsync");
+        Assert.Null(typeof(IOpenCodeSession).Assembly.GetType("OpenCodeAvalonia.Core.IOpenCodeSessionNavigationSession"));
+    }
+
+    [Fact]
     public void TodoProgressContractsCarryReadOnlyContentStatusAndPriority()
     {
         var todo = new OpenCodeTodoItem("Run tests", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)
@@ -129,6 +137,9 @@ public sealed class OpenCodeContractsTests
         {
             SupportsTaskProgress = true,
             SupportsAuthoritativeWorkBoundaries = true,
+            TaskProgressRouteState = OpenCodeRuntimeRouteSupport.Supported,
+            AuthoritativeWorkBoundariesRouteState = OpenCodeRuntimeRouteSupport.Supported,
+            VisibleContextHistoryRouteState = OpenCodeRuntimeRouteSupport.Unsupported,
             TodoItems = [todo],
         };
 
@@ -138,6 +149,10 @@ public sealed class OpenCodeContractsTests
         Assert.NotNull(restored);
         Assert.True(restored!.SupportsTaskProgress);
         Assert.True(restored.SupportsAuthoritativeWorkBoundaries);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, restored.TaskProgressRouteState);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, restored.AuthoritativeWorkBoundariesRouteState);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, restored.VisibleContextHistoryRouteState);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, restored.StagedContextRouteState);
         var restoredTodo = Assert.Single(restored.TodoItems);
         Assert.Equal("Run tests", restoredTodo.Content);
         Assert.Equal(OpenCodeTodoStatus.InProgress, restoredTodo.Status);

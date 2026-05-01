@@ -507,6 +507,16 @@ public sealed record OpenCodeSessionCapabilities
 
     public bool SupportsVisibleContextHistory { get; init; }
 
+    public OpenCodeRuntimeRouteSupport VisibleContextHistoryRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
+
+    public OpenCodeRuntimeRouteSupport StagedContextRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
+
+    public OpenCodeRuntimeRouteSupport CompactionRecallRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
+
+    public OpenCodeRuntimeRouteSupport AuthoritativeWorkBoundariesRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
+
+    public OpenCodeRuntimeRouteSupport TaskProgressRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
+
     public IReadOnlyList<OpenCodeModelOption> AvailableModels { get; init; } = Array.Empty<OpenCodeModelOption>();
 
     public OpenCodeModelSelection? CurrentModel { get; init; }
@@ -528,6 +538,13 @@ public sealed record OpenCodeSessionCapabilities
     public IReadOnlyList<OpenCodeTodoItem> TodoItems { get; init; } = Array.Empty<OpenCodeTodoItem>();
 
     public static OpenCodeSessionCapabilities Empty { get; } = new();
+}
+
+public enum OpenCodeRuntimeRouteSupport
+{
+    Unknown = 0,
+    Supported = 1,
+    Unsupported = 2,
 }
 
 public sealed record OpenCodeMessageMetadata(OpenCodeModelSelection? Model, string? Agent)
@@ -803,15 +820,11 @@ public interface IOpenCodeVisibleContextSession
 
 public interface IOpenCodeAgentSession
 {
-    Task<IReadOnlyList<OpenCodeAgentOption>> ListAgentsAsync(CancellationToken cancellationToken = default);
-
     Task SetAgentAsync(string agentName, CancellationToken cancellationToken = default);
 }
 
 public interface IOpenCodeCommandSession
 {
-    Task<IReadOnlyList<OpenCodeCommandOption>> ListCommandsAsync(CancellationToken cancellationToken = default);
-
     Task ExecuteCommandAsync(OpenCodeCommandInvocation invocation, CancellationToken cancellationToken = default);
 }
 
@@ -832,11 +845,6 @@ public interface IOpenCodeFileMentionSession
 public interface IOpenCodeConversationLifecycleSession
 {
     Task StartNewConversationAsync(CancellationToken cancellationToken = default);
-}
-
-public interface IOpenCodeSessionNavigationSession
-{
-    Task<IReadOnlyList<OpenCodeSessionReference>> ListChildSessionsAsync(CancellationToken cancellationToken = default);
 }
 
 public interface IOpenCodeCompactionRecallSession

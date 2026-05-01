@@ -157,7 +157,7 @@ Expected done state:
 Current evidence:
 - `StageContextAsync` remains public and is documented as advanced provider-only/custom-artifact behavior.
 - Supersession note, 2026-05-01 Wave 1 cleanup: `OpenCodeCommandSource.Host` is no longer public; host slash-command execution remains design-only and should not be inferred from older API-placeholder wording.
-- Optional `ListAgentsAsync` and `ListCommandsAsync` remain public optional-session methods while capabilities already project available agents/commands.
+- Supersession note, 2026-05-01 Wave 2 cleanup: optional public agent/command list methods have been removed; capabilities are now the discovery source for available agents and commands.
 - Host-provided `Session` remains an advanced preview/deferred escape hatch without a third-party compatibility fixture.
 
 Missing proof:

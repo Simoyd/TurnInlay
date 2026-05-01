@@ -253,6 +253,7 @@ public sealed class OpenCodeRuntimeSessionTests
         var stagedStatusSession = Assert.IsAssignableFrom<IOpenCodeStagedContextStatusSession>(session);
 
         Assert.False(session.Capabilities.SupportsStagedContext);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.StagedContextRouteState);
         Assert.Equal(OpenCodeStagedContextStatus.Empty, stagedStatusSession.StagedContextStatus);
 
         await stagedSession.StageContextAsync(new OpenCodeStagedContext("hidden provider context")
@@ -279,6 +280,7 @@ public sealed class OpenCodeRuntimeSessionTests
 
         Assert.Equal(new OpenCodeStagedContextStatus(1, 23, 6), stagedStatusSession.StagedContextStatus);
         Assert.True(session.Capabilities.SupportsStagedContext);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.StagedContextRouteState);
 
         await session.SubmitAsync("visible user prompt");
 
@@ -296,6 +298,7 @@ public sealed class OpenCodeRuntimeSessionTests
         var visibleContextSession = Assert.IsAssignableFrom<IOpenCodeVisibleContextSession>(session);
 
         Assert.False(session.Capabilities.SupportsVisibleContextHistory);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.VisibleContextHistoryRouteState);
 
         await visibleContextSession.AppendVisibleContextAsync(new OpenCodeVisibleContext("visible generated context")
         {
@@ -316,6 +319,7 @@ public sealed class OpenCodeRuntimeSessionTests
         }
 
         Assert.True(session.Capabilities.SupportsVisibleContextHistory);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.VisibleContextHistoryRouteState);
         var message = Assert.Single(session.Messages);
         Assert.Equal(OpenCodeMessageRole.User, message.Role);
         var text = Assert.IsType<OpenCodeTextMessagePart>(Assert.Single(message.Parts));
@@ -335,7 +339,41 @@ public sealed class OpenCodeRuntimeSessionTests
 
         Assert.Contains("visible context", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(session.Capabilities.SupportsVisibleContextHistory);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, session.Capabilities.VisibleContextHistoryRouteState);
         Assert.Null(server.LastVisibleContextBodyJson);
+    }
+
+    [Fact]
+    public async Task AppendVisibleContextTransientFailureDoesNotLatchRouteUnsupported()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var visibleContextSession = Assert.IsAssignableFrom<IOpenCodeVisibleContextSession>(session);
+
+        server.FailNextVisibleContextAppend();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            visibleContextSession.AppendVisibleContextAsync(new OpenCodeVisibleContext("visible generated context")));
+
+        Assert.Contains("status 500", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(session.Capabilities.SupportsVisibleContextHistory);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.VisibleContextHistoryRouteState);
+    }
+
+    [Fact]
+    public async Task AppendVisibleContextMalformedSuccessDoesNotLatchRouteUnsupported()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var visibleContextSession = Assert.IsAssignableFrom<IOpenCodeVisibleContextSession>(session);
+
+        server.ReturnMalformedVisibleContextAppendResponse();
+
+        await Assert.ThrowsAnyAsync<JsonException>(() =>
+            visibleContextSession.AppendVisibleContextAsync(new OpenCodeVisibleContext("visible generated context")));
+
+        Assert.False(session.Capabilities.SupportsVisibleContextHistory);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.VisibleContextHistoryRouteState);
     }
 
     [Fact]
@@ -381,6 +419,7 @@ public sealed class OpenCodeRuntimeSessionTests
 
         Assert.Contains("staged context", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(session.Capabilities.SupportsStagedContext);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, session.Capabilities.StagedContextRouteState);
     }
 
     [Fact]
@@ -396,6 +435,7 @@ public sealed class OpenCodeRuntimeSessionTests
 
         Assert.Contains("staged context", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(session.Capabilities.SupportsStagedContext);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, session.Capabilities.StagedContextRouteState);
         Assert.Null(server.LastStagedContextBodyJson);
     }
 
@@ -1418,6 +1458,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
 
         Assert.True(session.Capabilities.SupportsTaskProgress);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.TaskProgressRouteState);
         Assert.Collection(
             session.TodoItems,
             item =>
@@ -1448,6 +1489,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
 
         Assert.True(session.Capabilities.SupportsTaskProgress);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.TaskProgressRouteState);
         Assert.Empty(session.TodoItems);
         Assert.Empty(session.Capabilities.TodoItems);
     }
@@ -1491,6 +1533,7 @@ public sealed class OpenCodeRuntimeSessionTests
             TimeSpan.FromSeconds(3));
 
         Assert.True(session.Capabilities.SupportsTaskProgress);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.TaskProgressRouteState);
         Assert.Equal(OpenCodeTodoStatus.Failed, session.TodoItems[0].Status);
         Assert.Equal(OpenCodeTodoPriority.High, session.TodoItems[0].Priority);
         Assert.Equal(OpenCodeTodoStatus.Unknown, session.TodoItems[1].Status);
@@ -1527,6 +1570,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
 
         Assert.False(session.Capabilities.SupportsTaskProgress);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, session.Capabilities.TaskProgressRouteState);
         Assert.Empty(session.TodoItems);
         Assert.Empty(session.Capabilities.TodoItems);
     }
@@ -1560,6 +1604,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
 
         Assert.True(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.AuthoritativeWorkBoundariesRouteState);
         var boundary = Assert.Single(session.WorkBoundaries);
         Assert.Equal("turn:msg-start", boundary.WorkId);
         Assert.Equal("msg-start", boundary.StartMessageId);
@@ -1577,6 +1622,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
 
         Assert.False(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, session.Capabilities.AuthoritativeWorkBoundariesRouteState);
         Assert.Empty(session.WorkBoundaries);
     }
 
@@ -1604,6 +1650,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
 
         Assert.False(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.AuthoritativeWorkBoundariesRouteState);
         Assert.Empty(session.WorkBoundaries);
         Assert.Equal("msg-start", Assert.Single(session.Messages).Id);
     }
@@ -1618,6 +1665,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
 
         Assert.False(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.AuthoritativeWorkBoundariesRouteState);
         Assert.Empty(session.WorkBoundaries);
         Assert.Equal("msg-start", Assert.Single(session.Messages).Id);
     }
@@ -1633,6 +1681,7 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal(OpenCodeSessionState.Ready, session.State);
         Assert.Null(session.LastError);
         Assert.False(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.AuthoritativeWorkBoundariesRouteState);
         Assert.Empty(session.WorkBoundaries);
     }
 
@@ -2667,20 +2716,10 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task RuntimeLoadsChildSessionsAndParsesSubtaskParts()
+    public async Task RuntimeDiscoversChildSessionsFromSubtaskParts()
     {
         using var server = new FakeOpenCodeServer();
-        server.SetChildrenPayload(new object[]
-        {
-            new { id = "ses-child", parentID = server.SessionId, title = "Child session", description = "Inspect issue", agent = "explore" },
-        });
         await using var session = await server.CreateSessionAsync();
-
-        var children = await ((IOpenCodeSessionNavigationSession)session).ListChildSessionsAsync();
-
-        var child = Assert.Single(children);
-        Assert.Equal("ses-child", child.SessionId);
-        Assert.Equal("Child session", child.Title);
 
         server.SetMessages(session.SessionId,
         [
@@ -2695,6 +2734,10 @@ public sealed class OpenCodeRuntimeSessionTests
         await WaitUntilAsync(
             () => session.Messages.SelectMany(message => message.Parts).OfType<OpenCodeChildSessionMessagePart>().Any(part => part.Reference.SessionId == "ses-from-part"),
             TimeSpan.FromSeconds(3));
+
+        var child = Assert.Single(session.Capabilities.ChildSessions);
+        Assert.Equal("ses-from-part", child.SessionId);
+        Assert.Equal("Part child", child.Title);
     }
 
     [Fact]
@@ -2738,6 +2781,7 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal("Loaded archive", range.Notice);
         Assert.Contains(range.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "archived turn"));
         Assert.True(session.Capabilities.SupportsCompactionRecall);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.CompactionRecallRouteState);
 
         var fork = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Fork);
         Assert.Equal("ses-fork", fork.SessionReference?.SessionId);
@@ -2778,6 +2822,7 @@ public sealed class OpenCodeRuntimeSessionTests
 
         Assert.Contains("compacted transcript range", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(session.Capabilities.SupportsCompactionRecall);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, session.Capabilities.CompactionRecallRouteState);
     }
 
     [Fact]
@@ -3840,6 +3885,8 @@ public sealed class OpenCodeRuntimeSessionTests
         private int _questionReplyCount;
         private int _failNextPrompt;
         private int _failNextPermissionReply;
+        private int _failNextVisibleContextAppend;
+        private int _returnMalformedVisibleContextAppendResponse;
         private bool _todoRouteSupported = true;
         private bool _turnsRouteSupported = true;
         private bool _stagedContextRouteSupported = true;
@@ -3909,6 +3956,16 @@ public sealed class OpenCodeRuntimeSessionTests
         public void FailNextPermissionReply()
         {
             Interlocked.Exchange(ref _failNextPermissionReply, 1);
+        }
+
+        public void FailNextVisibleContextAppend()
+        {
+            Interlocked.Exchange(ref _failNextVisibleContextAppend, 1);
+        }
+
+        public void ReturnMalformedVisibleContextAppendResponse()
+        {
+            Interlocked.Exchange(ref _returnMalformedVisibleContextAppendResponse, 1);
         }
 
         public async Task<OpenCodeRuntimeSession> CreateSessionAsync(
@@ -4842,6 +4899,22 @@ public sealed class OpenCodeRuntimeSessionTests
                 }
 
                 LastVisibleContextBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                if (Interlocked.Exchange(ref _failNextVisibleContextAppend, 0) == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                    {
+                        Content = new StringContent("visible context append failed"),
+                    };
+                }
+
+                if (Interlocked.Exchange(ref _returnMalformedVisibleContextAppendResponse, 0) == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("{", Encoding.UTF8, "application/json"),
+                    };
+                }
+
                 var text = string.Empty;
                 var visibleMessageId = "msg_visible_context";
                 Dictionary<string, string>? metadata = null;

@@ -40,6 +40,7 @@ public partial class MainWindow : Window
     private readonly Stack<string> _navigationBackStack = new();
     private SampleHostDiagnosticsServer? _diagnosticsServer;
     private string? _activeSessionId;
+    private SampleControlStartupState _controlStartupState = SampleControlStartupState.Unstarted;
     private bool _shutdownStarted;
     private bool _closeAfterShutdown;
 
@@ -291,11 +292,11 @@ public partial class MainWindow : Window
 
         try
         {
-            await ResetControlAsync();
+            await ResetControlAndTrackStateAsync();
             _activeSessionId = null;
             _navigationBackStack.Clear();
             ApplyPendingConfiguration(pendingConfiguration);
-            await StartControlAsync();
+            await StartControlAndTrackStateAsync();
             _activeSessionId = ControlSurface.ActiveSessionId;
             UpdateNavigationStatus();
             SetSampleStatus("Control restarted. The first prompt, slash command, or shell command creates the OpenCode session if needed.");
@@ -324,7 +325,7 @@ public partial class MainWindow : Window
 
         try
         {
-            await ResetControlAsync();
+            await ResetControlAndTrackStateAsync();
             _activeSessionId = null;
             _navigationBackStack.Clear();
             UpdateNavigationStatus();
@@ -436,13 +437,10 @@ public partial class MainWindow : Window
 
     private async Task AppendVisibleContextWithStartupFallbackAsync(OpenCodeVisibleContext visibleContext)
     {
-        try
+        if (_controlStartupState is not (SampleControlStartupState.Unstarted or SampleControlStartupState.Reset))
         {
             await ControlSurface.AppendVisibleContextAsync(visibleContext);
             return;
-        }
-        catch (InvalidOperationException ex) when (ex.Message.Contains("no active session", StringComparison.OrdinalIgnoreCase))
-        {
         }
 
         if (!TryCreatePendingConfiguration(out var pendingConfiguration, out var errorMessage))
@@ -451,7 +449,7 @@ public partial class MainWindow : Window
         }
 
         ApplyPendingConfiguration(pendingConfiguration!);
-        await StartControlAsync();
+        await StartControlAndTrackStateAsync();
         await ControlSurface.AppendVisibleContextAsync(visibleContext);
     }
 
@@ -524,13 +522,13 @@ public partial class MainWindow : Window
 
         try
         {
-            await ResetControlForNavigationAsync();
+            await ResetControlForNavigationAndTrackStateAsync();
             if (!TryConfigureControlForStart(out var errorMessage, sessionId))
             {
                 throw new InvalidOperationException(errorMessage ?? "Sample configuration is invalid.");
             }
 
-            await StartControlForNavigationAsync();
+            await StartControlForNavigationAndTrackStateAsync();
             _activeSessionId = sessionId;
             SetSampleStatus($"Opened existing session {sessionId}.");
             AppendDebugEntry($"opened existing session: {sessionId}");
@@ -736,6 +734,50 @@ public partial class MainWindow : Window
         return ControlSurface.StartAsync();
     }
 
+    private async Task ResetControlAndTrackStateAsync()
+    {
+        await ResetControlAsync();
+        _controlStartupState = SampleControlStartupState.Reset;
+    }
+
+    private async Task ResetControlForNavigationAndTrackStateAsync()
+    {
+        await ResetControlForNavigationAsync();
+        _controlStartupState = SampleControlStartupState.Reset;
+    }
+
+    private async Task StartControlAndTrackStateAsync()
+    {
+        var previous = _controlStartupState;
+        _controlStartupState = SampleControlStartupState.Starting;
+        try
+        {
+            await StartControlAsync();
+            _controlStartupState = SampleControlStartupState.Started;
+        }
+        catch
+        {
+            _controlStartupState = previous;
+            throw;
+        }
+    }
+
+    private async Task StartControlForNavigationAndTrackStateAsync()
+    {
+        var previous = _controlStartupState;
+        _controlStartupState = SampleControlStartupState.Starting;
+        try
+        {
+            await StartControlForNavigationAsync();
+            _controlStartupState = SampleControlStartupState.Started;
+        }
+        catch
+        {
+            _controlStartupState = previous;
+            throw;
+        }
+    }
+
     protected virtual Task ShutdownControlAsync()
     {
         return ControlSurface.ShutdownAsync();
@@ -761,7 +803,7 @@ public partial class MainWindow : Window
         try
         {
             ApplyPendingConfiguration(pendingConfiguration);
-            await StartControlAsync();
+            await StartControlAndTrackStateAsync();
             _activeSessionId = ControlSurface.ActiveSessionId;
             UpdateNavigationStatus();
             SetSampleStatus("Control initialized. The first prompt, slash command, or shell command creates the OpenCode session.");
@@ -869,4 +911,12 @@ public partial class MainWindow : Window
         string? StorageRoot,
         OpenCodePersistenceOptions PersistenceOptions,
         bool RoutePendingRequestsToHostBridge);
+
+    private enum SampleControlStartupState
+    {
+        Unstarted,
+        Starting,
+        Started,
+        Reset,
+    }
 }

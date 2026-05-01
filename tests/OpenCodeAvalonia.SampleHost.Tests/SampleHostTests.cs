@@ -189,6 +189,35 @@ public sealed class SampleHostTests : IDisposable
     }
 
     [Fact]
+    public async Task SampleHostVisibleContextDoesNotRestartFromStartedStateAfterAppendFailure()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var storage = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var visibleSession = new VisibleContextTestSession(throwInvalidNoActiveOnAppend: true);
+            var window = new VisibleContextTestWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false }, visibleSession);
+            window.Show();
+            await Task.Delay(50);
+            window.ContextByteCount = 1_024;
+
+            var appendVisibleContextButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "AppendVisibleContextButton");
+            appendVisibleContextButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => visibleSession.AppendVisibleContextAsyncCallCount == 1, TimeSpan.FromSeconds(2));
+
+            appendVisibleContextButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => visibleSession.AppendVisibleContextAsyncCallCount == 2, TimeSpan.FromSeconds(2));
+
+            Assert.Equal(1, window.StartCount);
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("visible context append failed: no active session in test", StringComparison.Ordinal));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task BridgeDelegatesExternalOpenWithoutEmbeddingViewerSurface()
     {
         var log = new List<string>();
@@ -707,8 +736,11 @@ public sealed class SampleHostTests : IDisposable
             _session = session;
         }
 
+        public int StartCount { get; private set; }
+
         protected override Task StartControlAsync()
         {
+            StartCount++;
             ControlSurface.Session = _session;
             return Task.CompletedTask;
         }
@@ -717,10 +749,12 @@ public sealed class SampleHostTests : IDisposable
     private sealed class VisibleContextTestSession : IOpenCodeSession, IOpenCodeVisibleContextSession
     {
         private readonly bool _throwUnsupportedOnAppend;
+        private readonly bool _throwInvalidNoActiveOnAppend;
 
-        public VisibleContextTestSession(bool throwUnsupportedOnAppend = false)
+        public VisibleContextTestSession(bool throwUnsupportedOnAppend = false, bool throwInvalidNoActiveOnAppend = false)
         {
             _throwUnsupportedOnAppend = throwUnsupportedOnAppend;
+            _throwInvalidNoActiveOnAppend = throwInvalidNoActiveOnAppend;
         }
 
         public string SessionId { get; } = "ses-visible-context-test";
@@ -761,6 +795,11 @@ public sealed class SampleHostTests : IDisposable
             if (_throwUnsupportedOnAppend)
             {
                 throw new NotSupportedException("The active OpenCode runtime does not expose visible context history append.");
+            }
+
+            if (_throwInvalidNoActiveOnAppend)
+            {
+                throw new InvalidOperationException("no active session in test");
             }
 
             LastVisibleContext = context;

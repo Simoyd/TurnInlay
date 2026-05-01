@@ -6,7 +6,7 @@ Branch: `ai/cleanup-readiness-plan`
 
 Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-cleanup-readiness-plan`
 
-Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; later waves pending.
+Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented and validated on `ai/wave2-cleanup-readiness` pending local task-branch handoff commit; later waves pending.
 
 ## Purpose
 
@@ -206,11 +206,42 @@ Wave 2 can use up to four concurrent agents once Wave 1 removes obvious dead/pub
 | Package | Can run in parallel | Scope | Likely files | Required validation | Dependencies |
 | --- | --- | --- | --- | --- | --- |
 | 2A. Optional list-method collapse | Yes | Make capabilities the public discovery source for agents, commands, and child sessions; remove `ListAgentsAsync`, `ListCommandsAsync`, and empty navigation listing surface if no longer needed. | Core contracts, runtime session, control code, runtime/control tests, contract/compat docs. | Build; fast suite; focused command/agent/navigation tests. | Best after 1A. |
-| 2B. Runtime capability route latches | Yes | Replace optimistic capability booleans with explicit supported/unsupported/unknown route state for visible context, staged context, recall, work boundaries, and task progress. | `OpenCodeRuntimeSession.cs`, runtime tests, contract docs. | Runtime fake-server tests for initial false/unknown, success flip, `404` fail-closed; fast suite. | Before recall/action resolver claims. |
-| 2C. Compaction recall discovery cleanup | Yes | Keep local archive detail primary; gate row-local runtime recall on capability/toggle and prevent retry churn after unsupported route. | Controls VM/control code, runtime session, transcript/control-contract docs, controls/runtime tests. | Focused compaction recall tests; fast suite. | After 2B. |
-| 2D. Sample visible-context fallback and external-open formatting | Yes | Make sample visible-context fallback start only from known unstarted/reset state; deduplicate external-open context formatting. | `MainWindow.axaml.cs`, `SampleHostBridge.cs`, sample tests. | Visible-context and external-open sample tests; SampleHost project tests. | Independent after 1D. |
+| 2B. Runtime capability route latches | Yes | Keep existing `Supports*` booleans as effective affordance flags while adding explicit supported/unsupported/unknown route state for visible context, staged context, recall, authoritative work boundaries, and task progress. Runtime-action route latching remains Wave 5 resolver/snapshot work. | `OpenCodeRuntimeSession.cs`, runtime tests, contract docs. | Runtime fake-server tests for initial false/unknown, success flip, `404` fail-closed; fast suite. | Before recall/action resolver claims. |
+| 2C. Compaction recall discovery cleanup | No before 2B | Keep local archive detail primary; gate row-local runtime recall on capability/toggle and prevent retry churn after unsupported route. | Controls VM/control code, runtime session, transcript/control-contract docs, controls/runtime tests. | Focused compaction recall tests; fast suite. | Strictly after 2B. |
+| 2D. Sample visible-context fallback and external-open formatting verification | Yes | Make sample visible-context fallback start only from known unstarted/reset state; preserve and verify W1H's centralized `SampleHostDebugLogEntry.CreateExternalOpenEntry` external-open formatting path. | `MainWindow.axaml.cs`, `SampleHostBridge.cs`, sample tests. | Visible-context and external-open sample tests; SampleHost project tests. | Independent after 1D. |
 
-Wave 2 gate: unsupported runtime artifacts must fail closed without optimistic UI affordances; sample/debug behavior must stay explicitly sample-owned.
+Wave 2 gate: known-unsupported optional route artifacts must fail closed without optimistic UI affordances for the routes covered by 2B; runtime action resolver/latching remains Wave 5; sample/debug behavior must stay explicitly sample-owned.
+
+Wave 2 done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Create isolated task worktree from `origin/dev` | Complete | `ai/wave2-cleanup-readiness` in `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-wave2-cleanup-readiness`. | None. |
+| Integrate Wave 1 base dependency | Complete | Fast-forwarded to Wave 1 commit `f16c547a9e68`. | None. |
+| Tighten Wave 2 plan wording before implementation | Complete | This section narrows 2B route-latch claims, marks 2C sequential after 2B, preserves W1H external-open formatting, and records ledgers. | None. |
+| Implement 2A optional list-method collapse | Complete | Removed public agent/command list methods and the empty child-session listing interface; capabilities remain the discovery source for agents, commands, and child sessions. | None. |
+| Implement 2B route-state contract | Complete | Added explicit `Unknown`/`Supported`/`Unsupported` route-state properties for visible context, staged context, compaction recall, authoritative work boundaries, and task progress while keeping existing `Supports*` affordance booleans. | None. |
+| Implement 2C compaction recall cleanup | Complete | Row-local recall now requires enabled recall, known supported route/capability state, valid reference, and no safe local archive detail; protocol-only compaction machinery does not count as safe local detail. | None. |
+| Implement 2D sample fallback and formatting verification | Complete | Replaced exception-message-based visible-context fallback with sample-owned unstarted/reset state and preserved `SampleHostDebugLogEntry.CreateExternalOpenEntry` at control and bridge log sites. | None. |
+| Update durable docs | Complete | Updated control contract, transcript projection, compatibility/current-state docs, and targeted historical supersession notes. | None. |
+| Validate and commit | Validation complete; commit pending | Validation evidence is recorded below; local task-branch commit is the final handoff step for this wave branch. | Commit locally without pushing. |
+
+Wave 2 validation evidence:
+
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build OpenCodeAvalonia.sln`: passed, 0 warnings, 0 errors.
+- `dotnet test tests/OpenCodeAvalonia.Core.Tests/OpenCodeAvalonia.Core.Tests.csproj --no-build --filter "FullyQualifiedName~OpenCodeContractsTests"`: passed, 12 tests.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter <focused route-latch tests>`: first no-build rerun used stale test binaries after an assertion edit; rebuilt rerun passed, 18 tests.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-build --filter "FullyQualifiedName~CompactionSummary|FullyQualifiedName~PublicCompactionRecallReturnsReadOnlyRangeWithoutAppending"`: passed, 4 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.SampleHost.Tests/OpenCodeAvalonia.SampleHost.Tests.csproj --no-build --filter "FullyQualifiedName~VisibleContext|FullyQualifiedName~ExternalOpen"`: passed, 5 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed, 301 tests across Core, Runtime, Controls, and SampleHost test projects.
+- `git diff --check`: passed with line-ending normalization warnings only.
+- Stale-wording search for removed list APIs and exception-message fallback found only active-plan scope text, negative API guard assertions, sample test fixture text, live control error text, and centralized external-open formatting call sites after targeted supersession notes were added to current-routed historical plans.
+
+Wave 2 Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
 
 ### Wave 3: Docs Routing, Sidecar Posture, And Helper Lockdown
 

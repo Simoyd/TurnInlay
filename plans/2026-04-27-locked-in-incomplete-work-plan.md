@@ -231,7 +231,7 @@ What is locked in:
 What is incomplete or risky:
 - `ActiveSessionId` is public and used by sample navigation/status, but the current control-contract public input/method inventory does not list it explicitly.
 - `StageContextAsync` remains public even though provider-only staged context is advanced/override-only and visible context is the normal sample path.
-- Optional session list methods such as `ListAgentsAsync` and `ListCommandsAsync` may duplicate capability projections that already carry available agents/commands.
+- Supersession note, 2026-05-01 Wave 2 cleanup: optional public agent/command list methods have been removed; capabilities are now the discovery source for available agents and commands.
 
 Evidence paths:
 - `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs`
