@@ -39,7 +39,7 @@ Date: 2026-05-01
 | Clarify product/control philosophy and sample non-authority | Complete | `AGENTS.md`, product boundary, current state, control contract updates |
 | Record online-agent guidance without making external docs authority | Complete | `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md` |
 | Validate docs-only change | Complete | `git diff --check`, `git diff --stat`, `git status --short`, and targeted stale-wording searches; line-ending warnings only |
-| Commit completed work locally | Pending | Use task-branch commit after validation |
+| Commit completed work locally | Complete | Task branch commits record the docs hardening and final ledger status |
 
 ## Manual Blocker And Bypass Ledger
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
