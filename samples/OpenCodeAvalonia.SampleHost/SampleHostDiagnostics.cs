@@ -228,7 +228,14 @@ internal sealed record SampleHostDiagnosticsRequest(
 {
     public OpenCodeDiagnosticCaptureOptions ToControlOptions()
     {
-        return new OpenCodeDiagnosticCaptureOptions(IncludeText, MaxTextChars, IncludeToolInputs, HistoryLimit, IncludeRawPayload, 1000);
+        return new OpenCodeDiagnosticCaptureOptions(
+            IncludeText: IncludeText,
+            MaxTextChars: MaxTextChars,
+            IncludeToolInputs: IncludeToolInputs,
+            HistoryLimit: HistoryLimit,
+            IncludePaths: IncludePaths,
+            IncludeRawPayload: IncludeRawPayload,
+            MaxPayloadChars: 1000);
     }
 
     public static SampleHostDiagnosticsRequest From(HttpListenerRequest request)

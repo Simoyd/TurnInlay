@@ -628,24 +628,60 @@ public partial class MainWindow : Window
             _navigationBackStack.Count,
             _sampleStatusText.Text,
             _navigationStatusText.Text,
-            RedactDiagnosticLogEntries(_debugEntries, _diagnosticsServer?.Token ?? _diagnosticsSettings.Token, request.DebugLogLimit));
+            RedactDiagnosticLogEntries(
+                _debugEntries,
+                _diagnosticsServer?.Token ?? _diagnosticsSettings.Token,
+                request.DebugLogLimit,
+                request.IncludePaths,
+                WorkspacePath,
+                StorageRoot));
     }
 
     internal static IReadOnlyList<string> RedactDiagnosticLogEntries(
         IEnumerable<string> entries,
         string? diagnosticsToken,
-        int limit)
+        int limit,
+        bool includePaths = true,
+        params string?[] knownPaths)
     {
         var boundedLimit = Math.Clamp(limit, 0, 300);
-        if (string.IsNullOrWhiteSpace(diagnosticsToken))
-        {
-            return entries.Take(boundedLimit).ToArray();
-        }
-
         return entries
             .Take(boundedLimit)
-            .Select(entry => entry.Replace(diagnosticsToken, "[diagnostics-token-redacted]", StringComparison.Ordinal))
+            .Select(entry => RedactDiagnosticLogEntry(entry, diagnosticsToken, includePaths, knownPaths))
             .ToArray();
+    }
+
+    private static string RedactDiagnosticLogEntry(string entry, string? diagnosticsToken, bool includePaths, IReadOnlyList<string?> knownPaths)
+    {
+        var redacted = string.IsNullOrWhiteSpace(diagnosticsToken)
+            ? entry
+            : entry.Replace(diagnosticsToken, "[diagnostics-token-redacted]", StringComparison.Ordinal);
+        if (includePaths)
+        {
+            return redacted;
+        }
+
+        foreach (var knownPath in knownPaths)
+        {
+            if (!string.IsNullOrWhiteSpace(knownPath))
+            {
+                redacted = redacted.Replace(knownPath, "[path-redacted]", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        const string externalPrefix = "external open requested: ";
+        var externalStart = redacted.IndexOf(externalPrefix, StringComparison.Ordinal);
+        if (externalStart >= 0)
+        {
+            var targetStart = externalStart + externalPrefix.Length;
+            var targetEnd = redacted.IndexOf("; hostBridge=", targetStart, StringComparison.Ordinal);
+            if (targetEnd > targetStart)
+            {
+                redacted = redacted[..targetStart] + "[external-open-target-redacted]" + redacted[targetEnd..];
+            }
+        }
+
+        return redacted;
     }
 
     private void UpdateNavigationStatus()

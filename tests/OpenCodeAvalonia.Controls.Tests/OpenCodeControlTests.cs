@@ -857,7 +857,8 @@ Here is wide code.
             var rows = ((IEnumerable<object>)suggestions!.ItemsSource!).ToArray();
             Assert.Single(rows);
             Assert.Equal("/compact", ReadStringProperty(rows[0], "Shortcut"));
-            Assert.Equal("ControlBuiltin", ReadStringProperty(rows[0], "KindText"));
+            Assert.Equal("Session action", ReadStringProperty(rows[0], "KindText"));
+            Assert.DoesNotContain(rows, row => ReadStringProperty(row, "KindText") == "ControlBuiltin");
             Assert.Contains("/summarize", ReadStringProperty(rows[0], "MetadataText"), StringComparison.OrdinalIgnoreCase);
 
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
@@ -952,7 +953,8 @@ Here is wide code.
 
             var rows = ((IEnumerable<object>)suggestions!.ItemsSource!).ToArray();
             var newRow = rows.Single(row => ReadStringProperty(row, "Shortcut") == "/new");
-            Assert.Equal("ControlBuiltin", ReadStringProperty(newRow, "KindText"));
+            Assert.Equal("Control", ReadStringProperty(newRow, "KindText"));
+            Assert.DoesNotContain(rows, row => ReadStringProperty(row, "KindText") == "ControlBuiltin");
             Assert.Contains("fresh", ReadStringProperty(newRow, "MetadataText"), StringComparison.OrdinalIgnoreCase);
             Assert.True(attachments!.IsVisible);
 
