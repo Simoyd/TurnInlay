@@ -3594,7 +3594,11 @@ Here is wide code.
             var message = Assert.Single(ReadViewModelMessages(control));
             Assert.True(ReadBoolProperty(message, "HasTurnFooter"));
             Assert.Equal("build - openai/gpt-5.5/low", ReadProperty<string>(message, "TurnFooterText"));
-            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => IsEffectivelyVisible(block) && block.Name == "TurnFooterTextBlock" && block.Text == "build - openai/gpt-5.5/low");
+            var footer = Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(), block => IsEffectivelyVisible(block) && block.Name == "TurnFooterTextBlock" && block.Text == "build - openai/gpt-5.5/low");
+            var group = Assert.Single(window.GetVisualDescendants().OfType<Grid>(), grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, message));
+            var rail = Assert.Single(window.GetVisualDescendants().OfType<Border>(), border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, message));
+            Assert.DoesNotContain(group.GetVisualDescendants().OfType<TextBlock>(), block => ReferenceEquals(block, footer));
+            Assert.True(GetBoundsRelativeTo(rail, control).Bottom <= GetBoundsRelativeTo(footer, control).Top + 1.5, "The completed-turn footer should sit below the role rail instead of extending the rail through the footer.");
 
             fakeSession.Messages =
             [

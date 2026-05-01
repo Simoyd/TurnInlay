@@ -397,12 +397,15 @@
                     automation:AutomationProperties.Name="Transcript">
         <ScrollViewer.Resources>
           <DataTemplate x:Key="TranscriptMessageTemplate">
+             <StackPanel x:Name="TranscriptMessageRoot"
+                         Margin="{DynamicResource OpenCodeControlTranscriptGroupMargin}"
+                         HorizontalAlignment="Stretch"
+                         ClipToBounds="False">
              <Grid x:Name="TranscriptMessageGroup"
-                    Margin="{DynamicResource OpenCodeControlTranscriptGroupMargin}"
-                    HorizontalAlignment="Stretch"
-                    ClipToBounds="False"
-                    ColumnDefinitions="6,3,6,3,6,*,6"
-                    automation:AutomationProperties.Name="Transcript message group">
+                   HorizontalAlignment="Stretch"
+                   ClipToBounds="False"
+                   ColumnDefinitions="6,3,6,3,6,*,6"
+                   automation:AutomationProperties.Name="Transcript message group">
                 <Grid x:Name="TranscriptMessageBracket"
                       Grid.Column="{Binding TranscriptBracketColumn}"
                       RowDefinitions="*"
@@ -794,16 +797,6 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
-                <TextBlock x:Name="TurnFooterTextBlock"
-                           Margin="{DynamicResource OpenCodeControlMessageFooterContentLaneMargin}"
-                           FontFamily="Cascadia Mono,Consolas,monospace"
-                           FontSize="11"
-                           Foreground="{DynamicResource OpenCodeControlTextFaintBrush}"
-                           Text="{Binding TurnFooterText}"
-                           TextTrimming="CharacterEllipsis"
-                           IsVisible="{Binding HasTurnFooter}"
-                           automation:AutomationProperties.Name="Completed turn agent and model" />
-
                 <Border x:Name="InlineThinkingIndicatorCard" Margin="{DynamicResource OpenCodeControlTranscriptContentLaneMargin}" Padding="{DynamicResource OpenCodeControlInlineThinkingPadding}" Background="#182130" BorderBrush="#32445C" BorderThickness="1" CornerRadius="14" IsVisible="{Binding ShowInlineThinkingIndicator}" automation:AutomationProperties.Name="Inline thinking indicator">
                   <StackPanel Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlInlineThinkingGap}" VerticalAlignment="Center">
                     <Border Width="8" Height="8" Background="{DynamicResource OpenCodeControlAccentStrongBrush}" CornerRadius="999" />
@@ -814,6 +807,17 @@
 
               </StackPanel>
             </Grid>
+
+                <TextBlock x:Name="TurnFooterTextBlock"
+                           Margin="{DynamicResource OpenCodeControlMessageFooterContentLaneMargin}"
+                           FontFamily="Cascadia Mono,Consolas,monospace"
+                           FontSize="11"
+                           Foreground="{DynamicResource OpenCodeControlTextFaintBrush}"
+                           Text="{Binding TurnFooterText}"
+                           TextTrimming="CharacterEllipsis"
+                           IsVisible="{Binding HasTurnFooter}"
+                           automation:AutomationProperties.Name="Completed turn agent and model" />
+             </StackPanel>
           </DataTemplate>
         </ScrollViewer.Resources>
         <ItemsRepeater x:Name="TranscriptItems"
