@@ -4532,8 +4532,7 @@ internal sealed class OpenCodeMessageRenderState
         IReadOnlyList<OpenCodeTranscriptBlockViewItem> blocks,
         OpenCodeMessageActionAvailability actions)
     {
-        if ((!actions.HasFlag(OpenCodeMessageActionAvailability.Copy)
-             && !actions.HasFlag(OpenCodeMessageActionAvailability.Retry))
+        if (!actions.HasFlag(OpenCodeMessageActionAvailability.Copy)
             || blocks.Count == 0)
         {
             return blocks.ToArray();

@@ -2604,20 +2604,6 @@ public partial class OpenCodeControl : UserControl
         });
     }
 
-    private void OnRetryMessageClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        RunUiAction(async () =>
-        {
-            if (sender is not Button button)
-            {
-                return;
-            }
-
-            await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(button.CommandParameter as string ?? string.Empty, "retry")).ConfigureAwait(false);
-            await RetryLastTurnAsync().ConfigureAwait(false);
-        });
-    }
-
     private void OnCopyCodeBlockClick(object? sender, RoutedEventArgs e)
     {
         RunUiAction(async () =>

@@ -754,9 +754,6 @@
                               <Button Classes="messageIconAction" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Click="OnCopyMessageClick" CommandParameter="{Binding Id}" IsVisible="{Binding CanCopy}" ToolTip.Tip="Copy message" automation:AutomationProperties.Name="Copy message">
                                 <Path Width="13" Height="13" Stretch="Uniform" Fill="{DynamicResource OpenCodeControlTextMutedBrush}" Data="M4,4 L10,4 L10,12 L4,12 Z M2,2 L8,2 L8,4 L4,4 L4,10 L2,10 Z" />
                               </Button>
-                              <Button Classes="messageIconAction" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Click="OnRetryMessageClick" CommandParameter="{Binding Id}" IsVisible="{Binding CanRetry}" ToolTip.Tip="Retry message" automation:AutomationProperties.Name="Retry message">
-                                <Path Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource OpenCodeControlTextMutedBrush}" StrokeThickness="1.7" Data="M10,3 A4,4 0 1 1 6,7 M6,7 L3,7 M6,7 L6,4" />
-                              </Button>
                             </StackPanel>
                             </controls:MessageSideActionPanel>
                              <Grid Grid.Column="0" Grid.ColumnSpan="6" Grid.Row="1" IsVisible="{Binding IsWorking}" ClipToBounds="False">

@@ -3416,12 +3416,11 @@ Here is wide code.
     }
 
     [Fact]
-    public async Task RetryMessageClickRoutesFailuresThroughErrorRaised()
+    public async Task TranscriptRetryMessageButtonIsNotRenderedWhenRetryIsAvailable()
     {
         await _session.Dispatch(async () =>
         {
             var fakeSession = FakeSession.CreateBaseline();
-            fakeSession.RetryException = new InvalidOperationException("Retry failed for test.");
 
             var control = new OpenCodeControl
             {
@@ -3433,26 +3432,24 @@ Here is wide code.
                 Height = 700,
                 Content = control,
             };
-            var errors = new List<string>();
-
-            control.ErrorRaised += (_, args) => errors.Add(args.Message);
 
             window.Show();
             await Task.Delay(100);
 
-            var retryButton = window.GetVisualDescendants()
+            var retryButtons = window.GetVisualDescendants()
                 .OfType<Button>()
-                .FirstOrDefault(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Retry message");
+                .Where(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Retry message")
+                .ToArray();
+            var userCopyButton = Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button)
+                    && AutomationProperties.GetName(button) == "Copy message"
+                    && ReadStringProperty(button.DataContext!, "Role") == "User"));
 
-            Assert.NotNull(retryButton);
-            Assert.Equal("User", ReadStringProperty(retryButton!.DataContext!, "Role"));
-
-            retryButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(75);
-
-            Assert.Single(errors);
-            Assert.Equal("Retry failed for test.", errors[0]);
-            Assert.Equal(1, fakeSession.RetryLastTurnAsyncCallCount);
+            Assert.Empty(retryButtons);
+            Assert.Equal("msg-user", userCopyButton.CommandParameter);
+            Assert.True(ReadBoolProperty(userCopyButton.DataContext!, "CanRetry"), "The retry-capable user message should keep its non-visual retry state for command palette and programmatic retry paths.");
+            Assert.Equal(0, fakeSession.RetryLastTurnAsyncCallCount);
 
             window.Close();
             await control.ResetAsync();
@@ -3462,7 +3459,7 @@ Here is wide code.
     }
 
     [Fact]
-    public async Task TranscriptMessageActionsRenderCopyFirstRetrySecondBesideMessages()
+    public async Task TranscriptMessageActionsRenderCopyOnlyBesideMessages()
     {
         await _session.Dispatch(async () =>
         {
@@ -3494,8 +3491,7 @@ Here is wide code.
                 .Where(panel => IsEffectivelyVisible(panel) && panel.Name == "MessageActionCluster")
                 .ToArray();
 
-            Assert.Single(retryButtons);
-            Assert.Equal("User", ReadStringProperty(retryButtons[0].DataContext!, "Role"));
+            Assert.Empty(retryButtons);
             Assert.Equal(["User", "Assistant"], copyButtons.Select(button => ReadStringProperty(button.DataContext!, "Role")).ToArray());
             Assert.All(copyButtons.Concat(retryButtons), button => Assert.IsNotType<string>(button.Content));
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && Equals(button.Content, "Copy text"));
@@ -3514,7 +3510,7 @@ Here is wide code.
                 .Where(IsEffectivelyVisible)
                 .Select(AutomationProperties.GetName)
                 .ToArray();
-            Assert.Equal(["Copy message", "Retry message"], userActionNames);
+            Assert.Equal(["Copy message"], userActionNames);
 
             window.Close();
             await control.ResetAsync();
