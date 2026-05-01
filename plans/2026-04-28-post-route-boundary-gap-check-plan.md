@@ -156,7 +156,7 @@ Expected done state:
 
 Current evidence:
 - `StageContextAsync` remains public and is documented as advanced provider-only/custom-artifact behavior.
-- `OpenCodeCommandSource.Host` remains public even though host slash-command execution is design-only.
+- Supersession note, 2026-05-01 Wave 1 cleanup: `OpenCodeCommandSource.Host` is no longer public; host slash-command execution remains design-only and should not be inferred from older API-placeholder wording.
 - Optional `ListAgentsAsync` and `ListCommandsAsync` remain public optional-session methods while capabilities already project available agents/commands.
 - Host-provided `Session` remains an advanced preview/deferred escape hatch without a third-party compatibility fixture.
 
@@ -225,7 +225,8 @@ Expected done state:
 
 Current evidence:
 - User direction is to avoid SampleHost upgrade now and work on publishing one control first.
-- `SampleHost` still has debug chrome, red border, host debug log, navigation proof controls, visible-context controls, machine-specific default workspace, and local preferred model default.
+- Supersession note, 2026-05-01 Wave 1 cleanup: no-arg `SampleHost` no longer supplies a machine-specific workspace default or auto-starts; explicit workspace configuration still starts the current debug/proof host, and the local preferred model default remains sample-owned.
+- `SampleHost` still has debug chrome, red border, host debug log, navigation proof controls, and visible-context controls.
 - Docs generally frame it as a debug container rather than the authoritative ADE shell.
 
 Missing proof:

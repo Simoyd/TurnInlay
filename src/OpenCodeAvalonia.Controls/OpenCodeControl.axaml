@@ -486,21 +486,6 @@
                             </Button>
                             </StackPanel>
 
-                          <StackPanel IsVisible="{Binding IsCompactionEvent}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
-                             <Button x:Name="CompactionEventToggleButton"
-                                     Classes="toolDetailToggle"
-                                     CommandParameter="{Binding CompactionEvent}"
-                                     Click="OnTranscriptDetailToggleClick"
-                                     PointerPressed="OnTranscriptDetailTogglePointerPressed"
-                                     KeyDown="OnTranscriptDetailToggleKeyDown"
-                                     automation:AutomationProperties.Name="Compaction event details">
-                               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}" DataContext="{Binding CompactionEvent}">
-                                 <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ToggleGlyph}" />
-                                 <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" />
-                               </Grid>
-                             </Button>
-                            </StackPanel>
-
                           <StackPanel IsVisible="{Binding IsGeneratedContext}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
                              <Button x:Name="GeneratedContextToggleButton"
                                      Classes="toolDetailToggle"
@@ -783,15 +768,6 @@
                                               ClipToBounds="False" />
                               </StackPanel>
                             </Grid>
-                            <Grid Grid.Column="0" Grid.ColumnSpan="6" Grid.Row="1" IsVisible="{Binding IsCompactionEvent}" ClipToBounds="False">
-                             <ItemsControl x:Name="CompactionEventDetailRegion"
-                                           IsVisible="{Binding CompactionEvent.IsExpanded}"
-                                           ItemsSource="{Binding CompactionEvent.Messages}"
-                                            ItemTemplate="{StaticResource TranscriptMessageTemplate}"
-                                           HorizontalAlignment="Stretch"
-                                           ClipToBounds="False"
-                                           automation:AutomationProperties.Name="Compaction event detail region" />
-                           </Grid>
                           </Grid>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>

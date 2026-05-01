@@ -4,8 +4,6 @@ namespace OpenCodeAvalonia.SampleHost;
 
 public sealed record SampleHostSettings(string WorkspacePath, string StorageRoot, bool AutosaveEnabled)
 {
-    public const string DefaultWorkspacePath = @"C:\Users\operator\source\repos\chat";
-
     public static OpenCodeModelSelection DefaultPreferredModel { get; } = new("openai", "gpt-5.5", "low");
 
     public OpenCodeModelSelection? PreferredModel { get; init; } = DefaultPreferredModel;
@@ -17,9 +15,12 @@ public sealed record SampleHostSettings(string WorkspacePath, string StorageRoot
     public static SampleHostSettings CreateDefault()
     {
         return new SampleHostSettings(
-            DefaultWorkspacePath,
+            string.Empty,
             Path.Combine(Path.GetTempPath(), "OpenCodeAvalonia.SampleHost"),
-            AutosaveEnabled: false);
+            AutosaveEnabled: false)
+        {
+            AutoStartEnabled = false,
+        };
     }
 
     public static SampleHostSettings FromArgs(IReadOnlyList<string> args)
@@ -30,7 +31,7 @@ public sealed record SampleHostSettings(string WorkspacePath, string StorageRoot
             var arg = args[i];
             if (string.Equals(arg, "--workspace", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
             {
-                settings = settings with { WorkspacePath = args[++i] };
+                settings = settings with { WorkspacePath = args[++i], AutoStartEnabled = true };
             }
             else if (string.Equals(arg, "--storage-root", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
             {
@@ -61,9 +62,9 @@ public sealed record SampleHostSettings(string WorkspacePath, string StorageRoot
                     Diagnostics = settings.Diagnostics with { Token = string.IsNullOrWhiteSpace(args[++i]) ? null : args[i] },
                 };
             }
-            else if (!arg.StartsWith("--", StringComparison.Ordinal) && string.Equals(settings.WorkspacePath, DefaultWorkspacePath, StringComparison.OrdinalIgnoreCase))
+            else if (!arg.StartsWith("--", StringComparison.Ordinal) && string.IsNullOrWhiteSpace(settings.WorkspacePath))
             {
-                settings = settings with { WorkspacePath = arg };
+                settings = settings with { WorkspacePath = arg, AutoStartEnabled = true };
             }
         }
 

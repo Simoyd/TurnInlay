@@ -124,7 +124,7 @@ public partial class OpenCodeControl
             OpenCodeFileMessagePart file => new OpenCodeMessagePartDiagnosticView(index, "file")
             {
                 FileName = file.FileName,
-                FileTarget = options.IncludeText ? file.Target : null,
+                FileTarget = options.IncludePaths ? file.Target : null,
             },
             OpenCodeChildSessionMessagePart child => new OpenCodeMessagePartDiagnosticView(index, "child-session")
             {

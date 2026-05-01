@@ -8,6 +8,7 @@ internal sealed record OpenCodeDiagnosticCaptureOptions(
     int MaxTextChars = 240,
     bool IncludeToolInputs = false,
     int HistoryLimit = 200,
+    bool IncludePaths = false,
     bool IncludeRawPayload = false,
     int MaxPayloadChars = 1000);
 

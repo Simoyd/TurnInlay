@@ -3197,7 +3197,6 @@ public partial class OpenCodeControl : UserControl
                 var query = token[1..];
                 var controlBuiltinSuggestions = GetControlBuiltinCommandSuggestions(query, tokenStart, tokenEnd);
                 var runtimeCommandSuggestions = _viewModel.AvailableCommands
-                    .Where(command => command.Source is not OpenCodeCommandSource.Host and not OpenCodeCommandSource.ControlBuiltin)
                     .Where(command => !command.IsDisabled)
                     .Where(command => MatchesComposerQuery(command.Name, query) || MatchesComposerQuery(command.Description, query))
                     .Take(8)
@@ -3415,7 +3414,6 @@ public partial class OpenCodeControl : UserControl
 
         command = _viewModel.AvailableCommands.FirstOrDefault(item => string.Equals(item.Name, commandName, StringComparison.OrdinalIgnoreCase))!;
         return command is not null
-            && command.Source is not OpenCodeCommandSource.Host and not OpenCodeCommandSource.ControlBuiltin
             && !command.IsDisabled;
     }
 
@@ -3497,7 +3495,6 @@ public partial class OpenCodeControl : UserControl
                 command.Model is null ? null : $"model {command.Model}",
                 command.RunsAsSubtask == true ? "runs as subtask" : null,
                 command.Hints.Count == 0 ? null : string.Join(", ", command.Hints),
-                command.KeyBinding is null ? null : command.KeyBinding,
             }
             .Where(value => !string.IsNullOrWhiteSpace(value));
 
@@ -4287,7 +4284,7 @@ public partial class OpenCodeControl : UserControl
                 $"/{descriptor.Name}",
                 descriptor.Title,
                 string.Join(" - ", metadata.DefaultIfEmpty("Run control command")),
-                "ControlBuiltin",
+                "Control",
                 string.Empty,
                 $"/{descriptor.Name}",
                 descriptor.Name,
@@ -4342,7 +4339,7 @@ public partial class OpenCodeControl : UserControl
                 $"/{descriptor.Name}",
                 descriptor.Title,
                 string.Join(" - ", metadata.DefaultIfEmpty("Run session action")),
-                "ControlBuiltin",
+                "Session action",
                 string.Empty,
                 $"/{descriptor.Name}",
                 descriptor.Name,

@@ -109,6 +109,15 @@ public sealed class OpenCodeContractsTests
     }
 
     [Fact]
+    public void CommandSourceDoesNotExposeFutureOnlyHostOrControlPlaceholders()
+    {
+        var names = Enum.GetNames<OpenCodeCommandSource>();
+
+        Assert.DoesNotContain("Host", names);
+        Assert.DoesNotContain("ControlBuiltin", names);
+    }
+
+    [Fact]
     public void TodoProgressContractsCarryReadOnlyContentStatusAndPriority()
     {
         var todo = new OpenCodeTodoItem("Run tests", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)

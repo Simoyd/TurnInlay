@@ -237,7 +237,7 @@ public sealed class SampleHostTests : IDisposable
             window.WorkspacePath = restartedWorkspace.Path;
             Assert.Equal(Path.GetFullPath(initialWorkspace.Path), window.ControlSurface.RuntimeConfiguration?.WorkspacePath);
 
-            var restartButton = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => Equals(button.Content, "Restart"));
+            var restartButton = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => Equals(button.Content, "Start / Restart"));
             Assert.NotNull(restartButton);
             Assert.True(restartButton!.IsEnabled);
 
@@ -336,6 +336,11 @@ public sealed class SampleHostTests : IDisposable
         Assert.Equal("C:\\repo", settings.WorkspacePath);
         Assert.Equal("C:\\temp\\opencode-sample", settings.StorageRoot);
         Assert.True(settings.AutosaveEnabled);
+        Assert.True(settings.AutoStartEnabled);
+
+        var positional = SampleHostSettings.FromArgs(["C:\\positional-repo"]);
+        Assert.Equal("C:\\positional-repo", positional.WorkspacePath);
+        Assert.True(positional.AutoStartEnabled);
     }
 
     [Fact]
@@ -418,9 +423,26 @@ public sealed class SampleHostTests : IDisposable
             Assert.True(snapshot.SampleHost.WorkspacePathRedacted);
             Assert.Null(snapshot.SampleHost.StorageRoot);
             Assert.Null(snapshot.Control.Messages[0].Parts[0].Text!.Preview);
+            Assert.Null(snapshot.Control.Messages[0].Parts[1].FileTarget);
             Assert.Equal("tool-call", snapshot.Control.Messages[1].Parts[0].ToolCallId);
             Assert.True(snapshot.Control.Messages[1].Parts[0].HasToolInput);
             Assert.Null(snapshot.Control.Messages[1].Parts[0].ToolInput);
+
+            var pathSnapshot = await window.CaptureDiagnosticsAsync(new SampleHostDiagnosticsRequest(
+                "/debug/diagnostic-snapshot",
+                IncludeText: false,
+                MaxTextChars: 240,
+                IncludeToolInputs: false,
+                IncludePaths: true,
+                IncludeRawPayload: false,
+                HistoryLimit: 200,
+                DebugLogLimit: 100), CancellationToken.None);
+
+            Assert.Equal(workspace.Path, pathSnapshot.SampleHost.WorkspacePath);
+            Assert.False(pathSnapshot.SampleHost.WorkspacePathRedacted);
+            Assert.Equal(storage.Path, pathSnapshot.SampleHost.StorageRoot);
+            Assert.Equal("C:\\repo\\secret.txt", pathSnapshot.Control.Messages[0].Parts[1].FileTarget);
+            Assert.Null(pathSnapshot.Control.Messages[0].Parts[0].Text!.Preview);
 
             window.Close();
             return true;
@@ -443,13 +465,40 @@ public sealed class SampleHostTests : IDisposable
     }
 
     [Fact]
-    public void DefaultSettingsUseChatWorkspace()
+    public void DiagnosticsLogExportRedactsPathsWhenPathInclusionIsDisabled()
+    {
+        const string workspacePath = "C:\\Users\\operator\\source\\repos\\chat";
+        const string storagePath = "C:\\Users\\operator\\AppData\\Local\\OpenCodeAvalonia\\storage";
+        const string externalPath = "C:\\Users\\operator\\source\\repos\\chat\\README.md";
+
+        var entries = MainWindow.RedactDiagnosticLogEntries(
+        [
+            $"start initializing control for workspace '{workspacePath}' with model 'openai/gpt-5.5 (low)'",
+            $"diagnostics storage root: {storagePath}; bearer token: secret-token",
+            $"external open requested: File {externalPath}; hostBridge=False",
+        ],
+        "secret-token",
+        300,
+        includePaths: false,
+        workspacePath,
+        storagePath);
+
+        Assert.DoesNotContain(entries, entry => entry.Contains("secret-token", StringComparison.Ordinal));
+        Assert.DoesNotContain(entries, entry => entry.Contains(workspacePath, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(entries, entry => entry.Contains(storagePath, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(entries, entry => entry.Contains(externalPath, StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(entries, entry => entry.Contains("[path-redacted]", StringComparison.Ordinal));
+        Assert.Contains(entries, entry => entry.Contains("[external-open-target-redacted]", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void DefaultSettingsDoNotAutoStartWithoutWorkspace()
     {
         var settings = SampleHostSettings.CreateDefault();
 
-        Assert.Equal(@"C:\Users\operator\source\repos\chat", settings.WorkspacePath);
+        Assert.Equal(string.Empty, settings.WorkspacePath);
         Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), settings.PreferredModel);
-        Assert.True(settings.AutoStartEnabled);
+        Assert.False(settings.AutoStartEnabled);
     }
 
     private sealed class TemporaryDirectory : IDisposable
@@ -672,7 +721,7 @@ public sealed class SampleHostTests : IDisposable
 
         public IReadOnlyList<OpenCodeMessage> Messages { get; } =
         [
-            new OpenCodeMessage("msg-user", OpenCodeMessageRole.User, Now, [new OpenCodeTextMessagePart("secret prompt text")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+            new OpenCodeMessage("msg-user", OpenCodeMessageRole.User, Now, [new OpenCodeTextMessagePart("secret prompt text"), new OpenCodeFileMessagePart("C:\\repo\\secret.txt", "text/plain", "secret.txt")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
             new OpenCodeMessage("msg-tool", OpenCodeMessageRole.Assistant, Now.AddSeconds(1), [new OpenCodeToolMessagePart("tool-call", "bash", OpenCodeToolStatus.Completed, "bash", "tool output", null) { Input = "secret tool input" }], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-user", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
             new OpenCodeMessage("msg-final", OpenCodeMessageRole.Assistant, Now.AddSeconds(2), [new OpenCodeTextMessagePart("final answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-user", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
         ];
