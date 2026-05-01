@@ -36,8 +36,9 @@ This work is a documentation architecture pass only. It does not change product 
 | Centralize transcript/compaction projection authority | Complete | `docs/reference/transcript-projection.md` plus links from dashboard/contract/index |
 | Qualify current validation/support wording | Complete | `README.md` and `docs/architecture/current-state.md` |
 | Reduce obvious stale route footguns | Complete | `AGENTS.md`, `plans/README.md`, `docs/playbooks/docs-maintenance.md`, `docs/architecture/repo-map.md` |
-| Validate docs-only change | Complete | `git diff --check`; conflict-marker search; targeted stale-wording search |
-| Commit local task branch | Pending | `ai/agent-docs-optimization` commit |
+| Validate docs-only change | Complete | `git diff --check`; anchored conflict-marker search; targeted stale-wording search |
+| Commit local task branch | Complete | Initial docs commit `b47b986f4bb3`; latest `origin/dev` integrated by merge commit `bbb2d15` before final status reporting |
+| Integrate latest `origin/dev` | Complete | Incoming manual-only CI docs/workflow update preserved from `origin/dev` commit `1f3da74` |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -53,7 +54,12 @@ This work is a documentation architecture pass only. It does not change product 
 
 ## Validation Result
 
-- `git diff --check`: passed with line-ending normalization warnings only.
-- Conflict-marker search for `<<<<<<<|=======|>>>>>>>`: no matches.
-- Targeted stale wording search for `official sidecars are supported`, `ambient PATH executables are supported`, old cross-platform positioning, and the old human-facing/canonical-layout phrases: no matches.
+- Initial docs validation: `git diff --check` passed with line-ending normalization warnings only.
+- Initial conflict-marker and stale-positive wording searches: no matches.
 - Product build/tests: not run; not applicable for this docs-only routing/reference pass.
+
+## Latest Origin Dev Integration
+
+- Integrated latest `origin/dev` after the docs refactor. The merge was clean and created merge commit `bbb2d15`.
+- Incoming important delta preserved: `.github/workflows/ci.yml` is manual-only through `workflow_dispatch`, `docs/reference/release-readiness.md` documents that posture, `docs/architecture/current-state.md` records that GitHub CI is manual-only and local validation remains the current closure path, and `plans/README.md` routes to `plans/2026-05-01-disable-ci-plan.md`.
+- Post-merge validation: `git merge-base --is-ancestor origin/dev HEAD` passed; `git diff --check origin/dev...HEAD` passed; anchored conflict-marker search found no matches; targeted stale-positive wording search found no matches outside this plan's validation prose before wording cleanup.
