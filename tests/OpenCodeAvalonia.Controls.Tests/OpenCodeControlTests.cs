@@ -5819,7 +5819,7 @@ Bottom code block
 
             Assert.True(ReadProperty<bool>(compacted, "IsExpanded"));
             var compactedMessages = ReadProperty<IEnumerable<object>>(compacted, "Messages").ToArray();
-            Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start", StringComparison.Ordinal));
+            Assert.DoesNotContain(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start", StringComparison.Ordinal));
             Assert.DoesNotContain(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
             Assert.DoesNotContain(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
             var nestedOriginalPromptMessage = messages[2];
@@ -6080,6 +6080,7 @@ Bottom code block
             var secondPromptMessage = Assert.Single(secondCompactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
             Assert.Equal(secondPromptMessage, secondCompactedMessages[1]);
             Assert.Equal("Replay prompt one", ReadProperty<string>(ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(secondPromptMessage)), "OriginalPrompt"), "Text"));
+            Assert.DoesNotContain(secondCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start-1", StringComparison.Ordinal));
             Assert.DoesNotContain(secondCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-continue-1", StringComparison.Ordinal));
             Assert.DoesNotContain(secondCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-replay-1", StringComparison.Ordinal));
 
@@ -6093,9 +6094,140 @@ Bottom code block
             Assert.Equal(thirdCarriedPrompt, thirdCompactedMessages[1]);
             Assert.Equal("Replay prompt two", ReadProperty<string>(ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(thirdCarriedPrompt)), "OriginalPrompt"), "Text"));
             Assert.DoesNotContain(thirdCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary-3", StringComparison.Ordinal));
+            Assert.DoesNotContain(thirdCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start-2", StringComparison.Ordinal));
             Assert.DoesNotContain(thirdCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-continue-2", StringComparison.Ordinal));
             Assert.DoesNotContain(thirdCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-replay-2", StringComparison.Ordinal));
             Assert.Equal(3, ReadViewModelMessages(control).SelectMany(ReadTranscriptBlocks).Count(block => IsTranscriptBlockKind(block, "CompactionSummary")));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptFiltersSameTextCarriedAndLatestPromptSourcesFromFollowingArchive()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var now = DateTimeOffset.UtcNow;
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage("msg-start-1", OpenCodeMessageRole.User, now.AddMinutes(-9), [new OpenCodeTextMessagePart("test")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-pre-1", OpenCodeMessageRole.Assistant, now.AddMinutes(-8), [new OpenCodeTextMessagePart("First raw work")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start-1", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-compact-1", OpenCodeMessageRole.User, now.AddMinutes(-7), [new OpenCodeCompactionMessagePart(true, true) { MarkerId = "marker-1", TailStartMessageId = "tail-1" }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-summary-1", OpenCodeMessageRole.Assistant, now.AddMinutes(-6), [new OpenCodeTextMessagePart("First summary full text")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact-1", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-replay-1", OpenCodeMessageRole.User, now.AddMinutes(-5), [new OpenCodeTextMessagePart("test") { Metadata = new Dictionary<string, string> { ["compaction_replay"] = "true", ["compaction_replay_source_message_id"] = "msg-start-1" } }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-final-1", OpenCodeMessageRole.Assistant, now.AddMinutes(-4), [new OpenCodeTextMessagePart("First answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-replay-1", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-start-2", OpenCodeMessageRole.User, now.AddMinutes(-3), [new OpenCodeTextMessagePart("test")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-pre-2", OpenCodeMessageRole.Assistant, now.AddMinutes(-2), [new OpenCodeTextMessagePart("Second raw work")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start-2", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-compact-2", OpenCodeMessageRole.User, now.AddMinutes(-1), [new OpenCodeCompactionMessagePart(true, true) { MarkerId = "marker-2", TailStartMessageId = "tail-2" }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-summary-2", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("Second summary full text")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact-2", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-replay-2", OpenCodeMessageRole.User, now.AddMinutes(1), [new OpenCodeTextMessagePart("test") { Metadata = new Dictionary<string, string> { ["compaction_replay"] = "true", ["compaction_replay_source_message_id"] = "msg-start-2" } }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-final-2", OpenCodeMessageRole.Assistant, now.AddMinutes(2), [new OpenCodeTextMessagePart("Latest answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-replay-2", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsAuthoritativeWorkBoundaries = true,
+                SupportsCompactionMarkers = true,
+            };
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary("work-1", "msg-start-1", ["msg-pre-1"], ["msg-compact-1"], "msg-final-1", OpenCodeTranscriptWorkBoundaryStatus.Complete)
+                {
+                    CompactionCollapse = new OpenCodeTranscriptCompactionCollapse("msg-compact-1", "msg-summary-1", "First summary", "First summary full text", ["msg-pre-1"], [], [], ["msg-replay-1"], "marker-1", "tail-1"),
+                },
+                new OpenCodeTranscriptWorkBoundary("work-2", "msg-start-2", ["msg-pre-2"], ["msg-compact-2"], "msg-final-2", OpenCodeTranscriptWorkBoundaryStatus.Complete)
+                {
+                    CompactionCollapse = new OpenCodeTranscriptCompactionCollapse("msg-compact-2", "msg-summary-2", "Second summary", "Second summary full text", ["msg-pre-2"], [], [], ["msg-replay-2"], "marker-2", "tail-2"),
+                },
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 760, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            var compactionBlocks = messages.SelectMany(ReadTranscriptBlocks).Where(block => IsTranscriptBlockKind(block, "CompactionSummary")).ToArray();
+            Assert.Equal(2, compactionBlocks.Length);
+            Assert.Single(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start-1", StringComparison.Ordinal));
+            Assert.DoesNotContain(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start-2", StringComparison.Ordinal));
+
+            var secondCompacted = ReadProperty<object>(compactionBlocks[1], "CompactionSummary");
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = secondCompacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            var secondCompactedMessages = ReadProperty<IEnumerable<object>>(secondCompacted, "Messages").ToArray();
+            Assert.Single(secondCompactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
+            Assert.DoesNotContain(secondCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start-1", StringComparison.Ordinal));
+            Assert.DoesNotContain(secondCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-replay-1", StringComparison.Ordinal));
+            Assert.DoesNotContain(secondCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start-2", StringComparison.Ordinal));
+            Assert.DoesNotContain(secondCompactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-replay-2", StringComparison.Ordinal));
+            Assert.Equal(2, VisibleText(window).Count(text => string.Equals(text, "test", StringComparison.Ordinal)));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptProjectsCompleteAndProvisionalCompactionsAsSeparateRowsBeforeFinalOutput()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Compacting");
+            var now = DateTimeOffset.UtcNow;
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage("msg-start-1", OpenCodeMessageRole.User, now.AddMinutes(-9), [new OpenCodeTextMessagePart("First prompt")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-pre-1", OpenCodeMessageRole.Assistant, now.AddMinutes(-8), [new OpenCodeTextMessagePart("First raw work")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start-1", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-compact-1", OpenCodeMessageRole.User, now.AddMinutes(-7), [new OpenCodeCompactionMessagePart(true, true) { MarkerId = "marker-1", TailStartMessageId = "tail-1" }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-summary-1", OpenCodeMessageRole.Assistant, now.AddMinutes(-6), [new OpenCodeTextMessagePart("First summary full text")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact-1", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-replay-1", OpenCodeMessageRole.User, now.AddMinutes(-5), [new OpenCodeTextMessagePart("First replay") { Metadata = new Dictionary<string, string> { ["compaction_replay"] = "true", ["compaction_replay_source_message_id"] = "msg-start-1" } }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-final-1", OpenCodeMessageRole.Assistant, now.AddMinutes(-4), [new OpenCodeTextMessagePart("First final answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-replay-1", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-start-2", OpenCodeMessageRole.User, now.AddMinutes(-3), [new OpenCodeTextMessagePart("Second prompt")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-pre-2", OpenCodeMessageRole.Assistant, now.AddMinutes(-2), [new OpenCodeTextMessagePart("Second raw work")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start-2", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-compact-2", OpenCodeMessageRole.User, now.AddMinutes(-1), [new OpenCodeCompactionMessagePart(true, true) { MarkerId = "marker-2", TailStartMessageId = "tail-2" }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-summary-2", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("Second streaming summary")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact-2", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-final-2", OpenCodeMessageRole.Assistant, now.AddMinutes(1), [new OpenCodeTextMessagePart("Latest final output")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-summary-2", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsAuthoritativeWorkBoundaries = true,
+                SupportsCompactionMarkers = true,
+            };
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary("work-1", "msg-start-1", ["msg-pre-1"], ["msg-compact-1"], "msg-final-1", OpenCodeTranscriptWorkBoundaryStatus.Complete)
+                {
+                    CompactionCollapse = new OpenCodeTranscriptCompactionCollapse("msg-compact-1", "msg-summary-1", "First summary", "First summary full text", ["msg-pre-1"], [], [], ["msg-replay-1"], "marker-1", "tail-1"),
+                },
+                new OpenCodeTranscriptWorkBoundary("work-2", "msg-start-2", ["msg-pre-2"], ["msg-compact-2"], null, OpenCodeTranscriptWorkBoundaryStatus.Incomplete)
+                {
+                    CompactionCollapse = new OpenCodeTranscriptCompactionCollapse("msg-compact-2", "msg-summary-2", "Second streaming summary", "Second streaming summary", ["msg-pre-2"], [], [], [], "marker-2", "tail-2"),
+                },
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 760, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            var topLevelIds = messages.Select(message => ReadProperty<string>(message, "Id")).ToArray();
+            Assert.Equal(2, messages.SelectMany(ReadTranscriptBlocks).Count(block => IsTranscriptBlockKind(block, "CompactionSummary")));
+            Assert.StartsWith("oca-compacted:", topLevelIds[0], StringComparison.Ordinal);
+            Assert.StartsWith("oca-compacted:", topLevelIds[1], StringComparison.Ordinal);
+            Assert.Contains("msg-summary-2", topLevelIds);
+            Assert.Contains("msg-final-2", topLevelIds);
+            Assert.True(Array.IndexOf(topLevelIds, "msg-final-2") > 1);
+            Assert.Contains("Compacted - First summary", VisibleText(window));
+            Assert.Contains("Compacted - Second streaming summary", VisibleText(window));
+            Assert.Contains("Latest final output", VisibleText(window));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -6823,7 +6955,7 @@ Bottom code block
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
             var compactedMessages = ReadProperty<IEnumerable<object>>(compacted, "Messages").ToArray();
-            Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start", StringComparison.Ordinal));
+            Assert.DoesNotContain(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start", StringComparison.Ordinal));
             Assert.DoesNotContain(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
             Assert.DoesNotContain(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
             var nestedOriginalPromptMessage = messages[2];
@@ -6893,7 +7025,7 @@ Bottom code block
             await Task.Delay(100);
 
             var compactedMessages = ReadProperty<IEnumerable<object>>(compacted, "Messages").ToArray();
-            Assert.Contains(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start", StringComparison.Ordinal));
+            Assert.DoesNotContain(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-start", StringComparison.Ordinal));
             Assert.DoesNotContain(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
             Assert.DoesNotContain(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
             var nestedOriginalPromptMessage = messages[2];

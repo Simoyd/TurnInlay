@@ -689,6 +689,139 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeMergesSecondLiveCompactionWithPriorBoundaryWhenTurnsAreFirstOnly()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-start-1", "first prompt"),
+            server.CreateAssistantMessage("msg-pre-1", "first tool", "msg-start-1", "tool-calls"),
+            server.CreateCompactionMessage("msg-compact-1", markerId: "marker-1", tailStartId: "tail-1", overflow: true),
+            server.CreateSummaryMessage("msg-summary-1", "first summary", "msg-compact-1"),
+            server.CreateReplayMessage("msg-replay-1", "first prompt", "msg-start-1"),
+            server.CreateAssistantMessage("msg-final-1", "first final", "msg-replay-1", "stop"),
+            server.CreateUserMessage("msg-start-2", "second prompt"),
+            server.CreateAssistantMessage("msg-pre-2", "second tool", "msg-start-2", "tool-calls"),
+            server.CreateCompactionMessage("msg-compact-2", markerId: "marker-2", tailStartId: "tail-2", overflow: true),
+            server.CreateSummaryMessage("msg-summary-2", "second summary streaming", "msg-compact-2", finishReason: null),
+        ]);
+        server.SetTurnsPayload(server.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-start-1",
+                    startMessageID = "msg-start-1",
+                    intermediateMessageIDs = new[] { "msg-pre-1" },
+                    compactionBoundaryMessageIDs = new[] { "msg-compact-1" },
+                    finalOutputMessageID = "msg-final-1",
+                    status = "complete",
+                    compaction = new
+                    {
+                        compactionMessageID = "msg-compact-1",
+                        summaryMessageID = "msg-summary-1",
+                        summaryPreview = "first summary",
+                        fullSummary = "first summary",
+                        preCompactionMessageIDs = new[] { "msg-pre-1" },
+                        postCompactionMessageIDs = Array.Empty<string>(),
+                        syntheticPromptMessageIDs = Array.Empty<string>(),
+                        replayPromptMessageIDs = new[] { "msg-replay-1" },
+                        recallMarkerID = "marker-1",
+                        recallTailStartMessageID = "tail-1",
+                    },
+                },
+            },
+        });
+        server.SetStatus(server.SessionId, new { type = "busy" });
+
+        await using var session = await server.CreateSessionAsync();
+
+        await WaitUntilAsync(
+            () => session.WorkBoundaries.Count == 2
+                && session.WorkBoundaries.Any(boundary => boundary.CompactionCollapse?.CompactionMessageId == "msg-compact-1" && boundary.IsComplete)
+                && session.WorkBoundaries.Any(boundary => boundary.CompactionCollapse?.CompactionMessageId == "msg-compact-2" && !boundary.IsComplete),
+            TimeSpan.FromSeconds(3));
+
+        Assert.True(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Equal(["msg-compact-1", "msg-compact-2"], session.WorkBoundaries.Select(boundary => boundary.CompactionCollapse!.CompactionMessageId).ToArray());
+    }
+
+    [Fact]
+    public async Task RuntimePreservesPriorCompactionAndAddsLiveCompactionWhenTurnsFactsBecomeInvalid()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-start-1", "first prompt"),
+            server.CreateAssistantMessage("msg-pre-1", "first tool", "msg-start-1", "tool-calls"),
+            server.CreateCompactionMessage("msg-compact-1", markerId: "marker-1", tailStartId: "tail-1", overflow: true),
+            server.CreateSummaryMessage("msg-summary-1", "first summary", "msg-compact-1"),
+            server.CreateReplayMessage("msg-replay-1", "first prompt", "msg-start-1"),
+            server.CreateAssistantMessage("msg-final-1", "first final", "msg-replay-1", "stop"),
+        ]);
+        server.SetTurnsPayload(server.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-start-1",
+                    startMessageID = "msg-start-1",
+                    intermediateMessageIDs = new[] { "msg-pre-1" },
+                    compactionBoundaryMessageIDs = new[] { "msg-compact-1" },
+                    finalOutputMessageID = "msg-final-1",
+                    status = "complete",
+                    compaction = new
+                    {
+                        compactionMessageID = "msg-compact-1",
+                        summaryMessageID = "msg-summary-1",
+                        summaryPreview = "first summary",
+                        fullSummary = "first summary",
+                        preCompactionMessageIDs = new[] { "msg-pre-1" },
+                        postCompactionMessageIDs = Array.Empty<string>(),
+                        syntheticPromptMessageIDs = Array.Empty<string>(),
+                        replayPromptMessageIDs = new[] { "msg-replay-1" },
+                        recallMarkerID = "marker-1",
+                        recallTailStartMessageID = "tail-1",
+                    },
+                },
+            },
+        });
+
+        await using var session = await server.CreateSessionAsync();
+        Assert.Single(session.WorkBoundaries);
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage("msg-start-1", "first prompt"),
+            server.CreateAssistantMessage("msg-pre-1", "first tool", "msg-start-1", "tool-calls"),
+            server.CreateCompactionMessage("msg-compact-1", markerId: "marker-1", tailStartId: "tail-1", overflow: true),
+            server.CreateSummaryMessage("msg-summary-1", "first summary", "msg-compact-1"),
+            server.CreateReplayMessage("msg-replay-1", "first prompt", "msg-start-1"),
+            server.CreateAssistantMessage("msg-final-1", "first final", "msg-replay-1", "stop"),
+            server.CreateUserMessage("msg-start-2", "second prompt"),
+            server.CreateAssistantMessage("msg-pre-2", "second tool", "msg-start-2", "tool-calls"),
+            server.CreateCompactionMessage("msg-compact-2", markerId: "marker-2", tailStartId: "tail-2", overflow: true),
+            server.CreateSummaryMessage("msg-summary-2", "second summary streaming", "msg-compact-2", finishReason: null),
+        ]);
+        server.SetTurnsPayload(session.SessionId, new { turns = new object[] { "not-a-turn-object" } });
+        server.SetStatus(session.SessionId, new { type = "busy" });
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
+            () => session.WorkBoundaries.Count == 2
+                && session.WorkBoundaries.Any(boundary => boundary.CompactionCollapse?.CompactionMessageId == "msg-compact-1" && boundary.IsComplete)
+                && session.WorkBoundaries.Any(boundary => boundary.CompactionCollapse?.CompactionMessageId == "msg-compact-2" && !boundary.IsComplete),
+            TimeSpan.FromSeconds(10));
+
+        Assert.True(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.Equal(["msg-compact-1", "msg-compact-2"], session.WorkBoundaries.Select(boundary => boundary.CompactionCollapse!.CompactionMessageId).ToArray());
+    }
+
+    [Fact]
     public async Task RuntimeBuildsOverflowCompactionBoundaryFromReplayMetadata()
     {
         using var server = new FakeOpenCodeServer();

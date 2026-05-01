@@ -43,3 +43,7 @@ No upstream OpenCode source or sidecar changes are expected.
 ## Supersession Note
 
 This plan supersedes the self-nesting interpretation in `plans/2026-05-01-compaction-archive-nested-summary-prompt-plan.md`. That plan remains useful evidence for hiding raw root rows, but current topology carries each compaction's summary and replay/fallback prompt into the next valid compaction archive when one exists, leaving only the latest compaction's summary and replay/fallback prompt at root.
+
+## Later Convergence Correction
+
+`plans/2026-05-01-compaction-convergence-fixes-plan.md` narrows this plan's archive-detail behavior: carried/latest semantic prompt projections also carry the raw prompt ids they represent, and expanded archive detail filters those represented raw source/replay/fallback ids by id so replay/fake/continue-looking prompts do not duplicate. It also records the runtime-side merge behavior for multiple live/provisional compactions during stale or temporarily invalid `/turns` windows.

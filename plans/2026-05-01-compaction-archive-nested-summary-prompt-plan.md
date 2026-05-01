@@ -46,3 +46,7 @@ This plan narrows the recent compaction projection records where they describe r
 ## Later Correction
 
 `plans/2026-05-01-compaction-archive-carry-forward-correction-plan.md` supersedes this plan's self-nesting interpretation. Current projection carries each non-latest compaction's summary and replay/fallback prompt into the following compaction archive, while the latest compaction's summary and replay/fallback prompt remain root rows because no later archive can absorb them yet.
+
+## Later Convergence Correction
+
+`plans/2026-05-01-compaction-convergence-fixes-plan.md` further narrows compaction archive detail: semantic replay/fallback prompt projections carry represented raw ids, and archive detail filters represented raw prompt source/replay/fallback rows by id instead of relying on same-text de-duplication. It also supersedes singleton live/provisional runtime boundary behavior by merging unrepresented provisional compactions with still-consistent existing compaction boundaries.

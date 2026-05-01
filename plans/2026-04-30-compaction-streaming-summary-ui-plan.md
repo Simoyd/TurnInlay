@@ -1,6 +1,6 @@
 # Compaction Streaming Summary UI Plan
 
-Superseded/narrowed on 2026-05-01 by `plans/2026-05-01-compaction-archive-nested-summary-prompt-plan.md` where this plan preserves the real summary row at top level. Current valid compaction projection keeps the archive row at top level and nests the real summary message inside expanded archive detail while the archive row carries the live inline activity indicator when it is the active assistant surface.
+Superseded/narrowed on 2026-05-01 by `plans/2026-05-01-compaction-archive-nested-summary-prompt-plan.md`, `plans/2026-05-01-compaction-archive-carry-forward-correction-plan.md`, and `plans/2026-05-01-compaction-convergence-fixes-plan.md` where this plan preserves the real summary row at top level or assumes singleton live/provisional boundary refresh. Current valid compaction projection keeps separate archive rows, carries non-latest summaries/prompts into following archive detail, filters represented raw prompt ids from expanded detail, and merges unrepresented live/provisional compactions with still-consistent existing compaction boundaries during stale `/turns` windows.
 
 Date: 2026-04-30
 
