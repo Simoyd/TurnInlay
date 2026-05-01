@@ -470,7 +470,7 @@ Here is wide code.
             var bubbleBounds = GetBoundsRelativeTo(textBubble, control);
             var actionBounds = GetBoundsRelativeTo(actionCluster, control);
             Assert.InRange(actionBounds.Left - bubbleBounds.Right, 0, 8);
-            Assert.InRange(Math.Abs(actionBounds.Top - bubbleBounds.Top), 0, 2.5);
+            Assert.InRange(Math.Abs(actionBounds.Bottom - bubbleBounds.Bottom), 0, 2.5);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Control>(), control => control.Name == "MessageFooterRow");
 
             window.Close();
@@ -2174,7 +2174,7 @@ Here is wide code.
             var copyBounds = GetBoundsRelativeTo(copyButton!, control);
             var indicatorBounds = GetBoundsRelativeTo(indicator, control);
             Assert.InRange(copyBounds.Left - bubbleBounds.Right, 0, 8);
-            Assert.InRange(Math.Abs(copyBounds.Top - bubbleBounds.Top), 0, 2.5);
+            Assert.InRange(Math.Abs(copyBounds.Bottom - bubbleBounds.Bottom), 0, 2.5);
             Assert.True(bubbleBounds.Bottom <= indicatorBounds.Top + 1);
 
             var initialDots = indicatorDots!.Text;
@@ -3502,9 +3502,15 @@ Here is wide code.
             var assistantBubbleBounds = GetBoundsRelativeTo(assistantBubble, control);
             var assistantActionBounds = GetBoundsRelativeTo(assistantActions, control);
             Assert.InRange(assistantActionBounds.Left - assistantBubbleBounds.Right, 0, 8);
-            Assert.InRange(Math.Abs(assistantActionBounds.Top - assistantBubbleBounds.Top), 0, 2.5);
+            Assert.InRange(Math.Abs(assistantActionBounds.Bottom - assistantBubbleBounds.Bottom), 0, 2.5);
 
             var userActions = Assert.Single(actionClusters, cluster => cluster.GetVisualDescendants().OfType<Button>().Any(button => IsEffectivelyVisible(button) && ReadStringProperty(button.DataContext!, "Role") == "User"));
+            var userBubble = FindTranscriptTextBubble(window, "Inspect the repo");
+            var userBubbleBounds = GetBoundsRelativeTo(userBubble, control);
+            var userActionBounds = GetBoundsRelativeTo(userActions, control);
+            Assert.InRange(userActionBounds.Left - userBubbleBounds.Right, 0, 8);
+            Assert.InRange(Math.Abs(userActionBounds.Bottom - userBubbleBounds.Bottom), 0, 2.5);
+
             var userActionNames = userActions.GetVisualDescendants()
                 .OfType<Button>()
                 .Where(IsEffectivelyVisible)
@@ -3521,7 +3527,7 @@ Here is wide code.
 
     [Fact]
     [Trait("Risk", "ControlRichSurface")]
-    public async Task ShortAssistantResponseShowsCopyActionAlignedToBubble()
+    public async Task ShortAssistantResponseShowsCopyActionBottomAlignedToBubble()
     {
         await _session.Dispatch(async () =>
         {
@@ -3552,7 +3558,7 @@ Here is wide code.
             var bubbleBounds = GetBoundsRelativeTo(bubble, control);
             var actionBounds = GetBoundsRelativeTo(actionCluster, control);
             Assert.InRange(actionBounds.Left - bubbleBounds.Right, 0, 8);
-            Assert.InRange(Math.Abs(actionBounds.Top - bubbleBounds.Top), 0, 2.5);
+            Assert.InRange(Math.Abs(actionBounds.Bottom - bubbleBounds.Bottom), 0, 2.5);
 
             window.Close();
             await control.ResetAsync();
@@ -3686,7 +3692,7 @@ Here is wide code.
             var bubbleBounds = GetBoundsRelativeTo(bubble, control);
             var actionBounds = GetBoundsRelativeTo(actionCluster, control);
             Assert.InRange(actionBounds.Left - bubbleBounds.Right, 0, 8);
-            Assert.InRange(Math.Abs(actionBounds.Top - bubbleBounds.Top), 0, 2.5);
+            Assert.InRange(Math.Abs(actionBounds.Bottom - bubbleBounds.Bottom), 0, 2.5);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && button.Name == "DiagnosticsFooterButton");
 
             window.Close();
@@ -3734,7 +3740,7 @@ Here is wide code.
             var bubbleBounds = GetBoundsRelativeTo(lastBubble, control);
             var actionBounds = GetBoundsRelativeTo(actionCluster, control);
             Assert.InRange(actionBounds.Left - bubbleBounds.Right, 0, 8);
-            Assert.InRange(Math.Abs(actionBounds.Top - bubbleBounds.Top), 0, 2.5);
+            Assert.InRange(Math.Abs(actionBounds.Bottom - bubbleBounds.Bottom), 0, 2.5);
 
             window.Close();
             await control.ResetAsync();
@@ -5977,7 +5983,7 @@ Bottom code block
             var originalPromptBounds = GetBoundsRelativeTo(originalPromptBlock, control);
             var originalPromptCopyBounds = GetBoundsRelativeTo(originalPromptCopy, control);
             Assert.InRange(originalPromptCopyBounds.Left - originalPromptBounds.Right, 0, 8);
-            Assert.InRange(Math.Abs(originalPromptCopyBounds.Top - originalPromptBounds.Top), 0, 2.5);
+            Assert.InRange(Math.Abs(originalPromptCopyBounds.Bottom - originalPromptBounds.Bottom), 0, 2.5);
             Assert.True(ReadBoolProperty(nestedOriginalPromptMessage, "HasDiagnostics"));
             var fallbackDiagnostics = ReadProperty<IEnumerable<object>>(nestedOriginalPromptMessage, "DiagnosticItems").ToArray();
             Assert.Contains(fallbackDiagnostics, item => string.Equals(ReadStringProperty(item, "Label"), "Projection", StringComparison.Ordinal));
@@ -6542,6 +6548,69 @@ Bottom code block
             await Task.Delay(100);
             Assert.DoesNotContain(ReadProperty<IEnumerable<object>>(compacted, "Messages"), message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
             Assert.Contains("Streaming summary text", VisibleText(window));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task LegacyCompactionFallbackUsesLatestPostCompactionAssistantActivity()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Waiting for final response");
+            var now = DateTimeOffset.UtcNow;
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage("msg-start", OpenCodeMessageRole.User, now.AddMinutes(-5), [new OpenCodeTextMessagePart("Start work")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-pre", OpenCodeMessageRole.Assistant, now.AddMinutes(-4), [new OpenCodeTextMessagePart("Raw pre-compaction work")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-compact", OpenCodeMessageRole.User, now.AddMinutes(-3), [new OpenCodeCompactionMessagePart(true, false) { MarkerId = "marker-1", TailStartMessageId = "tail-1" }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-summary", OpenCodeMessageRole.Assistant, now.AddMinutes(-2), [new OpenCodeTextMessagePart("Streaming summary text")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact", IsSummaryMessage = true, FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-post", OpenCodeMessageRole.Assistant, now.AddMinutes(-1), [new OpenCodeTextMessagePart("Continuing with the answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-summary" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsAuthoritativeWorkBoundaries = true,
+                SupportsCompactionMarkers = true,
+            };
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary("work-1", "msg-start", ["msg-pre"], ["msg-compact"], null, OpenCodeTranscriptWorkBoundaryStatus.Incomplete)
+                {
+                    CompactionCollapse = new OpenCodeTranscriptCompactionCollapse("msg-compact", "msg-summary", "Streaming summary", "Streaming summary text", ["msg-pre"], [], [], [], "marker-1", "tail-1"),
+                },
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            Assert.Equal(3, messages.Length);
+            Assert.StartsWith("oca-compacted:", ReadProperty<string>(messages[0], "Id"), StringComparison.Ordinal);
+            Assert.Equal("msg-summary", ReadProperty<string>(messages[1], "Id"));
+            Assert.Equal("msg-post", ReadProperty<string>(messages[2], "Id"));
+            Assert.False(ReadProperty<bool>(messages[1], "ShowInlineThinkingIndicator"));
+            Assert.True(ReadProperty<bool>(messages[2], "ShowInlineThinkingIndicator"));
+            Assert.Equal("Responding", ReadProperty<string>(messages[2], "InlineThinkingIndicatorText"));
+
+            var status = control.FindControl<TextBlock>("StatusTextBlock");
+            Assert.NotNull(status);
+            Assert.Equal("Responding", status!.Text);
+            var visibleText = VisibleText(window);
+            Assert.Contains("Compacted - Streaming summary", visibleText);
+            Assert.Contains("Streaming summary text", visibleText);
+            Assert.Contains("Continuing with the answer", visibleText);
+            Assert.Contains("Responding", visibleText);
+            Assert.DoesNotContain("Compacting context", visibleText);
+            Assert.DoesNotContain("Waiting for final response", visibleText);
+
+            var indicator = Assert.Single(window.GetVisualDescendants().OfType<Border>().Where(border => border.Name == "InlineThinkingIndicatorCard" && border.IsVisible));
+            Assert.Equal("msg-post", ReadProperty<string>(indicator.DataContext!, "Id"));
+            Assert.Equal("Responding", ReadProperty<string>(indicator.DataContext!, "InlineThinkingIndicatorText"));
 
             window.Close();
             await fakeSession.DisposeAsync();

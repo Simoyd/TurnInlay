@@ -7,6 +7,7 @@ This note captures how Codex should work in this repository now that normal writ
 ## Current Repo Reality
 - the repo has product, sample, docs, and test projects
 - normal write work uses Git worktrees branched from fetched `origin/dev`
+- read-only investigation/review work must not mutate files or git state; do not fetch, build, test, restore packages, initialize submodules, set up sidecars, create plans, or create worktrees unless the user asks for implementation/write work
 - task worktrees for this repo are created under `C:\Users\operator\source\repos\worktrees`
 - remote `dev` is the integration authority
 - the root checkout is protected, should not be edited during normal task work, and should stay on local `dev`
@@ -28,18 +29,21 @@ This note captures how Codex should work in this repository now that normal writ
 - the worktree directory is only the execution sandbox; the task branch commit is the durable authority and handoff surface
 
 ## Default Workflow
-1. read `AGENTS.md`
-2. read `docs/architecture/current-state.md`
-3. read the area-specific authority docs
-4. enter the thread's assigned exclusive task worktree, or fetch and create one under `C:\Users\operator\source\repos\worktrees` from `origin/dev` only if the thread has no assigned task worktree yet
-5. verify location with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`
-6. create or update a dated plan for nontrivial work
-7. derive a flat done ledger from the user request, active plan, docs, validation, and handoff requirements
-8. make repo-local changes only inside the task worktree
-9. update durable docs in the same turn
-10. run the strongest honest validation available
-11. commit completed work to the task branch without pushing that task branch; this local commit is part of normal task completion
-12. audit the done ledger before final reporting, and use `Incomplete` or `Blocked` if any requested item remains unfinished or unverified
+This is the normal write-work workflow. Read-only investigations use the carveout above and report recommended edits instead of applying them.
+
+1. read `AGENTS.md` in full, and reread it in full after every compact, compaction, resume, or context loss
+2. read `docs/README.md`
+3. read `docs/architecture/current-state.md`
+4. read the area-specific authority docs
+5. enter the thread's assigned exclusive task worktree, or fetch and create one under `C:\Users\operator\source\repos\worktrees` from `origin/dev` only if the thread has no assigned task worktree yet
+6. verify location with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`
+7. create or update a dated plan for nontrivial write or durable handoff work
+8. derive a flat done ledger from the user request, active plan, docs, validation, and handoff requirements
+9. make repo-local changes only inside the task worktree
+10. update durable docs in the same turn
+11. run the strongest honest validation available
+12. commit completed work to the task branch without pushing that task branch; this local commit is part of normal task completion
+13. audit the done ledger before final reporting, and use `Incomplete` or `Blocked` if any requested item remains unfinished or unverified
 
 ## Product Boundary Rule
 Always preserve the repo split:
@@ -66,9 +70,9 @@ Use this workflow when the user asks to update upstream OpenCode, `upstream/open
 - use subagents only for clean, bounded splits
 - keep the coordinating integration agent responsible for synthesis and durable docs
 - prefer `2` to `3` agents for normal work
-- use up to `6` total agents only when there are clearly separable planning or architecture tracks
+- use up to `6` total agents only when there are clearly separable planning or architecture tracks, unless the user explicitly asks for a larger audit; run larger audits in bounded waves
 
-For product planning or boundary design, prefer `gpt-5.5` with `xhigh` reasoning when the tool exposes explicit controls.
+For product planning, boundary design, workflow/process policy, branch/worktree authority, completion integrity, filesystem boundaries, merge/cleanup, subagent dispatch, and high-uncertainty cross-boundary bugs, prefer `gpt-5.5` with `xhigh` reasoning when the tool exposes explicit controls.
 
 ## Git Worktree Workflow
 Worktrees are required for normal write tasks:

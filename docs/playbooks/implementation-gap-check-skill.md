@@ -5,7 +5,7 @@ Use this prompting style after a substantial implementation lands and the user w
 This is a prompting skill, not product authority. Repo docs, plans, code, tests, validation output, and git state remain the source of truth.
 
 ## Intent
-- Get latest code before reviewing.
+- Review the current checkout state without mutation in read-only mode; get latest code only in durable gap-ledger/write mode.
 - Dispatch parallel expert lanes for broad coverage.
 - Compare landed work against the original requested plans, not just against the final commit message.
 - Separate implemented work from documented-only, fake-server-only, source-only, unvalidated, or artifact-unproven work.
@@ -30,7 +30,7 @@ This is a prompting skill, not product authority. Repo docs, plans, code, tests,
 - In durable gap-ledger mode, use the thread's assigned exclusive task worktree. If none exists, create one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev`.
 - Do not edit in the protected root checkout, another agent's worktree, or directly on `main`/`dev` when in durable gap-ledger mode.
 - Do not mutate files outside the repo or assigned worktree.
-- Fetch latest `origin/dev` before reviewing when feasible. In durable gap-ledger mode, integrate it into the assigned task branch before reviewing landed work when the task branch needs to carry the resulting docs.
+- In read-only review mode, do not fetch; state the reviewed checkout/ref if known and call out freshness as a residual risk. In durable gap-ledger mode, fetch latest `origin/dev` when feasible and integrate it into the assigned task branch before reviewing landed work when the task branch needs to carry the resulting docs.
 - Keep all durable findings under `plans/` or `docs/`; avoid stray top-level notes. In read-only review mode, keep findings in the response only.
 - Commit resulting docs to the local task branch after validation in durable gap-ledger mode unless a safe commit is blocked.
 - Do not push or merge unless explicitly authorized.
@@ -67,14 +67,14 @@ Focus on source-vs-artifact matrices, submodule state, custom sidecar proof, and
 This prompt is for durable gap-ledger mode. For read-only review mode, remove the worktree, plan-file, docs-update, validation-for-commit, and commit instructions, and require findings to be reported without file mutation.
 
 ```text
-Get latest code in this thread's assigned task worktree, then run an implementation gap check for:
+Get latest code in this thread's assigned task worktree only if this is durable gap-ledger/write mode, then run an implementation gap check for:
 
 - <plan-or-doc-1>
 - <plan-or-doc-2>
 
 Before substantive work, read AGENTS.md in full and follow it. After every compact, compaction, resume, or context loss, reread AGENTS.md in full. This prompt is procedural only and does not replace repo authority.
 
-Fetch latest origin/dev and integrate it into the assigned task branch before reviewing. Do not edit in the protected root checkout, another workspace, main, or dev. Do not mutate files outside the repo or assigned worktree. If external mutation is required, report Blocked and provide a prompt for a separate outside-repo operator.
+Fetch latest origin/dev and integrate it into the assigned task branch before reviewing only in durable gap-ledger/write mode. In read-only mode, do not fetch; inspect the current checkout and report freshness risk. Do not edit in the protected root checkout, another workspace, main, or dev. Do not mutate files outside the repo or assigned worktree. If external mutation is required, report Blocked and provide a prompt for a separate outside-repo operator.
 
 Dispatch 6 read-only `investigate` agents for the review, with `gpt-5.5` and `xhigh` reasoning when the tool exposes those controls:
 

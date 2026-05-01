@@ -4,7 +4,7 @@
 Accepted
 
 ## Supersession Note
-This remains the bootstrap decision for the repo layout and initial control-first boundary. Current product positioning is now the control-first ADE framework foundation in `docs/architecture/product-boundary.md` and `docs/decisions/2026-04-22-control-first-ade-framework-foundation-positioning.md`; current workflow mechanics are governed by `AGENTS.md` and later worktree/branch decision records. The initially proposed `.github/agents/` catalog has been removed; `.github/copilot-instructions.md` remains as the only GitHub-hosted agent instruction pointer.
+This remains the bootstrap decision for the repo layout and initial control-first boundary. Current product positioning is now the control-first ADE framework foundation in `docs/architecture/product-boundary.md` and `docs/decisions/2026-04-22-control-first-ade-framework-foundation-positioning.md`; current workflow mechanics are governed by `AGENTS.md` and later worktree/branch decision records. DayTrading, BurnWindow, and PnL-Drive are historical source inspirations only; `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md` records that OpenCodeAvalonia is the current authority. The initially proposed `.github/agents/` catalog has been removed; `.github/copilot-instructions.md` remains as the only GitHub-hosted agent instruction pointer.
 
 ## Context
 The repository started empty but the product direction was already clear:
@@ -16,7 +16,7 @@ The repository started empty but the product direction was already clear:
 
 To avoid inventing a doc structure from scratch, the repo bootstrap reviewed the tracked repo-owned Markdown in three sibling repositories:
 
-- `DayTrading` as the primary authority for planning discipline, root `AGENTS.md`, current-state docs, repo maps, and dispatch standards
+- `DayTrading` as the strongest source inspiration for planning discipline, root `AGENTS.md`, current-state docs, repo maps, and dispatch standards
 - `Burn Window` for fresh-start reading order and durable current-state plus architecture wayfinding
 - `PnL-Drive` for Avalonia-oriented agent docs and catalog patterns
 

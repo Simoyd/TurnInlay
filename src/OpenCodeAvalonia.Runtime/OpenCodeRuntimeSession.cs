@@ -2714,37 +2714,52 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             return null;
         }
 
-        if (turnMessages.Any(IsCompactionActivityMessage))
+        for (var index = turnMessages.Count - 1; index >= 0; index--)
+        {
+            var message = turnMessages[index];
+
+            if (message.Role == OpenCodeMessageRole.Assistant)
+            {
+                return ResolveAssistantActivityStatusText(message);
+            }
+
+            if (IsCompactionActivityMessage(message))
+            {
+                return "Compacting context";
+            }
+
+            if (IsCompactionContinuationMessage(message))
+            {
+                return "Working";
+            }
+        }
+
+        return "Starting response";
+    }
+
+    private static string ResolveAssistantActivityStatusText(OpenCodeMessage message)
+    {
+        if (IsCompactionActivityMessage(message))
         {
             return "Compacting context";
         }
 
-        var assistantMessages = turnMessages
-            .Where(message => message.Role == OpenCodeMessageRole.Assistant)
-            .ToArray();
-        if (assistantMessages.Length == 0)
-        {
-            return "Starting response";
-        }
-
-        if (assistantMessages.Any(HasActiveToolPart))
+        if (HasActiveToolPart(message))
         {
             return "Using tools";
         }
 
-        if (assistantMessages.Any(HasToolContinuationEvidence))
+        if (HasToolContinuationEvidence(message))
         {
             return "Working";
         }
 
-        var latestAssistant = assistantMessages[^1];
-        if (HasVisibleAssistantText(latestAssistant))
+        if (HasVisibleAssistantText(message))
         {
             return "Responding";
         }
 
-        if (HasReasoningOnlyActivity(latestAssistant)
-            || assistantMessages.Any(HasReasoningActivity))
+        if (HasReasoningOnlyActivity(message) || HasReasoningActivity(message))
         {
             return "Thinking";
         }
@@ -2777,6 +2792,13 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         return message.Metadata.IsSummaryMessage
                || message.Parts.OfType<OpenCodeCompactionMessagePart>().Any();
+    }
+
+    private static bool IsCompactionContinuationMessage(OpenCodeMessage message)
+    {
+        return message.Parts
+            .OfType<OpenCodeTextMessagePart>()
+            .Any(part => part.IsCompactionContinue || part.IsCompactionReplay);
     }
 
     private static bool HasActiveToolPart(OpenCodeMessage message)

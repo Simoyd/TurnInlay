@@ -1156,6 +1156,98 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeUsesLatestPostCompactionAssistantTextForBusyStatus()
+    {
+        await AssertRuntimeBusyStatusForMessagesAsync(
+            "Responding",
+            server =>
+            [
+                server.CreateUserMessage("msg-user", "continue after overflow"),
+                server.CreateAssistantMessage("msg-pre", "Preparing compaction", "msg-user", "tool-calls"),
+                server.CreateCompactionMessage("msg-compact", "marker-1", "tail-1", overflow: true),
+                server.CreateSummaryMessage("msg-summary", "Streaming summary", "msg-compact"),
+                server.CreateAssistantMessage("msg-post", "Continuing with the answer", "msg-summary"),
+            ]);
+    }
+
+    [Fact]
+    public async Task RuntimeUsesLatestPostCompactionReasoningForBusyStatus()
+    {
+        await AssertRuntimeBusyStatusForMessagesAsync(
+            "Thinking",
+            server =>
+            [
+                server.CreateUserMessage("msg-user", "continue after overflow"),
+                server.CreateAssistantMessage("msg-pre", "Preparing compaction", "msg-user", "tool-calls"),
+                server.CreateCompactionMessage("msg-compact", "marker-1", "tail-1", overflow: true),
+                server.CreateSummaryMessage("msg-summary", "Streaming summary", "msg-compact"),
+                server.CreateReasoningMessage("msg-post-reasoning", "Considering the compacted context", "msg-summary"),
+            ]);
+    }
+
+    [Fact]
+    public async Task RuntimeUsesLatestPostCompactionRunningToolForBusyStatus()
+    {
+        await AssertRuntimeBusyStatusForMessagesAsync(
+            "Using tools",
+            server =>
+            [
+                server.CreateUserMessage("msg-user", "continue after overflow"),
+                server.CreateAssistantMessage("msg-pre", "Preparing compaction", "msg-user", "tool-calls"),
+                server.CreateCompactionMessage("msg-compact", "marker-1", "tail-1", overflow: true),
+                server.CreateSummaryMessage("msg-summary", "Streaming summary", "msg-compact"),
+                server.CreateToolMessage("msg-post-tool", "call-tool", "bash", "running"),
+            ]);
+    }
+
+    [Theory]
+    [InlineData("completed-tool")]
+    [InlineData("replay-wait")]
+    [InlineData("continue-wait")]
+    [InlineData("ambiguous-assistant")]
+    public async Task RuntimeUsesWorkingForPostCompactionContinuationWaits(string scenario)
+    {
+        await AssertRuntimeBusyStatusForMessagesAsync(
+            "Working",
+            server =>
+            {
+                var prefix = new object[]
+                {
+                    server.CreateUserMessage("msg-user", "continue after overflow"),
+                    server.CreateAssistantMessage("msg-pre", "Preparing compaction", "msg-user", "tool-calls"),
+                    server.CreateCompactionMessage("msg-compact", "marker-1", "tail-1", overflow: true),
+                    server.CreateSummaryMessage("msg-summary", "Streaming summary", "msg-compact"),
+                };
+
+                var tail = scenario switch
+                {
+                    "completed-tool" => server.CreateToolMessage("msg-post-tool", "call-tool", "bash", "completed"),
+                    "replay-wait" => server.CreateReplayMessage("msg-replay", "continue after overflow", "msg-user"),
+                    "continue-wait" => server.CreateSyntheticContinueMessage("msg-continue"),
+                    "ambiguous-assistant" => server.CreateAssistantMessage("msg-empty-assistant", string.Empty, "msg-summary"),
+                    _ => throw new ArgumentOutOfRangeException(nameof(scenario), scenario, null),
+                };
+
+                return prefix.Append(tail).ToArray();
+            });
+    }
+
+    [Fact]
+    public async Task RuntimeDoesNotUsePreviousTurnCompactionForLaterRealUserPrompt()
+    {
+        await AssertRuntimeBusyStatusForMessagesAsync(
+            "Starting response",
+            server =>
+            [
+                server.CreateUserMessage("msg-first-user", "continue after overflow"),
+                server.CreateAssistantMessage("msg-pre", "Preparing compaction", "msg-first-user", "tool-calls"),
+                server.CreateCompactionMessage("msg-compact", "marker-1", "tail-1", overflow: true),
+                server.CreateSummaryMessage("msg-summary", "Streaming summary", "msg-compact"),
+                server.CreateUserMessage("msg-second-user", "now answer this"),
+            ]);
+    }
+
+    [Fact]
     public async Task RuntimeRejectsWorkBoundaryFinalOutputAfterInterveningUserPrompt()
     {
         using var server = new FakeOpenCodeServer();
@@ -3660,6 +3752,24 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.True(
             predicate(),
             $"Condition was not met before the timeout elapsed. State={session.State}, Capabilities.SupportsAuthoritativeWorkBoundaries={session.Capabilities.SupportsAuthoritativeWorkBoundaries}, WorkBoundaries={session.WorkBoundaries.Count}, Messages={session.Messages.Count}, LastError={session.LastError ?? "<none>"}.");
+    }
+
+    private static async Task AssertRuntimeBusyStatusForMessagesAsync(
+        string expectedStatusText,
+        Func<FakeOpenCodeServer, object[]> createMessages)
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        server.SetMessages(session.SessionId, createMessages(server));
+        server.SetStatus(session.SessionId, new { type = "busy" });
+
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
+            () => session.State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool
+                  && session.StatusText == expectedStatusText,
+            TimeSpan.FromSeconds(10));
     }
 
     private static string? GetFirstTextPart(OpenCodeRuntimeSession session, string messageId)
