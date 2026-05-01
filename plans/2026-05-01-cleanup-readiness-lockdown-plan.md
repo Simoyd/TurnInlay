@@ -57,7 +57,7 @@ This plan is based on two read-only xhigh-intent investigation waves. No agents 
 | Create durable cleanup/readiness plan | Complete | This file plus the `plans/README.md` current-routing row. | None for the planning artifact; implementation packages remain pending. |
 | Implement Wave 1 cleanup packages | Complete | Packages 1A-1D completed in this branch; see Wave 1 Implementation Log. | Later waves remain pending. |
 | Validate Wave 1 cleanup packages | Complete | Build, SampleHost tests, Controls tests, focused Runtime tests, and fast suite passed; see validation evidence below. | Later waves require their own package validation. |
-| Commit Wave 1 implementation packages | Pending | Working tree has validated Wave 1 changes. | Commit this branch locally after final diff checks. |
+| Commit Wave 1 implementation packages | Complete | Local task-branch commit `c5d77ab5d74d` created for Wave 1 implementation. | None for Wave 1; later waves require their own commits. |
 
 ## Wave 1 Implementation Log
 
