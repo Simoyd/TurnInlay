@@ -8,7 +8,7 @@ This is a prompting skill, not new product authority. Repo files remain the sour
 - Be procedural, direct, and execution-oriented.
 - Point agents to durable repo files instead of copying long plan details into chat.
 - Split large work into explicit phases only when the work has separable risk surfaces.
-- Require the same number and class of subagents in every phase when the user asks for that level of coverage.
+- Require the same number and class of subagents in every phase only when the user asks for that level of repeated coverage.
 - Keep the coordinating agent responsible for synthesis, implementation decisions, docs, validation, commits, and completion integrity.
 - Treat subagent reports as evidence, not completion proof.
 - Prefer `Blocked` or `Incomplete` over clean completion wording when any requested scope, docs, validation, or safe handoff remains unresolved.
@@ -58,7 +58,7 @@ Use the thread's assigned exclusive task worktree. If this thread has no assigne
 
 Create or update a dated active implementation plan under plans/ with a flat done ledger covering requested scope, docs, validation, and task-branch handoff, plus a Manual Blocker And Bypass Ledger. Keep both ledgers current through every phase. Every substantive status report must say whether the manual blocker/bypass ledger is clear or name the open resource/decision/fallback items. Do not report Complete, Done, or No problems unless the Completion Integrity Gate passes against the user request, active plans, docs, validation output, git state, and manual blocker/bypass ledger.
 
-You must use <N> gpt-5.5 xhigh agents in each phase below. In this repo, `xhigh agent` shorthand means read-only `investigate` subagents by default unless the user explicitly asks for write-capable implementation lanes or names a different agent type. Dispatch those read-only agents as focused research or implementation-review agents before integrating the phase. For write-capable parallel implementation, use separate agent threads with separate task worktrees and task branches, each with a bounded file scope and its own ledger state. Those branches may be temporarily broken while work is in progress, but each handoff must be committed/validated, incomplete, or blocked. The coordinating agent remains responsible for synthesis, implementation decisions, branch integration, docs, validation, commits, manual blocker/bypass reconciliation, and final completion integrity. Subagent findings are evidence, not completion proof.
+You must use <N> gpt-5.5 xhigh agents in each phase below when the user explicitly asks for repeated phase coverage. In this repo, `xhigh agent` shorthand means read-only `investigate` subagents by default unless the user explicitly asks for write-capable implementation lanes or names a different agent type. Dispatch those read-only agents as focused research, design, risk, or implementation-review lanes before the coordinating agent edits. Do not assign implementation writes to read-only `xhigh` lanes. For write-capable parallel implementation, use separate agent threads with separate task worktrees and task branches, each with a bounded file scope and its own ledger state. Those branches may be temporarily broken while work is in progress, but each handoff must be committed/validated, incomplete, or blocked. The coordinating agent remains responsible for synthesis, implementation decisions, branch integration, docs, validation, commits, manual blocker/bypass reconciliation, and final completion integrity. Subagent findings are evidence, not completion proof.
 
 Phase 1: Current-State Rebaseline And Slice Design
 
@@ -77,11 +77,11 @@ Phase 2: Highest-Benefit Core Implementation
 
 Use <N> gpt-5.5 xhigh agents in Phase 2.
 
-Agent 1: Implement or prepare <highest-benefit implementation seam>.
-Agent 2: Implement adapter/runtime/client support, fallback behavior, and focused tests.
-Agent 3: Integrate UI/control/product behavior while preserving existing boundaries.
-Agent 4: Add persistence, snapshot, negative, or edge-case proof required by the plans.
-Agent 5: Prove live artifact/runtime behavior where the support claim requires it.
+Agent 1: Review or design <highest-benefit implementation seam> before coordinator implementation.
+Agent 2: Review adapter/runtime/client support, fallback behavior, and focused-test risk.
+Agent 3: Review UI/control/product integration while preserving existing boundaries.
+Agent 4: Review persistence, snapshot, negative, or edge-case proof required by the plans.
+Agent 5: Review live artifact/runtime proof needs where the support claim requires them.
 Agent 6: Review regression risk, docs alignment, validation sufficiency, and overbroad API changes.
 
 After Phase 2, update durable docs and run the strongest honest validation for touched areas. Commit the completed phase to the local task branch if safe.
@@ -90,11 +90,11 @@ Phase 3: Secondary Seams Or Follow-On Implementation
 
 Use <N> gpt-5.5 xhigh agents in Phase 3.
 
-Agent 1: Implement or explicitly defer <secondary area 1> based on current proof.
-Agent 2: Implement or explicitly defer <secondary area 2> based on current proof.
-Agent 3: Implement or explicitly defer <secondary area 3> based on current proof.
-Agent 4: Implement or explicitly defer <secondary area 4> based on current proof.
-Agent 5: Implement or explicitly defer <secondary area 5> based on current proof.
+Agent 1: Review closure or explicit deferral options for <secondary area 1> based on current proof.
+Agent 2: Review closure or explicit deferral options for <secondary area 2> based on current proof.
+Agent 3: Review closure or explicit deferral options for <secondary area 3> based on current proof.
+Agent 4: Review closure or explicit deferral options for <secondary area 4> based on current proof.
+Agent 5: Review closure or explicit deferral options for <secondary area 5> based on current proof.
 Agent 6: Review capability gates, unsupported behavior, docs, tests, and fallback deletion safety.
 
 Do not delete fallback or advertise support for any seam unless the required artifact/runtime proof exists. If proof is source-only, fake-server-only, dev-source-only, or capability-gated, record that in the manual blocker/bypass ledger and mark the work incomplete, blocked, or explicitly accepted narrower scope as appropriate.
@@ -103,11 +103,11 @@ Phase 4: Cleanup, API, Sample, And Docs Deknot
 
 Use <N> gpt-5.5 xhigh agents in Phase 4.
 
-Agent 1: Remove confirmed dead code with compile-backed evidence.
-Agent 2: Extract internal subsystems only where behavior and public API remain stable.
-Agent 3: Consolidate duplicated local boilerplate without creating broad abstractions.
-Agent 4: Reassess public API impact where needed for the requested feature; implement API minimization only when the active plan explicitly includes API stabilization.
-Agent 5: Reconcile sample/reference behavior with the product boundary.
+Agent 1: Review confirmed dead-code candidates and compile-backed evidence.
+Agent 2: Review internal extraction candidates only where behavior and public API remain stable.
+Agent 3: Review duplicated local boilerplate without creating broad abstractions.
+Agent 4: Reassess public API impact where needed for the requested feature; recommend API minimization only when the active plan explicitly includes API stabilization.
+Agent 5: Review sample/reference behavior against the product boundary.
 Agent 6: Review product-boundary, public-contract, and validation risk.
 
 Update all affected docs in the same turn and validate focused tests plus relevant risk groups.
@@ -116,12 +116,12 @@ Phase 5: Locked-In Incomplete Work Closure
 
 Use <N> gpt-5.5 xhigh agents in Phase 5.
 
-Agent 1: Close or explicitly block/defer <incomplete category 1>.
-Agent 2: Close or explicitly block/defer <incomplete category 2>.
-Agent 3: Close or explicitly block/defer release/readiness work only when the active plan includes release/readiness scope; otherwise verify it remains future-only and not a hidden dependency.
-Agent 4: Close or explicitly block/defer docs truth reconciliation.
-Agent 5: Close or explicitly block/defer compatibility, host-boundary, or API guidance only when the active plan includes it; otherwise verify no current item depends on it.
-Agent 6: Close or explicitly block/defer accessibility and validation criteria only when the active plan includes it; otherwise verify the requested work does not claim accessibility/release readiness and record any Windows-only manual proof need as discussion rather than silently descoping it.
+Agent 1: Review closure, block, or deferral state for <incomplete category 1>.
+Agent 2: Review closure, block, or deferral state for <incomplete category 2>.
+Agent 3: Review release/readiness work only when the active plan includes release/readiness scope; otherwise verify it remains future-only and not a hidden dependency.
+Agent 4: Review docs truth reconciliation.
+Agent 5: Review compatibility, host-boundary, or API guidance only when the active plan includes it; otherwise verify no current item depends on it.
+Agent 6: Review accessibility and validation criteria only when the active plan includes it; otherwise verify the requested work does not claim accessibility/release readiness and record any Windows-only manual proof need as discussion rather than silently descoping it.
 
 If any area remains too large, manually blocked, or dependent on a fallback/bypass, mark it explicitly as Incomplete or Blocked in the active plan with remaining work, evidence, and a manual blocker/bypass ledger row.
 

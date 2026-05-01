@@ -5,22 +5,22 @@ Date: 2026-04-28
 Status: Accepted
 
 ## Decision
-Every nontrivial work unit must make manual decisions, unavailable resources, policy blockers, and bypass/fallback behavior explicit in the active dated plan.
+Every nontrivial write or durable handoff work unit must make manual decisions, unavailable resources, policy blockers, and bypass/fallback behavior explicit in the active dated plan.
 
-Agents must not quietly route around a requested requirement because a credential, tool, sidecar artifact, provider account, manual validation step, external mutation, or user decision is missing. If the agent cannot satisfy a requirement exactly, it must record that fact in a `Manual Blocker And Bypass Ledger` before reporting status.
+Agents must not quietly route around a requested requirement because a credential, tool, sidecar artifact, provider account, manual validation step, external mutation, or user decision is missing. If the agent cannot satisfy a write/handoff requirement exactly, it must record that fact in a `Manual Blocker And Bypass Ledger` before reporting status. Read-only investigations should report recommended ledger rows in the response instead of creating or editing plans.
 
 The ledger is mandatory even when the agent believes a fallback is reasonable. A fallback is not completion unless the plan records that the fallback is explicitly accepted, validated, documented, and either matches the requested behavior or the user has accepted the narrower scope.
 
 Manual QA from the user can resolve a ledger item only through the explicit checkpoint protocol in `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md`. Casual conversation is not enough; direct acceptance of the named claim and scope is required.
 
 ## Required Ledger Shape
-Active plans for nontrivial work must include this table, even when it is empty:
+Active plans for nontrivial write or durable handoff work must include this table, even when it is empty:
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | None | None | None | None | None | Not needed | Clear | Continue |
 
-If any row is not `None`, the coordinator must carry it into every substantive status report and final handoff until resolved, explicitly out of scope, or accepted by the user as a changed requirement.
+If any row is not `None`, the coordinator must carry it into every substantive write-work status report and final handoff until resolved, explicitly out of scope, or accepted by the user as a changed requirement.
 
 ## Non-Negotiables
 - Do not replace a requested runtime/artifact/provider/manual-proof requirement with fake-server, source-only, docs-only, or best-effort proof and call it complete.
@@ -33,7 +33,7 @@ If any row is not `None`, the coordinator must carry it into every substantive s
 - If a required sidecar artifact is missing, build or refresh the supported current-RID custom sidecar through the repo workflow when possible. If that fails, record the failure instead of accepting official sidecars or ambient executables.
 
 ## Status Reporting Rule
-Every substantive status report for a nontrivial work unit must include one of these statements:
+Every substantive status report for a nontrivial write or durable handoff work unit must include one of these statements:
 
 - `Manual blocker/bypass ledger: clear.`
 - `Manual blocker/bypass ledger: <N> open item(s).` followed by the concrete resource/decision and whether any fallback was used.

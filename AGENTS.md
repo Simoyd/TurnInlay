@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Mission
-This repository exists to build a custom fork of OpenCode whose supported product boundary is a control-first ADE framework foundation anchored by an embeddable Avalonia control that exposes the core OpenCode experience as a reusable black-box operator surface for host apps.
+This repository exists to build a custom fork of OpenCode whose supported product boundary is an embeddable AI session framework for Avalonia/.NET hosts, internally framed as a control-first ADE framework foundation anchored by an embeddable Avalonia control that exposes the core OpenCode experience as a reusable black-box operator surface.
 
 The intended downstream use case is other developers building their own ADEs around that control-first foundation.
 
@@ -9,13 +9,22 @@ This repo is not trying to ship one final canonical ADE product or another opini
 
 The secondary artifact is a lightweight sample orchestration and sample host starter path that demonstrates one baseline integration pattern. It is part of the framework starter story, but it is not the main architecture authority.
 
+## Critical Non-Negotiables
+- OpenCodeAvalonia is the current authority for this repo. DayTrading, BurnWindow, and PnL-Drive are historical source inspirations, not live external policy authorities.
+- Read `AGENTS.md` in full before substantive work and reread it in full after every compact, compaction, resume, or context loss.
+- Normal write work uses this thread's exclusive task worktree under `C:\Users\operator\source\repos\worktrees`, branched from fetched `origin/dev`; never edit the protected root checkout for normal feature/fix work.
+- The task branch commit is the durable handoff. Do not leave completed write work only in a worktree directory.
+- Do not mutate files outside this repo's authorized checkout or the assigned task worktree, even if the user asks or says they authorize it.
+- Read-only investigation means no mutation: do not fetch, build, test, restore packages, initialize submodules, create worktrees, write plans, or update docs unless the user asks for implementation.
+- Preserve the product boundary: reusable control/runtime/contracts under `src/`; sample/debug starter paths under `samples/`; host apps own shell, workflow, storage, policy, auth, and surrounding tools.
+- Clean completion wording is allowed only after requested scope, docs, validation, ledger state, and local task-branch handoff are honestly satisfied.
+
 ## Current Repo Truth
-- This repo is currently bootstrapped with docs, planning, and agent setup first.
+- This repo was initially bootstrapped with docs, planning, and agent setup first; current implementation truth lives in `docs/architecture/current-state.md` and current plan routing lives in `plans/README.md`.
 - The first five implementation steps are now landed: solution and first-wave projects, minimum core contracts, a thin runtime smoke path, and the baseline `OpenCodeControl` plus thin rich surfaces.
 - A forked upstream OpenCode research repo is now attached locally under `upstream/opencode`.
 - Step 1 upstream research is complete and captured in `docs/architecture/upstream-opencode-investigation.md`.
-- DayTrading is the primary authority for repo-operating patterns and planning discipline.
-- Burn Window and PnL-Drive were used as secondary references for repo wayfinding and Avalonia-oriented doc organization.
+- DayTrading, BurnWindow, and PnL-Drive were source inspirations for planning discipline, wayfinding, and Avalonia-oriented docs. Their useful philosophy is incorporated here, but this repo's checked-in docs and decisions supersede external sibling repo behavior.
 - The durable product boundary is captured in `docs/architecture/product-boundary.md`.
 - The repo is now publicly positioned as a control-first ADE framework foundation while still rejecting one final canonical ADE shell shape.
 - The repo root now includes an MIT `LICENSE`, and `README.md` is expected to stay aligned with live implementation truth.
@@ -54,12 +63,13 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - The post-route-boundary implementation gap check now lives in `plans/2026-04-28-post-route-boundary-gap-check-plan.md`; it records that the authoritative `/turns` turn/work-boundary seam is closed for the current-RID dev slice, while event replay, compose resolution, command/action resolution, capability/session snapshot, tool display descriptors, compaction snapshot proof, Windows/current-RID validation coverage, and historical-plan cleanup remain current engineering gaps. Release-grade sidecar readiness, CI/release, non-Windows, speech, and stable API minimization are hard-descoped from that current plan unless a future plan explicitly opts in; provider-overflow proof is not required for current route-backed compaction snapshot tests. The earlier pre-route gap view remains at `plans/2026-04-28-implementation-gap-check-plan.md`, and the reusable prompt pattern is documented in `docs/playbooks/implementation-gap-check-skill.md`.
 - Accessibility remains a repo value and control-quality expectation, but formal accessibility validation is deferred until after first RC; agents should still include obvious accessibility improvements when adjacent to touched UI. This is locked by `docs/decisions/2026-04-28-accessibility-post-rc-validation-policy.md`.
 - The repo-wide docs optimization record now lives in `plans/2026-04-28-repo-wide-docs-optimization-plan.md`; `docs/architecture/current-state.md` is intentionally a short current-truth dashboard, `docs/architecture/repo-map.md` is path wayfinding only, and `plans/README.md` owns current plan routing plus high-risk historical-plan warnings.
-- Manual decisions, unavailable resources, policy blockers, and bypass/fallback behavior must now be recorded in the active plan's `Manual Blocker And Bypass Ledger` for every nontrivial work unit. This is locked by `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` and implemented through `plans/2026-04-28-manual-blocker-and-parallel-workflow-plan.md`.
+- Manual decisions, unavailable resources, policy blockers, and bypass/fallback behavior must now be recorded in the active plan's `Manual Blocker And Bypass Ledger` for every nontrivial write or durable handoff work unit. Read-only investigations report recommended ledger rows in the response instead of creating a plan. This is locked by `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` and implemented through `plans/2026-04-28-manual-blocker-and-parallel-workflow-plan.md`.
 - User manual QA can be accepted as validation evidence only through an explicit manual QA acceptance checkpoint that names the claim, covered scope, uncovered scope, and asks for direct user acceptance. This is locked by `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md`; agents must not infer acceptance from casual mentions, and must not keep defensive fallback code solely because they personally lack provider/runtime access after scoped manual QA is accepted.
 - Windows task-worktree cleanup with initialized `upstream/opencode` submodules and Bun `node_modules` requires the safe sequence in `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md`: cleanup and Git operations must target the completed task worktree, not the protected root checkout, and repo-local scripts may coordinate the flow only when they pass explicit `git -C <task-worktree>` targets for task-worktree operations. Long-path-safe deletion is allowed only for the already-merged task worktree after reachability and cleanliness checks.
 - Routine worktree, commit, upstream submodule publication, and merge-to-`origin/dev` operations now have repo-local workflow scripts. Use `docs/playbooks/agent-workflow-scripts.md` and `docs/decisions/2026-04-28-agent-workflow-scripts.md`; script blockers are authoritative process blockers to report or fix, not prompts to bypass the workflow manually. `scripts/agent-merge-to-dev-fastpath.ps1` is allowed only for already-clean, already-integrated, already-validated task branches with explicit prior-validation evidence; otherwise use the full merge script. For fast-path closeout, run the protected-root script copy from the protected-root working directory and pass `-TaskWorktree <task-worktree>` so cleanup does not try to remove the executing script file or the process current directory.
 - Final responses after branch, worktree, commit, push, merge, or blocked write work must end with one single-sentence state line that tells the user the quality/state and where the work currently lives.
 - Completion integrity is now a locked repo workflow requirement: agents must audit requested scope before reporting completion, and incomplete requested work, stale docs, missing required validation, or missing safe handoff must be reported as incomplete or blocked rather than as `No problems`.
+- The 2026-05-01 philosophy/workflow hardening pass confirms this newer repo supersedes the previous repos as authority while preserving DayTrading's evidence discipline, PnL-Drive's Avalonia/UI validation habits, and online agent-workflow guidance around isolated worktrees, bounded read-only lanes, explicit validation evidence, and compact critical instructions.
 
 ## Fundamental Guardrails
 1. Docs must stay current on every substantive response.
@@ -95,7 +105,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 11. Incomplete requested work is a problem state.
     Moving in the right direction, scaffolding part of a solution, or finishing branch mechanics does not make a task complete when requested scope, docs, validation, or safe handoff remains unfinished.
 
-12. Manual blockers and bypasses must be durable.
+12. Manual blockers and bypasses must be durable for nontrivial write or durable handoff work.
     If a required credential, tool, sidecar artifact, provider account, manual validation step, external mutation, product decision, or policy change is missing, record it in the active plan's `Manual Blocker And Bypass Ledger` and carry it into status/final reporting until resolved or explicitly accepted as changed scope.
 
 ## Absolute Filesystem Write Boundary
@@ -112,10 +122,12 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 
 ### 0. Read-Only Investigation Or Review Mode
 - Read-only investigations, audits, reviews, and diagnosis-only tasks do not require creating or entering a task worktree, creating a plan file, updating durable docs, committing, or otherwise mutating files.
-- This exception applies only while the agent performs no writes. Do not create, edit, delete, format, stage, commit, push, merge, clean up worktrees, initialize submodules, install dependencies, or run commands whose purpose is to mutate files.
+- This exception applies only while the agent performs no writes. Do not create, edit, delete, format, stage, commit, push, merge, clean up worktrees, initialize submodules, install dependencies, restore packages, run builds/tests that write outputs, or run commands whose purpose is to mutate files.
+- Treat `git fetch`, `git submodule update --init`, package restore, sidecar setup, build, and test commands as mutations for read-only mode unless the user explicitly authorizes implementation/write work.
 - Read-only commands and file inspections may run from the protected root checkout when no write task is active, while still respecting the absolute filesystem write boundary and the rule to read `AGENTS.md` in full before substantive work.
 - If a read-only investigation finds stale docs, missing validation, unsafe workflow wording, or recommended edits, report those findings and proposed changes rather than applying them unless the user explicitly asks for implementation.
 - If the user asks to implement findings or if the task becomes write work, switch to the normal worktree-first workflow before any mutation.
+- For read-only investigations, do not create/update plans or ledgers; report any recommended ledger rows in the response for a future write task.
 
 ### 1. Normal Write Task
 - Use remote `dev` (`origin/dev`) as the integration authority.
@@ -182,13 +194,13 @@ Before any agent reports `complete`, `done`, `No problems`, or equivalent clean 
 - Never use `No problems` when any requested scope remains incomplete, any required validation is missing without an explicit acceptable reason, docs are stale for a substantive change, or the work cannot be safely committed/pushed according to the active workflow.
 
 ### 1C. Manual Blocker And Bypass Ledger
-Every nontrivial active plan must include this table, even when clear:
+Every nontrivial active plan for write or durable handoff work must include this table, even when clear:
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | None | None | None | None | None | Not needed | Clear | Continue |
 
-Use this ledger for missing credentials, missing tools, provider/quota/cost needs, absent custom sidecar artifacts, manual accessibility checks, release publication/signing credentials, out-of-repo mutations, product-policy decisions, and any fallback/bypass that would otherwise make completion ambiguous.
+Use this ledger for missing credentials, missing tools, provider/quota/cost needs, absent custom sidecar artifacts, manual accessibility checks, release publication/signing credentials, out-of-repo mutations, product-policy decisions, and any fallback/bypass that would otherwise make completion ambiguous. Read-only reviews should recommend ledger rows in chat only unless and until the work enters write mode.
 
 Use an explicit manual QA acceptance checkpoint when the user offers manual/provider/runtime validation as the evidence that resolves a ledger item. Do not infer acceptance when the user misses, ignores, or ambiguously answers the checkpoint; ask again later when it is blocking or continue unrelated work.
 
@@ -250,12 +262,13 @@ When the user says “merge to dev”, says `push it` with no other context afte
 Read these in order when getting oriented:
 
 1. `AGENTS.md`
-2. `docs/architecture/current-state.md`
-3. `docs/architecture/product-boundary.md`
-4. `docs/architecture/repo-map.md`
+2. `docs/README.md`
+3. `docs/architecture/current-state.md`
+4. `docs/architecture/product-boundary.md`
 5. `docs/reference/control-contract.md`
-6. `docs/architecture/upstream-opencode-investigation.md`
-7. the latest relevant file under `plans/`
+6. `docs/architecture/repo-map.md`
+7. `docs/architecture/upstream-opencode-investigation.md`
+8. `plans/README.md`
 
 ## Product Boundary
 Treat these as locked until a durable decision record changes them:
@@ -275,6 +288,7 @@ See `docs/architecture/product-boundary.md` and `docs/reference/control-contract
 ## Repo Philosophy
 - Treat the control-first ADE framework foundation as the supported product boundary for downstream ADE builders.
 - Treat the reusable control as the anchor artifact inside that foundation.
+- Treat the framework as reusable mechanisms and contracts. Hosts own business policy, shell composition, storage policy, approval policy, auth/secrets, and surrounding tools.
 - Treat common ADE fundamentals such as runtime startup, streaming session UX, approvals/questions, persistence/resume, and host hookup seams as framework concerns, while leaving shell doctrine to hosts.
 - Treat ADE shape as subjective and business-specific rather than as a product contract this repo should freeze.
 - Treat CLI clients, individual agents, and orchestration implementations as black-box runtime concerns behind narrow session or host adapters.
@@ -290,19 +304,21 @@ See `docs/architecture/product-boundary.md` and `docs/reference/control-contract
 
 ## Subagent Defaults
 - When the user explicitly asks for subagents in this repo, default to `gpt-5.5`.
-- Use `xhigh` reasoning for product planning, architecture, contract design, bug diagnosis, agent workflow policy, repository operating policy, branch/worktree authority, completion-integrity rules, filesystem-boundary decisions, merge/cleanup procedure, and other work where weak planning would create false boundaries or expensive rewrites.
+- Use `xhigh` reasoning for product planning, architecture, contract design, cross-boundary or high-uncertainty bug diagnosis, agent workflow policy, repository operating policy, branch/worktree authority, completion-integrity rules, filesystem-boundary decisions, merge/cleanup procedure, and other work where weak planning would create false boundaries or expensive rewrites.
 - Treat user shorthand such as `xhigh agent`, `high-reasoning agent`, or `xhigh review lane` as a request for a read-only `investigate` subagent unless the user explicitly asks for a write-capable implementation lane or names a different agent type. If the tool does not expose a reasoning selector, dispatch the `investigate` agent and state the requested `gpt-5.5`/`xhigh` intent in the prompt.
 - Use `high` reasoning for normal implementation work unless the task is clearly trivial.
 - If the tooling exposes explicit controls, set the model and reasoning level deliberately instead of relying on inheritance.
 - Prefer `2` to `3` agents for normal parallel work.
-- Use up to `6` total agents only for clearly separated, bounded tracks.
+- Use up to `6` total agents only for clearly separated, bounded tracks, unless the user explicitly requests a larger audit. For larger audits, keep lanes bounded and run them in waves instead of overloading one phase.
 - Read-only subagents may share the coordinator's current repo state for audits. Write-capable parallel implementation requires separate agent threads with separate task worktrees and task branches; each branch may be temporarily broken during implementation, but each handoff must be committed/validated, incomplete, or blocked with its own ledger state.
 - Keep the coordinating integration agent responsible for synthesis, durable docs, and final boundary decisions.
 - Keep the coordinating integration agent responsible for the Completion Integrity Gate; subagent reports do not authorize clean completion wording by themselves.
 
 ## Foundational Workflow Policy Change Gate
-- Changes to agent workflow, reasoning policy, filesystem boundaries, worktree or branch authority, merge/cleanup procedure, completion integrity, or subagent dispatch policy require `2` to `3` read-only `investigate` review lanes using `gpt-5.5` with `xhigh` reasoning before implementation unless the user explicitly scopes a smaller emergency fix.
+- Semantic changes to agent workflow, reasoning policy, filesystem boundaries, worktree or branch authority, merge/cleanup procedure, completion integrity, or subagent dispatch policy require `2` to `3` read-only `investigate` review lanes using `gpt-5.5` with `xhigh` reasoning before implementation unless the user explicitly scopes a smaller emergency fix. Non-semantic typo, link, or formatting fixes do not require the gate.
 - These review lanes are read-only by default: they may inspect repo files and git state, but they must not write files, create worktrees, update plans, run formatters, commit, push, merge, or perform cleanup.
+- If required review-lane tooling is unavailable, broad foundational policy edits are blocked unless the user explicitly narrows the change as an emergency fix. Record the exception, scope, and evidence in the active plan before editing.
+- Record the lane count, lane scopes, task/session identifiers when available, and synthesis notes in the active plan before implementing semantic workflow-policy changes.
 - The coordinating agent owns synthesis and implementation after the read-only lanes report evidence, risks, and recommended wording. The lanes are review evidence, not authority to bypass the normal write workflow, plan, validation, or commit requirements once implementation starts.
 - If the user explicitly scopes a smaller emergency fix, document that narrowed scope in the active plan or final response, keep the edit minimal, and do not treat it as broad permission to rewrite unrelated workflow policy.
 
@@ -337,7 +353,7 @@ If starting from the current empty baseline, use this structure.
 ```
 
 ## Planning Default
-Before any multi-file task or any task that changes product boundaries:
+Before any multi-file write task or any task that changes product boundaries:
 
 This default applies to write work. Pure read-only investigation or review mode follows the exception above and reports stale docs or recommended edits without mutating files unless the user asks for implementation.
 
@@ -380,14 +396,15 @@ Every real dispatch should:
 1. tell the assignee to read `AGENTS.md` in full first and reread it in full after every compact, compaction, resume, or context loss
 2. point the assignee to the current repo authority docs for that area
 3. tell the assignee to derive implementation and validation details from current repo state
-4. for write work, require the thread's exclusive task worktree, creating one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev` only if the thread does not already have one, prohibit edits in the protected root checkout, other workspaces, or directly on `main`/`dev`, and forbid all out-of-repo file mutations even when requested by the user
-5. assign one owned work unit with a clear boundary
-6. require end-to-end completion inside that boundary, including docs, validation, and a task-branch commit
-7. require an explicit done ledger or acceptance check for that owned unit
-8. require the `Manual Blocker And Bypass Ledger` for nontrivial work, including an explicit `clear` statement or concrete open items in status/final reporting
-9. leave blockers, incomplete work, bypass/fallback use, and residual risk explicit if the unit cannot close fully
-10. require a clear `Blocked` report plus a prompt for a separate outside-repo agent or operator when the requested work requires mutation outside this repo's allowed boundary
-11. forbid `No problems`, `complete`, `done`, or equivalent clean wording unless every requested item is implemented, validated, documented, safely handed off, explicitly out of scope, and has no unresolved manual blocker/bypass ledger row
+4. for read-only investigation or review work, forbid mutation and do not require a task worktree, plan file, docs update, ledger update, or commit unless the user explicitly asks for implementation
+5. for write work, require the thread's exclusive task worktree, creating one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev` only if the thread does not already have one, prohibit edits in the protected root checkout, other workspaces, or directly on `main`/`dev`, and forbid all out-of-repo file mutations even when requested by the user
+6. assign one owned work unit with a clear boundary
+7. require end-to-end completion inside that boundary, including docs, validation, and a task-branch commit for write work
+8. require an explicit done ledger or acceptance check for that owned unit
+9. require the `Manual Blocker And Bypass Ledger` for nontrivial write work, including an explicit `clear` statement or concrete open items in status/final reporting
+10. leave blockers, incomplete work, bypass/fallback use, and residual risk explicit if the unit cannot close fully
+11. require a clear `Blocked` report plus a prompt for a separate outside-repo agent or operator when the requested work requires mutation outside this repo's allowed boundary
+12. forbid `No problems`, `complete`, `done`, or equivalent clean wording unless every requested item is implemented, validated, documented, safely handed off, explicitly out of scope, and has no unresolved manual blocker/bypass ledger row
 
 Prompts should point to durable files rather than copying detailed plans, findings, acceptance criteria, or product decisions into the prompt body. The referenced files are the authority; the prompt is only the routing slip.
 

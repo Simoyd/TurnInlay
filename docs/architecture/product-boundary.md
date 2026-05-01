@@ -5,15 +5,16 @@ This document defines the stable product-vs-sample split for OpenCodeAvalonia.
 ## Core Rule
 The supported product is a control-first ADE framework foundation anchored by the reusable Avalonia control.
 
-The framework foundation includes the reusable control, reusable runtime, and normalized contracts. The landed `SampleHost` debug/proof host is a secondary starter artifact that demonstrates one integration path without becoming architecture authority.
+The framework foundation includes the reusable control, reusable runtime, and normalized contracts. The landed `SampleHost` debug/proof host is a secondary starter path that demonstrates one integration pattern without becoming architecture authority or a polished public starter claim.
 
 This repo does not ship one final canonical ADE product or one required ADE shell shape. OpenCode upstream is already building its own ADE, while this repo focuses on the reusable foundation that other teams can integrate into their own shells.
 
 ## Philosophy
 - ADE workflow is highly subjective and usually tied to one company's or team's internal process.
 - This repo should not try to freeze one canonical ADE architecture, window model, or workflow doctrine.
-- The supported boundary is a reusable operator component plus reusable runtime/contracts and a reference starter path, with a primary black-box path for normal hosts and a retained advanced escape hatch for power users.
+- The supported boundary is a reusable operator component plus reusable runtime/contracts and a debug/proof starter path, with a primary black-box path for normal hosts and a retained advanced escape hatch for power users.
 - The framework should own common ADE fundamentals that are broadly reusable and not worth rebuilding in every host: startup/connect, streaming session state, approvals/questions, tool visibility, restore mechanics, and host-handled external-open seams.
+- The framework owns reusable mechanisms and contracts; host apps own business policy, shell composition, storage policy, approval policy, auth/secrets, and surrounding tools.
 - CLI clients, individual agents, and orchestration loops should be treated as black-box backends from the control's point of view.
 - The fork strategy should preserve upstream mergeability by favoring additive seams over broad rewrites.
 - A small early seam set is acceptable when it stays generic and materially improves the supported integration path.
@@ -40,7 +41,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | `OpenCodeAvalonia.Core` | `src/OpenCodeAvalonia.Core` | Durable contracts, message models, status enums, session abstractions |
 | `OpenCodeAvalonia.Controls` | `src/OpenCodeAvalonia.Controls` | Reusable Avalonia control and related UI-facing types |
 | `OpenCodeAvalonia.Runtime` | `src/OpenCodeAvalonia.Runtime` | Reusable OpenCode-backed runtime layer for startup, transport, snapshot mechanics, and supported custom sidecar resolution |
-| `OpenCodeAvalonia.SampleHost` | `samples/OpenCodeAvalonia.SampleHost` | Landed runnable debug-container starter app that embeds the control |
+| `OpenCodeAvalonia.SampleHost` | `samples/OpenCodeAvalonia.SampleHost` | Landed runnable debug/proof host that embeds the control and demonstrates one integration path |
 | `OpenCodeAvalonia.SampleOrchestration` | `samples/OpenCodeAvalonia.SampleOrchestration` | Deferred future helper only if repeated sample glue justifies a tiny baseline orchestration loop |
 
 ## Ownership Split
@@ -114,7 +115,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 See `docs/reference/control-contract.md` for the contract direction.
 
 ## Sample Starter Boundary
-- `samples/OpenCodeAvalonia.SampleHost` is the current landed starter/debug container. It demonstrates one embedded control, host-owned configuration, host-owned navigation proof, visible-context append, delegated external opens, and optional host approval/question dialogs without becoming the architecture authority.
+- `samples/OpenCodeAvalonia.SampleHost` is the current landed debug/proof starter path, not a polished public starter or product architecture authority. It demonstrates one embedded control, host-owned configuration, host-owned navigation proof, visible-context append, delegated external opens, and optional host approval/question dialogs.
 - `samples/OpenCodeAvalonia.SampleOrchestration` remains deferred. If it lands later, it should demonstrate one readable state machine, support one conversation and one active run, and stay small enough to replace or delete without changing the public control contract.
 - Sample code must not imply a normalized host tool override/control seam in v1; built-in OpenCode tool execution stays runtime-owned on the supported black-box path.
 - The sample host should launch the system browser or default file editor for open requests instead of embedding those surfaces.
@@ -141,4 +142,4 @@ See `docs/reference/control-contract.md` for the contract direction.
 - coupling the control to one provider, one runtime transport, or one host shell
 
 ## Current Implementation Slice
-The product slice is landed through the reusable control, runtime, normalized contracts, and stable-resume behavior. The secondary starter slice is the `SampleHost` debug/proof host. First RC is single/current-RID only for sidecar support: existing RID-aware resolver/provenance seams stay in place for future packaging, but first RC does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. The current remaining work is release readiness, compatibility/accessibility execution, API minimization, live custom-sidecar proof for any new upstream/runtime seams, and only future sample orchestration if repeated sample glue justifies it.
+The product slice is landed through the reusable control, runtime, normalized contracts, and stable-resume behavior. The secondary starter slice is the `SampleHost` debug/proof host. First RC is single/current-RID only for sidecar support: existing RID-aware resolver/provenance seams stay in place for future packaging, but first RC does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Current engineering gaps remain route-first/runtime seams and scoped Windows/current-RID validation for changed behavior. Release readiness, compatibility/accessibility execution, stable API minimization, and polished starter/sample orchestration are future-plan scope unless a later plan explicitly opts in; new upstream/runtime seams still require live custom-sidecar proof or fail-closed capability gating.
