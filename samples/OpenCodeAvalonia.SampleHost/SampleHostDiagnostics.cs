@@ -54,8 +54,8 @@ internal sealed class SampleHostDiagnosticsServer : IAsyncDisposable
         _listener = listener;
         Endpoint = new Uri(prefix);
         _listenerTask = Task.Run(() => ListenAsync(listener, _disposeCts.Token), CancellationToken.None);
-        _log($"diagnostics HTTP enabled at {Endpoint}; bearer token: {Token}");
-        _log($"diagnostics example: Invoke-WebRequest -Headers @{{Authorization='Bearer {Token}'}} '{Endpoint}debug/diagnostic-snapshot?includeText=true&includeToolInputs=false&historyLimit=300'");
+        _log($"debug-only read-only diagnostics HTTP enabled on loopback at {Endpoint}; bearer token: {Token}");
+        _log($"diagnostics example: Invoke-WebRequest -Headers @{{Authorization='Bearer {Token}'}} '{Endpoint}debug/diagnostic-snapshot?includeText=true&includeToolInputs=false&includePaths=false&includeRawPayload=false&historyLimit=300'");
         await Task.CompletedTask;
     }
 

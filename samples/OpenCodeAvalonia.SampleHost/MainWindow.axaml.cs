@@ -219,6 +219,7 @@ public partial class MainWindow : Window
         if (!_autoStartEnabled)
         {
             await StartDiagnosticsServerIfEnabledAsync();
+            SetSampleStatus("Idle. Choose an existing workspace, then use Start / Restart to start the embedded control.");
             return;
         }
 
@@ -328,7 +329,7 @@ public partial class MainWindow : Window
             _startButton.IsEnabled = true;
             ControlSurface.HeaderTitle = null;
             ControlSurface.PlaceholderText = "Type a smoke-test prompt for the active workspace";
-            SetSampleStatus("Reset complete. Adjust sample settings and use Restart to start again.");
+            SetSampleStatus("Reset complete. Adjust sample settings and use Start / Restart to start again.");
             AppendDebugEntry("control reset completed");
         }
         catch (Exception ex)
@@ -371,8 +372,8 @@ public partial class MainWindow : Window
             }
 
             await clipboard.SetTextAsync(json);
-            SetSampleStatus("Diagnostic JSON copied to clipboard.");
-            AppendDebugEntry("diagnostic JSON copied to clipboard");
+            SetSampleStatus("Redacted diagnostic JSON copied to clipboard with bounded message text previews and no paths, tool inputs, raw payloads, or bearer token.");
+            AppendDebugEntry("redacted diagnostic JSON copied to clipboard with bounded text previews");
         }
         catch (Exception ex)
         {

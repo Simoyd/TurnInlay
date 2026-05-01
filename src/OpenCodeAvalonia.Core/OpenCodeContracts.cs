@@ -165,8 +165,7 @@ public sealed record OpenCodeModelOption(
     string ModelId,
     string DisplayName,
     IReadOnlyList<string> Variants,
-    bool SupportsReasoning,
-    bool SupportsToolCalls)
+    bool SupportsReasoning)
 {
     public string ProviderName { get; init; } = ProviderId;
 
@@ -205,8 +204,6 @@ public enum OpenCodeCommandSource
     RuntimeCommand,
     Mcp,
     Skill,
-    ControlBuiltin,
-    Host,
 }
 
 public sealed record OpenCodeCommandOption(
@@ -221,8 +218,6 @@ public sealed record OpenCodeCommandOption(
     public bool? RunsAsSubtask { get; init; }
 
     public IReadOnlyList<string> Hints { get; init; } = Array.Empty<string>();
-
-    public string? KeyBinding { get; init; }
 
     public string? DisabledReason { get; init; }
 
@@ -630,8 +625,6 @@ public sealed record OpenCodeMessage(
 
 public sealed record OpenCodePromptAttachment(string Url, string MimeType, string? FileName);
 
-public sealed record OpenCodeTextRange(int StartLine, int EndLine);
-
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(OpenCodePromptTextPart), "text")]
 [JsonDerivedType(typeof(OpenCodePromptFilePart), "file")]
@@ -645,8 +638,6 @@ public sealed record OpenCodePromptFilePart(string Url, string MimeType, string?
     public string? SourceText { get; init; }
 
     public string? SourcePath { get; init; }
-
-    public OpenCodeTextRange? Selection { get; init; }
 }
 
 public sealed record OpenCodePromptAgentMentionPart(string AgentName, string SourceText, int Start, int End) : OpenCodePromptPart;
@@ -671,8 +662,6 @@ public sealed record OpenCodeStagedContext(string Text)
     public string? Id { get; init; }
 
     public string? Label { get; init; }
-
-    public bool ConsumeOnNextPrompt { get; init; } = true;
 }
 
 public sealed record OpenCodeVisibleContext(string Text)

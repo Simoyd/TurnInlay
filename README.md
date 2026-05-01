@@ -192,7 +192,7 @@ dotnet test OpenCodeAvalonia.sln
 
 ## Run The Sample Host
 
-Pass `--workspace` to choose the target workspace. The local no-argument debug default is repo-owner smoke-test convenience, not a public starter default.
+Pass `--workspace` to choose the target workspace. A no-argument launch opens the debug host idle with no workspace selected; choose an existing workspace in the UI or pass one on the command line to start the built-in path.
 
 The sample-host `dotnet run` path ensures the repo-recorded fork sidecar before launch: it initializes/verifies `upstream/opencode`, builds the current-RID dev sidecar with Bun when the cache is missing or stale, writes provenance under ignored `artifacts/opencode-sidecars/dev/`, and copies the executable into the app-local `runtimes/<rid>/native` layout. The built-in runtime now accepts only custom `1.14.24-avalonia.*` sidecars; official `anomalyco/opencode` binaries, old official caches, and ambient `opencode` executables from `PATH` are rejected instead of used as fallbacks. First-RC sidecar support is current-RID only; multi-RID sidecar publication is future release work.
 
@@ -206,7 +206,7 @@ Optional autosave smoke path:
 dotnet run --project samples/OpenCodeAvalonia.SampleHost/OpenCodeAvalonia.SampleHost.csproj -- --workspace "<path-to-workspace>" --storage-root "<sample-storage-path>" --autosave true
 ```
 
-The sample host owns workspace and storage choices. It auto-starts the embedded control on window open; edits to the top configuration fields remain pending until `Restart` resets and starts the control with the new settings. External opens delegate to the OS/default handler through `HostBridge`; approvals/questions stay composer-contained by default and use host dialogs only when the sample opt-in is enabled. v1 still has no host tool override/control seam.
+The sample host owns workspace and storage choices. Explicit `--workspace` or positional workspace launches still auto-start the embedded control on window open; no-argument launches stay idle until `Start / Restart` resets and starts the control with the current settings. External opens delegate to the OS/default handler through `HostBridge`; approvals/questions stay composer-contained by default and use host dialogs only when the sample opt-in is enabled. v1 still has no host tool override/control seam.
 
 ## Documentation
 

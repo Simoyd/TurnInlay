@@ -2256,11 +2256,11 @@ Here is wide code.
         {
             var models = new[]
             {
-                new OpenCodeModelOption("openai", "gpt-5.5", "GPT-5.5", ["low", "high"], true, true)
+                new OpenCodeModelOption("openai", "gpt-5.5", "GPT-5.5", ["low", "high"], true)
                 {
                     ProviderName = "OpenAI",
                 },
-                new OpenCodeModelOption("openai", "gpt-5.5-mini", "GPT-5.5 Mini", ["low", "high"], true, true)
+                new OpenCodeModelOption("openai", "gpt-5.5-mini", "GPT-5.5 Mini", ["low", "high"], true)
                 {
                     ProviderName = "OpenAI",
                 },
@@ -2318,11 +2318,11 @@ Here is wide code.
         {
             var models = new[]
             {
-                new OpenCodeModelOption("openai", "gpt-5-codex", "GPT-5 Codex", Array.Empty<string>(), true, true)
+                new OpenCodeModelOption("openai", "gpt-5-codex", "GPT-5 Codex", Array.Empty<string>(), true)
                 {
                     ProviderName = "OpenAI",
                 },
-                new OpenCodeModelOption("openai", "gpt-5.5", "GPT-5.5", ["low", "high"], true, true)
+                new OpenCodeModelOption("openai", "gpt-5.5", "GPT-5.5", ["low", "high"], true)
                 {
                     ProviderName = "OpenAI",
                 },
@@ -6015,7 +6015,6 @@ Bottom code block
             Assert.True(workingDetailRegions.Length >= 2, "Expanded archive and post-compaction Working rows should both expose normal transcript detail regions.");
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Control>(), element => element.Margin.Left < 0 || element.Margin.Top < 0 || element.Margin.Right < 0 || element.Margin.Bottom < 0);
             Assert.Contains(ReadViewModelMessages(control), message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionSummary")));
-            Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionEvent")));
             Assert.Contains("Compacted - Summary preview", VisibleText(window));
             var compactedRangeButtons = window.GetVisualDescendants()
                 .OfType<Button>()
@@ -6031,7 +6030,6 @@ Bottom code block
             var expansionKeys = snapshot.TranscriptPresentationState!.DetailExpansionStates.Select(state => state.DetailKey).ToArray();
             Assert.Contains(expansionKeys, key => key.StartsWith("v1:working|", StringComparison.Ordinal));
             Assert.DoesNotContain(expansionKeys, key => key.StartsWith("v1:compaction-summary|", StringComparison.Ordinal));
-            Assert.DoesNotContain(expansionKeys, key => key.StartsWith("v1:compaction-event|", StringComparison.Ordinal));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -6099,7 +6097,6 @@ Bottom code block
             Assert.DoesNotContain("Earlier answer", visibleText);
             Assert.DoesNotContain("Compacted - context overflow", visibleText);
             Assert.DoesNotContain("Start work", visibleText);
-            Assert.DoesNotContain(messages, message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionEvent")));
 
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
@@ -6219,7 +6216,6 @@ Bottom code block
             Assert.DoesNotContain("Second raw work", visibleText);
             Assert.DoesNotContain("Compacted - context overflow", visibleText);
             Assert.DoesNotContain("continue", visibleText);
-            Assert.DoesNotContain(messages, message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionEvent")));
 
             var firstCompacted = ReadProperty<object>(compactionBlocks[0], "CompactionSummary");
             var secondCompacted = ReadProperty<object>(compactionBlocks[1], "CompactionSummary");
@@ -6446,7 +6442,6 @@ Bottom code block
             Assert.Contains("Compacted - Overflow summary", visibleText);
             Assert.DoesNotContain("Earlier answer", visibleText);
             Assert.Contains("Final answer", visibleText);
-            Assert.DoesNotContain(messages, message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionEvent")));
 
             var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -6931,7 +6926,6 @@ Bottom code block
             Assert.Equal(2, initialMessages.Length);
             Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(initialMessages[0])), "Kind"));
             Assert.Contains(initialMessages, message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionSummary")));
-            Assert.DoesNotContain(initialMessages, message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionEvent")));
             var initialCompacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(initialMessages[0])), "CompactionSummary");
             Assert.Contains("First summary chunk", ReadProperty<string>(initialCompacted, "FullSummary"));
             Assert.Contains("First summary chunk", VisibleText(window));
@@ -6950,7 +6944,6 @@ Bottom code block
             Assert.Equal(2, updatedMessages.Length);
             Assert.Same(initialMessages[0], updatedMessages[0]);
             Assert.Contains(updatedMessages, message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionSummary")));
-            Assert.DoesNotContain(updatedMessages, message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionEvent")));
             var updatedCompacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(updatedMessages[0])), "CompactionSummary");
             Assert.Contains("First summary chunk plus streamed text", VisibleText(window));
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = updatedCompacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -7143,7 +7136,6 @@ Bottom code block
             Assert.DoesNotContain("Earlier answer", visibleText);
             Assert.DoesNotContain("Raw pre-compaction work", visibleText);
             Assert.DoesNotContain("Compacted - context", visibleText);
-            Assert.DoesNotContain(messages, message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionEvent")));
 
             var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -7210,7 +7202,6 @@ Bottom code block
             Assert.Contains("Compacted - Summary preview", visibleText);
             Assert.DoesNotContain("Original prompt", visibleText);
             Assert.Contains("Final answer", visibleText);
-            Assert.DoesNotContain(messages, message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionEvent")));
 
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
@@ -7279,7 +7270,6 @@ Bottom code block
             Assert.Contains("Compacted - Summary preview", visibleText);
             Assert.Contains("pong", visibleText);
             Assert.DoesNotContain("continue", visibleText);
-            Assert.DoesNotContain(messages, message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionEvent")));
 
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
@@ -8246,12 +8236,12 @@ console.log("markdown");
         {
             var models = new[]
             {
-                new OpenCodeModelOption("openai", "gpt-5.4-mini-fast", "GPT 5.4 Mini Fast", ["balanced", "deep"], true, true)
+                new OpenCodeModelOption("openai", "gpt-5.4-mini-fast", "GPT 5.4 Mini Fast", ["balanced", "deep"], true)
                 {
                     ProviderName = "OpenAI",
                     ContextWindowTokens = 409_600,
                 },
-                new OpenCodeModelOption("anthropic", "claude-opus", "Claude Opus", ["thinking"], true, true)
+                new OpenCodeModelOption("anthropic", "claude-opus", "Claude Opus", ["thinking"], true)
                 {
                     ProviderName = "Anthropic",
                     ContextWindowTokens = 200_000,

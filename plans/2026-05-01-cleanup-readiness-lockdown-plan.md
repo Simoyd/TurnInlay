@@ -6,7 +6,7 @@ Branch: `ai/cleanup-readiness-plan`
 
 Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-cleanup-readiness-plan`
 
-Status: active planning record; implementation not started in this branch.
+Status: Wave 1 implemented and validated in this branch; later waves pending.
 
 ## Purpose
 
@@ -55,9 +55,29 @@ This plan is based on two read-only xhigh-intent investigation waves. No agents 
 | Create isolated task worktree | Complete | `ai/cleanup-readiness-plan` in `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-cleanup-readiness-plan`. | None. |
 | Run xhigh investigation waves with max four agents at once | Complete | Wave table above; two waves of four agents each. | Future implementation waves should follow the same cap. |
 | Create durable cleanup/readiness plan | Complete | This file plus the `plans/README.md` current-routing row. | None for the planning artifact; implementation packages remain pending. |
-| Implement cleanup packages | Pending | Not started. | Dispatch implementation packages in waves below. |
-| Validate implementation packages | Pending | Not applicable yet. | Use package-specific validation and final gates below. |
-| Commit implementation packages | Pending | Not applicable yet. | Each write package ends in a local task-branch commit. |
+| Implement Wave 1 cleanup packages | Complete | Packages 1A-1D completed in this branch; see Wave 1 Implementation Log. | Later waves remain pending. |
+| Validate Wave 1 cleanup packages | Complete | Build, SampleHost tests, Controls tests, focused Runtime tests, and fast suite passed; see validation evidence below. | Later waves require their own package validation. |
+| Commit Wave 1 implementation packages | Pending | Working tree has validated Wave 1 changes. | Commit this branch locally after final diff checks. |
+
+## Wave 1 Implementation Log
+
+Date: 2026-05-01
+
+Coordinator note: focused read-only xhigh-intent lanes were used before edits for API trim, SampleHost lockdown, and compaction-event removal confidence. The implementation itself stayed in this thread's assigned task worktree instead of shared write subagents because current workflow policy requires separate worktrees/branches for write-capable subagents, and Wave 1 touched overlapping API/docs/test files where extra branch integration would add risk without improving the result.
+
+| Package | Status | Evidence | Validation |
+| --- | --- | --- | --- |
+| 1A. Command surface placeholder trim | Complete | Removed public `OpenCodeCommandSource.Host`, `OpenCodeCommandSource.ControlBuiltin`, and `OpenCodeCommandOption.KeyBinding`; control built-ins remain private control-side suggestion descriptors. | `dotnet build OpenCodeAvalonia.sln`; Controls tests; fast suite. |
+| 1B. Dead contract member trim | Complete | Removed `OpenCodeTextRange`, `OpenCodePromptFilePart.Selection`, `OpenCodeModelOption.SupportsToolCalls`, and `OpenCodeStagedContext.ConsumeOnNextPrompt`; runtime serialization keeps existing source text and staged-context payload semantics. | `dotnet build OpenCodeAvalonia.sln`; focused Runtime staged/structured prompt tests; fast suite. |
+| 1C. Remove `CompactionEvent` residue | Complete | Deleted synthetic compaction-event view/model/XAML/test residue without changing `Working`, `Compacted - <summary preview>`, recall, original-prompt, or final-output projection. | `dotnet build OpenCodeAvalonia.sln`; full Controls test project; fast suite. |
+| 1D. Sample startup and diagnostics lockdown | Complete | Removed machine-specific no-arg workspace/autostart default, kept explicit workspace auto-start, changed UI/docs to `Start / Restart`, and made diagnostics copy/listener wording explicitly redacted/debug-only/read-only/loopback/token-gated. | SampleHost tests with `OpenCodeAvaloniaEnsureDevSidecar=false`; fast suite. |
+
+Validation evidence:
+- `dotnet build OpenCodeAvalonia.sln`: passed after one mechanical constructor-argument fix. The Debug sample build refreshed the repo-local current-RID dev sidecar through the normal sample-host target.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.SampleHost.Tests/OpenCodeAvalonia.SampleHost.Tests.csproj --no-build`: passed, 15 tests.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-build`: passed, 172 tests.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --no-build --filter "FullyQualifiedName~StageContextCreatesSessionAndDoesNotSubmitPrompt|FullyQualifiedName~StructuredPromptSubmissionPostsTextAndFileParts|FullyQualifiedName~StructuredPromptPartsArePostedInOrder|FullyQualifiedName~RuntimeLoadsAgentsAndCommandsIntoCapabilities"`: passed, 4 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --no-build --filter "Speed!=Slow"`: passed, 290 tests.
 
 ## Manual Blocker And Bypass Ledger
 

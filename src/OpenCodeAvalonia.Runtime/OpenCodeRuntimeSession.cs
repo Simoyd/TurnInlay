@@ -402,11 +402,6 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             throw new ArgumentException("Staged context text is required.", nameof(context));
         }
 
-        if (!context.ConsumeOnNextPrompt)
-        {
-            throw new NotSupportedException("The OpenCode runtime currently supports only consume-on-next-prompt staged context.");
-        }
-
         if (State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForApproval or OpenCodeSessionState.WaitingForTool or OpenCodeSessionState.Cancelling)
         {
             throw new InvalidOperationException("Context can be staged only when the OpenCode session is idle.");
@@ -3794,18 +3789,12 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
                         && capabilities.TryGetProperty("reasoning", out var reasoning)
                         && reasoning.ValueKind is JsonValueKind.True or JsonValueKind.False
                         && reasoning.GetBoolean();
-                    var supportsToolCalls = model.TryGetProperty("capabilities", out capabilities)
-                        && capabilities.TryGetProperty("toolcall", out var toolCall)
-                        && toolCall.ValueKind is JsonValueKind.True or JsonValueKind.False
-                        && toolCall.GetBoolean();
-
                     models.Add(new OpenCodeModelOption(
                         modelProviderId,
                         GetOptionalString(model, "id") ?? modelProperty.Name,
                         GetOptionalString(model, "name") ?? modelProperty.Name,
                         variants,
-                        supportsReasoning,
-                        supportsToolCalls)
+                        supportsReasoning)
                     {
                         ProviderName = providerName,
                         ContextWindowTokens = ReadContextWindowTokens(model),

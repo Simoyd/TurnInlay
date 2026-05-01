@@ -6,6 +6,7 @@ This note records the current compatibility posture for OpenCodeAvalonia consume
 - The normal supported integration path is the black-box `OpenCodeControl` with built-in runtime startup.
 - Public control properties, methods, events, and core contracts are pre-release and may still change before a stable package release.
 - Compatibility-sensitive removals should be made before a stable `1.0` package; after that, use SemVer and prefer additive optional contracts.
+- Unbacked public placeholders should be trimmed before stable package claims rather than preserved as compatibility debt.
 - The public `Session` property is an advanced preview escape hatch, not a hardened third-party adapter framework.
 
 ## API Classification

@@ -237,7 +237,7 @@ public sealed class SampleHostTests : IDisposable
             window.WorkspacePath = restartedWorkspace.Path;
             Assert.Equal(Path.GetFullPath(initialWorkspace.Path), window.ControlSurface.RuntimeConfiguration?.WorkspacePath);
 
-            var restartButton = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => Equals(button.Content, "Restart"));
+            var restartButton = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => Equals(button.Content, "Start / Restart"));
             Assert.NotNull(restartButton);
             Assert.True(restartButton!.IsEnabled);
 
@@ -336,6 +336,11 @@ public sealed class SampleHostTests : IDisposable
         Assert.Equal("C:\\repo", settings.WorkspacePath);
         Assert.Equal("C:\\temp\\opencode-sample", settings.StorageRoot);
         Assert.True(settings.AutosaveEnabled);
+        Assert.True(settings.AutoStartEnabled);
+
+        var positional = SampleHostSettings.FromArgs(["C:\\positional-repo"]);
+        Assert.Equal("C:\\positional-repo", positional.WorkspacePath);
+        Assert.True(positional.AutoStartEnabled);
     }
 
     [Fact]
@@ -443,13 +448,13 @@ public sealed class SampleHostTests : IDisposable
     }
 
     [Fact]
-    public void DefaultSettingsUseChatWorkspace()
+    public void DefaultSettingsDoNotAutoStartWithoutWorkspace()
     {
         var settings = SampleHostSettings.CreateDefault();
 
-        Assert.Equal(@"C:\Users\operator\source\repos\chat", settings.WorkspacePath);
+        Assert.Equal(string.Empty, settings.WorkspacePath);
         Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), settings.PreferredModel);
-        Assert.True(settings.AutoStartEnabled);
+        Assert.False(settings.AutoStartEnabled);
     }
 
     private sealed class TemporaryDirectory : IDisposable

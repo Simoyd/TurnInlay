@@ -71,7 +71,7 @@ Contract detail lives in `docs/reference/control-contract.md`; transcript projec
 - Release-grade sidecar distribution, multi-RID publication, package-managed acquisition, CI/release evidence, non-Windows validation, speech features, and stable API minimization are future-plan scope, not current post-route engineering work.
 - Provider-overflow proof is deferred as later user/manual live compaction proof and is not required for current route-backed compaction snapshot tests.
 - Accessibility remains a repo value: obvious accessibility improvements should be included when adjacent to touched UI, but formal Windows accessibility validation and evidence are deferred until after first RC.
-- Public API minimization and classification are intentionally deferred until after route-first seams, reduction, major features, and review; current advanced/pre-release surfaces remain documented but are not being stabilized in the current plan.
+- First-pass public API placeholder trimming is underway: unbacked command-source, keybinding, text-range, model tool-call, and staged-context mode placeholders have been removed before stable package claims. Broader API minimization and classification remain future readiness work.
 - `SampleHost` remains a one-control debug/proof sample. Starter polish and any separate sample orchestration helper are future work, not current product authority.
 - MCP diagnostics are future adapter work only; the current implemented live diagnostics transport is HTTP/copy JSON over the sample-owned provider.
 - Historical-plan supersession cleanup is ongoing; use `plans/README.md` before relying on old dated plans.

@@ -13,7 +13,7 @@ Use this playbook to inspect the live `SampleHost` debug/proof app when transcri
 ## Enable
 
 ```powershell
-dotnet run --project samples/OpenCodeAvalonia.SampleHost -- --diagnostics-http true
+dotnet run --project samples/OpenCodeAvalonia.SampleHost -- --workspace "<path-to-workspace>" --diagnostics-http true
 ```
 
 Optional flags:
@@ -21,7 +21,7 @@ Optional flags:
 - `--diagnostics-port <port>`: use a fixed loopback port; omitted or `0` chooses a random port.
 - `--diagnostics-token <token>`: use a known token; omitted generates a random per-process token.
 
-The sample host debug log prints the endpoint, token, and an `Invoke-WebRequest` example when the listener starts. Exported diagnostic JSON redacts that token from copied or served debug-log entries.
+The sample host debug log prints the endpoint, token, and an `Invoke-WebRequest` example when the listener starts. The listener is debug-only, read-only, loopback-bound, and token-gated. Exported diagnostic JSON redacts that token from copied or served debug-log entries.
 
 ## Endpoints
 
@@ -41,7 +41,7 @@ Example:
 Invoke-WebRequest -Headers @{Authorization='Bearer <token>'} 'http://127.0.0.1:<port>/debug/diagnostic-snapshot?includeText=true&includeToolInputs=false&historyLimit=300'
 ```
 
-If local HTTP is not reachable from the agent harness, use the sample host's `Copy diagnostic JSON` button and paste the resulting JSON.
+If local HTTP is not reachable from the agent harness, use the sample host's `Copy redacted diagnostic JSON` button and paste the resulting JSON.
 
 ## Redaction
 
@@ -63,3 +63,5 @@ Useful query options:
 - `debugLogLimit=300`
 
 When text is excluded, diagnostics include length and a stable short SHA-256 hash prefix instead of content.
+
+The copy button intentionally includes bounded message text previews (`includeText=true`, `maxTextChars=240`) while excluding paths, tool inputs, and raw payloads. Use query parameters explicitly if a live HTTP diagnostic needs a different redaction shape.
