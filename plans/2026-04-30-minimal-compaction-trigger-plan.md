@@ -24,7 +24,7 @@
 | Run focused controls compaction tests | Complete | Passed: `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Compaction"` |
 | Run fast suite | Complete | Passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` |
 | Run matching risk group | Complete | Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering|Risk=ControlRichSurface"` |
-| Commit local task branch without push | Pending | Use `scripts/agent-commit-task.ps1` after status/diff review |
+| Commit local task branch without push | Complete | Local task branch commit `501e51193c93` created by `scripts/agent-commit-task.ps1`; a follow-up plan-ledger commit records this final evidence |
 
 ## Validation
 - Passed: `dotnet test tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Compaction"` with 16 passed, 0 failed.
