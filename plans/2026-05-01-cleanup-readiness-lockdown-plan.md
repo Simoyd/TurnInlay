@@ -471,7 +471,7 @@ Wave 4C validation evidence:
 - `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-build --filter "Risk=TranscriptRendering" -m:1`: passed, 4 tests.
 - `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-build --filter "Risk=ControlRichSurface" -m:1`: passed, 7 tests.
 - `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-build --filter "Risk=TranscriptScroll" -m:1`: passed, 13 tests.
-- `git diff --check`: passed with LF-to-CRLF normalization warnings only for touched docs files; staged diff whitespace check also passed before commit.
+- `git diff --check`: passed with LF-to-CRLF normalization warnings only for touched docs/source files; staged diff whitespace check also passed before commit.
 - Anchored conflict-marker search with `git grep -n -E "^(<<<<<<<|=======|>>>>>>>)" -- .`: passed, no matches.
 
 Wave 4C done ledger:
@@ -484,7 +484,7 @@ Wave 4C done ledger:
 | Preserve root view-model responsibilities | Complete | Root VM keeps state, public methods, session sync orchestration, expansion import/export, capability/context/task sync, `SyncCollection`, `SetField`, and `OnPropertyChanged`. | None. |
 | Avoid behavior scope creep | Complete | No XAML, Option 3, imported volatile compaction, nested disclosure trim, public API, route/runtime, SampleHost, synthetic key, cache-size, markdown/syntax behavior, test-name, or trait change was made. | None. |
 | Update durable docs/plan | Complete | This 4C section plus `docs/architecture/repo-map.md` record source shape and final Wave 4 routing. | None after local commit. |
-| Validate and commit | Complete pending local commit | Build, focused Controls tests, Controls fast, solution fast, required risk suites, whitespace checks, and conflict-marker search passed as recorded above. | Create the local task-branch commit. |
+| Validate and commit | Complete | Build, focused Controls tests, Controls fast, solution fast, required risk suites, whitespace checks, and conflict-marker search passed as recorded above; local task-branch implementation commit `59f664c3f272a2a3c6f67f3f70257761136a4338` was created. | None after final docs/evidence commit. |
 
 Wave 4C Manual Blocker And Bypass Ledger:
 
