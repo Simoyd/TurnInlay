@@ -235,7 +235,7 @@ Validation:
 Benefit: high maintainability, medium direct deletion.
 
 Why this matters:
-- The control source is now the largest local knot. Feature work accumulated lifecycle, session binding, scroll anchoring, composer grammar, command palette, transcript projection, generated-context disclosure, markdown, syntax highlighting, copy/open actions, diagnostics, converters, and tests into a few very large files.
+- At the time of this historical plan, the control source was the largest local knot. Feature work had accumulated lifecycle, session binding, scroll anchoring, composer grammar, command palette, transcript projection, generated-context disclosure, markdown, syntax highlighting, copy/open actions, diagnostics, converters, and tests into a few very large files.
 - 2026-05-02 supersession: Wave 4 split the largest Controls test, projection, code-behind, render/cache, and view-item/helper files without behavior changes. Treat this paragraph as historical motivation for the completed move-only cleanup, not as current routing for the old monolithic file knot before Wave 5.
 
 Evidence paths:
