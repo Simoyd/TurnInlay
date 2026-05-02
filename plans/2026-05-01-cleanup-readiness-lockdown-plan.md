@@ -6,7 +6,7 @@ Branch: `ai/cleanup-readiness-plan`
 
 Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-cleanup-readiness-plan`
 
-Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; later waves pending.
+Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; later waves pending.
 
 ## Purpose
 
@@ -269,10 +269,49 @@ Wave 3 gate: current authority docs should route future agents away from stale h
 
 Wave 3 decision and focused cleanup note, 2026-05-01:
 - 3B uses `EditorBrowsableState.Advanced` for retained advanced escape hatches rather than `Never`; advanced hosts may legitimately use those APIs, but normal consumers should be steered toward the main control/runtime path.
-- `OpenCodeCollections` is a stateless extension helper that copies an enumerable into a new read-only collection; it does not mutate internal repo state and remains a 3A internalization candidate.
+- `OpenCodeCollections` was a stateless extension helper that copied an enumerable into a new read-only collection; Wave 3A removed it from the public Core surface and duplicated the tiny internal helper locally in Runtime and Controls.
 - The optional 3C current-RID sidecar wording cleanup is implemented in this coordinator branch: runtime/test/script/playbook wording now says current-RID sidecar metadata/provenance rather than implying first-RC broad sidecar coverage.
 - Focused 3C wording validation passed: `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build OpenCodeAvalonia.sln -m:1`; focused runtime sidecar identity/current-RID tests, 3 passed; `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --no-build --filter "Speed!=Slow" -m:1`, 301 passed; `git diff --check` passed with line-ending normalization warnings only; stale exact wording search returned no matches.
 - Manual blocker/bypass ledger impact: none.
+
+Wave 3 implementation log, 2026-05-01:
+
+| Package | Status | Evidence | Validation |
+| --- | --- | --- | --- |
+| 3A. Internal helper and converter lockdown | Implemented | `MessageSideActionPanel`, `MessageHorizontalAlignmentConverter`, `MessageRoleForegroundConverter`, `PositiveCountVisibilityConverter`, and `SyntaxTokenForegroundConverter` are internal implementation types; public Core `OpenCodeCollections` was removed; Runtime and Controls each carry a tiny local internal `ToReadOnly()` helper; reflection guards prove helper/converter types are not exported and `OpenCodeCollections` is not public. | Build, focused Core/Controls API guards, fast suite, and public-helper stale search passed as recorded below. |
+| 3B. Preview and advanced API classification | Implemented | `EditorBrowsableState.Advanced` marks retained advanced escape hatches: `OpenCodeControl.SessionProperty`, `Session`, `StageContextAsync`, base/optional session contracts, staged-context models/status, session changed args/kind, `OpenCodeRuntimeSession`, and public runtime-session constructors. Mainline control/runtime contracts remain unhidden; docs now describe the classification. | Build, focused API classification guards, and fast suite passed as recorded below. |
+| 3C. Sidecar test and current-RID cleanup | Implemented | Preserved coordinator current-RID wording cleanup and removed stale `OPENCODE_AVALONIA_RUNTIME_CACHE_ROOT` setup/restore/assertions from runtime smoke tests; resolver behavior was not changed. | Build, focused runtime sidecar identity/current-RID tests, fast suite, and stale runtime-cache search passed as recorded below; `Risk=RuntimeSidecar` was not required because resolver behavior did not change. |
+| 3D. Docs routing and historical lockdown | Implemented | Current docs route away from stale SampleOrchestration/Zellij/API/sidecar claims; `SampleOrchestration` is marked not-present/deferred and removed from current path-map/project entries; Zellij is historical optional sample-layout planning only; selected historical plans/decision records have targeted supersession notes; tracked placeholder `.gitkeep` files were deleted. | `git diff --check`, `.gitkeep` search, conflict-marker search, and stale-wording review passed as recorded below. |
+
+Wave 3 done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Create isolated task worktree from `origin/dev` | Complete | `ai/wave3-cleanup-readiness` in `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-wave3-cleanup-readiness`. | None. |
+| Integrate coordinator base | Complete | Fast-forwarded task branch to coordinator commit `44238152de30ebe882800e566d7eb05d72906398`, including Waves 1-2 and focused 3C current-RID wording cleanup. | None. |
+| Implement Wave 3A | Complete | Internalized helper/converter types, removed public `OpenCodeCollections`, duplicated tiny internal collection helper in Runtime and Controls, and added reflection guards. | None after final validation/commit. |
+| Implement Wave 3B | Complete | Added advanced classification attributes/tests and updated README/control-contract/compat/current-state docs. | None after final validation/commit. |
+| Implement remaining Wave 3C | Complete | Removed stale runtime-cache env variable test setup/assertions without resolver behavior changes. | None after final validation/commit. |
+| Implement Wave 3D | Complete | Updated routing docs and selected historical supersession notes; deleted placeholder `.gitkeep` files. | None after final validation/commit. |
+| Validate Wave 3 | Complete | Build, focused API/runtime tests, fast suite, `git diff --check`, and stale/conflict-marker searches passed as recorded below. | None. |
+| Commit Wave 3 | Complete | The local task-branch commit is created after this final plan update; final handoff records the commit hash. | None after local commit. |
+
+Wave 3 validation evidence:
+
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build OpenCodeAvalonia.sln -m:1`: passed, 0 warnings, 0 errors.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.Core.Tests/OpenCodeAvalonia.Core.Tests.csproj --no-build --filter "FullyQualifiedName~OpenCodeCollectionsIsNotPublicContractSurface|FullyQualifiedName~AdvancedSessionContractTypesAreEditorBrowsableAdvanced|FullyQualifiedName~MainlineCoreContractsRemainEditorBrowsableByDefault" -m:1`: passed, 3 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-build --filter "FullyQualifiedName~XamlHelperImplementationTypesAreNotExportedPublicApi|FullyQualifiedName~ControlAdvancedEscapeHatchesAreEditorBrowsableAdvanced|FullyQualifiedName~ControlMainlineApiRemainsEditorBrowsableByDefault" -m:1`: passed, 3 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --no-build --filter "FullyQualifiedName~RuntimeSessionConstructorsAreAdvancedWhileStartFactoryRemainsMainline|FullyQualifiedName~CurrentRidUsesForkReleaseMetadata|FullyQualifiedName~OfficialSidecarVersionIsRejectedByIdentityGate|FullyQualifiedName~SidecarGitlinkMatchesResolverExpectedCommit|FullyQualifiedName~ResolverFailsClosedWhenNoCustomSidecarIsAvailable" -m:1`: passed, 5 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --no-build --filter "Speed!=Slow" -m:1`: passed, 308 tests across Core, Runtime, Controls, and SampleHost projects.
+- `git diff --check`: passed with line-ending normalization warnings only.
+- Stale/conflict-marker searches: no public helper/converter declarations; no conflict markers; no tracked `.gitkeep` files; `OpenCodeCollections`, removed list API names, `OPENCODE_AVALONIA_RUNTIME_CACHE_ROOT`, `SampleOrchestration`, and `Zellij` remain only in negative guard tests, active-plan completion evidence, existing `InternalsVisibleTo` assembly attributes unrelated to the helper decision, or clearly superseded/deferred historical docs.
+- Commit evidence: local task-branch handoff commit created after this final plan update; final response records the hash.
+
+Wave 3 Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
 
 ### Wave 4: Control Decomposition Without Behavior Change
 

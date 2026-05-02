@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Text.Json.Serialization;
 
 namespace OpenCodeAvalonia.Core;
@@ -90,6 +90,7 @@ public enum OpenCodeSessionState
 }
 
 [Flags]
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public enum OpenCodeSessionChangeKind
 {
     None = 0,
@@ -674,6 +675,7 @@ public sealed record OpenCodePromptSubmission(string Text, IReadOnlyList<OpenCod
                               || Parts is { Count: > 0 };
 }
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public sealed record OpenCodeStagedContext(string Text)
 {
     public string? Id { get; init; }
@@ -692,6 +694,7 @@ public sealed record OpenCodeVisibleContext(string Text)
     public string? Variant { get; init; }
 }
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public sealed record OpenCodeStagedContextStatus(int Count, long ByteCount, long EstimatedTokenCount)
 {
     public static OpenCodeStagedContextStatus Empty { get; } = new(0, 0, 0);
@@ -719,6 +722,7 @@ public sealed record OpenCodeShellCommandInvocation(string Command)
     public OpenCodeModelSelection? Model { get; init; }
 }
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public sealed class OpenCodeSessionChangedEventArgs : EventArgs
 {
     public OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind kind)
@@ -749,6 +753,7 @@ public interface IOpenCodeHostBridge
         CancellationToken cancellationToken = default);
 }
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodeSession : IAsyncDisposable
 {
     string SessionId { get; }
@@ -796,11 +801,13 @@ public interface IOpenCodeSession : IAsyncDisposable
     Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default);
 }
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodePromptSubmissionSession
 {
     Task SubmitAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default);
 }
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodeStagedContextSession
 {
     Task StageContextAsync(OpenCodeStagedContext context, CancellationToken cancellationToken = default);
@@ -808,31 +815,37 @@ public interface IOpenCodeStagedContextSession
     Task ClearStagedContextAsync(string? contextId = null, CancellationToken cancellationToken = default);
 }
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodeStagedContextStatusSession
 {
     OpenCodeStagedContextStatus StagedContextStatus { get; }
 }
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodeVisibleContextSession
 {
     Task AppendVisibleContextAsync(OpenCodeVisibleContext context, CancellationToken cancellationToken = default);
 }
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodeAgentSession
 {
     Task SetAgentAsync(string agentName, CancellationToken cancellationToken = default);
 }
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodeCommandSession
 {
     Task ExecuteCommandAsync(OpenCodeCommandInvocation invocation, CancellationToken cancellationToken = default);
 }
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodeShellCommandSession
 {
     Task ExecuteShellCommandAsync(OpenCodeShellCommandInvocation invocation, CancellationToken cancellationToken = default);
 }
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodeFileMentionSession
 {
     Task<IReadOnlyList<OpenCodeFileMentionOption>> SearchFilesAsync(
@@ -842,11 +855,13 @@ public interface IOpenCodeFileMentionSession
         CancellationToken cancellationToken = default);
 }
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodeConversationLifecycleSession
 {
     Task StartNewConversationAsync(CancellationToken cancellationToken = default);
 }
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodeCompactionRecallSession
 {
     Task<OpenCodeCompactedTranscriptRange> RecallCompactedRangeAsync(
@@ -854,6 +869,7 @@ public interface IOpenCodeCompactionRecallSession
         CancellationToken cancellationToken = default);
 }
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodeRuntimeActionSession
 {
     Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(
@@ -861,27 +877,22 @@ public interface IOpenCodeRuntimeActionSession
         CancellationToken cancellationToken = default);
 }
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodeTaskProgressSession
 {
     IReadOnlyList<OpenCodeTodoItem> TodoItems { get; }
 }
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodeTranscriptWorkBoundarySession
 {
     IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; }
 }
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodeSnapshotSession
 {
     Task<OpenCodeSessionSnapshot> ExportSnapshotAsync(CancellationToken cancellationToken = default);
 
     Task ImportSnapshotAsync(OpenCodeSessionSnapshot snapshot, CancellationToken cancellationToken = default);
-}
-
-public static class OpenCodeCollections
-{
-    public static ReadOnlyCollection<T> ToReadOnly<T>(this IEnumerable<T> items)
-    {
-        return new ReadOnlyCollection<T>(items.ToList());
-    }
 }

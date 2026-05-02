@@ -1,4 +1,6 @@
 using OpenCodeAvalonia.Core;
+using System.ComponentModel;
+using System.Reflection;
 using System.Text.Json;
 
 namespace OpenCodeAvalonia.Core.Tests;
@@ -123,6 +125,66 @@ public sealed class OpenCodeContractsTests
         Assert.DoesNotContain(typeof(IOpenCodeAgentSession).GetMethods(), method => method.Name == "ListAgentsAsync");
         Assert.DoesNotContain(typeof(IOpenCodeCommandSession).GetMethods(), method => method.Name == "ListCommandsAsync");
         Assert.Null(typeof(IOpenCodeSession).Assembly.GetType("OpenCodeAvalonia.Core.IOpenCodeSessionNavigationSession"));
+    }
+
+    [Fact]
+    public void OpenCodeCollectionsIsNotPublicContractSurface()
+    {
+        var assembly = typeof(OpenCodeRuntimeConfiguration).Assembly;
+
+        Assert.Null(assembly.GetType("OpenCodeAvalonia.Core.OpenCodeCollections"));
+        Assert.DoesNotContain(assembly.GetExportedTypes(), type => type.Name == "OpenCodeCollections");
+    }
+
+    [Fact]
+    public void AdvancedSessionContractTypesAreEditorBrowsableAdvanced()
+    {
+        Type[] advancedTypes =
+        [
+            typeof(IOpenCodeSession),
+            typeof(OpenCodeSessionChangedEventArgs),
+            typeof(OpenCodeSessionChangeKind),
+            typeof(OpenCodeStagedContext),
+            typeof(OpenCodeStagedContextStatus),
+            typeof(IOpenCodePromptSubmissionSession),
+            typeof(IOpenCodeStagedContextSession),
+            typeof(IOpenCodeStagedContextStatusSession),
+            typeof(IOpenCodeVisibleContextSession),
+            typeof(IOpenCodeAgentSession),
+            typeof(IOpenCodeCommandSession),
+            typeof(IOpenCodeShellCommandSession),
+            typeof(IOpenCodeFileMentionSession),
+            typeof(IOpenCodeConversationLifecycleSession),
+            typeof(IOpenCodeCompactionRecallSession),
+            typeof(IOpenCodeRuntimeActionSession),
+            typeof(IOpenCodeTaskProgressSession),
+            typeof(IOpenCodeTranscriptWorkBoundarySession),
+            typeof(IOpenCodeSnapshotSession),
+        ];
+
+        foreach (var type in advancedTypes)
+        {
+            AssertEditorBrowsable(type, EditorBrowsableState.Advanced);
+        }
+    }
+
+    [Fact]
+    public void MainlineCoreContractsRemainEditorBrowsableByDefault()
+    {
+        Type[] mainlineTypes =
+        [
+            typeof(OpenCodeRuntimeConfiguration),
+            typeof(OpenCodePersistenceOptions),
+            typeof(OpenCodeFeatureToggles),
+            typeof(OpenCodeSessionCapabilities),
+            typeof(OpenCodeVisibleContext),
+            typeof(OpenCodeRuntimeActionOption),
+        ];
+
+        foreach (var type in mainlineTypes)
+        {
+            AssertNoEditorBrowsableOverride(type);
+        }
     }
 
     [Fact]
@@ -365,5 +427,18 @@ public sealed class OpenCodeContractsTests
 
         Assert.NotNull(restored);
         Assert.Null(restored!.TranscriptPresentationState);
+    }
+
+    private static void AssertEditorBrowsable(MemberInfo member, EditorBrowsableState expected)
+    {
+        var attribute = member.GetCustomAttribute<EditorBrowsableAttribute>();
+
+        Assert.NotNull(attribute);
+        Assert.Equal(expected, attribute!.State);
+    }
+
+    private static void AssertNoEditorBrowsableOverride(MemberInfo member)
+    {
+        Assert.Null(member.GetCustomAttribute<EditorBrowsableAttribute>());
     }
 }

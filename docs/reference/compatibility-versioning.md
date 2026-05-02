@@ -7,14 +7,14 @@ This note records the current compatibility posture for OpenCodeAvalonia consume
 - Public control properties, methods, events, and core contracts are pre-release and may still change before a stable package release.
 - Compatibility-sensitive removals should be made before a stable `1.0` package; after that, use SemVer and prefer additive optional contracts.
 - Unbacked public placeholders should be trimmed before stable package claims rather than preserved as compatibility debt.
-- The public `Session` property is an advanced preview escape hatch, not a hardened third-party adapter framework.
+- The public `Session` property, `SessionProperty`, `StageContextAsync`, base/optional `IOpenCode*Session` contracts, staged-context models, session-changed event args/kind, and direct `OpenCodeRuntimeSession` constructors are advanced preview escape hatches marked `EditorBrowsable(Advanced)`, not a hardened third-party adapter framework.
 - Agent, command, and child-session discovery is capability/model-based; pre-stable list-method placeholders such as public agent/command/child-session list APIs have been removed instead of carried as compatibility debt.
 
 ## API Classification
 | Classification | Current examples | Compatibility posture |
 | --- | --- | --- |
 | Recommended/default | black-box `OpenCodeControl` startup with `RuntimeConfiguration`, `StorageRoot`, `PersistenceOptions`, `HostBridge`, lifecycle methods, and current events | pre-release but intended as the normal host path |
-| Advanced preview | host-provided `Session`, `StageContextAsync`, and host-implemented optional session interfaces | retained for power users, but not a hardened third-party adapter framework |
+| Advanced preview | host-provided `Session`, `StageContextAsync`, base/optional session interfaces, staged-context models, session-changed event args/kind, and direct `OpenCodeRuntimeSession` construction | retained for power users and marked `EditorBrowsable(Advanced)`, but not a hardened third-party adapter framework |
 | Capability-gated | visible context, compaction recall, runtime actions, task progress, authoritative work boundaries, slash/shell/file/agent affordances | show or call only when coherent capabilities and interfaces are present; route-backed optional seams use explicit unknown/supported/unsupported state and unsupported paths fail closed |
 | Design-only/deferred | host slash command execution, host tool mediation/override, stable third-party session adapter suite, release-grade multi-RID sidecar acquisition | do not claim as shipped API |
 

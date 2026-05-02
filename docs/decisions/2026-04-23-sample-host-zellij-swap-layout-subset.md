@@ -5,6 +5,8 @@ Date: 2026-04-23
 ## Status
 Accepted for sample/reference planning.
 
+Supersession note, 2026-05-01: this decision is historical optional sample-layout planning only. It is not current cleanup scope, not current `SampleHost` scope, and not permission to design a new host layout unless a later current plan explicitly promotes sample-layout work.
+
 ## Context
 The reference integration sample needs a way to rearrange host-owned panels as operators add and remove agents or other auxiliary surfaces. The goal is not to import Zellij startup layouts, launch commands, create tabs, or make the sample host into a canonical ADE shell. The useful part of Zellij for this sample is its dynamic tiled swap-layout concept: selectable layout modes that reshape the currently open panels as panel count changes.
 

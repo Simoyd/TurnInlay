@@ -42,7 +42,8 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | `OpenCodeAvalonia.Controls` | `src/OpenCodeAvalonia.Controls` | Reusable Avalonia control and related UI-facing types |
 | `OpenCodeAvalonia.Runtime` | `src/OpenCodeAvalonia.Runtime` | Reusable OpenCode-backed runtime layer for startup, transport, snapshot mechanics, and supported custom sidecar resolution |
 | `OpenCodeAvalonia.SampleHost` | `samples/OpenCodeAvalonia.SampleHost` | Landed runnable debug/proof host that embeds the control and demonstrates one integration path |
-| `OpenCodeAvalonia.SampleOrchestration` | `samples/OpenCodeAvalonia.SampleOrchestration` | Deferred future helper only if repeated sample glue justifies a tiny baseline orchestration loop |
+
+`OpenCodeAvalonia.SampleOrchestration` is not a current deliverable or present project. It remains a deferred future helper idea only if repeated sample glue later justifies a tiny baseline orchestration loop.
 
 ## Ownership Split
 
@@ -116,10 +117,10 @@ See `docs/reference/control-contract.md` for the contract direction.
 
 ## Sample Starter Boundary
 - `samples/OpenCodeAvalonia.SampleHost` is the current landed debug/proof starter path, not a polished public starter or product architecture authority. It demonstrates one embedded control, host-owned configuration, host-owned navigation proof, visible-context append, delegated external opens, and optional host approval/question dialogs.
-- `samples/OpenCodeAvalonia.SampleOrchestration` remains deferred. If it lands later, it should demonstrate one readable state machine, support one conversation and one active run, and stay small enough to replace or delete without changing the public control contract.
+- `samples/OpenCodeAvalonia.SampleOrchestration` is not present and remains deferred. If it lands later, it should demonstrate one readable state machine, support one conversation and one active run, and stay small enough to replace or delete without changing the public control contract.
 - Sample code must not imply a normalized host tool override/control seam in v1; built-in OpenCode tool execution stays runtime-owned on the supported black-box path.
 - The sample host should launch the system browser or default file editor for open requests instead of embedding those surfaces.
-- The sample host may include a tolerant Zellij-style `swap_tiled_layout` subset for arranging existing host-owned panels, but only as replaceable sample-host shell behavior. It must stay tabless, startup-free, and limited to geometry over already-open panels rather than launching commands, creating application tabs, or defining product control layout.
+- Zellij-style layout remains historical optional sample-layout planning only, not current cleanup or `SampleHost` scope. Do not implement or route current work through it unless a later current plan explicitly promotes sample-layout work.
 - Sample orchestration may demonstrate runtime bootstrapping later, but reusable runtime startup or adapter code belongs under `src/OpenCodeAvalonia.Runtime` rather than in sample-only code.
 - Product packaging should stay flexible enough to switch from self-contained runtime inclusion to an upstream package dependency later if upstream exposes a suitable distributable artifact.
 - If self-contained packaging is needed first, bundled runtime assets should live with the runtime package boundary, not in the control package.

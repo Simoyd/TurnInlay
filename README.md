@@ -6,7 +6,7 @@
 
 OpenCodeAvalonia is a control-first, Avalonia/.NET, MIT-licensed embeddable AI session framework for OpenCode-backed developer workflow infrastructure and in-app AI integration. Avalonia keeps the control surface cross-platform-capable; current runtime sidecar validation is Windows/current-RID unless a later release record says otherwise.
 
-It provides the reusable layers most teams should not have to rebuild from scratch: an embeddable Avalonia control, a reusable OpenCode-backed runtime adapter, stable host-facing contracts, persistence and resume mechanics, and a landed debug-container starter host under `samples/`.
+It provides the reusable layers most teams should not have to rebuild from scratch: an embeddable Avalonia control, a reusable OpenCode-backed runtime adapter, host-facing contracts, persistence and resume mechanics, and a landed debug-container starter host under `samples/`.
 
 The supported product boundary is the foundation itself, not a finished shell product or one required application shape.
 
@@ -17,7 +17,7 @@ The goal is straightforward: become the best open-source foundation for teams th
 Pre-release.
 
 Core assemblies, tests, runtime-owned sidecar startup, explicit markdown/rendering support, the baseline black-box control path, and a barebones debug-container sample host are already landed.
-The route-first `/turns` seam for authoritative work-boundary collapse is landed for the current-RID dev sidecar path. First RC is single/current-RID only for sidecar support; it will not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Remaining pre-release work includes additional route-first runtime seams, stronger compaction/snapshot proof, release-sidecar integrity posture, accessibility/manual validation, host-session compatibility hardening, deeper API minimization, and any follow-up sample refinement found during manual smoke testing.
+The route-first `/turns` seam for authoritative work-boundary collapse is landed for the current-RID dev sidecar path. First RC is single/current-RID only for sidecar support; it will not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Retained host-provided session and direct runtime-session seams are advanced pre-release escape hatches, not the default integration path. Remaining pre-release work includes additional route-first runtime seams, stronger compaction/snapshot proof, release-sidecar integrity posture, accessibility/manual validation, host-session compatibility hardening, deeper API minimization, and any follow-up sample refinement found during manual smoke testing.
 
 ## Quick Start
 
@@ -108,6 +108,7 @@ The host (you) still owns shell composition, workflow doctrine, identity, approv
 - reusable runtime and contract layers under `src/`
 - starter/reference path under `samples/`
 - landed barebones sample host under `samples/OpenCodeAvalonia.SampleHost`
+- no current `SampleOrchestration` project; that helper remains deferred
 - not a finished end-user shell product
 - not one canonical shell or workflow doctrine
 - not an embedded editor, browser, or general file-viewer shell

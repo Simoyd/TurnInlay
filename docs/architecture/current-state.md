@@ -23,7 +23,7 @@ When docs disagree, use this order:
 - Product code lives under `src/`: normalized contracts in `OpenCodeAvalonia.Core`, the reusable Avalonia control in `OpenCodeAvalonia.Controls`, and the OpenCode-backed adapter/runtime in `OpenCodeAvalonia.Runtime`.
 - The repo does not ship one finished canonical ADE shell, editor, browser, file viewer, or workflow doctrine.
 - Host apps own shell composition, workspace identity, storage policy, auth/secrets, approval policy, surrounding tools, and cross-session navigation.
-- The sample path is secondary. `samples/OpenCodeAvalonia.SampleHost` is a debug/proof host for one control, not a canonical ADE shell or current starter-polish target; `samples/OpenCodeAvalonia.SampleOrchestration` remains deferred unless repeated sample glue justifies a tiny replaceable helper.
+- The sample path is secondary. `samples/OpenCodeAvalonia.SampleHost` is a debug/proof host for one control, not a canonical ADE shell or current starter-polish target; `samples/OpenCodeAvalonia.SampleOrchestration` is not present and remains deferred unless repeated sample glue justifies a tiny replaceable helper.
 - OpenCode upstream code is treated as a black-box runtime behind normalized contracts. Fork seams should be additive, generic, and merge-friendly.
 
 See `docs/architecture/product-boundary.md` for the normative product/sample split.
@@ -57,7 +57,7 @@ Primary decisions: `docs/decisions/README.md`, `docs/decisions/2026-04-27-custom
 - Runtime-backed session actions such as compact, summarize, undo/redo, fork, share, and unshare are capability-gated and execute through normalized runtime-action contracts rather than upstream app-shell code.
 - Transcript projection uses one normalized message as one compact plain-rail group with dense tool rows, bounded render caches, stable scroll anchoring, bottom-follow behavior, and route-backed work-span/compaction projection only when authoritative facts are available. Detailed rendering and compaction rules live in `docs/reference/transcript-projection.md`.
 - Visible generated context uses `AppendVisibleContextAsync` and the OpenCode message route with `noReply = true`; it appends real visible history, leaves the composer alone, does not submit a prompt, and does not fabricate diagnostics or compaction facts. The built-in runtime starts with visible-context support unknown/hidden and latches route support only from actual success or `404` unsupported responses.
-- Provider-only `StageContextAsync` remains an advanced custom-artifact seam, not the normal sample/debug context path.
+- Provider-only `StageContextAsync`, host-provided `Session`, base/optional session interfaces, and direct `OpenCodeRuntimeSession` construction remain advanced `EditorBrowsable(Advanced)` escape hatches, not the normal sample/debug context path.
 - The sample host demonstrates one embedded control, host-owned workspace/storage/configuration, delegated external opens, optional approval/question bridge routing, host-owned child-session navigation proof, current-RID dev-sidecar smoke startup, and an opt-in debug-only local HTTP diagnostics surface for live transcript/runtime/control inspection.
 
 Contract detail lives in `docs/reference/control-contract.md`; transcript projection detail lives in `docs/reference/transcript-projection.md`.
@@ -71,7 +71,7 @@ Contract detail lives in `docs/reference/control-contract.md`; transcript projec
 - Release-grade sidecar distribution, multi-RID publication, package-managed acquisition, CI/release evidence, non-Windows validation, speech features, and stable API minimization are future-plan scope, not current post-route engineering work.
 - Provider-overflow proof is deferred as later user/manual live compaction proof and is not required for current route-backed compaction snapshot tests.
 - Accessibility remains a repo value: obvious accessibility improvements should be included when adjacent to touched UI, but formal Windows accessibility validation and evidence are deferred until after first RC.
-- First-pass public API placeholder trimming is underway: unbacked command-source, keybinding, text-range, model tool-call, staged-context mode, and optional agent/command/child-session list placeholders have been removed before stable package claims. Broader API minimization and classification remain future readiness work.
+- First-pass public API placeholder trimming and classification are now in place for the current cleanup scope: unbacked command-source, keybinding, text-range, model tool-call, staged-context mode, public collection helper, optional agent/command/child-session list placeholders, and public XAML helper/converter exposure have been removed or internalized before stable package claims. Broader API minimization remains future readiness work.
 - `SampleHost` remains a one-control debug/proof sample. Starter polish and any separate sample orchestration helper are future work, not current product authority.
 - MCP diagnostics are future adapter work only; the current implemented live diagnostics transport is HTTP/copy JSON over the sample-owned provider.
 - Historical-plan supersession cleanup is ongoing; use `plans/README.md` before relying on old dated plans.

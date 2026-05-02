@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
@@ -10,6 +11,7 @@ using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Runtime;
 
+[EditorBrowsable(EditorBrowsableState.Advanced)]
 public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     IOpenCodePromptSubmissionSession,
     IOpenCodeStagedContextSession,
@@ -96,11 +98,13 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private DateTimeOffset _lastStreamingDeltaNotificationUtc = DateTimeOffset.MinValue;
     private long _diagnosticSequence;
 
+    [EditorBrowsable(EditorBrowsableState.Advanced)]
     public OpenCodeRuntimeSession(OpenCodeRuntimeConfiguration configuration)
         : this(configuration, null, null, null)
     {
     }
 
+    [EditorBrowsable(EditorBrowsableState.Advanced)]
     public OpenCodeRuntimeSession(
         OpenCodeRuntimeConfiguration configuration,
         string? storageRoot,
@@ -5783,4 +5787,12 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private sealed record UpstreamSessionInfo(string Id, string? Title, Uri? ShareUri, string? RevertMessageId);
 
     private readonly record struct UpstreamSessionStatus(string Type, int? RetryAttempt = null, string? RetryMessage = null);
+}
+
+internal static class ReadOnlyCollectionExtensions
+{
+    public static ReadOnlyCollection<T> ToReadOnly<T>(this IEnumerable<T> items)
+    {
+        return new ReadOnlyCollection<T>(items.ToList());
+    }
 }

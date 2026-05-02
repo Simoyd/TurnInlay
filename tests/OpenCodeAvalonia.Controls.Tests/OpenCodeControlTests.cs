@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
@@ -29,6 +30,63 @@ public sealed class OpenCodeControlTests : IDisposable
     public void Dispose()
     {
         _session.Dispose();
+    }
+
+    [Fact]
+    public void XamlHelperImplementationTypesAreNotExportedPublicApi()
+    {
+        var assembly = typeof(OpenCodeControl).Assembly;
+        string[] helperNames =
+        [
+            "MessageSideActionPanel",
+            "MessageHorizontalAlignmentConverter",
+            "MessageRoleForegroundConverter",
+            "PositiveCountVisibilityConverter",
+            "SyntaxTokenForegroundConverter",
+        ];
+
+        foreach (var helperName in helperNames)
+        {
+            var type = assembly.GetType($"OpenCodeAvalonia.Controls.{helperName}");
+
+            Assert.NotNull(type);
+            Assert.False(type!.IsPublic);
+            Assert.DoesNotContain(assembly.GetExportedTypes(), exported => exported.FullName == type.FullName);
+        }
+    }
+
+    [Fact]
+    public void ControlAdvancedEscapeHatchesAreEditorBrowsableAdvanced()
+    {
+        AssertEditorBrowsable(typeof(OpenCodeControl).GetField(nameof(OpenCodeControl.SessionProperty))!, EditorBrowsableState.Advanced);
+        AssertEditorBrowsable(typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.Session))!, EditorBrowsableState.Advanced);
+        AssertEditorBrowsable(
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.StageContextAsync), [typeof(OpenCodeStagedContext), typeof(CancellationToken)])!,
+            EditorBrowsableState.Advanced);
+    }
+
+    [Fact]
+    public void ControlMainlineApiRemainsEditorBrowsableByDefault()
+    {
+        MemberInfo[] members =
+        [
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.RuntimeConfiguration))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.StorageRoot))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.PersistenceOptions))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HostBridge))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.DiagnosticsEnabled))!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.StartAsync))!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.SubmitPromptAsync), [typeof(string), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.AppendVisibleContextAsync), [typeof(OpenCodeVisibleContext), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ExecuteRuntimeActionAsync), [typeof(OpenCodeRuntimeActionKind), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ExternalOpenRequested))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.SessionStateChanged))!,
+        ];
+
+        foreach (var member in members)
+        {
+            Assert.Null(member.GetCustomAttribute<EditorBrowsableAttribute>());
+        }
     }
 
     [Fact]
@@ -9680,9 +9738,28 @@ var value = {index};
 
     private static void AssertRailUsesRoleColor(Border rail, string role, string label)
     {
-        var expected = Assert.IsAssignableFrom<ISolidColorBrush>(MessageRoleForegroundConverter.Instance.Convert(role, typeof(IBrush), null, CultureInfo.InvariantCulture));
+        var expected = ExpectedRailRoleColor(role);
         var actual = Assert.IsAssignableFrom<ISolidColorBrush>(rail.Background);
-        Assert.Equal(expected.Color, actual.Color);
+        Assert.Equal(expected, actual.Color);
+    }
+
+    private static Color ExpectedRailRoleColor(string role)
+    {
+        return role switch
+        {
+            nameof(OpenCodeMessageRole.User) => Color.Parse("#7AA2F7"),
+            nameof(OpenCodeMessageRole.Tool) => Color.Parse("#7DD3FC"),
+            nameof(OpenCodeMessageRole.Assistant) => Color.Parse("#8FD694"),
+            _ => Color.Parse("#B9C4D2"),
+        };
+    }
+
+    private static void AssertEditorBrowsable(MemberInfo member, EditorBrowsableState expected)
+    {
+        var attribute = member.GetCustomAttribute<EditorBrowsableAttribute>();
+
+        Assert.NotNull(attribute);
+        Assert.Equal(expected, attribute!.State);
     }
 
     private static void AssertHorizontallyContainedInControl(Rect bounds, Control control, string label)

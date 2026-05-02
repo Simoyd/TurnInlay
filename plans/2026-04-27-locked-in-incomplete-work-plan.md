@@ -5,7 +5,7 @@ Date: 2026-04-27
 ## Supersession Note
 This plan remains the historical inventory of locked incomplete work, but later work partially supersedes several entries. Use `plans/2026-04-28-post-route-boundary-gap-check-plan.md` and `plans/README.md` for the current gap state.
 
-Known updates: visible context is the sample/debug path, `/turns` is landed for the current-RID dev slice, package metadata and first CI scaffolding exist, first RC is single/current-RID only, and release-grade multi-RID sidecar publication is post-RC work.
+Known updates: visible context is the sample/debug path, `/turns` is landed for the current-RID dev slice, package metadata and first CI scaffolding exist, first RC is single/current-RID only, release-grade multi-RID sidecar publication is post-RC work, `SampleOrchestration` is not present/current, and the retained host-provided session/direct-runtime APIs are now classified as `EditorBrowsable(Advanced)` escape hatches.
 
 ## Purpose
 Record work that docs, plans, contracts, or source have locked in as intended or required, but that is not complete yet and is not primarily a code-reduction/deknot task. This is the companion to `plans/2026-04-27-code-reduction-deknot-options-plan.md` and includes the follow-up six-agent refresh after latest `origin/dev` landed visible conversation/history context.

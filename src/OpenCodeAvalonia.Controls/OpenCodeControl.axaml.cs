@@ -34,6 +34,7 @@ public partial class OpenCodeControl : UserControl
             control => control.RuntimeConfiguration,
             (control, value) => control.RuntimeConfiguration = value);
 
+    [EditorBrowsable(EditorBrowsableState.Advanced)]
     public static readonly DirectProperty<OpenCodeControl, IOpenCodeSession?> SessionProperty =
         AvaloniaProperty.RegisterDirect<OpenCodeControl, IOpenCodeSession?>(
             nameof(Session),
@@ -307,6 +308,7 @@ public partial class OpenCodeControl : UserControl
         set => SetAndRaise(RuntimeConfigurationProperty, ref _runtimeConfiguration, value);
     }
 
+    [EditorBrowsable(EditorBrowsableState.Advanced)]
     public IOpenCodeSession? Session
     {
         get => _session;
@@ -658,6 +660,7 @@ public partial class OpenCodeControl : UserControl
         await RaiseOnUiThreadAsync(PromptSubmitted, normalizedSubmission.Text).ConfigureAwait(false);
     }
 
+    [EditorBrowsable(EditorBrowsableState.Advanced)]
     public async Task StageContextAsync(OpenCodeStagedContext context, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -4570,7 +4573,7 @@ public partial class OpenCodeControl : UserControl
     private readonly record struct TranscriptViewportAnchor(string MessageId, double Y);
 }
 
-public sealed class MessageSideActionPanel : Panel
+internal sealed class MessageSideActionPanel : Panel
 {
     public static readonly StyledProperty<double> ActionGapProperty =
         AvaloniaProperty.Register<MessageSideActionPanel, double>(nameof(ActionGap), 4);
@@ -4655,7 +4658,7 @@ public sealed class MessageSideActionPanel : Panel
     }
 }
 
-public sealed class MessageHorizontalAlignmentConverter : Avalonia.Data.Converters.IValueConverter
+internal sealed class MessageHorizontalAlignmentConverter : Avalonia.Data.Converters.IValueConverter
 {
     public static MessageHorizontalAlignmentConverter Instance { get; } = new();
 
@@ -4680,7 +4683,7 @@ public sealed class MessageHorizontalAlignmentConverter : Avalonia.Data.Converte
     }
 }
 
-public sealed class MessageRoleForegroundConverter : Avalonia.Data.Converters.IValueConverter
+internal sealed class MessageRoleForegroundConverter : Avalonia.Data.Converters.IValueConverter
 {
     public static MessageRoleForegroundConverter Instance { get; } = new();
 
@@ -4707,7 +4710,7 @@ public sealed class MessageRoleForegroundConverter : Avalonia.Data.Converters.IV
     }
 }
 
-public sealed class PositiveCountVisibilityConverter : Avalonia.Data.Converters.IValueConverter
+internal sealed class PositiveCountVisibilityConverter : Avalonia.Data.Converters.IValueConverter
 {
     public static PositiveCountVisibilityConverter Instance { get; } = new();
 
@@ -4722,7 +4725,7 @@ public sealed class PositiveCountVisibilityConverter : Avalonia.Data.Converters.
     }
 }
 
-public sealed class SyntaxTokenForegroundConverter : Avalonia.Data.Converters.IValueConverter
+internal sealed class SyntaxTokenForegroundConverter : Avalonia.Data.Converters.IValueConverter
 {
     public static SyntaxTokenForegroundConverter Instance { get; } = new();
 

@@ -3,6 +3,8 @@
 ## Status
 Completed; final closure pass landed in `plans/2026-04-24-reference-integration-epic-closure-plan.md`
 
+Supersession note, 2026-05-01: this plan remains historical execution evidence for the first debug-container sample. Zellij-style layout is historical optional sample-layout planning only, not current cleanup or `SampleHost` scope, and `samples/OpenCodeAvalonia.SampleOrchestration` remains not-present/deferred unless a later current plan promotes it.
+
 ## First-Pass Cut
 This pass intentionally narrows the reference integration slice to a barebones sample host debug container. The goal is to run the existing control in a host, smoke major control functionality, and expose integration issues quickly, not to polish a starter ADE.
 

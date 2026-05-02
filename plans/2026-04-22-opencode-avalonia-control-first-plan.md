@@ -5,6 +5,7 @@ In Progress
 
 This is a historical broader product plan, not current workflow or external-repo authority. The execution authority for the first five implementation steps now lives in `plans/2026-04-22-first-five-implementation-lock-plan.md`.
 The active execution authority for remaining work has since been superseded by later current routing in `plans/README.md`, and `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md` clarifies that DayTrading, BurnWindow, and PnL-Drive are historical source inspirations rather than live external authorities.
+Wave 3 cleanup on 2026-05-01 further supersedes this plan's old canonical-layout references: `samples/OpenCodeAvalonia.SampleOrchestration` and `tests/OpenCodeAvalonia.SampleOrchestration.Tests` are not present or current path-map entries, and old layout blocks must not be used to create them without a later current plan.
 
 ## Why This Plan Exists
 This repo needs a durable starting plan for building a custom OpenCode fork whose supported product boundary is a control-first ADE framework foundation anchored by an embeddable Avalonia control for downstream ADE builders.

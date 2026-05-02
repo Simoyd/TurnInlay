@@ -1,6 +1,8 @@
 using System.Buffers;
+using System.ComponentModel;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -12,6 +14,24 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class OpenCodeRuntimeSessionTests
 {
+    [Fact]
+    public void RuntimeSessionConstructorsAreAdvancedWhileStartFactoryRemainsMainline()
+    {
+        RuntimeApiGuardAssertions.AssertEditorBrowsable(typeof(OpenCodeRuntimeSession), EditorBrowsableState.Advanced);
+
+        var constructors = typeof(OpenCodeRuntimeSession).GetConstructors(BindingFlags.Instance | BindingFlags.Public);
+        Assert.NotEmpty(constructors);
+        foreach (var constructor in constructors)
+        {
+            RuntimeApiGuardAssertions.AssertEditorBrowsable(constructor, EditorBrowsableState.Advanced);
+        }
+
+        Assert.Null(typeof(OpenCodeRuntime).GetCustomAttribute<EditorBrowsableAttribute>());
+        Assert.Null(typeof(OpenCodeRuntime)
+            .GetMethod(nameof(OpenCodeRuntime.StartSessionAsync), [typeof(OpenCodeRuntimeConfiguration), typeof(string), typeof(OpenCodePersistenceOptions), typeof(CancellationToken)])!
+            .GetCustomAttribute<EditorBrowsableAttribute>());
+    }
+
     [Fact]
     public async Task MessageEventsUsePropertiesSessionIdForRefresh()
     {
@@ -5226,5 +5246,16 @@ public sealed class OpenCodeRuntimeSessionTests
 
             return true;
         }
+    }
+}
+
+internal static class RuntimeApiGuardAssertions
+{
+    public static void AssertEditorBrowsable(MemberInfo member, EditorBrowsableState expected)
+    {
+        var attribute = member.GetCustomAttribute<EditorBrowsableAttribute>();
+
+        Assert.NotNull(attribute);
+        Assert.Equal(expected, attribute!.State);
     }
 }

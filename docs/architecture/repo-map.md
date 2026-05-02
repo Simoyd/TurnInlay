@@ -19,7 +19,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `plans/` | Dated execution records and gap ledgers; see `plans/README.md` before relying on an old plan |
 | `scripts/` | Repo-local helper scripts, including measured tests, current-RID dev sidecar preparation, agent workflow automation, and merge-closeout recovery |
 | `src/` | Product code |
-| `samples/` | Debug/proof sample code and deferred starter helpers |
+| `samples/` | Debug/proof sample code; future starter helpers are deferred and not present unless listed below |
 | `tests/` | Automated verification |
 | `upstream/opencode/` | Forked OpenCode submodule used for inspection and additive generic runtime seams |
 
@@ -31,12 +31,12 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `src/OpenCodeAvalonia.Controls` | Reusable Avalonia `OpenCodeControl`, view models, black-box lifecycle, transcript projection, composer UX, diagnostics, runtime-action affordances, visible-context UX, and host-facing control events |
 | `src/OpenCodeAvalonia.Runtime` | OpenCode-backed runtime adapter, custom-sidecar-only process resolution, HTTP plus SSE transport, lazy session lifecycle, restore/autosave, no-reply visible context, route-backed `/turns` facts, optional staged-context/recall seams, and runtime action mapping |
 | `samples/OpenCodeAvalonia.SampleHost` | Runnable debug/proof host with one embedded control, host-owned configuration/navigation, delegated external opens, optional host approval/question bridge routing, visible-context helper, opt-in local HTTP diagnostics, and Debug current-RID dev-sidecar ensure step |
-| `samples/OpenCodeAvalonia.SampleOrchestration` | Reserved/deferred helper path; not current product authority |
 | `tests/OpenCodeAvalonia.Core.Tests` | Contract and model coverage |
 | `tests/OpenCodeAvalonia.Controls.Tests` | Headless control behavior, transcript, composer, lifecycle, and UI projection coverage |
 | `tests/OpenCodeAvalonia.Runtime.Tests` | Runtime, sidecar identity, fail-closed behavior, fake-server, persistence, visible-context, `/turns`, and live custom-sidecar proof coverage |
 | `tests/OpenCodeAvalonia.SampleHost.Tests` | Sample-host composition, configuration, external-open, visible-context, autosave, host-owned navigation, and debug diagnostics proof coverage |
-| `tests/OpenCodeAvalonia.SampleOrchestration.Tests` | Reserved path for future sample orchestration coverage |
+
+Deferred/not-present paths: `samples/OpenCodeAvalonia.SampleOrchestration` and `tests/OpenCodeAvalonia.SampleOrchestration.Tests` are not current projects or path-map entries. Do not create them from historical canonical-layout plans unless a later current plan explicitly promotes that work.
 
 ## Docs Map
 

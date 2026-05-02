@@ -5,7 +5,7 @@ Date: 2026-04-27
 ## Supersession Note
 This plan is historical for runtime policy. Its official packaged-sidecar validation language is superseded by the custom-sidecar-only policy in `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md` and the first-RC current-RID sidecar scope in `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md`.
 
-Visible context remains the supported sample/debug direction, but current proof must use the validated custom sidecar path, not official `anomalyco/opencode` binaries, old official runtime caches, or ambient `PATH` executables. Treat official-sidecar and runtime-cache matrices later in this historical plan as obsolete evidence unless a current decision or gap ledger explicitly revalidates them.
+Visible context remains the supported sample/debug direction, but current proof must use the validated custom sidecar path, not official `anomalyco/opencode` binaries, old official runtime caches, or ambient `PATH` executables. Treat official-sidecar and runtime-cache matrices later in this historical plan as obsolete evidence unless a current decision or gap ledger explicitly revalidates them. The later Wave 3 sidecar test cleanup also removed `OPENCODE_AVALONIA_RUNTIME_CACHE_ROOT` setup/assertions from runtime smoke tests because the current resolver no longer reads that variable.
 
 ## Status
 - Status: implemented, validated, and landed on `origin/dev`
