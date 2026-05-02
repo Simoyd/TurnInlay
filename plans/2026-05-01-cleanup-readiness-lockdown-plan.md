@@ -6,7 +6,7 @@ Branch: `ai/cleanup-readiness-plan`
 
 Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-cleanup-readiness-plan`
 
-Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; Wave 4 retry commit `40b9907` is preserved as partial Wave 4 baseline progress, 4A is complete on commit `0c5f567faf0f95154c54f67ad364394150ea91d8`, 4B projection extraction is implemented on `ai/wave4-4b-projection`, 4D code-behind partial continuation is implemented on `ai/wave4-4d-codebehind`, 4C render/view-item splitting is implemented on `ai/wave4-4c-render-split`, Wave 5B route-support truth is implemented on the coordinator branch, Wave 5A minimal command/action fail-closed hardening is implemented on the coordinator branch without adding fake resolver routes, and Wave 5D local descriptor rendering is implemented on the coordinator branch without runtime parser or sidecar support claims.
+Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; Wave 4 retry commit `40b9907` is preserved as partial Wave 4 baseline progress, 4A is complete on commit `0c5f567faf0f95154c54f67ad364394150ea91d8`, 4B projection extraction is implemented on `ai/wave4-4b-projection`, 4D code-behind partial continuation is implemented on `ai/wave4-4d-codebehind`, 4C render/view-item splitting is implemented on `ai/wave4-4c-render-split`, Wave 5B route-support truth is implemented on the coordinator branch, Wave 5A minimal command/action fail-closed hardening is implemented on the coordinator branch without adding fake resolver routes, Wave 5C minimal fallback-only session-filtered SSE is implemented on the coordinator branch while full cursor replay remains blocked/out of scope, and Wave 5D local descriptor rendering is implemented on the coordinator branch without runtime parser or sidecar support claims.
 
 ## Purpose
 
@@ -606,6 +606,45 @@ Wave 5A Manual Blocker And Bypass Ledger:
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | None | None | None | None | None | Not needed | Clear | Continue |
+
+Wave 5C minimal fallback-only event filtering evidence, 2026-05-02:
+
+- Scope completed: implemented only the safe fallback-only slice. Full cursor replay remains blocked and explicitly out of scope until a real upstream/current-sidecar replay contract exists.
+- Runtime connection behavior: the SSE loop now requests `/event?sessionID=<active session id>` when an active upstream session exists, does not add type filtering, and still applies local `IsCurrentSessionEvent(...)` filtering before mutating local session state.
+- Fallback behavior: if the filtered SSE connection is rejected or fails before any event, the runtime records an internal diagnostic and falls back to plain `/event` for that runtime instance; `server.connected` refresh behavior, reconnect delay, full refresh reconciliation, and active-run polling fallback remain unchanged.
+- Session replacement safety: active-session replacement cancels the previous event-loop generation and starts a new filtered loop for the replacement session so a stream is not left pinned to the old session id.
+- Scope kept out: no cursor, replay, `Last-Event-ID`, event persistence, snapshot cursor state, route-support booleans, sidecar support claims, upstream/opencode init or source edits, fake cursor route, polling removal, SampleOrchestration, or host layout work.
+
+Wave 5C done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Verify assigned worktree and branch | Complete | `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short` showed the assigned worktree, branch `ai/cleanup-readiness-plan`, and clean initial status. | None. |
+| Inspect current runtime event implementation | Complete | Reviewed SSE loop, local session filtering, reconnect/polling fallback, active-session reset, diagnostics, and fake-server Runtime tests. | None. |
+| Add filtered active-session event stream | Complete | `RunEventStreamOnceAsync` builds `/event?sessionID=<active session id>` while active-session filtering remains local and event type filtering is not added. | None. |
+| Add filtered-stream fallback | Complete | Rejected/early-failed filtered connections flip the runtime instance to unfiltered `/event` and record an internal `event.filtered-fallback` diagnostic. | None. |
+| Add session replacement safety | Complete | Event-loop generation/cancellation now cancels a stream for the old active session and starts a new stream for the replacement session. | None. |
+| Preserve polling/reconciliation behavior | Complete | Existing `server.connected`, reconnect delay, queued/full refresh, and active-run polling paths are left in place; focused slow RuntimePolling tests are included in validation below. | None. |
+| Update focused tests | Complete | Runtime fake-server tests cover filtered connection, local filtering, fallback to unfiltered, replacement-session reconnection, and existing polling fallback behavior. | None. |
+| Update durable docs | Complete | Updated current-state, control-contract, compatibility/versioning, transcript-projection, and this active plan with fallback-only scope and blocked cursor replay wording. | None. |
+| Validate and commit | Complete after local handoff commit | Validation evidence is recorded below; final response records the commit hash. | None after local commit. |
+
+Wave 5C validation evidence:
+
+- First `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~EventStream" -m:1` attempt failed `EventStreamConnectsWithActiveSessionFilterAndKeepsLocalSessionFiltering` because the test pushed a status event without updating the fake server's `/session/status` payload, so refresh reconciliation correctly restored idle state; the test was fixed to update server status before pushing the event.
+- Rerun `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~EventStream" -m:1`: passed, 4 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build OpenCodeAvalonia.sln -m:1`: passed, 0 warnings, 0 errors.
+- Final `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~EventStream" -m:1`: passed, 4 tests.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`: passed Core 15, Runtime 118, Controls 168, SampleHost 19.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling" -m:1`: passed Runtime 2 tests; other projects reported no matching tests.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1`: passed Runtime 9 tests; other projects reported no matching tests.
+- `git diff --check`: passed with LF-to-CRLF normalization warnings only.
+
+Wave 5C Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Full cursor replay out of scope | Full 5C cursor replay semantics, including cursor, replay, `Last-Event-ID`, event persistence, snapshot cursor state, route-support booleans, and sidecar support claims | A real upstream/current-sidecar replay contract and runnable artifact proof | The requested 5C implementation result explicitly blocks and descopes full cursor replay for this slice, and no upstream/source/artifact work is allowed in this package | Minimal fallback-only session-filtered SSE with local filtering, plain `/event` fallback, and polling/reconciliation retained | Accepted by task scope | Out of scope for this slice | Keep full cursor replay blocked for a future route/artifact-proven plan; do not claim it from this package |
 
 Wave 5D local descriptor rendering evidence, 2026-05-02:
 

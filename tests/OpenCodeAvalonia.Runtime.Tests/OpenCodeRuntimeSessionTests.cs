@@ -73,6 +73,115 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task EventStreamConnectsWithActiveSessionFilterAndKeepsLocalSessionFiltering()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.Contains(server.EventRequestPaths, path => path == $"/event?sessionID={Uri.EscapeDataString(session.SessionId)}");
+
+        server.PushEvent("session.status", new
+        {
+            sessionID = "ses_other",
+            status = new
+            {
+                type = "busy",
+            },
+        });
+
+        await Task.Delay(300);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        Assert.Equal("Ready", session.StatusText);
+
+        server.SetStatus(session.SessionId, new
+        {
+            type = "retry",
+            attempt = 3,
+            message = "warming provider",
+        });
+        server.PushEvent("session.status", new
+        {
+            sessionID = session.SessionId,
+            status = new
+            {
+                type = "retry",
+                attempt = 3,
+                message = "warming provider",
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Running
+                && session.StatusText == "Retrying (attempt 3): warming provider",
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task EventStreamFallsBackToUnfilteredWhenFilteredConnectionIsRejected()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.RejectFilteredEventStreams();
+
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.Contains(server.EventRequestPaths, path => path == $"/event?sessionID={Uri.EscapeDataString(session.SessionId)}");
+        Assert.Contains(server.EventRequestPaths, path => path == "/event");
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                entry.Kind == "sse" && entry.EventType == "event.filtered-fallback"),
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task EventStreamRestartsForReplacementSession()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var originalSessionId = session.SessionId;
+        var replacementSessionId = $"ses_{Guid.NewGuid():N}";
+
+        server.QueueNextSessionId(replacementSessionId);
+        await session.StartNewConversationAsync();
+        await session.SubmitAsync("Continue in replacement session.");
+
+        await WaitUntilAsync(
+            () => server.EventRequestPaths.Any(path => path == $"/event?sessionID={Uri.EscapeDataString(replacementSessionId)}"),
+            TimeSpan.FromSeconds(3));
+
+        server.SetMessages(originalSessionId, [server.CreateAssistantMessage("msg_old", "OLD")]);
+        server.PushEvent("message.updated", new
+        {
+            sessionID = originalSessionId,
+            info = new
+            {
+                id = "msg_old",
+                sessionID = originalSessionId,
+            },
+        });
+
+        await Task.Delay(300);
+        Assert.DoesNotContain(session.Messages, message =>
+            message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "OLD"));
+
+        server.SetMessages(replacementSessionId, [server.CreateAssistantMessage("msg_new", "NEW")]);
+        server.PushEvent("message.updated", new
+        {
+            sessionID = replacementSessionId,
+            info = new
+            {
+                id = "msg_new",
+                sessionID = replacementSessionId,
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.SessionId == replacementSessionId
+                && session.Messages.Any(message =>
+                    message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "NEW")),
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
     public async Task DiagnosticsCaptureSseRefreshAndTurnsHistoryWithoutRawPayloadByDefault()
     {
         using var server = new FakeOpenCodeServer();
@@ -4009,6 +4118,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private readonly Dictionary<string, JsonElement> _turnsBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _rawTurnsBySession = new(StringComparer.Ordinal);
         private readonly List<SseStream> _eventStreams = [];
+        private readonly List<string> _eventRequestPaths = [];
         private readonly FakeOpenCodeHttpHandler _handler;
         private JsonElement _providerPayload;
         private JsonElement _agentsPayload;
@@ -4032,6 +4142,9 @@ public sealed class OpenCodeRuntimeSessionTests
         private bool _visibleContextHistoryRouteSupported = true;
         private bool _compactionRecallRouteSupported = true;
         private bool _commandListRouteSupported = true;
+        private bool _rejectFilteredEventStreams;
+        private string _sessionId = $"ses_{Guid.NewGuid():N}";
+        private string? _nextSessionId;
 
         public FakeOpenCodeServer()
         {
@@ -4058,7 +4171,27 @@ public sealed class OpenCodeRuntimeSessionTests
             SetCompactedRangePayload(new { messages = Array.Empty<object>() });
         }
 
-        public string SessionId { get; } = $"ses_{Guid.NewGuid():N}";
+        public string SessionId
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _sessionId;
+                }
+            }
+        }
+
+        public IReadOnlyList<string> EventRequestPaths
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _eventRequestPaths.ToArray();
+                }
+            }
+        }
 
         public int PermissionReplyCount => Volatile.Read(ref _permissionReplyCount);
 
@@ -4087,6 +4220,22 @@ public sealed class OpenCodeRuntimeSessionTests
         public string? LastRuntimeActionBodyJson { get; private set; }
 
         public string? LastPermissionReplyBodyJson { get; private set; }
+
+        public void QueueNextSessionId(string sessionId)
+        {
+            lock (_sync)
+            {
+                _nextSessionId = sessionId;
+            }
+        }
+
+        public void RejectFilteredEventStreams()
+        {
+            lock (_sync)
+            {
+                _rejectFilteredEventStreams = true;
+            }
+        }
 
         public void FailNextPrompt()
         {
@@ -4724,6 +4873,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private void BroadcastEvent(object payload)
         {
             var json = JsonSerializer.Serialize(payload);
+            var sessionId = GetPayloadSessionId(json);
             SseStream[] streams;
             lock (_sync)
             {
@@ -4732,8 +4882,50 @@ public sealed class OpenCodeRuntimeSessionTests
 
             foreach (var stream in streams)
             {
+                if (sessionId is not null
+                    && stream.SessionIdFilter is not null
+                    && !string.Equals(stream.SessionIdFilter, sessionId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
                 stream.WriteEvent(json);
             }
+        }
+
+        private static string? GetPayloadSessionId(string json)
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.TryGetProperty("properties", out var properties)
+                   && properties.ValueKind == JsonValueKind.Object
+                   && properties.TryGetProperty("sessionID", out var sessionId)
+                   && sessionId.ValueKind == JsonValueKind.String
+                ? sessionId.GetString()
+                : null;
+        }
+
+        private static string? GetQueryValue(Uri? uri, string name)
+        {
+            var query = uri?.Query;
+            if (string.IsNullOrWhiteSpace(query) || query.Length <= 1)
+            {
+                return null;
+            }
+
+            foreach (var pair in query[1..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var equalsIndex = pair.IndexOf('=', StringComparison.Ordinal);
+                var key = equalsIndex < 0 ? pair : pair[..equalsIndex];
+                if (!string.Equals(Uri.UnescapeDataString(key), name, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var value = equalsIndex < 0 ? string.Empty : pair[(equalsIndex + 1)..];
+                return Uri.UnescapeDataString(value.Replace("+", " ", StringComparison.Ordinal));
+            }
+
+            return null;
         }
 
         private JsonElement GetMessages(string sessionId)
@@ -4872,12 +5064,27 @@ public sealed class OpenCodeRuntimeSessionTests
             {
                 Interlocked.Increment(ref _createSessionRequestCount);
                 LastCreateSessionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
-                if (!string.IsNullOrWhiteSpace(LastCreateSessionBodyJson))
+                lock (_sync)
                 {
-                    using var createBody = JsonDocument.Parse(LastCreateSessionBodyJson);
-                    if (createBody.RootElement.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String)
+                    if (!string.IsNullOrWhiteSpace(_nextSessionId))
                     {
-                        SetSessionTitle(title.GetString() ?? string.Empty);
+                        _sessionId = _nextSessionId!;
+                        _nextSessionId = null;
+                        _messagesBySession.TryAdd(_sessionId, SerializeToElement(Array.Empty<object>()));
+                        _statusBySession.TryAdd(_sessionId, SerializeToElement(new { type = "idle" }));
+                        _permissionsBySession.TryAdd(_sessionId, SerializeToElement(Array.Empty<object>()));
+                        _questionsBySession.TryAdd(_sessionId, SerializeToElement(Array.Empty<object>()));
+                        _todosBySession.TryAdd(_sessionId, SerializeToElement(Array.Empty<object>()));
+                        _turnsBySession.TryAdd(_sessionId, SerializeToElement(new { turns = Array.Empty<object>() }));
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(LastCreateSessionBodyJson))
+                    {
+                        using var createBody = JsonDocument.Parse(LastCreateSessionBodyJson);
+                        if (createBody.RootElement.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String)
+                        {
+                            _sessionTitle = title.GetString() ?? string.Empty;
+                        }
                     }
                 }
 
@@ -4891,7 +5098,20 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Get && path == "/event")
             {
-                var stream = new SseStream();
+                var sessionFilter = GetQueryValue(request.RequestUri, "sessionID");
+                lock (_sync)
+                {
+                    _eventRequestPaths.Add(request.RequestUri?.PathAndQuery ?? path);
+                    if (sessionFilter is not null && _rejectFilteredEventStreams)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.NotFound)
+                        {
+                            Content = new StringContent(path),
+                        };
+                    }
+                }
+
+                var stream = new SseStream(sessionFilter);
                 lock (_sync)
                 {
                     _eventStreams.Add(stream);
@@ -5267,11 +5487,13 @@ public sealed class OpenCodeRuntimeSessionTests
         }
     }
 
-    private sealed class SseStream : Stream
+    private sealed class SseStream(string? sessionIdFilter) : Stream
     {
         private readonly Channel<byte[]> _chunks = Channel.CreateUnbounded<byte[]>();
         private byte[]? _currentChunk;
         private int _currentOffset;
+
+        public string? SessionIdFilter { get; } = sessionIdFilter;
 
         public override bool CanRead => true;
 

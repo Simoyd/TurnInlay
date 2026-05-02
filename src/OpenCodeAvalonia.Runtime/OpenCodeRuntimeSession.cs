@@ -59,6 +59,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly SemaphoreSlim _sessionLifecycleLock = new(1, 1);
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private readonly object _pollingSync = new();
+    private readonly object _eventLoopSync = new();
     private readonly object _refreshSync = new();
     private readonly object _stagedContextSync = new();
     private readonly object _diagnosticSync = new();
@@ -69,6 +70,10 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private HttpClient? _httpClient;
     private OpenCodeServerProcess? _serverProcess;
     private Task? _eventLoopTask;
+    private CancellationTokenSource? _eventLoopCts;
+    private string? _eventLoopSessionId;
+    private long _eventLoopGeneration;
+    private bool _eventStreamUseUnfiltered;
     private Task? _pollingTask;
     private Task? _refreshTask;
     private int _refreshQueued;
@@ -1276,6 +1281,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             }
         }
 
+        _eventLoopCts?.Dispose();
+
         if (_pollingTask is not null)
         {
             try
@@ -1358,12 +1365,54 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void StartEventLoopIfNeeded()
     {
-        if (_disposed || !HasActiveSession || _eventLoopTask is { IsCompleted: false })
+        if (_disposed || !HasActiveSession)
         {
             return;
         }
 
-        _eventLoopTask = Task.Run(() => RunEventLoopAsync(_disposeCts.Token), _disposeCts.Token);
+        var sessionId = SessionId;
+        lock (_eventLoopSync)
+        {
+            if (_disposed || string.IsNullOrWhiteSpace(sessionId) || !string.Equals(SessionId, sessionId, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            if (_eventLoopTask is { IsCompleted: false }
+                && string.Equals(_eventLoopSessionId, sessionId, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _eventLoopCts?.Cancel();
+            var loopCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
+            _eventLoopCts = loopCts;
+            _eventLoopSessionId = sessionId;
+            var generation = ++_eventLoopGeneration;
+            _eventLoopTask = Task.Run(() => RunEventLoopAsync(sessionId, generation, loopCts.Token), loopCts.Token);
+        }
+    }
+
+    private void CancelEventLoopForSessionChange()
+    {
+        lock (_eventLoopSync)
+        {
+            _eventLoopGeneration++;
+            _eventLoopCts?.Cancel();
+            _eventLoopCts = null;
+            _eventLoopSessionId = null;
+        }
+    }
+
+    private bool IsCurrentEventLoopSession(string sessionId, long generation)
+    {
+        lock (_eventLoopSync)
+        {
+            return !_disposed
+                   && generation == _eventLoopGeneration
+                   && HasActiveSession
+                   && string.Equals(SessionId, sessionId, StringComparison.Ordinal);
+        }
     }
 
     private void ApplySessionInfo(UpstreamSessionInfo sessionInfo)
@@ -1458,13 +1507,18 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         return match.Success ? match.Groups[1].Value : trimmed;
     }
 
-    private async Task RunEventLoopAsync(CancellationToken cancellationToken)
+    private async Task RunEventLoopAsync(string sessionId, long generation, CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
         {
+            if (!IsCurrentEventLoopSession(sessionId, generation))
+            {
+                return;
+            }
+
             try
             {
-                await RunEventStreamOnceAsync(cancellationToken).ConfigureAwait(false);
+                await RunEventStreamOnceAsync(sessionId, generation, cancellationToken).ConfigureAwait(false);
                 if (!cancellationToken.IsCancellationRequested)
                 {
                     throw new IOException("OpenCode event stream disconnected unexpectedly.");
@@ -1490,23 +1544,33 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private async Task RunEventStreamOnceAsync(CancellationToken cancellationToken)
+    private async Task RunEventStreamOnceAsync(string sessionId, long generation, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/event");
-        using var response = await _httpClient!
-            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-            .ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        var path = CreateEventStreamPath(sessionId);
+        var filtered = !string.Equals(path, "/event", StringComparison.Ordinal);
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        using var response = await SendEventStreamRequestAsync(request, filtered, cancellationToken).ConfigureAwait(false);
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var reader = new StreamReader(stream);
         var builder = new StringBuilder();
+        var receivedEvent = false;
 
         while (!cancellationToken.IsCancellationRequested)
         {
+            if (!IsCurrentEventLoopSession(sessionId, generation))
+            {
+                return;
+            }
+
             var line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
             if (line is null)
             {
+                if (filtered && !receivedEvent)
+                {
+                    MarkEventStreamUnfilteredFallback("filtered-stream-ended-before-event");
+                }
+
                 return;
             }
 
@@ -1514,7 +1578,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 if (builder.Length > 0)
                 {
-                    await HandleServerSentEventAsync(builder.ToString(), cancellationToken).ConfigureAwait(false);
+                    receivedEvent = true;
+                    await HandleServerSentEventAsync(builder.ToString(), sessionId, generation, cancellationToken).ConfigureAwait(false);
                     builder.Clear();
                 }
 
@@ -1535,7 +1600,57 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private async Task HandleServerSentEventAsync(string payload, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> SendEventStreamRequestAsync(
+        HttpRequestMessage request,
+        bool filtered,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await _httpClient!
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                var statusCode = response.StatusCode;
+                var reasonPhrase = response.ReasonPhrase;
+                response.Dispose();
+                throw new HttpRequestException(
+                    $"OpenCode event stream returned {(int)statusCode} ({reasonPhrase}).",
+                    null,
+                    statusCode);
+            }
+
+            return response;
+        }
+        catch (Exception ex) when (filtered && ex is not OperationCanceledException)
+        {
+            MarkEventStreamUnfilteredFallback("filtered-stream-connect-failed");
+            throw;
+        }
+    }
+
+    private string CreateEventStreamPath(string sessionId)
+    {
+        lock (_eventLoopSync)
+        {
+            return _eventStreamUseUnfiltered || string.IsNullOrWhiteSpace(sessionId)
+                ? "/event"
+                : $"/event?sessionID={Uri.EscapeDataString(sessionId)}";
+        }
+    }
+
+    private void MarkEventStreamUnfilteredFallback(string reason)
+    {
+        lock (_eventLoopSync)
+        {
+            _eventStreamUseUnfiltered = true;
+        }
+
+        RecordDiagnosticEvent("sse", "event.filtered-fallback", null, reason, null, null, null, null);
+    }
+
+    private async Task HandleServerSentEventAsync(string payload, string eventLoopSessionId, long generation, CancellationToken cancellationToken)
     {
         using var document = JsonDocument.Parse(payload);
         var root = document.RootElement;
@@ -1551,6 +1666,11 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         if (type == "server.heartbeat")
+        {
+            return;
+        }
+
+        if (!IsCurrentEventLoopSession(eventLoopSessionId, generation))
         {
             return;
         }
@@ -4635,6 +4755,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void ClearActiveSessionState()
     {
+        CancelEventLoopForSessionChange();
         SessionId = string.Empty;
         Title = null;
         LastError = null;
