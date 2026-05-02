@@ -27,6 +27,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Manual QA acceptance checkpoints | `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md` |
 | Agent workflow scripts | `plans/2026-04-28-agent-workflow-tooling-plan.md`, `plans/2026-04-30-fast-merge-closeout-plan.md`, `plans/2026-04-30-fastpath-cleanup-hardening-plan.md`, `plans/2026-04-30-fastpath-root-launch-plan.md`, plus `docs/playbooks/agent-workflow-scripts.md` |
 | Philosophy and workflow hardening | `plans/2026-05-01-philosophy-workflow-hardening-plan.md` and `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md` |
+| Future-consideration promotion gate | `docs/decisions/2026-05-02-future-consideration-promotion-gate.md`, `docs/playbooks/future-consideration-promotion-gate.md`, and `plans/2026-05-01-cleanup-readiness-lockdown-plan.md` |
 | Temporary GitHub CI disablement | `plans/2026-05-01-disable-ci-plan.md` |
 | Cleanup/readiness lockdown program | `plans/2026-05-01-cleanup-readiness-lockdown-plan.md` |
 | Sidecar gitlink guard/fix | `plans/2026-04-28-sidecar-gitlink-guard-test-plan.md` |
@@ -64,6 +65,7 @@ Older files under `plans/` preserve execution evidence. When they conflict with 
 | Zellij sample layout | `docs/architecture/product-boundary.md` and `docs/decisions/README.md` | Zellij remains historical optional sample-layout planning, not current cleanup or `SampleHost` scope. |
 | Public API classification | `docs/reference/control-contract.md` and `docs/reference/compatibility-versioning.md` | Retained host-provided session/direct-runtime seams are `EditorBrowsable(Advanced)` escape hatches; normal black-box control/runtime APIs remain visible. |
 | Current post-route engineering | `plans/2026-04-28-post-route-boundary-gap-check-plan.md` | CI/release, non-Windows, speech, and stable API work are hard-descoped; provider-overflow is later user/manual live compaction proof, formal accessibility validation is post-RC, and SampleHost starter polish is later. |
+| Future, deferred, or speculative items | `docs/playbooks/future-consideration-promotion-gate.md` | Do not promote future-looking, research-only, external/upstream-owned, historical, or transient conversational items into current gaps, roadmap obligations, validation requirements, public API promises, plan routing, or completion criteria without explicit user promotion. |
 | Future release readiness | `docs/reference/release-readiness.md` | Stronger release claims still need recorded CI, pack, sidecar, slow-risk, and manual evidence, but that is future-plan scope. |
 
 High-risk historical areas that need visible caution before reuse:
@@ -84,3 +86,4 @@ High-risk historical areas that need visible caution before reuse:
 - Add a supersession note later if the plan becomes stale enough to mislead future agents.
 - Update this index when a new plan becomes current routing authority or when an older plan is hazardous enough to need explicit caution.
 - Prefer a short current-reference route over copying long behavioral paragraphs into this index.
+- Classify material future/deferred/speculative items with `docs/playbooks/future-consideration-promotion-gate.md`; ask before promoting them into current scope, and record explicit user promotion decisions durably during write work.

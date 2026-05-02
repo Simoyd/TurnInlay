@@ -20,6 +20,7 @@ This index is the agent-facing entry point for repo docs. It keeps current autho
 | Manual blocker/bypass workflow | `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` |
 | Accessibility validation policy | `docs/decisions/2026-04-28-accessibility-post-rc-validation-policy.md` |
 | Windows worktree/submodule cleanup | `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` |
+| Future-consideration promotion gate | `docs/decisions/2026-05-02-future-consideration-promotion-gate.md` and `docs/playbooks/future-consideration-promotion-gate.md` |
 
 ## Authority Hierarchy
 When docs disagree, use this order:
@@ -71,4 +72,5 @@ Use the Diataxis split as the default organization guide:
 - Keep release claims tied to recorded validation evidence.
 - Keep `repo-map.md` as path wayfinding; do not duplicate the full plan archive outside `plans/README.md`.
 - For nontrivial write or durable handoff work, keep manual blockers, unavailable resources, product decisions, and bypass/fallback use in the active plan's `Manual Blocker And Bypass Ledger`; read-only reviews report recommended ledger rows without creating plans.
+- Do not promote future-looking, deferred, speculative, research-only, historical, external/upstream-owned, or transient conversational items into current scope, route, validation, API promises, or completion criteria without the explicit gate in `docs/playbooks/future-consideration-promotion-gate.md`.
 - Keep historical plans readable as evidence, but make current authority discoverable before an agent reaches stale implementation text.

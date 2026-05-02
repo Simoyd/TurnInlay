@@ -24,6 +24,7 @@ Use this playbook when repo docs become noisy, stale, or contradictory.
 | Repeatable commands/workflows | `docs/playbooks/` |
 | Dated implementation or review record | `plans/` |
 | Manual blockers, unavailable resources, and bypass/fallback state for active work | active dated plan under `plans/`, using the ledger from `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` |
+| Future/deferred/speculative classification and promotion decisions | `docs/playbooks/future-consideration-promotion-gate.md` for procedure; active plan or owning authority doc for explicit user promotion decisions |
 
 ## Supersession Rules
 - Do not rewrite historical plans wholesale unless they are still presented as active authority.
@@ -55,3 +56,4 @@ First RC is single/current-RID only: it supports a validated custom `1.14.24-ava
 - Does `repo-map.md` stay path-focused while `plans/README.md` owns plan archive routing?
 - Does any long current-behavior detail belong in a dedicated reference doc instead of `AGENTS.md`, `current-state.md`, or `plans/README.md`?
 - For nontrivial active work, does the plan include a `Manual Blocker And Bypass Ledger`, and does status text say whether it is clear?
+- Could any future-looking, deferred, research-only, historical, external/upstream-owned, or transient item silently alter current scope, routing, validation, API promises, or completion criteria? If yes, use the future-consideration promotion gate.

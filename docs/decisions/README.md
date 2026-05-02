@@ -16,6 +16,7 @@ This index routes agents to current durable decisions. Decision records are hist
 | Windows task-worktree cleanup | `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` |
 | Baseline agent policy tweaks | `docs/decisions/2026-04-30-agent-baseline-policy-tweaks.md` |
 | Philosophy and workflow hardening | `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md` |
+| Future-consideration promotion gate | `docs/decisions/2026-05-02-future-consideration-promotion-gate.md` |
 
 ## Current Product And Runtime Decisions
 
@@ -40,3 +41,4 @@ This index routes agents to current durable decisions. Decision records are hist
 - Treat `docs/architecture/current-state.md` as current implementation truth when it overlaps older implementation assumptions.
 - Treat `plans/README.md` as the dated-plan hazard index before reading old plans.
 - Do not infer that an older decision's silence on ledgers, worktrees, sidecars, or completion integrity relaxes current policy.
+- Do not infer that future-looking, deferred, research-only, historical, or transient conversational items are current obligations unless the user explicitly promotes them under `docs/playbooks/future-consideration-promotion-gate.md`.

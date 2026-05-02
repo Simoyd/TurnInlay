@@ -70,6 +70,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - Final responses after branch, worktree, commit, push, merge, or blocked write work must end with one single-sentence state line that tells the user the quality/state and where the work currently lives.
 - Completion integrity is now a locked repo workflow requirement: agents must audit requested scope before reporting completion, and incomplete requested work, stale docs, missing required validation, or missing safe handoff must be reported as incomplete or blocked rather than as `No problems`.
 - The 2026-05-01 philosophy/workflow hardening pass confirms this newer repo supersedes the previous repos as authority while preserving DayTrading's evidence discipline, PnL-Drive's Avalonia/UI validation habits, and online agent-workflow guidance around isolated worktrees, bounded read-only lanes, explicit validation evidence, and compact critical instructions.
+- The future-consideration promotion gate is locked by `docs/decisions/2026-05-02-future-consideration-promotion-gate.md` and routed through `docs/playbooks/future-consideration-promotion-gate.md`: future/deferred/speculative/transient items are not current obligations unless explicitly promoted.
 - Agent-only docs optimization routes agents through `docs/README.md`, `docs/decisions/README.md`, and `docs/reference/transcript-projection.md`; avoid duplicating long current-behavior paragraphs across front-door docs when one authoritative reference can own the detail.
 
 ## Fundamental Guardrails
@@ -108,6 +109,12 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 
 12. Manual blockers and bypasses must be durable for nontrivial write or durable handoff work.
     If a required credential, tool, sidecar artifact, provider account, manual validation step, external mutation, product decision, or policy change is missing, record it in the active plan's `Manual Blocker And Bypass Ledger` and carry it into status/final reporting until resolved or explicitly accepted as changed scope.
+
+13. Future-consideration promotion must be explicit.
+    Future-looking, deferred, maybe-someday, research-only, historical, external/upstream-owned, or transient conversational items are not current obligations by default. Stop and ask before promoting one into active implementation scope, a current gap, roadmap obligation, public API or compatibility promise, validation requirement, current-plan routing, or completion criteria.
+
+14. After compact, compaction, resume, or context loss, transient future context is not scope.
+    Only the explicit current user request, current authority docs, and active plan count as scope unless the user explicitly re-promotes the transient future context.
 
 ## Absolute Filesystem Write Boundary
 - This repo's agents may only mutate files in this repository's authorized checkout, the current thread's assigned task worktree, and submodule checkouts under that assigned worktree when the upstream-update policy explicitly applies.
@@ -206,6 +213,16 @@ Use this ledger for missing credentials, missing tools, provider/quota/cost need
 Use an explicit manual QA acceptance checkpoint when the user offers manual/provider/runtime validation as the evidence that resolves a ledger item. Do not infer acceptance when the user misses, ignores, or ambiguously answers the checkpoint; ask again later when it is blocking or continue unrelated work.
 
 Do not silently bypass requirements. If a fallback is used, name it, say what it proves and does not prove, and keep the work `Incomplete` or `Blocked` unless the user explicitly accepts the changed scope.
+
+### 1D. Future Consideration Promotion Gate
+Future-looking, deferred, maybe-someday, research-only, historical, external/upstream-owned, and transient conversational items are not current obligations by default.
+
+- Stop and ask before promoting such an item into active implementation scope, a current gap, roadmap obligation, public API or compatibility promise, validation requirement, current-plan routing, or completion criteria.
+- Stop and ask when a plan, API, code change, docs route, validation expectation, or completion audit would differ depending on such an item.
+- Do not stop for routine current-scope work, targeted supersession notes that only prevent stale guidance, or wording that clearly labels an item as future-only, historical, superseded, rejected, external-owned, or out of scope.
+- Treat chat-only future-consideration items as non-authoritative by default; during write work, record explicit user promotion answers durably in the active plan or owning authority doc.
+- Use the taxonomy and ledger template in `docs/playbooks/future-consideration-promotion-gate.md` when classification affects current work.
+- After compact, compaction, resume, or context loss, only the explicit current user request, current authority docs, and active plan count as scope unless the user explicitly re-promotes transient future context.
 
 ### 2. Final Response State Line
 - Every final response that reports branch, worktree, commit, push, merge, cleanup, blocked, incomplete, or handoff state must make its very last line a single sentence that states the current quality/state and where the work lives now.
@@ -322,6 +339,7 @@ See `docs/architecture/product-boundary.md` and `docs/reference/control-contract
 - Record the lane count, lane scopes, task/session identifiers when available, and synthesis notes in the active plan before implementing semantic workflow-policy changes.
 - The coordinating agent owns synthesis and implementation after the read-only lanes report evidence, risks, and recommended wording. The lanes are review evidence, not authority to bypass the normal write workflow, plan, validation, or commit requirements once implementation starts.
 - If the user explicitly scopes a smaller emergency fix, document that narrowed scope in the active plan or final response, keep the edit minimal, and do not treat it as broad permission to rewrite unrelated workflow policy.
+- For future-consideration promotion changes, use `docs/decisions/2026-05-02-future-consideration-promotion-gate.md` and `docs/playbooks/future-consideration-promotion-gate.md`; do not let speculative items silently reshape plans or completion criteria.
 
 ## Current Repo Layout
 Use `docs/architecture/repo-map.md` for the current path map. Do not create deferred paths such as `samples/OpenCodeAvalonia.SampleOrchestration` or its tests from an old canonical-layout block unless a current plan explicitly promotes that work.

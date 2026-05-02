@@ -6,7 +6,7 @@ Branch: `ai/cleanup-readiness-plan`
 
 Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-cleanup-readiness-plan`
 
-Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; Wave 4 retry commit `40b9907` is preserved as partial Wave 4 baseline progress, 4A is complete on commit `0c5f567faf0f95154c54f67ad364394150ea91d8`, 4B projection extraction is implemented on `ai/wave4-4b-projection`, 4D code-behind partial continuation is implemented on `ai/wave4-4d-codebehind`, 4C render/view-item splitting is implemented on `ai/wave4-4c-render-split`, Wave 5B route-support truth is implemented on the coordinator branch, Wave 5A minimal command/action fail-closed hardening is implemented on the coordinator branch without adding fake resolver routes, Wave 5C minimal fallback-only session-filtered SSE is implemented on the coordinator branch and full cursor replay is removed as an OpenCodeAvalonia-owned roadmap item, and Wave 5D local descriptor rendering is implemented on the coordinator branch without runtime parser or sidecar support claims.
+Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; Wave 4 retry commit `40b9907` is preserved as partial Wave 4 baseline progress, 4A is complete on commit `0c5f567faf0f95154c54f67ad364394150ea91d8`, 4B projection extraction is implemented on `ai/wave4-4b-projection`, 4D code-behind partial continuation is implemented on `ai/wave4-4d-codebehind`, 4C render/view-item splitting is implemented on `ai/wave4-4c-render-split`, Wave 5B route-support truth is implemented on the coordinator branch, Wave 5A minimal command/action fail-closed hardening is implemented on the coordinator branch without adding fake resolver routes, Wave 5C minimal fallback-only session-filtered SSE is implemented on the coordinator branch and full cursor replay is removed as an OpenCodeAvalonia-owned roadmap item, Wave 5D local descriptor rendering is implemented on the coordinator branch without runtime parser or sidecar support claims, and the docs-only future-consideration promotion gate is implemented on the coordinator branch.
 
 ## Purpose
 
@@ -40,6 +40,8 @@ This plan began from two read-only xhigh-intent investigation waves and now also
 | Wave 1 closure | Gap review | `session-id-1170` | Read-only Wave 1 implementation gap analysis | Found one blocking diagnostics path-redaction gap, one visible `ControlBuiltin` label gap, and one current-routed stale-plan gap. |
 | Wave 1 closure | Closure planning | `session-id-1169` | Read-only Wave 1 remaining-gap closure planning | Bottomed out W1E-W1G as the minimal packages needed to make Wave 1 100%. |
 | Wave 2 closure | Final gap review | `session-id-1168` | Read-only Wave 2 implementation gap analysis after coordinator integration | Found no Wave 2 blocking gaps; residual risk limited to relying on recorded validation because the lane was read-only. |
+| Future-consideration gate | Workflow policy lane 1 | `session-id-1167` | Read-only xhigh review of speculative/future-context workflow risks | Proposed a stop/ask gate, practical taxonomy, decision record, playbook, AGENTS updates, active-plan ledger, and plan-index routing. |
+| Future-consideration gate | Workflow policy lane 2 | `session-id-1166` | Independent read-only xhigh review of promotion-only gate wording | Recommended a concise promotion-only gate, decision record, playbook, plan ledger, and docs routing without broad workflow rewrites. |
 
 ## Dispatch Rules For This Plan
 
@@ -49,6 +51,56 @@ This plan began from two read-only xhigh-intent investigation waves and now also
 - Write-capable parallel implementation requires separate agent threads with separate task worktrees and task branches. The coordinating integration agent remains responsible for synthesis, durable docs, validation, branch handoff, and completion integrity.
 - Each nontrivial write package must have a flat done ledger and `Manual Blocker And Bypass Ledger` in its active plan or branch handoff.
 - Any upstream OpenCode source package must follow the upstream submodule publication and runtime artifact intake policies, including a source-vs-artifact matrix and live current-RID custom-sidecar proof or fail-closed gating.
+
+## Future Consideration Promotion Gate Policy Update
+
+Date: 2026-05-02
+
+Scope: docs-only semantic workflow-policy update. No product code, tests, scripts, sample behavior, sidecar policy, branch/worktree mechanics, merge/cleanup procedure, or completion-integrity semantics changed beyond adding the promotion gate.
+
+Lane synthesis:
+
+- Lane count: 2 read-only xhigh lanes, satisfying the foundational workflow-policy change gate.
+- Lane 1 (`session-id-1167`) emphasized a stop/ask rule, practical taxonomy, decision record, playbook, compact `AGENTS.md` additions, plan ledger, and `plans/README.md` route.
+- Lane 2 (`session-id-1166`) independently recommended a promotion-only gate with concise `AGENTS.md` wording, a decision record, playbook, plan ledger, and docs routing.
+- Coordinator synthesis selected the shared minimal path: add one durable decision record, one focused playbook, compact `AGENTS.md` mandatory rules, docs/plan routing, and this active-plan evidence section.
+
+Policy result: future-looking, deferred, maybe-someday, research-only, historical, external/upstream-owned, or transient conversational items are not current obligations by default. Agents must stop and ask before promoting one into active implementation scope, a current gap, roadmap obligation, public API or compatibility promise, validation requirement, current-plan routing, or completion criteria. Routine current-scope work, targeted supersession notes, and wording that clearly labels items as future-only or out of scope do not require stopping.
+
+Future-consideration classification ledger:
+
+| Item | Classification | Promotion decision needed? | Current-scope effect | User decision/evidence | Durable record |
+| --- | --- | --- | --- | --- | --- |
+| Speculative future/deferred/transient items in plans and chat | User decision needed before promotion | No for this docs-only gate; yes for future work that would depend on one | Adds a workflow stop/ask rule only; no future item was promoted into implementation scope | Current user explicitly requested this gate and supplied two read-only xhigh lane ids | `docs/decisions/2026-05-02-future-consideration-promotion-gate.md`, `docs/playbooks/future-consideration-promotion-gate.md`, `AGENTS.md`, and this plan |
+| Event cursor replay | Superseded/removed external/upstream-owned possibility | No | Remains removed as an OpenCodeAvalonia-owned roadmap item; the new gate does not reintroduce it | User explicitly said not to reintroduce event cursor replay as a roadmap item | Existing event cursor replay cleanup section plus `docs/playbooks/future-consideration-promotion-gate.md` examples |
+
+Future-consideration gate done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Verify assigned worktree and branch | Complete | `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short` showed `C:/Users/operator/source/repos/worktrees/OpenCodeAvalonia-cleanup-readiness-plan`, branch `ai/cleanup-readiness-plan`, and clean initial status. | None. |
+| Record review-lane evidence | Complete | Lane ids, scopes, and synthesis are recorded in the evidence table and this section. | None. |
+| Add future-consideration decision record | Complete | Added `docs/decisions/2026-05-02-future-consideration-promotion-gate.md`. | None. |
+| Add future-consideration playbook | Complete | Added `docs/playbooks/future-consideration-promotion-gate.md` with taxonomy, stop/ask rule, transient conversation handling, ledger template, and examples. | None. |
+| Update `AGENTS.md` compact mandatory rules | Complete | Added current-truth route, fundamental guardrails, a focused workflow subsection, and workflow-policy gate routing. | None. |
+| Update docs and plan routing | Complete | Updated `docs/README.md`, `docs/decisions/README.md`, `plans/README.md`, `docs/playbooks/agent-dispatch-prompt-standard.md`, and `docs/playbooks/docs-maintenance.md`. | None. |
+| Preserve scope constraints | Complete | No product code, tests, scripts, sample behavior, sidecar policy, branch/worktree mechanics, merge/cleanup procedure, or broader completion-integrity semantics changed; event cursor replay remains removed. | None. |
+| Validate docs-only change | Complete after final validation | Required docs-only validation commands are recorded below. | None after local commit. |
+| Commit local handoff | Complete after local commit | Final response records the commit hash. | None after commit. |
+
+Future-consideration gate validation evidence:
+
+- `git status --short`: reviewed before commit; final status after commit is recorded in the final response.
+- `git diff --check`: passed with LF-to-CRLF normalization warnings only for touched docs files; no whitespace errors.
+- `git grep -n -E "^(<<<<<<<|=======|>>>>>>>)" -- AGENTS.md docs plans/README.md plans/2026-05-01-cleanup-readiness-lockdown-plan.md`: passed, no matches.
+- Targeted gate/routing grep for `Future Consideration Promotion Gate|future-consideration promotion gate|future-looking|transient conversational|promotion decision`: passed, with matches in `AGENTS.md`, the new decision, the new playbook, docs indexes/playbooks, `plans/README.md`, and this plan.
+- Build/tests: not run, not applicable because this was docs-only and changed no code, scripts, tests, samples, or sidecar behavior.
+
+Future-consideration gate Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
 
 ## Done Ledger
 
