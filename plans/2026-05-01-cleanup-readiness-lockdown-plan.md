@@ -6,7 +6,9 @@ Branch: `ai/cleanup-readiness-plan`
 
 Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-cleanup-readiness-plan`
 
-Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; Wave 4 retry commit `40b9907` is preserved as partial Wave 4 baseline progress, 4A is complete on commit `0c5f567faf0f95154c54f67ad364394150ea91d8`, 4B projection extraction is implemented on `ai/wave4-4b-projection`, 4D code-behind partial continuation is implemented on `ai/wave4-4d-codebehind`, 4C render/view-item splitting is implemented on `ai/wave4-4c-render-split`, Wave 5B route-support truth is implemented on the coordinator branch, Wave 5A minimal command/action fail-closed hardening is implemented on the coordinator branch without adding fake resolver routes, Wave 5C minimal fallback-only session-filtered SSE is implemented on the coordinator branch and full cursor replay is removed as an OpenCodeAvalonia-owned roadmap item, Wave 5D local descriptor rendering is implemented on the coordinator branch without runtime parser or sidecar support claims, and the docs-only future-consideration promotion gate is implemented on the coordinator branch.
+Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; Wave 4 retry commit `40b9907` is preserved as partial Wave 4 baseline progress, 4A is complete on commit `0c5f567faf0f95154c54f67ad364394150ea91d8`, 4B projection extraction is implemented on `ai/wave4-4b-projection`, 4D code-behind partial continuation is implemented on `ai/wave4-4d-codebehind`, 4C render/view-item splitting is implemented on `ai/wave4-4c-render-split`, Wave 5B route-support truth is implemented on the coordinator branch, Wave 5A minimal command/action fail-closed hardening is implemented on the coordinator branch without adding fake resolver routes, Wave 5C minimal fallback-only session-filtered SSE is implemented on the coordinator branch and full cursor replay is removed as an OpenCodeAvalonia-owned roadmap item, Wave 5D local descriptor rendering is implemented on the coordinator branch without runtime parser or sidecar support claims, the docs-only future-consideration promotion gate is implemented on the coordinator branch, and the docs-only debug-host/Zellij-sample-host split decision is implemented on the coordinator branch.
+
+Host split update, 2026-05-02: the user promoted the host direction after Wave 5: keep a separate one-control debug host and make the richer public sample host the Zellij-parity shell. This docs-only update records the decision and routing without physically renaming or splitting projects and without creating `SampleOrchestration`; project renames are deferred until sample-host implementation work resumes.
 
 ## Purpose
 
@@ -22,6 +24,8 @@ The cleanup target is current code/design quality, API discipline, capability tr
 - Do not claim release-grade sidecar distribution, package-managed sidecar acquisition, multi-RID sidecar support, stable `1.0` API compatibility, or formal accessibility validation.
 - Do not rewrite historical plans wholesale; add targeted supersession notes only when old current-routed text is hazardous.
 - Do not port upstream TUI/app-shell logic into the Avalonia control.
+
+The host split decision changes future routing, not current cleanup implementation scope: the debug host and Zellij-parity sample host split still needs a later implementation plan for project naming, migration order, tests, README updates, and the actual sample shell work.
 
 ## Current Evidence
 
@@ -101,6 +105,40 @@ Future-consideration gate Manual Blocker And Bypass Ledger:
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | None | None | None | None | None | Not needed | Clear | Continue |
+
+## Debug Host And Zellij Sample Host Split Update
+
+Date: 2026-05-02
+
+Scope: docs-only product/sample routing update. No project rename, file move, sample-host implementation, Zellij layout implementation, `SampleOrchestration` creation, code, tests, scripts, sidecar behavior, release claim, or public control/runtime contract changed.
+
+Decision result: keep a separate one-control debug host role for smoke/debug/dev-sidecar proof, and route the richer public sample host direction toward Zellij parity. The currently landed `samples/OpenCodeAvalonia.SampleHost` remains the debug/proof implementation until sample-host work resumes and a later implementation plan handles physical project naming, migration order, tests, and README/run-command updates.
+
+`SampleOrchestration` clarification: it is not a current project, not required by the host split, and not something to create from old canonical-layout plans. It is only a possible future tiny helper if repeated sample glue later proves that a replaceable state-machine library would reduce duplication.
+
+Host split done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Record durable decision | Complete | Added `docs/decisions/2026-05-02-debug-host-and-zellij-sample-host-split.md`. | None for docs routing. |
+| Promote Zellij sample direction without implementation creep | Complete | Updated the Zellij decision, decision index, product boundary, current-state, repo map, docs index, README, website handoff, `AGENTS.md`, and plan routing to say Zellij parity is the future richer sample-host direction, not current code or reusable-control scope. | Implement only in a later sample-host plan. |
+| Preserve debug-host role | Complete | Docs now route the landed one-control `SampleHost` behavior to the future debug-host role and defer physical renaming/splitting until sample-host work resumes. | Later implementation should decide whether to rename or copy the current project. |
+| Clarify `SampleOrchestration` | Complete | Docs now state it is optional future glue only if repeated sample code justifies it, not required by the split. | None unless future sample work proves a helper is needed. |
+| Validate docs-only update | Complete after final validation | Required docs-only validation is recorded below. | None after local commit. |
+| Commit local handoff | Complete after local commit | Final response records the commit hash. | None after commit. |
+
+Host split validation evidence:
+
+- `git diff --check`: passed with LF-to-CRLF normalization warnings only.
+- `git grep -n -E "^(<<<<<<<|=======|>>>>>>>)" -- .`: passed, no matches.
+- Targeted routing grep for `debug host`, `Zellij`, `SampleOrchestration`, and `2026-05-02-debug-host-and-zellij-sample-host-split`: reviewed after edits.
+- Build/tests: not run, not applicable because this was docs-only and changed no code, scripts, tests, samples, sidecar behavior, or runtime/control contracts.
+
+Host split Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | User explicitly promoted the split and deferred renames until sample-host work resumes | Clear | Continue |
 
 ## Done Ledger
 
@@ -333,7 +371,7 @@ Wave 3 implementation log, 2026-05-01:
 | 3A. Internal helper and converter lockdown | Implemented | `MessageSideActionPanel`, `MessageHorizontalAlignmentConverter`, `MessageRoleForegroundConverter`, `PositiveCountVisibilityConverter`, and `SyntaxTokenForegroundConverter` are internal implementation types; public Core `OpenCodeCollections` was removed; Runtime and Controls each carry a tiny local internal `ToReadOnly()` helper; reflection guards prove helper/converter types are not exported and `OpenCodeCollections` is not public. | Build, focused Core/Controls API guards, fast suite, and public-helper stale search passed as recorded below. |
 | 3B. Preview and advanced API classification | Implemented | `EditorBrowsableState.Advanced` marks retained advanced escape hatches: `OpenCodeControl.SessionProperty`, `Session`, `StageContextAsync`, base/optional session contracts, staged-context models/status, session changed args/kind, `OpenCodeRuntimeSession`, and public runtime-session constructors. Mainline control/runtime contracts remain unhidden; docs now describe the classification. | Build, focused API classification guards, and fast suite passed as recorded below. |
 | 3C. Sidecar test and current-RID cleanup | Implemented | Preserved coordinator current-RID wording cleanup and removed stale `OPENCODE_AVALONIA_RUNTIME_CACHE_ROOT` setup/restore/assertions from runtime smoke tests; resolver behavior was not changed. | Build, focused runtime sidecar identity/current-RID tests, fast suite, and stale runtime-cache search passed as recorded below; `Risk=RuntimeSidecar` was not required because resolver behavior did not change. |
-| 3D. Docs routing and historical lockdown | Implemented | Current docs route away from stale SampleOrchestration/Zellij/API/sidecar claims; `SampleOrchestration` is marked not-present/deferred and removed from current path-map/project entries; Zellij is historical optional sample-layout planning only; selected historical plans/decision records have targeted supersession notes; tracked placeholder `.gitkeep` files were deleted. | `git diff --check`, `.gitkeep` search, conflict-marker search, and stale-wording review passed as recorded below. |
+| 3D. Docs routing and historical lockdown | Implemented | Current docs route away from stale SampleOrchestration/API/sidecar claims; `SampleOrchestration` is marked not-present/deferred and removed from current path-map/project entries; Zellij was treated as historical optional sample-layout planning during cleanup and is now promoted only as future richer sample-host direction by the 2026-05-02 split decision; selected historical plans/decision records have targeted supersession notes; tracked placeholder `.gitkeep` files were deleted. | `git diff --check`, `.gitkeep` search, conflict-marker search, and stale-wording review passed as recorded below. |
 
 Wave 3 done ledger:
 
@@ -805,8 +843,8 @@ Event cursor replay cleanup Manual Blocker And Bypass Ledger:
 | Keep/remove `StageContextAsync` | Keep only as advanced provider-only/custom-artifact seam; visible context remains normal sample/debug path. |
 | Runtime route additions | Prefer generic upstream-friendly routes; require artifact proof or fail-closed gating. |
 | Transcript virtualization | Treat as a dedicated risk package, not incidental cleanup. |
-| SampleOrchestration | Deferred; do not create from historical plans. |
-| Zellij-style layout | Historical optional sample planning only, not current cleanup scope. |
+| SampleOrchestration | Deferred optional helper; do not create from historical plans or the host split unless a later sample-host plan proves repeated sample glue needs it. |
+| Zellij-style layout | Promoted future richer sample-host direction; not current cleanup implementation scope and not reusable-control scope. |
 
 ## Completion Notes For Future Agents
 

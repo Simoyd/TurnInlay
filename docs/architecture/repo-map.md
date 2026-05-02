@@ -19,7 +19,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `plans/` | Dated execution records and gap ledgers; see `plans/README.md` before relying on an old plan |
 | `scripts/` | Repo-local helper scripts, including measured tests, current-RID dev sidecar preparation, agent workflow automation, and merge-closeout recovery |
 | `src/` | Product code |
-| `samples/` | Debug/proof sample code; future starter helpers are deferred and not present unless listed below |
+| `samples/` | Debug/proof and sample-host code; the accepted direction is a separate one-control debug host plus a richer Zellij-parity sample host, but the physical split has not landed yet |
 | `tests/` | Automated verification |
 | `upstream/opencode/` | Forked OpenCode submodule used for inspection and additive generic runtime seams |
 
@@ -30,13 +30,13 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `src/OpenCodeAvalonia.Core` | Normalized contracts, message models, optional tool display descriptors, capabilities, approvals/questions, snapshots, composer/action/navigation/visible-context/compaction/work-boundary contracts, and session interfaces |
 | `src/OpenCodeAvalonia.Controls` | Reusable Avalonia `OpenCodeControl`, concern-based code-behind partials (`SessionLifecycle`, `Transcript`, `Composer`, `CommandPalette`, `StartupOverlay`, `XamlHelpers`, and `SessionTypes`), view-model state plus rendering partials, focused internal transcript/message/detail/text/render view-item files, markdown/syntax/model-display helpers, transcript projection/key helpers, black-box lifecycle, composer UX, diagnostics, runtime-action affordances, visible-context UX, and host-facing control events |
 | `src/OpenCodeAvalonia.Runtime` | OpenCode-backed runtime adapter, custom-sidecar-only process resolution, HTTP plus SSE transport, lazy session lifecycle, restore/autosave, no-reply visible context, route-backed `/turns` facts, optional staged-context/recall seams, and runtime action mapping |
-| `samples/OpenCodeAvalonia.SampleHost` | Runnable debug/proof host with one embedded control, host-owned configuration/navigation, delegated external opens, optional host approval/question bridge routing, visible-context helper, opt-in local HTTP diagnostics, and Debug current-RID dev-sidecar ensure step |
+| `samples/OpenCodeAvalonia.SampleHost` | Current runnable one-control debug/proof host with host-owned configuration/navigation, delegated external opens, optional host approval/question bridge routing, visible-context helper, opt-in local HTTP diagnostics, and Debug current-RID dev-sidecar ensure step; this is expected to become or move into the separate debug host role before the richer Zellij-parity sample host is implemented |
 | `tests/OpenCodeAvalonia.Core.Tests` | Contract and model coverage |
 | `tests/OpenCodeAvalonia.Controls.Tests` | Headless control behavior, transcript, composer, lifecycle, and UI projection coverage; `OpenCodeControlTests` is split into focused partial files with shared fixtures/helpers |
 | `tests/OpenCodeAvalonia.Runtime.Tests` | Runtime, sidecar identity, fail-closed behavior, fake-server, persistence, visible-context, `/turns`, and live custom-sidecar proof coverage |
 | `tests/OpenCodeAvalonia.SampleHost.Tests` | Sample-host composition, configuration, external-open, visible-context, autosave, host-owned navigation, and debug diagnostics proof coverage |
 
-Deferred/not-present paths: `samples/OpenCodeAvalonia.SampleOrchestration` and `tests/OpenCodeAvalonia.SampleOrchestration.Tests` are not current projects or path-map entries. Do not create them from historical canonical-layout plans unless a later current plan explicitly promotes that work.
+Deferred/not-present paths: `samples/OpenCodeAvalonia.SampleOrchestration` and `tests/OpenCodeAvalonia.SampleOrchestration.Tests` are not current projects or path-map entries. Do not create them from historical canonical-layout plans; create them only if a later current plan proves repeated sample glue should become a tiny replaceable helper. The richer Zellij-parity sample host is a promoted direction, but its project path/name and migration order are future implementation decisions.
 
 ## Docs Map
 

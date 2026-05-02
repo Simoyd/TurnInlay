@@ -7,7 +7,7 @@ The intended downstream use case is other developers building their own ADEs aro
 
 This repo is not trying to ship one final canonical ADE product or another opinionated supported ADE shell. OpenCode upstream is already building its own ADE, and ADE workflow shape is intentionally left to downstream hosts.
 
-The secondary artifact is a lightweight sample orchestration and sample host starter path that demonstrates one baseline integration pattern. It is part of the framework starter story, but it is not the main architecture authority.
+The secondary artifacts are sample/debug starter paths that demonstrate integration patterns without becoming architecture authority. The accepted direction is to keep a separate one-control debug host and make the richer sample host the Zellij-parity shell; sample orchestration remains optional future glue only if repeated sample code justifies it.
 
 ## Critical Non-Negotiables
 - OpenCodeAvalonia is the current authority for this repo. DayTrading, BurnWindow, and PnL-Drive are historical source inspirations, not live external policy authorities.
@@ -71,6 +71,7 @@ The secondary artifact is a lightweight sample orchestration and sample host sta
 - Completion integrity is now a locked repo workflow requirement: agents must audit requested scope before reporting completion, and incomplete requested work, stale docs, missing required validation, or missing safe handoff must be reported as incomplete or blocked rather than as `No problems`.
 - The 2026-05-01 philosophy/workflow hardening pass confirms this newer repo supersedes the previous repos as authority while preserving DayTrading's evidence discipline, PnL-Drive's Avalonia/UI validation habits, and online agent-workflow guidance around isolated worktrees, bounded read-only lanes, explicit validation evidence, and compact critical instructions.
 - The future-consideration promotion gate is locked by `docs/decisions/2026-05-02-future-consideration-promotion-gate.md` and routed through `docs/playbooks/future-consideration-promotion-gate.md`: future/deferred/speculative/transient items are not current obligations unless explicitly promoted.
+- The debug-host/Zellij-sample-host split is locked by `docs/decisions/2026-05-02-debug-host-and-zellij-sample-host-split.md`: keep a separate one-control debug host role, route richer public sample-host work toward Zellij parity, defer physical project renames/splits until sample-host implementation work resumes, and do not create `SampleOrchestration` unless a later plan proves a tiny helper is needed.
 - Agent-only docs optimization routes agents through `docs/README.md`, `docs/decisions/README.md`, and `docs/reference/transcript-projection.md`; avoid duplicating long current-behavior paragraphs across front-door docs when one authoritative reference can own the detail.
 
 ## Fundamental Guardrails
@@ -294,7 +295,7 @@ Treat these as locked until a durable decision record changes them:
 - Primary artifact: a reusable Avalonia control that can be embedded in another app.
 - Supported product boundary: a control-first ADE framework foundation built around that control plus reusable runtime/contracts.
 - This repo does not ship one final canonical ADE product or one required ADE shell shape.
-- Secondary starter path: a sample orchestration engine and sample host that demonstrate one baseline ADE loop and downstream starter path.
+- Secondary starter paths: a separate one-control debug host for smoke/debug/dev-sidecar proof and a richer Zellij-parity sample host for host-owned shell composition; optional sample orchestration is future glue only if repeated sample code justifies it.
 - Host apps own ADE composition, workspace identity, persistence policy, approvals policy, surrounding shell UI, and business-specific workflow.
 - Host apps also own integrated code editors, browsers, file viewers, and other surrounding tool surfaces.
 - The control owns presentation, interaction, transcript rendering, status, and operator affordances for one active session.

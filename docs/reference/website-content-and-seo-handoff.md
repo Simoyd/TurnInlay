@@ -412,7 +412,7 @@ Purpose:
 Must include:
 - what the landed `SampleHost` debug-container starter is for
 - why it is intentionally non-authoritative
-- current status: `SampleHost` landed, separate `SampleOrchestration` deferred until repeated glue justifies it
+- current status: `SampleHost` landed as the one-control debug/proof host, the accepted richer sample-host direction is Zellij parity, and separate `SampleOrchestration` is deferred unless repeated glue justifies it
 
 ### FAQ
 Purpose:

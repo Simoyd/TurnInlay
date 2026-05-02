@@ -41,9 +41,10 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | `OpenCodeAvalonia.Core` | `src/OpenCodeAvalonia.Core` | Durable contracts, message models, status enums, session abstractions |
 | `OpenCodeAvalonia.Controls` | `src/OpenCodeAvalonia.Controls` | Reusable Avalonia control and related UI-facing types |
 | `OpenCodeAvalonia.Runtime` | `src/OpenCodeAvalonia.Runtime` | Reusable OpenCode-backed runtime layer for startup, transport, snapshot mechanics, and supported custom sidecar resolution |
-| `OpenCodeAvalonia.SampleHost` | `samples/OpenCodeAvalonia.SampleHost` | Landed runnable debug/proof host that embeds the control and demonstrates one integration path |
+| Debug host | Current code still lives in `samples/OpenCodeAvalonia.SampleHost` until a later split/rename plan | Future role for the landed one-control smoke/debug/dev-sidecar proof host |
+| Zellij-parity sample host | Future sample host path/name to be decided by implementation plan | Richer replaceable host-shell sample that demonstrates Zellij-style layout parity around the reusable control |
 
-`OpenCodeAvalonia.SampleOrchestration` is not a current deliverable or present project. It remains a deferred future helper idea only if repeated sample glue later justifies a tiny baseline orchestration loop.
+`OpenCodeAvalonia.SampleOrchestration` is not a current deliverable or present project. It is not required by the debug/sample host split and remains a deferred future helper idea only if repeated sample glue later justifies a tiny baseline orchestration loop.
 
 ## Ownership Split
 
@@ -116,11 +117,13 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 See `docs/reference/control-contract.md` for the contract direction.
 
 ## Sample Starter Boundary
-- `samples/OpenCodeAvalonia.SampleHost` is the current landed debug/proof starter path, not a polished public starter or product architecture authority. It demonstrates one embedded control, host-owned configuration, host-owned navigation proof, visible-context append, delegated external opens, and optional host approval/question dialogs.
-- `samples/OpenCodeAvalonia.SampleOrchestration` is not present and remains deferred. If it lands later, it should demonstrate one readable state machine, support one conversation and one active run, and stay small enough to replace or delete without changing the public control contract.
+- The accepted sample direction is split-role: keep a separate debug host for the one-control smoke/debug/dev-sidecar proof loop, and make the richer public sample host the Zellij-parity host shell.
+- The currently landed `samples/OpenCodeAvalonia.SampleHost` still implements the one-control debug/proof role until a later project split or rename lands. It demonstrates one embedded control, host-owned configuration, host-owned navigation proof, visible-context append, delegated external opens, and optional host approval/question dialogs.
+- The richer Zellij-parity sample host is promoted as the future sample shell direction, but it remains host-owned sample behavior and is not implemented by the cleanup work.
+- `samples/OpenCodeAvalonia.SampleOrchestration` is not present and is not a remembered requirement. If it lands later, it should exist only because repeated sample glue justifies a tiny replaceable helper that demonstrates one readable state machine, supports one conversation and one active run, and can be replaced or deleted without changing the public control contract.
 - Sample code must not imply a normalized host tool override/control seam in v1; built-in OpenCode tool execution stays runtime-owned on the supported black-box path.
 - The sample host should launch the system browser or default file editor for open requests instead of embedding those surfaces.
-- Zellij-style layout remains historical optional sample-layout planning only, not current cleanup or `SampleHost` scope. Do not implement or route current work through it unless a later current plan explicitly promotes sample-layout work.
+- Zellij-style layout is now the promoted direction for the richer sample host, not for the reusable control or debug host. Implement it only through a current sample-host plan that preserves the host-owned shell boundary.
 - Sample orchestration may demonstrate runtime bootstrapping later, but reusable runtime startup or adapter code belongs under `src/OpenCodeAvalonia.Runtime` rather than in sample-only code.
 - Product packaging should stay flexible enough to switch from self-contained runtime inclusion to an upstream package dependency later if upstream exposes a suitable distributable artifact.
 - If self-contained packaging is needed first, bundled runtime assets should live with the runtime package boundary, not in the control package.
@@ -143,4 +146,4 @@ See `docs/reference/control-contract.md` for the contract direction.
 - coupling the control to one provider, one runtime transport, or one host shell
 
 ## Current Implementation Slice
-The product slice is landed through the reusable control, runtime, normalized contracts, and stable-resume behavior. The secondary starter slice is the `SampleHost` debug/proof host. First RC is single/current-RID only for sidecar support: existing RID-aware resolver/provenance seams stay in place for future packaging, but first RC does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Current engineering gaps remain route-first/runtime seams and scoped Windows/current-RID validation for changed behavior. Release readiness, compatibility/accessibility execution, stable API minimization, and polished starter/sample orchestration are future-plan scope unless a later plan explicitly opts in; new upstream/runtime seams still require live custom-sidecar proof or fail-closed capability gating.
+The product slice is landed through the reusable control, runtime, normalized contracts, and stable-resume behavior. The secondary starter slice currently lands as the one-control `SampleHost` debug/proof host; the accepted next sample direction is to split that debug role from a richer Zellij-parity sample host. First RC is single/current-RID only for sidecar support: existing RID-aware resolver/provenance seams stay in place for future packaging, but first RC does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Current engineering gaps remain route-first/runtime seams and scoped Windows/current-RID validation for changed behavior. Release readiness, compatibility/accessibility execution, stable API minimization, the physical debug/sample host split, and any optional sample orchestration helper are future-plan scope unless a later plan explicitly opts in; new upstream/runtime seams still require live custom-sidecar proof or fail-closed capability gating.

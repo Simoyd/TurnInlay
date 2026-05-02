@@ -27,7 +27,7 @@ dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"
 dotnet run --project samples/OpenCodeAvalonia.SampleHost/OpenCodeAvalonia.SampleHost.csproj -- --workspace "<path-to-workspace>"
 ```
 
-The sample-host run path is sidecar-aware for the current machine RID in Debug builds. It is a debug/proof sample, not a canonical ADE shell or polished starter.
+The current sample-host run path is sidecar-aware for the current machine RID in Debug builds. It is the landed one-control debug/proof host until the planned debug-host/sample-host split is implemented; it is not the richer Zellij-parity sample shell yet.
 
 Current docs start at `docs/README.md`. Current gap routing starts at `plans/README.md`.
 
@@ -106,9 +106,10 @@ The host (you) still owns shell composition, workflow doctrine, identity, approv
 
 - control-first framework foundation anchored by `OpenCodeControl`
 - reusable runtime and contract layers under `src/`
-- starter/reference path under `samples/`
-- landed barebones sample host under `samples/OpenCodeAvalonia.SampleHost`
-- no current `SampleOrchestration` project; that helper remains deferred
+- starter/reference paths under `samples/`
+- landed barebones one-control debug/proof host under `samples/OpenCodeAvalonia.SampleHost`
+- accepted direction to keep that debug host separate and make the richer sample host a Zellij-parity shell later
+- no current `SampleOrchestration` project; that optional helper remains deferred unless repeated sample glue justifies it
 - not a finished end-user shell product
 - not one canonical shell or workflow doctrine
 - not an embedded editor, browser, or general file-viewer shell
@@ -117,9 +118,9 @@ The host (you) still owns shell composition, workflow doctrine, identity, approv
 
 The `samples/` path is intended as a small starter path, not as the public product contract.
 
-The first landed sample is `samples/OpenCodeAvalonia.SampleHost`, a deliberately plain debug container that embeds one `OpenCodeControl`, starts the black-box runtime path from a host-provided workspace, logs control events, and delegates external opens through a sample `HostBridge`; approvals/questions remain composer-contained by default unless the host explicitly opts into bridge routing.
+The first landed sample is `samples/OpenCodeAvalonia.SampleHost`, a deliberately plain debug container that embeds one `OpenCodeControl`, starts the black-box runtime path from a host-provided workspace, logs control events, and delegates external opens through a sample `HostBridge`; approvals/questions remain composer-contained by default unless the host explicitly opts into bridge routing. That project is expected to become or move into the separate debug-host role when sample-host work resumes.
 
-Sample orchestration is intentionally deferred in this first pass so sample glue does not become a second architecture authority.
+The richer public sample-host direction is Zellij parity around host-owned shell composition. Sample orchestration is intentionally deferred and optional so sample glue does not become a second architecture authority.
 
 That path is there to help teams get moving faster, but it is not meant to define the architecture for everyone.
 

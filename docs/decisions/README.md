@@ -33,7 +33,8 @@ This index routes agents to current durable decisions. Decision records are hist
 | First-RC current-RID sidecar scope | `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md` |
 | Upstream submodule task-branch publication | `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` |
 | Accessibility validation timing | `docs/decisions/2026-04-28-accessibility-post-rc-validation-policy.md` |
-| Sample host Zellij subset | `docs/decisions/2026-04-23-sample-host-zellij-swap-layout-subset.md` as historical optional sample-layout planning only; not current cleanup or `SampleHost` scope |
+| Debug host and Zellij sample host split | `docs/decisions/2026-05-02-debug-host-and-zellij-sample-host-split.md` |
+| Sample host Zellij subset | `docs/decisions/2026-04-23-sample-host-zellij-swap-layout-subset.md`, promoted by the debug-host/sample-host split as the future richer sample-host layout direction; not implemented by current cleanup work |
 
 ## Agent Rules
 
