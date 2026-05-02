@@ -317,6 +317,14 @@ Wave 3 Manual Blocker And Bypass Ledger:
 
 These are move-only or near-move-only packages. They should not be mixed with projection behavior changes unless the coordinator records why.
 
+Wave 4 retry locked decisions, 2026-05-02:
+
+- Scope is behavior-preserving control decomposition only.
+- Option 2 is included: exact synthetic transcript ID, expansion-key, block-key, fallback diagnostic, and touched copy-action string values are centralized in a Controls-internal helper while preserving the generated values/formulas.
+- Option 3 and the nested disclosure trim gap behavior fix are deferred to Wave 6A Control State Hardening; Wave 4 must not change that behavior.
+- Public API, transcript behavior, runtime/sidecar/route behavior, XAML names, resource keys, automation names, virtualization, sample-host layout, and deferred SampleOrchestration paths are out of scope.
+- The prior failed lane is not reused; this retry branch owns its own isolated worktree and branch.
+
 | Package | Can run in parallel | Scope | Likely files | Required validation | Dependencies |
 | --- | --- | --- | --- | --- | --- |
 | 4A. Split controls test monolith | No, unless isolated by file scope | Move `OpenCodeControlTests.cs` into focused files and shared fixtures without changing assertions. | Controls test project. | Controls fast tests; then solution fast suite. | After 1C so stale compaction tests are gone. |
@@ -325,6 +333,36 @@ These are move-only or near-move-only packages. They should not be mixed with pr
 | 4D. Split `OpenCodeControl.axaml.cs` partials | Yes if each agent owns one concern | Move lifecycle/session, transcript scroll, composer, actions, visual state, and converter code into partial files. | Controls code. | Focused lifecycle/composer/scroll/action tests; fast suite. | After 4A or with careful file ownership. |
 
 Wave 4 gate: file-size reduction is complete without behavior regression and docs/repo-map mention new source shape only if it helps wayfinding.
+
+Wave 4 retry done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Create isolated retry worktree from coordinator commit | Complete | `ai/wave4-control-decomposition-retry` in `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-wave4-control-decomposition-retry` at `a865e7d0c28e7c07527e0540756eec290abd22c5`; initial status clean. | None. |
+| Record Wave 4 decisions and ledger | Complete | This section records Option 2 inclusion, Option 3 deferral, scope constraints, validation matrix, and manual ledger. | None after local commit. |
+| Centralize synthetic transcript key constants | Complete | Added `OpenCodeTranscriptProjectionKeys` for exact existing prefixes, span IDs, expansion keys, block keys, fallback diagnostics, and touched copy-action keys; focused stability guard passed. | None. |
+| Split `OpenCodeControlViewModel.cs` conservatively | Complete | `OpenCodeControlViewModel` is partial; projection records and synthetic projection-message helper methods moved to `OpenCodeControlViewModel.Projection.cs`. Render/view item/XAML-bound types remain in place to avoid risky renames. | None. |
+| Split `OpenCodeControl.axaml.cs` conservatively | Complete | Nested event args, `EmptySession`, debug shutdown timing, and transcript anchor type moved to `OpenCodeControl.SessionTypes.cs`; constructor lookups, XAML names, handlers, direct properties, and public API remain in the root code-behind. | None. |
+| Add focused tests | Complete with one scoped deferral | Added public export allowlist, mainline `EditorBrowsable` expansion, synthetic key stability, and working-detail snapshot round-trip guard. A proposed compaction-summary import guard exposed current imported volatile-key expansion behavior; fixing it would be a behavior change, so that guard was removed and the issue stays deferred to Wave 6A with Option 3/control-state hardening. Existing export assertions still prove compaction summary expansion is not exported from normal presentation state. | Wave 6A should decide/fix imported volatile compaction key behavior. |
+| Update wayfinding docs | Complete | `docs/architecture/repo-map.md` now mentions Controls partials and projection/key helpers. | None unless file shape changes again. |
+| Validate and commit | Complete | Required validation passed as recorded below; local task-branch commit is created after this final plan update, and final response records the hash. | None after local commit. |
+
+Wave 4 retry validation matrix:
+
+| Command | Status | Evidence |
+| --- | --- | --- |
+| `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build OpenCodeAvalonia.sln -m:1` | Passed | 0 warnings, 0 errors. |
+| Focused Controls tests for public API, synthetic keys, projection/snapshot, and moved code-behind/session types | Passed after scoped corrections | Initial `ControlsPublicExportSurfaceMatchesAllowlist` assertion included Avalonia-generated `CompiledAvaloniaXaml` exported types; guard was narrowed to `OpenCodeAvalonia.Controls.*`. A proposed compaction-summary import guard failed because it asserted a deferred behavior change and was removed. Final focused rerun passed 6 tests. |
+| `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Speed!=Slow" -m:1` | Passed | 166 tests. |
+| `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` | Passed after exact rerun | First run had one Runtime snapshot route-state test report `Unknown` instead of `Supported`; exact rerun passed; full fast solution rerun passed Core 15, Runtime 111, Controls 166, SampleHost 19. |
+| `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, and `Risk=ControlRichSurface` targeted suites | Passed | `Risk=TranscriptRendering`: 4 tests; `Risk=TranscriptScroll`: 13 tests; `Risk=ControlRichSurface`: 7 tests. |
+| `git diff --check` | Passed with line-ending warnings only | Warnings reported LF-to-CRLF normalization for touched files; no whitespace errors. |
+
+Wave 4 Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
 
 ### Wave 5: Runtime Route-First Seams Requiring Artifact Discipline
 

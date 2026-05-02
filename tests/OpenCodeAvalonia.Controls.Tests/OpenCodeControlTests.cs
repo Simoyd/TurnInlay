@@ -56,6 +56,59 @@ public sealed class OpenCodeControlTests : IDisposable
     }
 
     [Fact]
+    public void ControlsPublicExportSurfaceMatchesAllowlist()
+    {
+        var exported = typeof(OpenCodeControl).Assembly
+            .GetExportedTypes()
+            .Where(type => type.FullName?.StartsWith("OpenCodeAvalonia.Controls.", StringComparison.Ordinal) == true)
+            .Select(type => type.FullName)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(
+            [
+                "OpenCodeAvalonia.Controls.OpenCodeControl",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeApprovalRequestedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeErrorRaisedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeExternalOpenRequestedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeMessageInvokedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeSessionNavigationRequestedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeSessionStateChangedEventArgs",
+            ],
+            exported);
+    }
+
+    [Fact]
+    public void SyntheticTranscriptProjectionKeysPreserveGeneratedValues()
+    {
+        Assert.Equal("oca-working:work:pre", OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work", OpenCodeTranscriptProjectionKeys.SpanPre));
+        Assert.Equal("oca-compacted:work", OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryMessageId("work"));
+        Assert.Equal("oca-original-prompt:work", OpenCodeTranscriptProjectionKeys.CreateOriginalPromptMessageId("work"));
+        Assert.Equal("v1:working|message:msg", OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey("msg"));
+        Assert.Equal("v1:compaction-summary|message:msg", OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryExpansionKey("msg"));
+        Assert.Equal("v1:generated-context|message:msg|part:2", OpenCodeTranscriptProjectionKeys.CreateGeneratedContextExpansionKey("msg", 2));
+        Assert.Equal("v1:reasoning|message:msg|part:3", OpenCodeTranscriptProjectionKeys.CreateReasoningExpansionKey("msg", 3));
+        Assert.Equal("v1:tool|message:msg|call:call-1", OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg", "call-1"));
+        Assert.Equal("v1:tool|message:unknown|ordinal:4|hash:abcdef", OpenCodeTranscriptProjectionKeys.CreateToolOrdinalExpansionKey(string.Empty, 4, "abcdef"));
+        Assert.Equal("msg:working", OpenCodeTranscriptProjectionKeys.CreateWorkingBlockKey("msg"));
+        Assert.Equal("msg:compaction-summary", OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryBlockKey("msg"));
+        Assert.Equal("msg:generated-context:2", OpenCodeTranscriptProjectionKeys.CreateGeneratedContextBlockKey("msg", 2));
+        Assert.Equal("msg:text:2", OpenCodeTranscriptProjectionKeys.CreateTextBlockKey("msg", 2));
+        Assert.Equal("msg:reasoning:2", OpenCodeTranscriptProjectionKeys.CreateReasoningBlockKey("msg", 2));
+        Assert.Equal("msg:original-prompt", OpenCodeTranscriptProjectionKeys.CreateOriginalPromptBlockKey("msg"));
+        Assert.Equal("msg:compaction:2", OpenCodeTranscriptProjectionKeys.CreateCompactionBlockKey("msg", 2));
+        Assert.Equal("msg:child:ses", OpenCodeTranscriptProjectionKeys.CreateChildSessionBlockKey("msg", "ses"));
+        Assert.Equal("msg:file:2", OpenCodeTranscriptProjectionKeys.CreateFileBlockKey("msg", 2));
+        Assert.Equal("msg:protocol-notice", OpenCodeTranscriptProjectionKeys.CreateProtocolNoticeBlockKey("msg"));
+        Assert.Equal("Projection", OpenCodeTranscriptProjectionKeys.DisplayOnlyFallbackDiagnosticKey);
+        Assert.Equal("Display-only fallback prompt projected from archived/source content; not a real runtime message.", OpenCodeTranscriptProjectionKeys.DisplayOnlyFallbackDiagnosticValue);
+        Assert.Equal("copy-reasoning", OpenCodeTranscriptProjectionKeys.CopyReasoningAction);
+        Assert.Equal("copy-tool-input", OpenCodeTranscriptProjectionKeys.CopyToolInputAction);
+        Assert.Equal("copy-tool-output", OpenCodeTranscriptProjectionKeys.CopyToolOutputAction);
+        Assert.Equal("copy-tool-error", OpenCodeTranscriptProjectionKeys.CopyToolErrorAction);
+    }
+
+    [Fact]
     public void ControlAdvancedEscapeHatchesAreEditorBrowsableAdvanced()
     {
         AssertEditorBrowsable(typeof(OpenCodeControl).GetField(nameof(OpenCodeControl.SessionProperty))!, EditorBrowsableState.Advanced);
@@ -71,16 +124,43 @@ public sealed class OpenCodeControlTests : IDisposable
         MemberInfo[] members =
         [
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.RuntimeConfiguration))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.AllowUserInput))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.PlaceholderText))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HeaderTitle))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HeaderContent))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.FooterContent))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.StorageRoot))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.PersistenceOptions))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HostBridge))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.RoutePendingRequestsToHostBridge))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.DiagnosticsEnabled))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.FeatureToggles))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.ActiveSessionId))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.StartAsync))!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ShutdownAsync))!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ResetAsync))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.SubmitPromptAsync), [typeof(string), typeof(CancellationToken)])!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.AppendVisibleContextAsync), [typeof(OpenCodeVisibleContext), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.CancelCurrentRunAsync))!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.RetryLastTurnAsync))!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.FocusComposer))!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.SetModelAsync), [typeof(OpenCodeModelSelection), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.SetVariantAsync), [typeof(string), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.SetAgentAsync), [typeof(string), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ExecuteCommandAsync), [typeof(OpenCodeCommandInvocation), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ExecuteShellCommandAsync), [typeof(OpenCodeShellCommandInvocation), typeof(CancellationToken)])!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ExecuteRuntimeActionAsync), [typeof(OpenCodeRuntimeActionKind), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.RecallCompactedRangeAsync), [typeof(OpenCodeCompactionRangeReference), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ExportSessionSnapshotAsync))!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ImportSessionSnapshotAsync), [typeof(OpenCodeSessionSnapshot), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.PromptSubmitted))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.CancelRequested))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ExternalOpenRequested))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.SessionStateChanged))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.MessageInvoked))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ApprovalRequested))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.SessionNavigationRequested))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ErrorRaised))!,
         ];
 
         foreach (var member in members)
@@ -7778,6 +7858,62 @@ Bottom code block
             var importedMessage = Assert.Single(ReadViewModelMessages(importControl));
             var importedToolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(importedMessage, "ToolSegments"));
             Assert.True(ReadBoolProperty(importedToolSegment, "IsExpanded"));
+
+            importWindow.Close();
+            await exportSession.DisposeAsync();
+            await importSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkingDetailExpansionRoundTripsThroughControlSnapshotPresentationState()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var exportSession = FakeSession.CreateRich();
+            exportSession.Messages =
+            [
+                new OpenCodeMessage("msg-start", OpenCodeMessageRole.User, DateTimeOffset.UtcNow.AddMinutes(-2), [new OpenCodeTextMessagePart("Start work")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-tool", OpenCodeMessageRole.Assistant, DateTimeOffset.UtcNow.AddMinutes(-1), [new OpenCodeToolMessagePart("call-1", "bash", OpenCodeToolStatus.Completed, "ls", "intermediate tool output", null)], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-final", OpenCodeMessageRole.Assistant, DateTimeOffset.UtcNow, [new OpenCodeTextMessagePart("Final answer")], new OpenCodeMessageMetadata(null, null) { FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+            ];
+            exportSession.Capabilities = exportSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
+            exportSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary("work-1", "msg-start", ["msg-tool"], Array.Empty<string>(), "msg-final", OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ];
+            var exportControl = new OpenCodeControl { Session = exportSession };
+            var exportWindow = new Window { Width = 900, Height = 700, Content = exportControl };
+
+            exportWindow.Show();
+            await Task.Delay(100);
+
+            var exportWorkingMessage = ReadViewModelMessages(exportControl).Single(message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
+            var exportWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(exportWorkingMessage)), "Working");
+            InvokeNonPublicHandler(exportControl, "OnTranscriptDetailToggleClick", new Button { CommandParameter = exportWorking }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            Assert.True(ReadProperty<bool>(exportWorking, "IsExpanded"));
+
+            var snapshot = await exportControl.ExportSessionSnapshotAsync();
+            var detailState = Assert.Single(snapshot.TranscriptPresentationState!.DetailExpansionStates);
+            Assert.True(detailState.IsExpanded);
+            Assert.StartsWith("v1:working|message:oca-working:", detailState.DetailKey, StringComparison.Ordinal);
+
+            exportWindow.Close();
+
+            var importSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            importSession.WorkBoundaries = exportSession.WorkBoundaries;
+            var importControl = new OpenCodeControl { Session = importSession };
+            var importWindow = new Window { Width = 900, Height = 700, Content = importControl };
+
+            importWindow.Show();
+            await importControl.ImportSessionSnapshotAsync(snapshot);
+            await Task.Delay(150);
+
+            var importedWorkingMessage = ReadViewModelMessages(importControl).Single(message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
+            var importedWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(importedWorkingMessage)), "Working");
+            Assert.True(ReadProperty<bool>(importedWorking, "IsExpanded"));
 
             importWindow.Close();
             await exportSession.DisposeAsync();
