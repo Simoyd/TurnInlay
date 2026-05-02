@@ -864,16 +864,35 @@ Event cursor replay cleanup Manual Blocker And Bypass Ledger:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | None | None | None | None | None | Not needed | Clear | Continue |
 
-### Wave 6: Final Refactors, Virtualization, And Release Readiness Checks
+### Wave 6: Final Refactors And Release Readiness Checks
 
 | Package | Scope | Required validation | Dependencies |
 | --- | --- | --- | --- |
 | 6A. Split `OpenCodeRuntimeSession` | Move-only partial decomposition after behavior latches settle. | Focused runtime tests for moved areas, then fast suite. | After Wave 2 and any Wave 5 package touching runtime behavior. |
 | 6B. Isolate diagnostics snapshot builder | Keep diagnostics internal/sample-only but reduce direct coupling. | Diagnostics/export/redaction/projection tests. | Easier after projection extraction. |
-| 6C. Transcript virtualization risk package | Dedicated measured attempt to replace `NonVirtualizingStackLayout` or otherwise prove long-session posture. | `Risk=TranscriptScroll`, rendering tests, memory/layout evidence if claiming improvement. | After scroll logic split. |
 | 6D. XAML resource/style extraction | Move resources/styles out of monolithic XAML; leave recursive/event-heavy template until proven. | Build/XAML compile; controls rendering/layout tests. | After `CompactionEvent` deletion and event-sensitive splits. |
 | 6E. Final readiness audit | Re-run read-only xhigh review lanes against completed cleanup. | Review findings plus full required validation evidence. | Last. |
 | 6F. Control state hardening | Resolve Option 3, imported volatile compaction expansion, and nested disclosure trim behavior after projection/tests are calmer. | Focused projection/presentation-state snapshot tests; fast suite; targeted rendering tests if UI behavior changes. | After 4A and preferably after 4B. |
+
+### Locked Future: Transcript Virtualization
+
+Transcript virtualization remains a locked future product-quality goal, but it is no longer part of Wave 6 implementation scope. The next virtualization attempt should happen after the Zellij-parity host path has enough real multi-conversation usage to establish measured transcript performance, memory, scroll-stability, and operator-experience evidence.
+
+Future virtualization work must not be treated as a maybe or incidental cleanup. It should be reopened as its own measured workstream with current `Risk=TranscriptScroll` coverage, transcript rendering tests, memory/layout evidence, and explicit acceptance criteria for bottom-lock, off-bottom anchoring, variable-height rows, compaction/working rows, diagnostics affordances, focus behavior, and long-session density.
+
+Transcript virtualization scope-lock done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Remove virtualization from Wave 6 implementation scope | Complete | Wave 6 heading and package table no longer list transcript virtualization as a Wave 6 package. | None. |
+| Preserve virtualization as locked future work | Complete | Added this locked-future section with post-Zellij-parity host usage and measured long-conversation evidence as the reopening condition. | Open a dedicated future virtualization workstream after real host usage evidence exists. |
+| Preserve validation expectations for future virtualization | Complete | Future work still names `Risk=TranscriptScroll`, transcript rendering tests, memory/layout evidence, bottom-lock, anchoring, variable-height rows, compaction/working rows, diagnostics affordances, focus behavior, and density. | None until future workstream starts. |
+
+Transcript virtualization scope-lock Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Future real-conversation performance evidence | Future virtualization acceptance criteria | Zellij-parity host usage across many conversations | The agent cannot create representative operator usage before the host exists and is exercised. | Remove from Wave 6 and reopen as a dedicated future workstream after usage evidence exists. | User directed deferral until after Zellij-parity host testing. | Deferred by scope | Continue Wave 6 without virtualization. |
 
 ## Validation Matrix
 
@@ -904,7 +923,7 @@ Event cursor replay cleanup Manual Blocker And Bypass Ledger:
 | Keep/remove public `Session` escape hatch | Keep but classify as advanced preview; do not make sample expansion depend on it. |
 | Keep/remove `StageContextAsync` | Keep only as advanced provider-only/custom-artifact seam; visible context remains normal sample/debug path. |
 | Runtime route additions | Prefer generic upstream-friendly routes; require artifact proof or fail-closed gating. |
-| Transcript virtualization | Treat as a dedicated risk package, not incidental cleanup. |
+| Transcript virtualization | Locked future work after Zellij-parity host usage produces real long-conversation performance evidence; not Wave 6 scope and not incidental cleanup. |
 | SampleOrchestration | Rejected; do not create the project, tests, layer, package, namespace, or equivalent shared sample orchestration engine. |
 | Zellij-style layout | Promoted future richer sample-host direction; not current cleanup implementation scope and not reusable-control scope. |
 
