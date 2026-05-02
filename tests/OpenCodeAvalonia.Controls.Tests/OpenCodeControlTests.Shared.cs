@@ -19,7 +19,6 @@ using ShapePath = Avalonia.Controls.Shapes.Path;
 
 namespace OpenCodeAvalonia.Controls.Tests;
 
-
 public sealed partial class OpenCodeControlTests : IDisposable
 {
     private readonly HeadlessUnitTestSession _session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApp));
@@ -28,7 +27,6 @@ public sealed partial class OpenCodeControlTests : IDisposable
     {
         _session.Dispose();
     }
-
 
     private static OpenCodeCompactionSummaryViewItem CreateCompactionSummaryViewItem(bool canRecall, IReadOnlyList<OpenCodeMessage> localMessages)
     {

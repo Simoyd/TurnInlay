@@ -347,7 +347,7 @@ Wave 4 partial baseline and 4A done ledger:
 | Add focused tests in retry baseline | Complete with one scoped deferral | Added public export allowlist, mainline `EditorBrowsable` expansion, synthetic key stability, and working-detail snapshot round-trip guard. A proposed compaction-summary import guard exposed current imported volatile-key expansion behavior; fixing it would be a behavior change, so that guard was removed and the issue stays deferred to 6F with Option 3/control-state hardening. Existing export assertions still prove compaction summary expansion is not exported from normal presentation state. | 6F should decide/fix imported volatile compaction key behavior. |
 | Implement 4A test monolith split | Complete | `OpenCodeControlTests.cs` was split into focused partial files: `Shared`, `Api`, `BaselineLayout`, `Composer`, `Lifecycle`, `TranscriptRendering`, `TranscriptProjection`, and `TranscriptScroll`; test method names, traits, assertions, fake session, and helpers were moved without behavior edits. | None after local commit. |
 | Update wayfinding docs | Complete | `docs/architecture/repo-map.md` now mentions Controls partials, projection/key helpers, and the split Controls test file shape. | None unless file shape changes again. |
-| Validate and commit | Complete pending local commit | Required validation for the 4A split passed as recorded below; local task-branch commit is created after this final plan update, and final response records the hash. | None after local commit. |
+| Validate and commit | Complete | Required validation for the 4A split passed as recorded below; local task-branch commit `0c5f567faf0f95154c54f67ad364394150ea91d8` was created. | None. |
 
 Wave 4 retry validation matrix:
 
@@ -403,7 +403,7 @@ Wave 4B done ledger:
 | Preserve root state/sync/public VM methods | Complete | Root viewmodel retains `SyncMessages`, message collection/caches, expansion/snapshot state, and public export method surface. | None. |
 | Avoid behavior scope creep | Complete | No Option 3, nested disclosure trim, XAML/code-behind/render split, public API, route/runtime, SampleHost, or test identity changes were made. | None. |
 | Update durable plan evidence | Complete | This 4B section records implementation, validation, ledger state, and remaining Wave 4 routing. | None after local commit. |
-| Validate and commit | Complete pending local commit | Build, focused projection tests, Controls fast, solution fast after exact rerun, transcript-rendering risk, `git diff --check`, and conflict-marker search passed as recorded above. | Create the local task-branch commit. |
+| Validate and commit | Complete | Build, focused projection tests, Controls fast, solution fast after exact rerun, transcript-rendering risk, `git diff --check`, and conflict-marker search passed as recorded above; local task-branch commit `f8ded3abbf190d7029b87fcd10185be0fa3b6cfc` was created. | None. |
 
 Wave 4B Manual Blocker And Bypass Ledger:
 
@@ -444,7 +444,7 @@ Wave 4D done ledger:
 | Preserve transcript ordering-sensitive logic | Complete | Transcript scroll/detail/diagnostics/recall/open/copy handlers and anchor helpers remain grouped in `OpenCodeControl.Transcript.cs`. | None. |
 | Avoid behavior scope creep | Complete | No Option 3, behavior fix, public API, route/runtime, XAML, SampleHost, or test identity change was made. | None. |
 | Update durable docs/plan | Complete | This 4D section plus `docs/architecture/repo-map.md` record the new source shape and evidence. | None after local commit. |
-| Validate and commit | Complete pending local commit | Build, focused Controls tests, Controls fast, solution fast, required risk suites, `git diff --check`, and conflict-marker search passed as recorded above. | Create the local task-branch commit. |
+| Validate and commit | Complete | Build, focused Controls tests, Controls fast, solution fast, required risk suites, `git diff --check`, and conflict-marker search passed as recorded above; local task-branch commit `09e73158a88dcb4347149b778d8a33f54695aeb0` was created. | None. |
 
 Wave 4D Manual Blocker And Bypass Ledger:
 
@@ -454,7 +454,7 @@ Wave 4D Manual Blocker And Bypass Ledger:
 
 Wave 4C implementation evidence from `ai/wave4-4c-render-split`, 2026-05-02:
 
-- Base and branch: created exclusive worktree `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-wave4-4c-render-split` on branch `ai/wave4-4c-render-split` from exact 4D commit `09e73158a88dcb4347149b778d8a33f54695aeb0`; the helper script did not support `-BaseRef`, so raw `git worktree add -b ... <commit>` was used against the exact requested commit.
+- Base and branch: created exclusive worktree `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-wave4-4c-render-split` on branch `ai/wave4-4c-render-split` from exact 4D commit `09e73158a88dcb4347149b778d8a33f54695aeb0`; the helper script did not support `-BaseRef`, so raw `git worktree add -b ... <commit>` was used against the exact requested commit. This was a resolved repo-local worktree-creation fallback, not an open manual blocker.
 - Scope completed: moved chrome view items, pending interaction view items, transcript block view items, transcript detail view items, message view item, text/code block view items, message render options/cache/state, markdown parse/spec/renderer, syntax token/spec/highlighter, model display formatter, and the local read-only collection helper out of `OpenCodeControlViewModel.cs` into focused same-namespace Controls files.
 - View-model rendering partial: added `OpenCodeControlViewModel.Rendering.cs` for render-cache constants, render-cache fields, `GetOrCreateRenderState`, expansion override restore helpers, markdown cache helpers, and cache touch/trim helpers.
 - Root preservation: `OpenCodeControlViewModel.cs` keeps VM state, public VM methods, session sync orchestration, expansion import/export state, capability/context/task sync, `SyncCollection`, `SetField`, and `OnPropertyChanged`.
@@ -498,6 +498,22 @@ Final Wave 4 routing after 4C:
 - Option 3, imported volatile compaction expansion, and nested disclosure trim behavior remain deferred to `6F. Control state hardening`.
 
 Wave 4 Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
+
+Wave 4 pre-Wave 5 non-blocking cleanup, 2026-05-02:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Historical supersession notes | Complete | Added Wave 4 supersession/status notes to the stale monolith-knot and old file-routing passages in `plans/2026-04-27-code-reduction-deknot-options-plan.md` and `plans/2026-04-28-post-route-boundary-gap-check-plan.md`. | None. |
+| Wave 4 underclaiming cleanup | Complete | Earlier Wave 4 package ledger rows now reference completed commits `0c5f567faf0f95154c54f67ad364394150ea91d8`, `f8ded3abbf190d7029b87fcd10185be0fa3b6cfc`, and `09e73158a88dcb4347149b778d8a33f54695aeb0` instead of saying local commit was still pending. | None. |
+| Raw worktree fallback clarification | Complete | The 4C base/worktree note now states the raw `git worktree add` fallback was resolved and left no manual blocker. | None. |
+| Cosmetic blank-line cleanup | Complete | Removed inflated blank-line-only spacing in `OpenCodeTranscriptBlockViewItems.cs`, `OpenCodeMessageViewItem.cs`, and `OpenCodeControlTests.Shared.cs` without changing declarations, names, assertions, traits, or behavior. | None. |
+| Validate and commit cleanup | Complete after this cleanup branch handoff | Required validation for this cleanup branch is recorded in the final response and local task-branch commit. | None after local cleanup commit. |
+
+Wave 4 pre-Wave 5 cleanup Manual Blocker And Bypass Ledger:
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
