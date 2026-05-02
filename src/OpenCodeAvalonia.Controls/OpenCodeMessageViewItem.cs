@@ -5,6 +5,7 @@ namespace OpenCodeAvalonia.Controls;
 internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
 {
     private int _renderFingerprint;
+    private bool _hasRenderState;
     private string _role = string.Empty;
     private string _timestamp = string.Empty;
     private bool _showHeader = true;
@@ -78,10 +79,11 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     public bool CanHostInlineThinkingIndicator => string.Equals(Role, nameof(OpenCodeMessageRole.Assistant), StringComparison.OrdinalIgnoreCase);
     public void Apply(OpenCodeMessageRenderState renderState)
     {
-        if (_renderFingerprint == renderState.Fingerprint)
+        if (_hasRenderState && _renderFingerprint == renderState.Fingerprint)
         {
             return;
         }
+        _hasRenderState = true;
         _renderFingerprint = renderState.Fingerprint;
         _role = renderState.Role;
         _timestamp = renderState.Timestamp;
@@ -136,6 +138,10 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanRetry));
         OnPropertyChanged(nameof(CanOpenExternal));
         OnPropertyChanged(nameof(CanHostInlineThinkingIndicator));
+    }
+    public void InvalidateRenderState()
+    {
+        _hasRenderState = false;
     }
     public void SetInlineThinkingIndicator(bool isVisible, string text, string dots)
     {

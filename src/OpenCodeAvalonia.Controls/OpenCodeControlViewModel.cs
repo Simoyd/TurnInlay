@@ -638,7 +638,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public void ImportTranscriptPresentationState(OpenCodeTranscriptPresentationState? state)
     {
         _detailExpansionOverrides.Clear();
+        ResetTranscriptExpansionState();
         ClearRenderCaches();
+        InvalidateMessageRenderStates();
         if (state is null)
         {
             ApplyExpansionOverridesToMessages();
@@ -654,6 +656,32 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         }
 
         ApplyExpansionOverridesToMessages();
+    }
+
+    private void ResetTranscriptExpansionState()
+    {
+        foreach (var message in Messages)
+        {
+            foreach (var tool in message.ToolSegments)
+            {
+                tool.RestoreExpansionState(tool.IsExpandedByDefault, hasOperatorExpansionState: false);
+            }
+
+            foreach (var detail in GetExpandableTranscriptDetails(message))
+            {
+                ResetNestedDetailExpansionState(detail);
+                detail.ResetVolatileState();
+                detail.RestoreExpansionState(false, hasOperatorExpansionState: false);
+            }
+        }
+    }
+
+    private void InvalidateMessageRenderStates()
+    {
+        foreach (var message in Messages)
+        {
+            message.InvalidateRenderState();
+        }
     }
 
     public void SetToolDetailExpansion(OpenCodeToolDetailViewItem detail, bool isExpanded)

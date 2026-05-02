@@ -906,6 +906,33 @@ Wave 6F Manual Blocker And Bypass Ledger:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | None | None | None | None | None | Not needed | Clear | Continue |
 
+Wave 6F follow-up stale same-control import fix, 2026-05-02:
+
+Scope: address the review finding against commit `4126093` only. Same-control snapshot import after realized compaction archive/nested details must not retain stale volatile compaction archive state or nested tool/detail expansion state when projection fingerprints match. Virtualization scope remains unchanged and out of scope.
+
+Wave 6F follow-up done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Add focused same-control import regression test | Complete | `SameControlSnapshotImportClearsRealizedCompactionNestedExpansionState` opens a compaction archive, expands a nested working row and nested tool detail, imports volatile/non-persistent presentation state on the same control, then verifies reopening uses collapsed defaults. | None. |
+| Reset stale realized state during import | Complete | `ImportTranscriptPresentationState` resets realized transcript expansion/volatile state, clears render caches, and invalidates current message view items before applying imported persistent overrides. | None. |
+| Keep scope narrow | Complete | Changes are limited to Controls import/render-state handling, the focused Controls test, and this plan update; virtualization and broader Wave 6 scope are unchanged. | None. |
+| Validate and hand off | Complete after local handoff commit | Focused and Controls fast validation passed; `git diff --check` passed with LF-to-CRLF warnings only; conflict-marker search returned no matches. | Commit locally. |
+
+Wave 6F follow-up validation evidence:
+
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --filter "FullyQualifiedName~SameControlSnapshotImportClearsRealizedCompactionNestedExpansionState"` passed: 1 test.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --no-build --filter "FullyQualifiedName~ImportedPresentationStateIgnoresVolatileCompactionSummaryExpansion|FullyQualifiedName~SameControlSnapshotImportClearsRealizedCompactionNestedExpansionState|FullyQualifiedName~WorkingDetailExpansionRoundTripsThroughControlSnapshotPresentationState|FullyQualifiedName~ToolDetailExpansionRoundTripsThroughControlSnapshotPresentationState|FullyQualifiedName~TranscriptProjectsCompactionBoundaryWithExpandableArchiveFirst"` passed: 5 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --no-build --filter "Speed!=Slow"` passed: 170 tests.
+- `git diff --check` passed with LF-to-CRLF warnings only.
+- `git grep -n -E '^(<<<<<<<|=======$|>>>>>>>)' -- . ':!upstream/opencode/node_modules' ':!**/bin/**' ':!**/obj/**'` returned no conflict-marker matches.
+
+Wave 6F follow-up Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
+
 ### Locked Future: Transcript Virtualization
 
 Transcript virtualization remains a locked future product-quality goal, but it is no longer part of Wave 6 implementation scope. The next virtualization attempt should happen after the Zellij-parity host path has enough real multi-conversation usage to establish measured transcript performance, memory, scroll-stability, and operator-experience evidence.

@@ -2308,6 +2308,119 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task SameControlSnapshotImportClearsRealizedCompactionNestedExpansionState()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var messages = new[]
+            {
+                new OpenCodeMessage("msg-start", OpenCodeMessageRole.User, now.AddMinutes(-6), [new OpenCodeTextMessagePart("Start work")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-pre", OpenCodeMessageRole.Assistant, now.AddMinutes(-5), [new OpenCodeToolMessagePart("call-pre", "bash", OpenCodeToolStatus.Completed, "pre tool", "pre tool output", null)], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-compact", OpenCodeMessageRole.User, now.AddMinutes(-4), [new OpenCodeCompactionMessagePart(true, false) { MarkerId = "marker-1", TailStartMessageId = "tail-1" }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-summary", OpenCodeMessageRole.Assistant, now.AddMinutes(-3), [new OpenCodeTextMessagePart("Summary preview with full details")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-continue", OpenCodeMessageRole.User, now.AddMinutes(-2), [new OpenCodeTextMessagePart("continue") { IsSynthetic = true, Metadata = new Dictionary<string, string> { ["compaction_continue"] = "true" } }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-final", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("Final answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-continue", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+            };
+            var capabilities = new OpenCodeSessionCapabilities
+            {
+                SupportsAuthoritativeWorkBoundaries = true,
+                SupportsCompactionMarkers = true,
+                SupportsMessageActions = true,
+            };
+            var boundaries = new[]
+            {
+                new OpenCodeTranscriptWorkBoundary("work-1", "msg-start", ["msg-pre"], ["msg-compact"], "msg-final", OpenCodeTranscriptWorkBoundaryStatus.Complete)
+                {
+                    CompactionCollapse = new OpenCodeTranscriptCompactionCollapse("msg-compact", "msg-summary", "Summary preview", "Summary preview with full details", ["msg-pre"], [], ["msg-continue"], [], "marker-1", "tail-1"),
+                },
+            };
+            var session = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            session.Messages = messages;
+            session.Capabilities = capabilities;
+            session.WorkBoundaries = boundaries;
+            var control = new OpenCodeControl { Session = session };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var archiveMessage = ReadViewModelMessages(control).Single(message => ReadProperty<string>(message, "Id").StartsWith("oca-compacted:", StringComparison.Ordinal));
+            var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(archiveMessage)), "CompactionSummary");
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            Assert.True(ReadProperty<bool>(compacted, "IsExpanded"));
+
+            var nestedWorkingMessage = ReadProperty<IEnumerable<object>>(compacted, "Messages").Single(message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
+            var nestedWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(nestedWorkingMessage)), "Working");
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = nestedWorking }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            Assert.True(ReadProperty<bool>(nestedWorking, "IsExpanded"));
+            var nestedToolMessage = Assert.Single(ReadProperty<IEnumerable<object>>(nestedWorking, "Messages"));
+            var nestedTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(nestedToolMessage, "Blocks")), "Tool");
+            InvokeNonPublicHandler(control, "OnToolDetailToggleClick", new Button { CommandParameter = nestedTool }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            Assert.True(ReadProperty<bool>(nestedTool, "IsExpanded"));
+            Assert.Contains("pre tool output", VisibleText(window));
+
+            var compactionMessageId = OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryMessageId("work-1:msg-compact:msg-summary");
+            var importedVolatileState = new OpenCodeTranscriptPresentationState(
+            [
+                new OpenCodeTranscriptDetailExpansionState(OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryExpansionKey(compactionMessageId), true, now),
+                new OpenCodeTranscriptDetailExpansionState("v1:reasoning|message:msg-summary|part:0", true, now),
+            ]);
+            var snapshot = new OpenCodeSessionSnapshot(
+                OpenCodeSessionSnapshot.CurrentSchemaVersion,
+                "ses-import",
+                now,
+                "C:/repo",
+                OpenCodeSessionState.Ready,
+                OpenCodeSessionState.Ready,
+                "Ready",
+                null,
+                messages,
+                Array.Empty<OpenCodeToolActivity>(),
+                capabilities,
+                null,
+                null,
+                null,
+                null,
+                null,
+                Array.Empty<OpenCodeSnapshotCheckpointReference>(),
+                Array.Empty<OpenCodeSnapshotNotice>())
+            {
+                WorkBoundaries = boundaries,
+                TranscriptPresentationState = importedVolatileState,
+            };
+
+            await control.ImportSessionSnapshotAsync(snapshot);
+            await Task.Delay(150);
+
+            var importedArchiveMessage = ReadViewModelMessages(control).Single(message => ReadProperty<string>(message, "Id").StartsWith("oca-compacted:", StringComparison.Ordinal));
+            var importedCompacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(importedArchiveMessage)), "CompactionSummary");
+            Assert.False(ReadProperty<bool>(importedCompacted, "IsExpanded"));
+            Assert.DoesNotContain("pre tool output", VisibleText(window));
+
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = importedCompacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            var reopenedWorkingMessage = ReadProperty<IEnumerable<object>>(importedCompacted, "Messages").Single(message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
+            var reopenedWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(reopenedWorkingMessage)), "Working");
+            Assert.False(ReadProperty<bool>(reopenedWorking, "IsExpanded"));
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = reopenedWorking }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            var reopenedToolMessage = Assert.Single(ReadProperty<IEnumerable<object>>(reopenedWorking, "Messages"));
+            var reopenedTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(reopenedToolMessage, "Blocks")), "Tool");
+            Assert.False(ReadProperty<bool>(reopenedTool, "IsExpanded"));
+            Assert.DoesNotContain("pre tool output", VisibleText(window));
+
+            window.Close();
+            await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task WorkingDetailExpansionRoundTripsThroughControlSnapshotPresentationState()
     {
         await _session.Dispatch(async () =>
