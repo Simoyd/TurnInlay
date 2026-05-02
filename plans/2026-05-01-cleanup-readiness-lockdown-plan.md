@@ -6,7 +6,7 @@ Branch: `ai/cleanup-readiness-plan`
 
 Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-cleanup-readiness-plan`
 
-Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; Wave 4 retry commit `40b9907` is preserved as partial Wave 4 baseline progress, 4A is complete on commit `0c5f567faf0f95154c54f67ad364394150ea91d8`, 4B projection extraction is implemented on `ai/wave4-4b-projection`, 4D code-behind partial continuation is implemented on `ai/wave4-4d-codebehind`, 4C render/view-item splitting is implemented on `ai/wave4-4c-render-split`, Wave 5B route-support truth is implemented on the coordinator branch, Wave 5A minimal command/action fail-closed hardening is implemented on the coordinator branch without adding fake resolver routes, Wave 5C minimal fallback-only session-filtered SSE is implemented on the coordinator branch and full cursor replay is removed as an OpenCodeAvalonia-owned roadmap item, Wave 5D local descriptor rendering is implemented on the coordinator branch without runtime parser or sidecar support claims, the docs-only future-consideration promotion gate is implemented on the coordinator branch, and the docs-only debug-host/Zellij-sample-host split decision is implemented on the coordinator branch.
+Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; Wave 4 retry commit `40b9907` is preserved as partial Wave 4 baseline progress, 4A is complete on commit `0c5f567faf0f95154c54f67ad364394150ea91d8`, 4B projection extraction is implemented on `ai/wave4-4b-projection`, 4D code-behind partial continuation is implemented on `ai/wave4-4d-codebehind`, 4C render/view-item splitting is implemented on `ai/wave4-4c-render-split`, Wave 5B route-support truth is implemented on the coordinator branch, Wave 5A minimal command/action fail-closed hardening is implemented on the coordinator branch without adding fake resolver routes, Wave 5C minimal fallback-only session-filtered SSE is implemented on the coordinator branch and full cursor replay is removed as an OpenCodeAvalonia-owned roadmap item, Wave 5D local descriptor rendering is implemented on the coordinator branch without runtime parser or sidecar support claims, the docs-only future-consideration promotion gate is implemented on the coordinator branch, the docs-only debug-host/Zellij-sample-host split decision is implemented on the coordinator branch, and the docs-only sample common-code product-boundary decision is implemented on the coordinator branch.
 
 Host split update, 2026-05-02: the user promoted the host direction after Wave 5: keep a separate one-control debug host and make the richer public sample host the Zellij-parity shell. This docs-only update records the decision and routing without physically renaming or splitting projects and without creating `SampleOrchestration`; project renames are deferred until sample-host implementation work resumes.
 
@@ -114,7 +114,7 @@ Scope: docs-only product/sample routing update. No project rename, file move, sa
 
 Decision result: keep a separate one-control debug host role for smoke/debug/dev-sidecar proof, and route the richer public sample host direction toward Zellij parity. The currently landed `samples/OpenCodeAvalonia.SampleHost` remains the debug/proof implementation until sample-host work resumes and a later implementation plan handles physical project naming, migration order, tests, and README/run-command updates.
 
-`SampleOrchestration` clarification: it is not a current project, not required by the host split, and not something to create from old canonical-layout plans. It is only a possible future tiny helper if repeated sample glue later proves that a replaceable state-machine library would reduce duplication.
+`SampleOrchestration` clarification: it is not a current project, not required by the host split, and not something to create from old canonical-layout plans. It is only a possible future tiny helper if repeated sample-shell/demo glue later proves that a replaceable state-machine library would reduce duplication after product-worthy integration code has moved under `src/`.
 
 Host split done ledger:
 
@@ -139,6 +139,37 @@ Host split Manual Blocker And Bypass Ledger:
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | None | None | None | None | None | User explicitly promoted the split and deferred renames until sample-host work resumes | Clear | Continue |
+
+## Sample Common-Code Product Boundary Update
+
+Date: 2026-05-02
+
+Scope: docs-only product/sample policy update. No project rename, file move, sample-host implementation, `SampleOrchestration` creation, code, tests, scripts, sidecar behavior, release claim, or public control/runtime contract changed.
+
+Decision result: no sample orchestration layer by default. If DebugHost and SampleHost repeat runtime/session/control integration code, that is evidence to improve product code under `src/`, not to add a layered sample project. Shared sample code is allowed only for sample-shell/demo convenience such as sample CLI parsing, debug log display, demo panel models, or Zellij sample layout loading.
+
+Sample common-code done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Record durable decision | Complete | Added `docs/decisions/2026-05-02-sample-common-code-product-boundary.md`. | None for docs routing. |
+| Update product/sample policy docs | Complete | Updated `AGENTS.md`, current-state, product-boundary, repo-map, README, decision index, and plan routing. | None. |
+| Preserve `SampleOrchestration` non-default posture | Complete | Docs now say product-worthy integration duplication belongs under `src/`; sample shared code is only for sample-shell/demo convenience. | None unless future sample-host implementation proves a sample-shell-only helper is needed. |
+| Validate docs-only update | Complete after final validation | Required docs-only validation is recorded below. | None after local commit. |
+| Commit local handoff | Complete after local commit | Final response records the commit hash. | None after commit. |
+
+Sample common-code validation evidence:
+
+- `git diff --check`: passed with LF-to-CRLF normalization warnings only.
+- `git grep -n -E "^(<<<<<<<|=======|>>>>>>>)" -- .`: passed, no matches.
+- Targeted routing grep for `sample common-code`, `SampleOrchestration`, `belongs under src`, and `sample-shell/demo`: reviewed after edits.
+- Build/tests: not run, not applicable because this was docs-only and changed no code, scripts, tests, samples, sidecar behavior, or runtime/control contracts.
+
+Sample common-code Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | User explicitly requested this policy lock | Clear | Continue |
 
 ## Done Ledger
 
@@ -843,7 +874,7 @@ Event cursor replay cleanup Manual Blocker And Bypass Ledger:
 | Keep/remove `StageContextAsync` | Keep only as advanced provider-only/custom-artifact seam; visible context remains normal sample/debug path. |
 | Runtime route additions | Prefer generic upstream-friendly routes; require artifact proof or fail-closed gating. |
 | Transcript virtualization | Treat as a dedicated risk package, not incidental cleanup. |
-| SampleOrchestration | Deferred optional helper; do not create from historical plans or the host split unless a later sample-host plan proves repeated sample glue needs it. |
+| SampleOrchestration | Deferred optional helper; do not create from historical plans or the host split unless a later sample-host plan proves repeated sample-shell/demo glue needs it after product-worthy integration code has moved under `src/`. |
 | Zellij-style layout | Promoted future richer sample-host direction; not current cleanup implementation scope and not reusable-control scope. |
 
 ## Completion Notes For Future Agents

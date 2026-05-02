@@ -44,7 +44,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | Debug host | Current code still lives in `samples/OpenCodeAvalonia.SampleHost` until a later split/rename plan | Future role for the landed one-control smoke/debug/dev-sidecar proof host |
 | Zellij-parity sample host | Future sample host path/name to be decided by implementation plan | Richer replaceable host-shell sample that demonstrates Zellij-style layout parity around the reusable control |
 
-`OpenCodeAvalonia.SampleOrchestration` is not a current deliverable or present project. It is not required by the debug/sample host split and remains a deferred future helper idea only if repeated sample glue later justifies a tiny baseline orchestration loop.
+`OpenCodeAvalonia.SampleOrchestration` is not a current deliverable or present project. It is not required by the debug/sample host split and remains a deferred future helper idea only if repeated sample-shell/demo glue later justifies a tiny baseline helper after product-worthy integration code has been moved under `src/`.
 
 ## Ownership Split
 
@@ -120,11 +120,12 @@ See `docs/reference/control-contract.md` for the contract direction.
 - The accepted sample direction is split-role: keep a separate debug host for the one-control smoke/debug/dev-sidecar proof loop, and make the richer public sample host the Zellij-parity host shell.
 - The currently landed `samples/OpenCodeAvalonia.SampleHost` still implements the one-control debug/proof role until a later project split or rename lands. It demonstrates one embedded control, host-owned configuration, host-owned navigation proof, visible-context append, delegated external opens, and optional host approval/question dialogs.
 - The richer Zellij-parity sample host is promoted as the future sample shell direction, but it remains host-owned sample behavior and is not implemented by the cleanup work.
-- `samples/OpenCodeAvalonia.SampleOrchestration` is not present and is not a remembered requirement. If it lands later, it should exist only because repeated sample glue justifies a tiny replaceable helper that demonstrates one readable state machine, supports one conversation and one active run, and can be replaced or deleted without changing the public control contract.
+- `samples/OpenCodeAvalonia.SampleOrchestration` is not present and is not a remembered requirement. It must not be the default place for common DebugHost/SampleHost code: reusable runtime/session/control integration belongs under `src/`, while only sample-shell/demo convenience may stay shared under `samples/`.
+- If `SampleOrchestration` lands later, it should exist only because repeated sample-shell glue proves a tiny replaceable helper is useful, not because product-worthy integration code was left outside the component.
 - Sample code must not imply a normalized host tool override/control seam in v1; built-in OpenCode tool execution stays runtime-owned on the supported black-box path.
 - The sample host should launch the system browser or default file editor for open requests instead of embedding those surfaces.
 - Zellij-style layout is now the promoted direction for the richer sample host, not for the reusable control or debug host. Implement it only through a current sample-host plan that preserves the host-owned shell boundary.
-- Sample orchestration may demonstrate runtime bootstrapping later, but reusable runtime startup or adapter code belongs under `src/OpenCodeAvalonia.Runtime` rather than in sample-only code.
+- Sample orchestration may demonstrate sample-shell bootstrapping later, but reusable runtime startup, adapter behavior, lifecycle handling, contracts, diagnostics capture mechanics, persistence/restore behavior, and control integration APIs belong under `src/` rather than in sample-only code.
 - Product packaging should stay flexible enough to switch from self-contained runtime inclusion to an upstream package dependency later if upstream exposes a suitable distributable artifact.
 - If self-contained packaging is needed first, bundled runtime assets should live with the runtime package boundary, not in the control package.
 

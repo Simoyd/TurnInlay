@@ -36,7 +36,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `tests/OpenCodeAvalonia.Runtime.Tests` | Runtime, sidecar identity, fail-closed behavior, fake-server, persistence, visible-context, `/turns`, and live custom-sidecar proof coverage |
 | `tests/OpenCodeAvalonia.SampleHost.Tests` | Sample-host composition, configuration, external-open, visible-context, autosave, host-owned navigation, and debug diagnostics proof coverage |
 
-Deferred/not-present paths: `samples/OpenCodeAvalonia.SampleOrchestration` and `tests/OpenCodeAvalonia.SampleOrchestration.Tests` are not current projects or path-map entries. Do not create them from historical canonical-layout plans; create them only if a later current plan proves repeated sample glue should become a tiny replaceable helper. The richer Zellij-parity sample host is a promoted direction, but its project path/name and migration order are future implementation decisions.
+Deferred/not-present paths: `samples/OpenCodeAvalonia.SampleOrchestration` and `tests/OpenCodeAvalonia.SampleOrchestration.Tests` are not current projects or path-map entries. Do not create them from historical canonical-layout plans. Common runtime/session/control integration belongs under `src/`, not a layered sample project; create a shared sample helper only if a later current plan proves the repeated code is sample-shell/demo convenience. The richer Zellij-parity sample host is a promoted direction, but its project path/name and migration order are future implementation decisions.
 
 ## Docs Map
 

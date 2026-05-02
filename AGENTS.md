@@ -71,7 +71,8 @@ The secondary artifacts are sample/debug starter paths that demonstrate integrat
 - Completion integrity is now a locked repo workflow requirement: agents must audit requested scope before reporting completion, and incomplete requested work, stale docs, missing required validation, or missing safe handoff must be reported as incomplete or blocked rather than as `No problems`.
 - The 2026-05-01 philosophy/workflow hardening pass confirms this newer repo supersedes the previous repos as authority while preserving DayTrading's evidence discipline, PnL-Drive's Avalonia/UI validation habits, and online agent-workflow guidance around isolated worktrees, bounded read-only lanes, explicit validation evidence, and compact critical instructions.
 - The future-consideration promotion gate is locked by `docs/decisions/2026-05-02-future-consideration-promotion-gate.md` and routed through `docs/playbooks/future-consideration-promotion-gate.md`: future/deferred/speculative/transient items are not current obligations unless explicitly promoted.
-- The debug-host/Zellij-sample-host split is locked by `docs/decisions/2026-05-02-debug-host-and-zellij-sample-host-split.md`: keep a separate one-control debug host role, route richer public sample-host work toward Zellij parity, defer physical project renames/splits until sample-host implementation work resumes, and do not create `SampleOrchestration` unless a later plan proves a tiny helper is needed.
+- The debug-host/Zellij-sample-host split is locked by `docs/decisions/2026-05-02-debug-host-and-zellij-sample-host-split.md`: keep a separate one-control debug host role, route richer public sample-host work toward Zellij parity, defer physical project renames/splits until sample-host implementation work resumes, and do not create `SampleOrchestration` unless a later plan proves a tiny sample-shell-only helper is needed after product-worthy integration code has moved under `src/`.
+- The sample common-code boundary is locked by `docs/decisions/2026-05-02-sample-common-code-product-boundary.md`: duplicated runtime/session/control integration belongs under `src/`, not a sample orchestration layer; shared sample code is allowed only for sample-shell/demo convenience.
 - Agent-only docs optimization routes agents through `docs/README.md`, `docs/decisions/README.md`, and `docs/reference/transcript-projection.md`; avoid duplicating long current-behavior paragraphs across front-door docs when one authoritative reference can own the detail.
 
 ## Fundamental Guardrails
@@ -422,9 +423,11 @@ See `docs/playbooks/agent-dispatch-prompt-standard.md`.
 - First slice should support one control instance bound to one active session with one active run.
 
 ## Sample Orchestration Rules
-- Keep sample orchestration under `samples/`.
-- The sample engine should teach one readable run loop and starter host path, not become the authoritative framework architecture.
-- Treat the sample engine as illustrative starter glue code, not as the supported downstream integration model by itself.
+- Do not create a sample orchestration layer by default.
+- If DebugHost and SampleHost repeat runtime/session/control integration code, treat that as evidence to improve `src/OpenCodeAvalonia.Runtime`, `src/OpenCodeAvalonia.Core`, or `src/OpenCodeAvalonia.Controls`, not as a reason to add `samples/OpenCodeAvalonia.SampleOrchestration`.
+- Shared sample code is allowed only for sample-shell/demo convenience such as sample CLI parsing, debug log display, demo panel models, or Zellij sample layout loading.
+- A sample engine, if ever explicitly promoted, must teach one readable sample-shell flow only, stay tiny and replaceable, and not become the authoritative framework architecture.
+- Treat any sample engine as illustrative starter glue code, not as the supported downstream integration model by itself.
 - The sample host should open URLs, files, and editor targets through the operating system or host callbacks rather than embedding those surfaces.
 - Approvals and questions should be host-mediated by default.
 - In the supported v1 black-box path, built-in OpenCode tool execution remains runtime-owned; samples may show tool activity visibility and approval boundaries, but must not imply a normalized host tool override/control seam until that seam is explicitly implemented.
