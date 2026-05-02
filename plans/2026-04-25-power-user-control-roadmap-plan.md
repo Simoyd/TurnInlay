@@ -16,6 +16,8 @@ Implementation confidence is considered ready for dispatch: the remaining techni
 - `plans/2026-04-25-composer-suggestions-above-input-plan.md`
 - local upstream inspection under `upstream/opencode` for keybinds, session commands, child sessions, compaction, fork/share, revert/unrevert, and summarize routes
 
+Supersession note, 2026-05-01 Wave 3 cleanup: public `OpenCodeCommandSource.ControlBuiltin` and `OpenCodeCommandSource.Host` were removed before stable API claims. Treat older references to reserved command-source values as historical; future host command work must define a real discovery/execution contract before reintroducing any host command source.
+
 ## Current Baseline
 - The control already has the normalized composer seam for primary agent selection, slash commands, structured prompt parts, file mention search, and one-shot shell commands.
 - The built-in runtime maps those seams to upstream `/agent`, `/command`, `/find/file`, `/session/{id}/prompt_async`, `/session/{id}/command`, and `/session/{id}/shell`.
