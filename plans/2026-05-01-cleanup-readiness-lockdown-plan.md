@@ -6,7 +6,7 @@ Branch: `ai/cleanup-readiness-plan`
 
 Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-cleanup-readiness-plan`
 
-Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; Wave 4 retry commit `40b9907` is preserved as partial Wave 4 baseline progress, 4A is complete on commit `0c5f567faf0f95154c54f67ad364394150ea91d8`, 4B projection extraction is implemented on `ai/wave4-4b-projection`, and 4D code-behind partial continuation is implemented on `ai/wave4-4d-codebehind` while 4C remains deferred until projection/tests are calmer.
+Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; Wave 4 retry commit `40b9907` is preserved as partial Wave 4 baseline progress, 4A is complete on commit `0c5f567faf0f95154c54f67ad364394150ea91d8`, 4B projection extraction is implemented on `ai/wave4-4b-projection`, 4D code-behind partial continuation is implemented on `ai/wave4-4d-codebehind`, and 4C render/view-item splitting is implemented on `ai/wave4-4c-render-split` as the final remaining Wave 4 package.
 
 ## Purpose
 
@@ -330,7 +330,7 @@ Wave 4 partial baseline and 4A locked decisions, 2026-05-02:
 | --- | --- | --- | --- | --- | --- |
 | 4A. Split controls test monolith | Selected/implemented by this pass | Move `OpenCodeControlTests.cs` into focused partial-class files and shared fixtures without changing assertions, traits, method names, or fake-session/helper behavior. | Controls test project. | Controls fast tests; solution fast suite; targeted Controls risk suites. | After 1C so stale compaction tests are gone. |
 | 4B. Extract transcript projection | Implemented by `ai/wave4-4b-projection` | Continue extracting work-boundary/compaction projection helpers into a partial or internal projection module with behavior unchanged. | `OpenCodeControlViewModel.cs` plus projection files, projection diagnostics tests. | Focused compaction/working/projection diagnostics tests; fast suite. | After 4A and before recall/virtualization rewrites if possible. |
-| 4C. Split render/view-item types | Deferred | Move transcript block/detail/message render state/markdown renderer into focused files without renaming bound properties only after projection/tests are calmer. | Controls source files, XAML if namespace access changes. | Build/XAML compile; controls rendering tests. | Deferred until 4B/projection and test shape are safer. |
+| 4C. Split render/view-item types | Implemented by `ai/wave4-4c-render-split` | Move transcript block/detail/message render state/markdown renderer into focused files without renaming bound properties only after projection/tests are calmer. | Controls source files; no XAML edits. | Build/XAML compile; controls rendering tests. | After 4D exact-base continuation. |
 | 4D. Split `OpenCodeControl.axaml.cs` partials | Implemented by `ai/wave4-4d-codebehind` | Continued code-behind partial extraction for lifecycle/session, transcript scroll/detail/diagnostics/recall, composer, command palette/actions, startup overlay visual state, and XAML helper code. | Controls code. | Focused lifecycle/composer/scroll/action tests; fast suite; risk suites recorded below. | After 4B exact-base continuation. |
 
 Wave 4 gate: file-size reduction is complete without behavior regression and docs/repo-map mention new source shape only if it helps wayfinding.
@@ -452,10 +452,49 @@ Wave 4D Manual Blocker And Bypass Ledger:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | None | None | None | None | None | Not needed | Clear | Continue |
 
-Remaining Wave 4 routing after 4D:
+Wave 4C implementation evidence from `ai/wave4-4c-render-split`, 2026-05-02:
 
-- 4C render/view-item split remains deferred until projection/tests are calmer.
-- 4D code-behind partial continuation is implemented and locally validated on `ai/wave4-4d-codebehind`.
+- Base and branch: created exclusive worktree `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-wave4-4c-render-split` on branch `ai/wave4-4c-render-split` from exact 4D commit `09e73158a88dcb4347149b778d8a33f54695aeb0`; the helper script did not support `-BaseRef`, so raw `git worktree add -b ... <commit>` was used against the exact requested commit.
+- Scope completed: moved chrome view items, pending interaction view items, transcript block view items, transcript detail view items, message view item, text/code block view items, message render options/cache/state, markdown parse/spec/renderer, syntax token/spec/highlighter, model display formatter, and the local read-only collection helper out of `OpenCodeControlViewModel.cs` into focused same-namespace Controls files.
+- View-model rendering partial: added `OpenCodeControlViewModel.Rendering.cs` for render-cache constants, render-cache fields, `GetOrCreateRenderState`, expansion override restore helpers, markdown cache helpers, and cache touch/trim helpers.
+- Root preservation: `OpenCodeControlViewModel.cs` keeps VM state, public VM methods, session sync orchestration, expansion import/export state, capability/context/task sync, `SyncCollection`, `SetField`, and `OnPropertyChanged`.
+- Out-of-scope kept out: no `OpenCodeControl.axaml` edit, no Option 3/imported volatile compaction expansion behavior, no nested disclosure trim behavior, no public API/XAML name/resource/automation/template/layout/binding change, no runtime/sidecar/route behavior change, no SampleHost behavior change, no synthetic ID/key change, no markdown/parser/syntax behavior change, no cache-size change, and no test name/trait change.
+- Wayfinding docs: `docs/architecture/repo-map.md` now names the view-model rendering partial and focused internal Controls view-item/helper files.
+
+Wave 4C validation evidence:
+
+- First post-split build exposed a mechanical duplicate `OpenCodeCodeLineSpec`/`OpenCodeCodeTokenSpec` move only; the duplicate declarations were removed from the markdown file while keeping them in the syntax highlighter file as requested.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build OpenCodeAvalonia.sln -m:1`: passed, 0 warnings, 0 errors.
+- Focused Controls FQN tests covering markdown/rendering/syntax/tool copy/cache/API/key stability: passed, 13 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-build --filter "Speed!=Slow" -m:1`: passed, 166 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`: passed Core 15, Runtime 111, Controls 166, SampleHost 19.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-build --filter "Risk=TranscriptRendering" -m:1`: passed, 4 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-build --filter "Risk=ControlRichSurface" -m:1`: passed, 7 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-build --filter "Risk=TranscriptScroll" -m:1`: passed, 13 tests.
+- `git diff --check`: passed with LF-to-CRLF normalization warnings only for touched docs files; staged diff whitespace check also passed before commit.
+- Anchored conflict-marker search with `git grep -n -E "^(<<<<<<<|=======|>>>>>>>)" -- .`: passed, no matches.
+
+Wave 4C done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Create exact-base isolated worktree | Complete | Branch `ai/wave4-4c-render-split` in `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-wave4-4c-render-split`, based on `09e73158a88dcb4347149b778d8a33f54695aeb0`; initial status clean. | None. |
+| Split render/cache partial | Complete | `OpenCodeControlViewModel.Rendering.cs` owns render-cache constants/fields/methods and expansion/markdown cache helpers. | None. |
+| Split view-item/helper declarations | Complete | Required new Controls files own chrome, pending interaction, transcript block/detail/message/text/render, markdown, syntax, model-display, and read-only collection helper declarations. | None. |
+| Preserve root view-model responsibilities | Complete | Root VM keeps state, public methods, session sync orchestration, expansion import/export, capability/context/task sync, `SyncCollection`, `SetField`, and `OnPropertyChanged`. | None. |
+| Avoid behavior scope creep | Complete | No XAML, Option 3, imported volatile compaction, nested disclosure trim, public API, route/runtime, SampleHost, synthetic key, cache-size, markdown/syntax behavior, test-name, or trait change was made. | None. |
+| Update durable docs/plan | Complete | This 4C section plus `docs/architecture/repo-map.md` record source shape and final Wave 4 routing. | None after local commit. |
+| Validate and commit | Complete pending local commit | Build, focused Controls tests, Controls fast, solution fast, required risk suites, whitespace checks, and conflict-marker search passed as recorded above. | Create the local task-branch commit. |
+
+Wave 4C Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
+
+Final Wave 4 routing after 4C:
+
+- Wave 4 remaining implementation scope is complete: 4A test split, 4B projection extraction, 4D code-behind partial continuation, and 4C render/view-item split are implemented and locally validated on their task branches.
 - Option 3, imported volatile compaction expansion, and nested disclosure trim behavior remain deferred to `6F. Control state hardening`.
 
 Wave 4 Manual Blocker And Bypass Ledger:
