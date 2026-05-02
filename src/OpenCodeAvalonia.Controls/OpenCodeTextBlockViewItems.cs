@@ -1,0 +1,106 @@
+namespace OpenCodeAvalonia.Controls;
+
+internal enum OpenCodeTextBlockKind
+{
+    Paragraph,
+    Heading,
+    Quote,
+    ListItem,
+    CodeBlock,
+    HorizontalRule,
+}
+
+internal sealed class OpenCodeTextBlockViewItem
+{
+    public OpenCodeTextBlockViewItem(
+        string messageId,
+        OpenCodeTextBlockKind kind,
+        string text,
+        int headingLevel,
+        string? prefix,
+        string code,
+        string? language,
+        IReadOnlyList<OpenCodeCodeLineViewItem> codeLines,
+        IReadOnlyList<OpenCodeExternalTargetViewItem> links)
+    {
+        MessageId = messageId;
+        Kind = kind;
+        Text = text;
+        HeadingLevel = headingLevel;
+        Prefix = prefix;
+        Code = code;
+        Language = language;
+        CodeLines = codeLines;
+        Links = links;
+    }
+
+    public string MessageId { get; }
+
+    public OpenCodeTextBlockKind Kind { get; }
+
+    public string Text { get; }
+
+    public int HeadingLevel { get; }
+
+    public string? Prefix { get; }
+
+    public string Code { get; }
+
+    public string? Language { get; }
+
+    public IReadOnlyList<OpenCodeCodeLineViewItem> CodeLines { get; }
+
+    public IReadOnlyList<OpenCodeExternalTargetViewItem> Links { get; }
+
+    public string DisplayText => string.IsNullOrWhiteSpace(Prefix)
+        ? Text
+        : $"{Prefix} {Text}";
+
+    public string DetailText => IsCodeBlock ? Code : DisplayText;
+
+    public string LanguageLabel => string.IsNullOrWhiteSpace(Language)
+        ? "code"
+        : Language!;
+
+    public bool IsParagraph => Kind == OpenCodeTextBlockKind.Paragraph;
+
+    public bool IsHeading => Kind == OpenCodeTextBlockKind.Heading;
+
+    public bool IsQuote => Kind == OpenCodeTextBlockKind.Quote;
+
+    public bool IsListItem => Kind == OpenCodeTextBlockKind.ListItem;
+
+    public bool IsCodeBlock => Kind == OpenCodeTextBlockKind.CodeBlock;
+
+    public bool IsHorizontalRule => Kind == OpenCodeTextBlockKind.HorizontalRule;
+
+    public bool HasLinks => Links.Count > 0;
+
+    public bool CanCopyCode => IsCodeBlock && !string.IsNullOrWhiteSpace(Code);
+
+    public double HeadingFontSize => HeadingLevel switch
+    {
+        1 => 20,
+        2 => 18,
+        3 => 16,
+        _ => 14,
+    };
+
+    public static OpenCodeTextBlockViewItem CreateParagraph(string messageId, string text)
+    {
+        return new OpenCodeTextBlockViewItem(
+            messageId,
+            OpenCodeTextBlockKind.Paragraph,
+            text,
+            0,
+            null,
+            string.Empty,
+            null,
+            Array.Empty<OpenCodeCodeLineViewItem>(),
+            Array.Empty<OpenCodeExternalTargetViewItem>());
+    }
+}
+
+internal sealed record OpenCodeCodeLineViewItem(IReadOnlyList<OpenCodeCodeTokenViewItem> Tokens);
+
+internal sealed record OpenCodeCodeTokenViewItem(string Text, OpenCodeSyntaxTokenKind Kind);

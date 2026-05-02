@@ -74,6 +74,7 @@ Still not 100% complete:
 - Overflow compaction raw rendering is no longer a current gap when complete `/turns` facts are present.
 - Some validation is sufficient for the route slice but not strong enough for broader runtime-sidecar claims; current follow-up validation should stay Windows/current-RID and engineering-focused.
 - Historical docs now need supersession cleanup because older gap/deknot plans still describe the route-boundary seam as blocked.
+- 2026-05-02 Wave 4 supersession: composer and tool-display evidence should be followed through the split Controls files recorded in `docs/architecture/repo-map.md` and `plans/2026-05-01-cleanup-readiness-lockdown-plan.md`; stale references below to `OpenCodeControl.axaml.cs` or `OpenCodeControlViewModel.cs` are historical evidence of where the gap lived before Wave 4 decomposition, not current file-routing guidance.
 
 ## Major Remaining Gaps
 
@@ -86,8 +87,9 @@ Expected done state:
 Current evidence:
 - `plans/2026-04-28-route-first-turn-boundary-seam-plan.md` explicitly rejected/deferred those seams for this slice.
 - `OpenCodeRuntimeSession` still owns broad event stream filtering, reconnect/poll fallback, and local capability/session refresh choreography.
-- `OpenCodeControl.axaml.cs` still owns prompt-part composition, attachment/mention handling, slash/action parsing, and command fallback semantics.
-- `OpenCodeControlViewModel.cs` still derives `apply_patch` display/progress from tool input rather than a runtime descriptor seam.
+- Historical pre-Wave 4 file-shape evidence: `OpenCodeControl.axaml.cs` owned prompt-part composition, attachment/mention handling, slash/action parsing, and command fallback semantics.
+- Historical pre-Wave 4 file-shape evidence: `OpenCodeControlViewModel.cs` derived `apply_patch` display/progress from tool input rather than a runtime descriptor seam.
+- Wave 4 file-shape update: those composer/tool-display responsibilities now route through concern split files such as `OpenCodeControl.Composer.cs`, `OpenCodeControl.CommandPalette.cs`, `OpenCodeControlViewModel.Rendering.cs`, and the focused transcript/tool view-item files; the runtime-seam gap remains, but the old root-file locations above are no longer current wayfinding.
 
 Missing proof:
 - Upstream routes/events for those seams, normalized contracts, fail-closed behavior, focused tests, current-RID custom sidecar proof, and fallback deletion review.

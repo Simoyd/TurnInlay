@@ -1,0 +1,161 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Globalization;
+using System.Reflection;
+using System.Text;
+using OpenCodeAvalonia.Core;
+using ShapeEllipse = Avalonia.Controls.Shapes.Ellipse;
+using ShapePath = Avalonia.Controls.Shapes.Path;
+
+namespace OpenCodeAvalonia.Controls.Tests;
+
+
+public sealed partial class OpenCodeControlTests
+{
+    [Fact]
+    public void XamlHelperImplementationTypesAreNotExportedPublicApi()
+    {
+        var assembly = typeof(OpenCodeControl).Assembly;
+        string[] helperNames =
+        [
+            "MessageSideActionPanel",
+            "MessageHorizontalAlignmentConverter",
+            "MessageRoleForegroundConverter",
+            "PositiveCountVisibilityConverter",
+            "SyntaxTokenForegroundConverter",
+        ];
+
+        foreach (var helperName in helperNames)
+        {
+            var type = assembly.GetType($"OpenCodeAvalonia.Controls.{helperName}");
+
+            Assert.NotNull(type);
+            Assert.False(type!.IsPublic);
+            Assert.DoesNotContain(assembly.GetExportedTypes(), exported => exported.FullName == type.FullName);
+        }
+    }
+
+    [Fact]
+    public void ControlsPublicExportSurfaceMatchesAllowlist()
+    {
+        var exported = typeof(OpenCodeControl).Assembly
+            .GetExportedTypes()
+            .Where(type => type.FullName?.StartsWith("OpenCodeAvalonia.Controls.", StringComparison.Ordinal) == true)
+            .Select(type => type.FullName)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(
+            [
+                "OpenCodeAvalonia.Controls.OpenCodeControl",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeApprovalRequestedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeErrorRaisedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeExternalOpenRequestedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeMessageInvokedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeSessionNavigationRequestedEventArgs",
+                "OpenCodeAvalonia.Controls.OpenCodeControl+OpenCodeSessionStateChangedEventArgs",
+            ],
+            exported);
+    }
+
+    [Fact]
+    public void SyntheticTranscriptProjectionKeysPreserveGeneratedValues()
+    {
+        Assert.Equal("oca-working:work:pre", OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work", OpenCodeTranscriptProjectionKeys.SpanPre));
+        Assert.Equal("oca-compacted:work", OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryMessageId("work"));
+        Assert.Equal("oca-original-prompt:work", OpenCodeTranscriptProjectionKeys.CreateOriginalPromptMessageId("work"));
+        Assert.Equal("v1:working|message:msg", OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey("msg"));
+        Assert.Equal("v1:compaction-summary|message:msg", OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryExpansionKey("msg"));
+        Assert.Equal("v1:generated-context|message:msg|part:2", OpenCodeTranscriptProjectionKeys.CreateGeneratedContextExpansionKey("msg", 2));
+        Assert.Equal("v1:reasoning|message:msg|part:3", OpenCodeTranscriptProjectionKeys.CreateReasoningExpansionKey("msg", 3));
+        Assert.Equal("v1:tool|message:msg|call:call-1", OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg", "call-1"));
+        Assert.Equal("v1:tool|message:unknown|ordinal:4|hash:abcdef", OpenCodeTranscriptProjectionKeys.CreateToolOrdinalExpansionKey(string.Empty, 4, "abcdef"));
+        Assert.Equal("msg:working", OpenCodeTranscriptProjectionKeys.CreateWorkingBlockKey("msg"));
+        Assert.Equal("msg:compaction-summary", OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryBlockKey("msg"));
+        Assert.Equal("msg:generated-context:2", OpenCodeTranscriptProjectionKeys.CreateGeneratedContextBlockKey("msg", 2));
+        Assert.Equal("msg:text:2", OpenCodeTranscriptProjectionKeys.CreateTextBlockKey("msg", 2));
+        Assert.Equal("msg:reasoning:2", OpenCodeTranscriptProjectionKeys.CreateReasoningBlockKey("msg", 2));
+        Assert.Equal("msg:original-prompt", OpenCodeTranscriptProjectionKeys.CreateOriginalPromptBlockKey("msg"));
+        Assert.Equal("msg:compaction:2", OpenCodeTranscriptProjectionKeys.CreateCompactionBlockKey("msg", 2));
+        Assert.Equal("msg:child:ses", OpenCodeTranscriptProjectionKeys.CreateChildSessionBlockKey("msg", "ses"));
+        Assert.Equal("msg:file:2", OpenCodeTranscriptProjectionKeys.CreateFileBlockKey("msg", 2));
+        Assert.Equal("msg:protocol-notice", OpenCodeTranscriptProjectionKeys.CreateProtocolNoticeBlockKey("msg"));
+        Assert.Equal("Projection", OpenCodeTranscriptProjectionKeys.DisplayOnlyFallbackDiagnosticKey);
+        Assert.Equal("Display-only fallback prompt projected from archived/source content; not a real runtime message.", OpenCodeTranscriptProjectionKeys.DisplayOnlyFallbackDiagnosticValue);
+        Assert.Equal("copy-reasoning", OpenCodeTranscriptProjectionKeys.CopyReasoningAction);
+        Assert.Equal("copy-tool-input", OpenCodeTranscriptProjectionKeys.CopyToolInputAction);
+        Assert.Equal("copy-tool-output", OpenCodeTranscriptProjectionKeys.CopyToolOutputAction);
+        Assert.Equal("copy-tool-error", OpenCodeTranscriptProjectionKeys.CopyToolErrorAction);
+    }
+
+    [Fact]
+    public void ControlAdvancedEscapeHatchesAreEditorBrowsableAdvanced()
+    {
+        AssertEditorBrowsable(typeof(OpenCodeControl).GetField(nameof(OpenCodeControl.SessionProperty))!, EditorBrowsableState.Advanced);
+        AssertEditorBrowsable(typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.Session))!, EditorBrowsableState.Advanced);
+        AssertEditorBrowsable(
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.StageContextAsync), [typeof(OpenCodeStagedContext), typeof(CancellationToken)])!,
+            EditorBrowsableState.Advanced);
+    }
+
+    [Fact]
+    public void ControlMainlineApiRemainsEditorBrowsableByDefault()
+    {
+        MemberInfo[] members =
+        [
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.RuntimeConfiguration))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.AllowUserInput))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.PlaceholderText))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HeaderTitle))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HeaderContent))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.FooterContent))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.StorageRoot))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.PersistenceOptions))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HostBridge))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.RoutePendingRequestsToHostBridge))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.DiagnosticsEnabled))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.FeatureToggles))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.ActiveSessionId))!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.StartAsync))!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ShutdownAsync))!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ResetAsync))!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.SubmitPromptAsync), [typeof(string), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.AppendVisibleContextAsync), [typeof(OpenCodeVisibleContext), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.CancelCurrentRunAsync))!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.RetryLastTurnAsync))!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.FocusComposer))!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.SetModelAsync), [typeof(OpenCodeModelSelection), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.SetVariantAsync), [typeof(string), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.SetAgentAsync), [typeof(string), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ExecuteCommandAsync), [typeof(OpenCodeCommandInvocation), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ExecuteShellCommandAsync), [typeof(OpenCodeShellCommandInvocation), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ExecuteRuntimeActionAsync), [typeof(OpenCodeRuntimeActionKind), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.RecallCompactedRangeAsync), [typeof(OpenCodeCompactionRangeReference), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ExportSessionSnapshotAsync))!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ImportSessionSnapshotAsync), [typeof(OpenCodeSessionSnapshot), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.PromptSubmitted))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.CancelRequested))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ExternalOpenRequested))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.SessionStateChanged))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.MessageInvoked))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ApprovalRequested))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.SessionNavigationRequested))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ErrorRaised))!,
+        ];
+
+        foreach (var member in members)
+        {
+            Assert.Null(member.GetCustomAttribute<EditorBrowsableAttribute>());
+        }
+    }
+}

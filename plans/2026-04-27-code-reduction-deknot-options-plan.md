@@ -7,6 +7,8 @@ The P1 authoritative turn/work-boundary route-first slice is now landed for the 
 
 Use this plan for remaining reduction priorities, especially session-scoped events, compose resolution, command/action resolution, capability snapshots, tool display descriptors, and control/API cleanup. Do not treat `/turns` as still pending.
 
+2026-05-02 Wave 4 supersession: the historical `OpenCodeControl.axaml.cs`, `OpenCodeControlViewModel.cs`, and `OpenCodeControlTests.cs` monolith-knot wording below is no longer an active file-shape claim after commits `0c5f567faf0f95154c54f67ad364394150ea91d8`, `f8ded3abbf190d7029b87fcd10185be0fa3b6cfc`, `09e73158a88dcb4347149b778d8a33f54695aeb0`, and `2df485fe3458cf1ea8d58c18498d79f53400e0f7`; use the current repo map and the Wave 4 ledger in `plans/2026-05-01-cleanup-readiness-lockdown-plan.md` for current split-file routing.
+
 ## Purpose
 Create the current durable reduction plan after a fresh six-category audit, six focused xhigh deep dives, a follow-up six-agent refresh after `origin/dev` landed the visible-context history path, and a second six-agent refresh after the custom sidecar workflow was fixed. The goal is not to polish around the edges. The goal is to remove duplicated local semantics, shrink bloated control/runtime code, and stop preserving compensating layers that only exist because runtime facts were unavailable through the supported custom sidecar path.
 
@@ -20,7 +22,7 @@ This plan prioritizes by expected product/codebase benefit, even when the most b
 - `upstream/opencode` was not initialized by the original audit worktree, so upstream source claims in this plan rely on checked-in docs/plans/gitlink truth and OpenCodeAvalonia source/tests unless a future work item explicitly initializes and inspects the submodule. Route-first implementation work must initialize and inspect the submodule in the assigned task worktree when it edits or verifies upstream seams.
 
 ## Current Judgment
-The largest reduction opportunity is to move duplicated runtime/client semantics into generic upstream/OpenCode sidecar seams and then delete local reconstruction logic. The biggest local-only cleanup is the control surface: `OpenCodeControl.axaml.cs`, `OpenCodeControlViewModel.cs`, and `OpenCodeControlTests.cs` have become the main knot from accumulated feature work.
+The largest reduction opportunity is to move duplicated runtime/client semantics into generic upstream/OpenCode sidecar seams and then delete local reconstruction logic. At the time of this historical plan, the biggest local-only cleanup was the control surface: `OpenCodeControl.axaml.cs`, `OpenCodeControlViewModel.cs`, and `OpenCodeControlTests.cs` had become the main knot from accumulated feature work.
 
 Sidecar customization is no longer tentative for local development: the supported built-in path is custom-sidecar-only, the sample/debug host can build or refresh the current-RID custom sidecar from the repo-recorded `upstream/opencode` gitlink, and the runtime rejects official sidecars, old official caches, and ambient `PATH` executables. Source gitlink support is still not enough for any new seam. A reduction that depends on a new upstream route or event must prove that the selected custom sidecar artifact exposes it, record capability/fail-closed behavior, and run live validation against the same custom sidecar path the product runtime launches.
 
@@ -233,7 +235,8 @@ Validation:
 Benefit: high maintainability, medium direct deletion.
 
 Why this matters:
-- The control source is now the largest local knot. Feature work accumulated lifecycle, session binding, scroll anchoring, composer grammar, command palette, transcript projection, generated-context disclosure, markdown, syntax highlighting, copy/open actions, diagnostics, converters, and tests into a few very large files.
+- At the time of this historical plan, the control source was the largest local knot. Feature work had accumulated lifecycle, session binding, scroll anchoring, composer grammar, command palette, transcript projection, generated-context disclosure, markdown, syntax highlighting, copy/open actions, diagnostics, converters, and tests into a few very large files.
+- 2026-05-02 supersession: Wave 4 split the largest Controls test, projection, code-behind, render/cache, and view-item/helper files without behavior changes. Treat this paragraph as historical motivation for the completed move-only cleanup, not as current routing for the old monolithic file knot before Wave 5.
 
 Evidence paths:
 - `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml`

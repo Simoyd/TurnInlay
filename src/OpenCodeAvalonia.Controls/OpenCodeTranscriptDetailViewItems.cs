@@ -1,0 +1,908 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using OpenCodeAvalonia.Core;
+
+namespace OpenCodeAvalonia.Controls;
+
+internal abstract class ViewModelBase : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    protected bool SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value))
+        {
+            return false;
+        }
+
+        field = value;
+        OnPropertyChanged(propertyName ?? string.Empty);
+        return true;
+    }
+
+    protected void OnPropertyChanged(string propertyName)
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
+}
+
+internal interface IOpenCodeExpandableTranscriptDetail
+{
+    string ExpansionKey { get; }
+
+    bool IsExpanded { get; }
+
+    bool HasOperatorExpansionState { get; }
+
+    bool PersistsExpansionState { get; }
+
+    void RestoreExpansionState(bool isExpanded, bool hasOperatorExpansionState);
+
+    void ResetVolatileState();
+}
+
+internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpandableTranscriptDetail
+{
+    private bool _isExpanded;
+    private bool _hasOperatorExpansionState;
+
+    public OpenCodeWorkingSpanViewItem(string expansionKey, IReadOnlyList<OpenCodeMessageViewItem> messages)
+    {
+        ExpansionKey = expansionKey;
+        Messages = messages;
+    }
+
+    public string DisplayText => "Working";
+
+    public string ExpansionKey { get; }
+
+    public IReadOnlyList<OpenCodeMessageViewItem> Messages { get; }
+
+    public bool HasMessages => Messages.Count > 0;
+
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        private set
+        {
+            if (SetField(ref _isExpanded, value))
+            {
+                OnPropertyChanged(nameof(ToggleGlyph));
+            }
+        }
+    }
+
+    public bool HasOperatorExpansionState => _hasOperatorExpansionState;
+
+    public bool PersistsExpansionState => true;
+
+    public string ToggleGlyph => IsExpanded ? "v" : ">";
+
+    public void RestoreExpansionState(bool isExpanded, bool hasOperatorExpansionState)
+    {
+        _hasOperatorExpansionState = hasOperatorExpansionState;
+        IsExpanded = isExpanded;
+    }
+
+    public void ResetVolatileState()
+    {
+    }
+}
+
+internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCodeExpandableTranscriptDetail
+{
+    private bool _isExpanded;
+    private bool _hasOperatorExpansionState;
+    private IReadOnlyList<OpenCodeMessageViewItem> _messages = Array.Empty<OpenCodeMessageViewItem>();
+    private int _recallGeneration;
+    private bool _isRecallLoading;
+    private string? _recallErrorText;
+    private string? _recallNoticeText;
+    private bool _fallbackLoaded;
+    private readonly bool _canRecall;
+    private readonly bool _hasSafeLocalMessages;
+
+    public OpenCodeCompactionSummaryViewItem(
+        string expansionKey,
+        string summaryPreview,
+        string fullSummary,
+        OpenCodeCompactionRangeReference? reference,
+        bool canRecall,
+        IReadOnlyList<OpenCodeMessage> localMessages,
+        Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeMessageViewItem>> messageFactory)
+    {
+        ExpansionKey = expansionKey;
+        SummaryPreview = summaryPreview;
+        FullSummary = fullSummary;
+        Reference = reference;
+        _canRecall = canRecall && reference is not null;
+        LocalMessages = localMessages;
+        _hasSafeLocalMessages = localMessages.Any(IsSafeLocalArchiveDetailMessage);
+        MessageFactory = messageFactory;
+    }
+
+    public string ExpansionKey { get; }
+
+    public string SummaryPreview { get; }
+
+    public string FullSummary { get; }
+
+    public OpenCodeCompactionRangeReference? Reference { get; }
+
+    private IReadOnlyList<OpenCodeMessage> LocalMessages { get; }
+
+    private Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeMessageViewItem>> MessageFactory { get; }
+
+    public IReadOnlyList<OpenCodeMessageViewItem> Messages => IsExpanded ? EnsureMessages() : Array.Empty<OpenCodeMessageViewItem>();
+
+    public bool HasMessages => LocalMessages.Count > 0 || _messages.Count > 0;
+
+    public bool HasLocalMessages => LocalMessages.Count > 0;
+
+    public bool HasSafeLocalMessages => _hasSafeLocalMessages;
+
+    public bool CanRecall => _canRecall;
+
+    public bool IsRecallLoading
+    {
+        get => _isRecallLoading;
+        private set => SetField(ref _isRecallLoading, value);
+    }
+
+    public string? RecallErrorText
+    {
+        get => _recallErrorText;
+        private set
+        {
+            if (SetField(ref _recallErrorText, value))
+            {
+                OnPropertyChanged(nameof(HasRecallError));
+            }
+        }
+    }
+
+    public string? RecallNoticeText
+    {
+        get => _recallNoticeText;
+        private set
+        {
+            if (SetField(ref _recallNoticeText, value))
+            {
+                OnPropertyChanged(nameof(HasRecallNotice));
+            }
+        }
+    }
+
+    public bool HasRecallError => !string.IsNullOrWhiteSpace(RecallErrorText);
+
+    public bool HasRecallNotice => !string.IsNullOrWhiteSpace(RecallNoticeText);
+
+    public bool ShowEmptyRecallState => IsExpanded && !IsRecallLoading && !HasRecallError && !HasMessages && _fallbackLoaded;
+
+    public string EmptyRecallText => "No earlier messages were archived for this compaction.";
+
+    public bool CanRetryRecall => CanRecall && !HasSafeLocalMessages && !IsRecallLoading;
+
+    public bool ShouldRequestFallbackRecall => IsExpanded && CanRecall && !HasSafeLocalMessages && !IsRecallLoading && !_fallbackLoaded && !HasRecallError;
+
+    public string DisplayText => string.Equals(SummaryPreview, "Compacted", StringComparison.Ordinal)
+        ? "Compacted"
+        : $"Compacted - {SummaryPreview}";
+
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        private set
+        {
+            if (SetField(ref _isExpanded, value))
+            {
+                OnPropertyChanged(nameof(ToggleGlyph));
+                OnPropertyChanged(nameof(Messages));
+                OnPropertyChanged(nameof(ShowEmptyRecallState));
+                OnPropertyChanged(nameof(ShouldRequestFallbackRecall));
+            }
+        }
+    }
+
+    public bool HasOperatorExpansionState => _hasOperatorExpansionState;
+
+    public bool PersistsExpansionState => false;
+
+    public string ToggleGlyph => IsExpanded ? "v" : ">";
+
+    public int BeginFallbackRecall()
+    {
+        _recallGeneration++;
+        _fallbackLoaded = false;
+        RecallErrorText = null;
+        RecallNoticeText = null;
+        IsRecallLoading = true;
+        RaiseRecallStateChanged();
+        return _recallGeneration;
+    }
+
+    public bool ApplyFallbackRecall(int generation, OpenCodeCompactedTranscriptRange range)
+    {
+        if (generation != _recallGeneration || !IsExpanded || HasSafeLocalMessages)
+        {
+            return false;
+        }
+
+        _messages = MessageFactory(range.Messages);
+        _fallbackLoaded = true;
+        IsRecallLoading = false;
+        RecallErrorText = null;
+        RecallNoticeText = string.IsNullOrWhiteSpace(range.Notice)
+            ? range.IsComplete ? "Loaded compacted range." : "Loaded partial compacted range."
+            : range.Notice.Trim();
+        RaiseRecallStateChanged();
+        return true;
+    }
+
+    public bool ApplyFallbackRecallFailure(int generation, string message)
+    {
+        if (generation != _recallGeneration || !IsExpanded || HasSafeLocalMessages)
+        {
+            return false;
+        }
+
+        _messages = Array.Empty<OpenCodeMessageViewItem>();
+        _fallbackLoaded = false;
+        IsRecallLoading = false;
+        RecallErrorText = string.IsNullOrWhiteSpace(message) ? "Compacted range recall is unavailable." : message.Trim();
+        RecallNoticeText = null;
+        RaiseRecallStateChanged();
+        return true;
+    }
+
+    public void RestoreExpansionState(bool isExpanded, bool hasOperatorExpansionState)
+    {
+        _hasOperatorExpansionState = hasOperatorExpansionState;
+        IsExpanded = isExpanded;
+    }
+
+    public void ResetVolatileState()
+    {
+        _recallGeneration++;
+        _messages = Array.Empty<OpenCodeMessageViewItem>();
+        _fallbackLoaded = false;
+        IsRecallLoading = false;
+        RecallErrorText = null;
+        RecallNoticeText = null;
+        RaiseRecallStateChanged();
+    }
+
+    private IReadOnlyList<OpenCodeMessageViewItem> EnsureMessages()
+    {
+        if (_messages.Count == 0 && LocalMessages.Count > 0)
+        {
+            _messages = MessageFactory(LocalMessages);
+        }
+
+        return _messages;
+    }
+
+    private void RaiseRecallStateChanged()
+    {
+        OnPropertyChanged(nameof(Messages));
+        OnPropertyChanged(nameof(HasMessages));
+        OnPropertyChanged(nameof(ShowEmptyRecallState));
+        OnPropertyChanged(nameof(CanRetryRecall));
+        OnPropertyChanged(nameof(ShouldRequestFallbackRecall));
+    }
+
+    private static bool IsSafeLocalArchiveDetailMessage(OpenCodeMessage message)
+    {
+        if (message.Metadata.IsSummaryMessage
+            || OpenCodeTranscriptProjectionKeys.IsSyntheticOriginalPromptMessageId(message.Id)
+            || message.Parts.OfType<OpenCodeCompactionMessagePart>().Any()
+            || message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.IsCompactionContinue || part.IsCompactionReplay))
+        {
+            return false;
+        }
+
+        return message.Parts.Count > 0;
+    }
+}
+
+internal sealed class OpenCodeReasoningViewItem : ViewModelBase, IOpenCodeExpandableTranscriptDetail
+{
+    private bool _isExpanded;
+    private bool _hasOperatorExpansionState;
+
+    public OpenCodeReasoningViewItem(string messageId, int ordinal, string text)
+    {
+        MessageId = messageId;
+        Text = text;
+        ExpansionKey = OpenCodeTranscriptProjectionKeys.CreateReasoningExpansionKey(messageId, ordinal);
+        CopyTarget = new OpenCodeToolCopyTargetViewItem(messageId, OpenCodeTranscriptProjectionKeys.CopyReasoningAction, text);
+    }
+
+    public string MessageId { get; }
+
+    public string Text { get; }
+
+    public string ExpansionKey { get; }
+
+    public OpenCodeToolCopyTargetViewItem CopyTarget { get; }
+
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        private set
+        {
+            if (SetField(ref _isExpanded, value))
+            {
+                OnPropertyChanged(nameof(ToggleGlyph));
+            }
+        }
+    }
+
+    public bool HasOperatorExpansionState => _hasOperatorExpansionState;
+
+    public bool PersistsExpansionState => false;
+
+    public string ToggleGlyph => IsExpanded ? "v" : ">";
+
+    public void RestoreExpansionState(bool isExpanded, bool hasOperatorExpansionState)
+    {
+        _hasOperatorExpansionState = hasOperatorExpansionState;
+        IsExpanded = isExpanded;
+    }
+
+    public void ResetVolatileState()
+    {
+    }
+}
+
+internal sealed class OpenCodeOriginalPromptViewItem
+{
+    public OpenCodeOriginalPromptViewItem(string messageId, string sourceMessageId, string text)
+    {
+        MessageId = messageId;
+        SourceMessageId = sourceMessageId;
+        Text = text;
+    }
+
+    public string MessageId { get; }
+
+    public string SourceMessageId { get; }
+
+    public string Text { get; }
+}
+
+internal sealed class OpenCodeGeneratedContextViewItem : ViewModelBase, IOpenCodeExpandableTranscriptDetail
+{
+    private bool _isExpanded;
+    private bool _hasOperatorExpansionState;
+
+    public OpenCodeGeneratedContextViewItem(string expansionKey, string messageId, string label, string fullText, string previewText, long byteCount)
+    {
+        ExpansionKey = expansionKey;
+        MessageId = messageId;
+        Label = label;
+        FullText = fullText;
+        PreviewText = previewText;
+        ByteCount = byteCount;
+    }
+
+    public string ExpansionKey { get; }
+
+    public string MessageId { get; }
+
+    public string Label { get; }
+
+    public string FullText { get; }
+
+    public string PreviewText { get; }
+
+    public long ByteCount { get; }
+
+    public int CharacterCount => FullText.Length;
+
+    public string DisplayText => $"{Label} - {FormatByteCount(ByteCount)} visible generated context";
+
+    public string DetailText => $"{CharacterCount.ToString("N0", CultureInfo.CurrentCulture)} characters; copied/sent as ordinary visible history.";
+
+    public string ExpandedText => IsExpanded ? FullText : string.Empty;
+
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        private set
+        {
+            if (SetField(ref _isExpanded, value))
+            {
+                OnPropertyChanged(nameof(ToggleGlyph));
+                OnPropertyChanged(nameof(ExpandedText));
+            }
+        }
+    }
+
+    public bool HasOperatorExpansionState => _hasOperatorExpansionState;
+
+    public bool PersistsExpansionState => true;
+
+    public string ToggleGlyph => IsExpanded ? "v" : ">";
+
+    public void RestoreExpansionState(bool isExpanded, bool hasOperatorExpansionState)
+    {
+        _hasOperatorExpansionState = hasOperatorExpansionState;
+        IsExpanded = isExpanded;
+    }
+
+    public void ResetVolatileState()
+    {
+    }
+
+    private static string FormatByteCount(long bytes)
+    {
+        string[] suffixes = ["B", "KB", "MB", "GB"];
+        double value = bytes;
+        var suffix = 0;
+        while (value >= 1024 && suffix < suffixes.Length - 1)
+        {
+            value /= 1024;
+            suffix++;
+        }
+
+        return suffix == 0
+            ? $"{bytes.ToString("N0", CultureInfo.CurrentCulture)} {suffixes[suffix]}"
+            : $"{value.ToString(value >= 10 ? "N0" : "N1", CultureInfo.CurrentCulture)} {suffixes[suffix]}";
+    }
+}
+
+internal sealed record OpenCodeExternalTargetViewItem(
+    string MessageId,
+    string Target,
+    string DisplayName,
+    OpenCodeExternalOpenKind Kind,
+    string SourceSurface,
+    string? DisplayContext = null,
+    string? ToolCallId = null,
+    string? MessagePartId = null);
+
+internal sealed record OpenCodeToolCopyTargetViewItem(string MessageId, string Action, string Text)
+{
+    public bool CanCopy => !string.IsNullOrWhiteSpace(Text);
+}
+
+internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
+{
+    private bool _isExpanded;
+    private bool _hasOperatorExpansionState;
+
+    public OpenCodeToolDetailViewItem(
+        string messageId,
+        string expansionKey,
+        string callId,
+        string toolName,
+        string statusText,
+        string header,
+        string? title,
+        string? input,
+        string? output,
+        string? errorText,
+        OpenCodePatchProgressViewItem? patchProgress,
+        IReadOnlyList<OpenCodeDiagnosticViewItem> details,
+        IReadOnlyList<OpenCodeExternalTargetViewItem> externalTargets,
+        bool isExpandedByDefault)
+    {
+        MessageId = messageId;
+        ExpansionKey = expansionKey;
+        CallId = callId;
+        ToolName = toolName;
+        StatusText = statusText;
+        Header = header;
+        Title = title;
+        Input = input;
+        Output = output;
+        ErrorText = errorText;
+        PatchProgress = patchProgress;
+        Details = details;
+        ExternalTargets = externalTargets;
+        InputCopyTarget = CreateCopyTarget(messageId, OpenCodeTranscriptProjectionKeys.CopyToolInputAction, input);
+        OutputCopyTarget = CreateCopyTarget(messageId, OpenCodeTranscriptProjectionKeys.CopyToolOutputAction, output);
+        ErrorCopyTarget = CreateCopyTarget(messageId, OpenCodeTranscriptProjectionKeys.CopyToolErrorAction, errorText);
+        IsExpandedByDefault = isExpandedByDefault;
+        _isExpanded = isExpandedByDefault;
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public string MessageId { get; }
+
+    public string ExpansionKey { get; }
+
+    public string CallId { get; }
+
+    public string ToolName { get; }
+
+    public string StatusText { get; }
+
+    public string Header { get; }
+
+    public string ToggleGlyph => IsExpanded ? "v" : ">";
+
+    public string? Title { get; }
+
+    public string? Input { get; }
+
+    public string? Output { get; }
+
+    public string? ErrorText { get; }
+
+    public OpenCodePatchProgressViewItem? PatchProgress { get; }
+
+    public IReadOnlyList<OpenCodeDiagnosticViewItem> Details { get; }
+
+    public IReadOnlyList<OpenCodeExternalTargetViewItem> ExternalTargets { get; }
+
+    public OpenCodeToolCopyTargetViewItem? InputCopyTarget { get; }
+
+    public OpenCodeToolCopyTargetViewItem? OutputCopyTarget { get; }
+
+    public OpenCodeToolCopyTargetViewItem? ErrorCopyTarget { get; }
+
+    public bool IsExpandedByDefault { get; }
+
+    internal bool HasOperatorExpansionState => _hasOperatorExpansionState;
+
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        set => SetExpansionState(value, hasOperatorExpansionState: true);
+    }
+
+    internal void RestoreExpansionState(bool isExpanded, bool hasOperatorExpansionState)
+    {
+        SetExpansionState(isExpanded, hasOperatorExpansionState);
+    }
+
+    public bool HasCallId => !string.IsNullOrWhiteSpace(CallId);
+
+    public bool HasTitle => !string.IsNullOrWhiteSpace(Title) && !string.Equals(Title, ToolName, StringComparison.OrdinalIgnoreCase);
+
+    public bool HasInput => !string.IsNullOrWhiteSpace(Input);
+
+    public bool HasOutput => !string.IsNullOrWhiteSpace(Output);
+
+    public bool HasError => !string.IsNullOrWhiteSpace(ErrorText);
+
+    public bool CanCopyInput => InputCopyTarget?.CanCopy == true;
+
+    public bool CanCopyOutput => OutputCopyTarget?.CanCopy == true;
+
+    public bool CanCopyError => ErrorCopyTarget?.CanCopy == true;
+
+    public bool HasPatchProgress => PatchProgress is not null;
+
+    public bool HasDetails => Details.Count > 0;
+
+    public bool HasExternalTargets => ExternalTargets.Count > 0;
+
+    public static OpenCodeToolDetailViewItem Create(OpenCodeToolMessagePart part, string messageId, int toolPartOrdinal)
+    {
+        var toolName = string.IsNullOrWhiteSpace(part.ToolName) ? "tool" : part.ToolName;
+        var statusText = FormatToolStatus(part.Status);
+        var patchProgress = OpenCodePatchProgressViewItem.TryCreate(part);
+        var header = patchProgress?.Header ?? (string.IsNullOrWhiteSpace(part.Title) || string.Equals(part.Title, toolName, StringComparison.OrdinalIgnoreCase)
+            ? $"{toolName} - {statusText}"
+            : $"{toolName} - {part.Title} - {statusText}");
+
+        return new OpenCodeToolDetailViewItem(
+            messageId,
+            CreateExpansionKey(part, messageId, toolPartOrdinal, toolName),
+            part.CallId,
+            toolName,
+            statusText,
+            header,
+            part.Title,
+            part.Input,
+            part.Summary,
+            part.ErrorText,
+            patchProgress,
+            part.Details.Select(detail => OpenCodeDiagnosticViewItem.Create(new OpenCodeDiagnosticItem(detail.Key, detail.Value))).ToArray(),
+            CreateToolExternalTargets(part, messageId),
+            part.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running);
+    }
+
+    private static OpenCodeToolCopyTargetViewItem? CreateCopyTarget(string messageId, string action, string? text)
+    {
+        return string.IsNullOrWhiteSpace(text)
+            ? null
+            : new OpenCodeToolCopyTargetViewItem(messageId, action, text);
+    }
+
+    private static IReadOnlyList<OpenCodeExternalTargetViewItem> CreateToolExternalTargets(OpenCodeToolMessagePart part, string messageId)
+    {
+        return part.Details
+            .Select(detail => TryCreateToolExternalTarget(part, messageId, detail.Key, detail.Value))
+            .Where(target => target is not null)
+            .Select(target => target!)
+            .DistinctBy(target => (target.Kind, target.Target, target.DisplayName), EqualityComparer<(OpenCodeExternalOpenKind, string, string)>.Default)
+            .ToArray();
+    }
+
+    private static OpenCodeExternalTargetViewItem? TryCreateToolExternalTarget(OpenCodeToolMessagePart part, string messageId, string key, string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var trimmed = value.Trim();
+        var kind = InferOpenKind(trimmed);
+        if (kind != OpenCodeExternalOpenKind.Url && !LooksLikeFileTarget(key, trimmed))
+        {
+            return null;
+        }
+
+        return new OpenCodeExternalTargetViewItem(
+            messageId,
+            trimmed,
+            string.IsNullOrWhiteSpace(key) ? trimmed : key,
+            kind,
+            "ToolDetail",
+            string.IsNullOrWhiteSpace(part.Title) ? part.ToolName : part.Title,
+            part.CallId);
+    }
+
+    private static bool LooksLikeFileTarget(string key, string value)
+    {
+        if (Uri.TryCreate(value, UriKind.Absolute, out var uri))
+        {
+            return string.Equals(uri.Scheme, Uri.UriSchemeFile, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return key.Contains("file", StringComparison.OrdinalIgnoreCase)
+               || key.Contains("path", StringComparison.OrdinalIgnoreCase)
+               || value.Contains('/')
+               || value.Contains('\\');
+    }
+
+    private static OpenCodeExternalOpenKind InferOpenKind(string target)
+    {
+        return Uri.TryCreate(target, UriKind.Absolute, out var uri)
+               && (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                   || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            ? OpenCodeExternalOpenKind.Url
+            : OpenCodeExternalOpenKind.File;
+    }
+
+    private static string CreateExpansionKey(OpenCodeToolMessagePart part, string messageId, int toolPartOrdinal, string toolName)
+    {
+        if (!string.IsNullOrWhiteSpace(part.CallId))
+        {
+            return OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey(messageId, part.CallId);
+        }
+
+        var identity = string.Join("\n", toolName, part.Title, part.Input, part.Summary, part.ErrorText);
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..16].ToLowerInvariant();
+        return OpenCodeTranscriptProjectionKeys.CreateToolOrdinalExpansionKey(messageId, toolPartOrdinal, hash);
+    }
+
+    private void SetExpansionState(bool isExpanded, bool hasOperatorExpansionState)
+    {
+        if (_isExpanded == isExpanded && _hasOperatorExpansionState == hasOperatorExpansionState)
+        {
+            return;
+        }
+
+        var expansionChanged = _isExpanded != isExpanded;
+        _isExpanded = isExpanded;
+        _hasOperatorExpansionState = hasOperatorExpansionState;
+        if (expansionChanged)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExpanded)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ToggleGlyph)));
+        }
+    }
+
+    private static string FormatToolStatus(OpenCodeToolStatus status)
+    {
+        return status switch
+        {
+            OpenCodeToolStatus.Pending => "Pending",
+            OpenCodeToolStatus.Running => "Running",
+            OpenCodeToolStatus.Completed => "Completed",
+            OpenCodeToolStatus.Error => "Error",
+            _ => status.ToString(),
+        };
+    }
+}
+
+internal sealed record OpenCodePatchProgressViewItem(
+    string PhaseText,
+    string SummaryText,
+    IReadOnlyList<OpenCodePatchFileViewItem> Files)
+{
+    public string Header => $"Patch - {PhaseText} - {SummaryText}";
+
+    public bool HasFiles => Files.Count > 0;
+
+    public static OpenCodePatchProgressViewItem? TryCreate(OpenCodeToolMessagePart part)
+    {
+        if (!string.Equals(part.ToolName, "apply_patch", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(part.ToolName, "patch", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var phase = part.Status switch
+        {
+            OpenCodeToolStatus.Pending => "Preparing patch",
+            OpenCodeToolStatus.Running => "Applying patch",
+            OpenCodeToolStatus.Completed => "Applied patch",
+            OpenCodeToolStatus.Error => "Patch failed",
+            _ => "Patch",
+        };
+
+        var patchText = ExtractPatchText(part.Input);
+        if (string.IsNullOrWhiteSpace(patchText))
+        {
+            return new OpenCodePatchProgressViewItem(phase, "waiting for patch text", Array.Empty<OpenCodePatchFileViewItem>());
+        }
+
+        var files = ParsePatchFiles(patchText);
+        if (files.Count == 0)
+        {
+            return new OpenCodePatchProgressViewItem(phase, "patch text received", Array.Empty<OpenCodePatchFileViewItem>());
+        }
+
+        var additions = files.Sum(file => file.Additions);
+        var deletions = files.Sum(file => file.Deletions);
+        var fileLabel = files.Count == 1 ? "1 file" : $"{files.Count.ToString(CultureInfo.InvariantCulture)} files";
+        var summary = $"{fileLabel}, +{additions.ToString(CultureInfo.InvariantCulture)}/-{deletions.ToString(CultureInfo.InvariantCulture)}";
+        return new OpenCodePatchProgressViewItem(phase, summary, files);
+    }
+
+    private static string? ExtractPatchText(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return null;
+        }
+
+        var trimmed = input.Trim();
+        if (trimmed.StartsWith("*** Begin Patch", StringComparison.Ordinal))
+        {
+            return trimmed;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(trimmed);
+            if (document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("patchText", out var patchText)
+                && patchText.ValueKind == JsonValueKind.String)
+            {
+                return patchText.GetString();
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return null;
+    }
+
+    private static IReadOnlyList<OpenCodePatchFileViewItem> ParsePatchFiles(string patchText)
+    {
+        var files = new List<PatchFileBuilder>();
+        PatchFileBuilder? current = null;
+        foreach (var rawLine in patchText.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n'))
+        {
+            var line = rawLine.TrimEnd();
+            if (TryReadPatchHeader(line, "*** Add File:", out var path))
+            {
+                current = AddFile(files, path, "Created");
+                continue;
+            }
+
+            if (TryReadPatchHeader(line, "*** Delete File:", out path))
+            {
+                current = AddFile(files, path, "Deleted");
+                continue;
+            }
+
+            if (TryReadPatchHeader(line, "*** Update File:", out path))
+            {
+                current = AddFile(files, path, "Patched");
+                continue;
+            }
+
+            if (current is not null && TryReadPatchHeader(line, "*** Move to:", out path))
+            {
+                current.Action = "Moved";
+                current.Path = $"{current.Path} -> {path}";
+                continue;
+            }
+
+            if (current is null || line.StartsWith("***", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (line.StartsWith('+') && !line.StartsWith("+++", StringComparison.Ordinal))
+            {
+                current.Additions++;
+                continue;
+            }
+
+            if (line.StartsWith('-') && !line.StartsWith("---", StringComparison.Ordinal))
+            {
+                current.Deletions++;
+            }
+        }
+
+        return files
+            .Select(file => new OpenCodePatchFileViewItem(file.Action, file.Path, file.Additions, file.Deletions))
+            .ToArray();
+    }
+
+    private static PatchFileBuilder AddFile(ICollection<PatchFileBuilder> files, string path, string action)
+    {
+        var file = new PatchFileBuilder(path, action);
+        files.Add(file);
+        return file;
+    }
+
+    private static bool TryReadPatchHeader(string line, string prefix, out string path)
+    {
+        path = string.Empty;
+        if (!line.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        path = line[prefix.Length..].Trim();
+        return !string.IsNullOrWhiteSpace(path);
+    }
+
+    private sealed class PatchFileBuilder(string path, string action)
+    {
+        public string Path { get; set; } = path;
+
+        public string Action { get; set; } = action;
+
+        public int Additions { get; set; }
+
+        public int Deletions { get; set; }
+    }
+}
+
+internal sealed record OpenCodePatchFileViewItem(string Action, string Path, int Additions, int Deletions)
+{
+    public string ChangeText => $"+{Additions.ToString(CultureInfo.InvariantCulture)}/-{Deletions.ToString(CultureInfo.InvariantCulture)}";
+}
+
+internal sealed record OpenCodeCompactionMarkerViewItem(string DisplayText, OpenCodeCompactionRangeReference? Reference)
+{
+    public bool CanRecall => Reference is not null;
+}
+
+internal sealed record OpenCodeDiagnosticViewItem(string Label, string Value)
+{
+    public static OpenCodeDiagnosticViewItem Create(OpenCodeDiagnosticItem item)
+    {
+        return new OpenCodeDiagnosticViewItem(FormatLabel(item.Key), item.Value);
+    }
+
+    private static string FormatLabel(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return "Detail";
+        }
+
+        var words = key
+            .Split(new[] { '.', '_' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(part));
+        return string.Join(" ", words);
+    }
+}

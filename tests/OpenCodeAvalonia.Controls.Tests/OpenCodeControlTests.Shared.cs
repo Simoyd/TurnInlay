@@ -1,0 +1,1797 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Globalization;
+using System.Reflection;
+using System.Text;
+using OpenCodeAvalonia.Core;
+using ShapeEllipse = Avalonia.Controls.Shapes.Ellipse;
+using ShapePath = Avalonia.Controls.Shapes.Path;
+
+namespace OpenCodeAvalonia.Controls.Tests;
+
+public sealed partial class OpenCodeControlTests : IDisposable
+{
+    private readonly HeadlessUnitTestSession _session = HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApp));
+
+    public void Dispose()
+    {
+        _session.Dispose();
+    }
+
+    private static OpenCodeCompactionSummaryViewItem CreateCompactionSummaryViewItem(bool canRecall, IReadOnlyList<OpenCodeMessage> localMessages)
+    {
+        return new OpenCodeCompactionSummaryViewItem(
+            "v1:test-compaction-summary",
+            "Summary preview",
+            "Full summary",
+            new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact"),
+            canRecall,
+            localMessages,
+            messages => messages.Select(message => new OpenCodeMessageViewItem(message.Id)).ToArray());
+    }
+
+    private static OpenCodeMessage CreateTestMessage(
+        string id,
+        OpenCodeMessageRole role,
+        IReadOnlyList<OpenCodeMessagePart> parts,
+        OpenCodeMessageMetadata? metadata = null)
+    {
+        return new OpenCodeMessage(
+            id,
+            role,
+            DateTimeOffset.UtcNow,
+            parts,
+            metadata ?? new OpenCodeMessageMetadata(null, null),
+            Array.Empty<OpenCodeDiagnosticItem>(),
+            OpenCodeMessageActionAvailability.None);
+    }
+
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeCompactionRecallSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession
+    {
+        private const string MarkdownSample = """
+# Build Plan
+
+- review transcript
+- render markdown
+
+```csharp
+var answer = 42;
+Console.WriteLine(answer);
+```
+
+[Docs](https://example.com/docs)
+""";
+
+        private const string RuntimeDefaultedMarkdownSample = """
+# Markdown Test
+
+## List
+
+- First bullet
+- Second bullet
+
+```js
+console.log("markdown");
+```
+""";
+
+        private FakeSession()
+        {
+        }
+
+        public string SessionId { get; private set; } = "ses-test";
+
+        public string? Title { get; private set; }
+
+        public OpenCodeSessionState State { get; private set; } = OpenCodeSessionState.Ready;
+
+        public string StatusText { get; private set; } = "Ready";
+
+        public bool IsBusy => State != OpenCodeSessionState.Ready;
+
+        public bool CanCancel { get; private set; }
+
+        public string? LastError { get; private set; }
+
+        public IReadOnlyList<OpenCodeMessage> Messages { get; set; } = Array.Empty<OpenCodeMessage>();
+
+        public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private set; } = Array.Empty<OpenCodeToolActivity>();
+
+        public IReadOnlyList<OpenCodeTodoItem> TodoItems { get; set; } = Array.Empty<OpenCodeTodoItem>();
+
+        public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; set; } = Array.Empty<OpenCodeTranscriptWorkBoundary>();
+
+        public OpenCodeApprovalRequest? PendingApproval { get; private set; }
+
+        public OpenCodeQuestionRequest? PendingQuestion { get; private set; }
+
+        public OpenCodeSessionCapabilities Capabilities { get; set; } = OpenCodeSessionCapabilities.Empty;
+
+        public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed;
+
+        public OpenCodeApprovalDecision? LastApprovalDecision { get; private set; }
+
+        public OpenCodeQuestionResponse? LastQuestionResponse { get; private set; }
+
+        public OpenCodePromptSubmission? LastPromptSubmission { get; private set; }
+
+        public OpenCodeStagedContext? LastStagedContext { get; private set; }
+
+        public OpenCodeStagedContextStatus StagedContextStatus { get; private set; } = OpenCodeStagedContextStatus.Empty;
+
+        public string? LastSubmittedText { get; private set; }
+
+        public OpenCodeCommandInvocation? LastCommandInvocation { get; private set; }
+
+        public OpenCodeShellCommandInvocation? LastShellCommandInvocation { get; private set; }
+
+        public string? LastSelectedAgent { get; private set; }
+
+        public OpenCodeModelSelection? LastSelectedModel { get; private set; }
+
+        public string? LastSelectedVariant { get; private set; }
+
+        public IReadOnlyList<OpenCodeFileMentionOption>? FileMentionOptions { get; set; }
+
+        public OpenCodeRuntimeActionKind? LastRuntimeAction { get; private set; }
+
+        public Uri? RuntimeActionShareUri { get; set; }
+
+        public TaskCompletionSource<bool>? RuntimeActionRelease { get; set; }
+
+        public OpenCodeCompactionRangeReference? LastCompactionRecallReference { get; private set; }
+
+        public int SubmitAsyncCallCount { get; private set; }
+
+        public int StageContextAsyncCallCount { get; private set; }
+
+        public int CancelAsyncCallCount { get; private set; }
+
+        public int RetryLastTurnAsyncCallCount { get; private set; }
+
+        public int SetVariantAsyncCallCount { get; private set; }
+
+        public int StartNewConversationAsyncCallCount { get; private set; }
+
+        public int DisposeAsyncCallCount { get; private set; }
+
+        public Exception? SubmitException { get; set; }
+
+        public Exception? CommandException { get; set; }
+
+        public Exception? ShellException { get; set; }
+
+        public Exception? RuntimeActionException { get; set; }
+
+        public Exception? RetryException { get; set; }
+
+        public static FakeSession CreateBaseline()
+        {
+            var session = new FakeSession
+            {
+                State = OpenCodeSessionState.WaitingForApproval,
+                StatusText = "Waiting for approval",
+                CanCancel = true,
+                Messages =
+                [
+                    new OpenCodeMessage(
+                        "msg-user",
+                        OpenCodeMessageRole.User,
+                        DateTimeOffset.UtcNow.AddMinutes(-1),
+                        [new OpenCodeTextMessagePart("Inspect the repo")],
+                        new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                        Array.Empty<OpenCodeDiagnosticItem>(),
+                        OpenCodeMessageActionAvailability.Copy | OpenCodeMessageActionAvailability.Retry),
+                    new OpenCodeMessage(
+                        "msg-assistant",
+                        OpenCodeMessageRole.Assistant,
+                        DateTimeOffset.UtcNow,
+                        [new OpenCodeTextMessagePart("I need approval before editing files.")],
+                        new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                        Array.Empty<OpenCodeDiagnosticItem>(),
+                        OpenCodeMessageActionAvailability.Copy),
+                ],
+                ToolActivities =
+                [
+                    new OpenCodeToolActivity("call-1", "bash", OpenCodeToolStatus.Running, "Checking repo", "git status --short", DateTimeOffset.UtcNow),
+                ],
+                PendingApproval = new OpenCodeApprovalRequest(
+                    "perm-1",
+                    "ses-test",
+                    "edit",
+                    ["src/**"],
+                    "call-1",
+                    "msg-assistant",
+                    new Dictionary<string, string>()),
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsApprovalHandling = true,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                },
+            };
+
+            return session;
+        }
+
+        public static FakeSession CreateShortAssistantResponse()
+        {
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Ready",
+                Messages =
+                [
+                    new OpenCodeMessage(
+                        "msg-pong",
+                        OpenCodeMessageRole.Assistant,
+                        DateTimeOffset.UtcNow,
+                        [new OpenCodeTextMessagePart("pong")],
+                        new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                        Array.Empty<OpenCodeDiagnosticItem>(),
+                        OpenCodeMessageActionAvailability.Copy),
+                ],
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsMessageActions = true,
+                },
+            };
+        }
+
+        public static FakeSession CreateRich()
+        {
+            var models = new[]
+            {
+                new OpenCodeModelOption("openai", "gpt-5.4-mini-fast", "GPT 5.4 Mini Fast", ["balanced", "deep"], true)
+                {
+                    ProviderName = "OpenAI",
+                    ContextWindowTokens = 409_600,
+                },
+                new OpenCodeModelOption("anthropic", "claude-opus", "Claude Opus", ["thinking"], true)
+                {
+                    ProviderName = "Anthropic",
+                    ContextWindowTokens = 200_000,
+                },
+            };
+
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Ready",
+                Messages =
+                [
+                    new OpenCodeMessage(
+                        "msg-rich",
+                        OpenCodeMessageRole.Assistant,
+                        DateTimeOffset.UtcNow,
+                        [
+                            new OpenCodeReasoningMessagePart("Reasoning trace"),
+                            new OpenCodeTextMessagePart("Summary"),
+                            new OpenCodeCompactionMessagePart(true, false),
+                        ],
+                        new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast", "balanced"), "build"),
+                        [new OpenCodeDiagnosticItem("tokens.total", "4100")],
+                        OpenCodeMessageActionAvailability.Copy),
+                ],
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsModelSelection = true,
+                    SupportsVariantSelection = true,
+                    SupportsReasoning = true,
+                    SupportsCompactionMarkers = true,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                    AvailableModels = models,
+                    CurrentModel = new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast", "balanced"),
+                    AvailableVariants = ["balanced", "deep"],
+                    CurrentVariant = "balanced",
+                },
+            };
+        }
+
+        public static FakeSession CreateRichWithActiveTool()
+        {
+            var session = CreateRich();
+            session.State = OpenCodeSessionState.WaitingForTool;
+            session.StatusText = "Running tools";
+            session.CanCancel = true;
+            session.ToolActivities =
+            [
+                new OpenCodeToolActivity("call-1", "bash", OpenCodeToolStatus.Running, "Checking repo", "git status --short", DateTimeOffset.UtcNow),
+            ];
+            return session;
+        }
+
+        public static FakeSession CreatePowerUser()
+        {
+            var session = CreateRich();
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsAgentSelection = true,
+                SupportsAgentMentions = true,
+                SupportsFileMentions = true,
+                SupportsSlashCommands = true,
+                SupportsShellCommands = true,
+                AvailableAgents =
+                [
+                    new OpenCodeAgentOption("build", "Build and modify code", OpenCodeAgentMode.Primary, true, false),
+                    new OpenCodeAgentOption("plan", "Plan implementation work", OpenCodeAgentMode.Primary, true, false),
+                    new OpenCodeAgentOption("explore", "Inspect code without edits", OpenCodeAgentMode.Subagent, true, false),
+                ],
+                CurrentAgent = "build",
+                AvailableCommands =
+                [
+                    new OpenCodeCommandOption("review", "Review the current changes", OpenCodeCommandSource.RuntimeCommand),
+                    new OpenCodeCommandOption("test", "Run test guidance", OpenCodeCommandSource.RuntimeCommand),
+                ],
+            };
+            return session;
+        }
+
+        public static FakeSession CreateRuntimeReadyNoActiveSession()
+        {
+            return new FakeSession
+            {
+                SessionId = string.Empty,
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Runtime ready",
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsAgentSelection = true,
+                    SupportsSlashCommands = true,
+                    SupportsShellCommands = true,
+                    AvailableAgents =
+                    [
+                        new OpenCodeAgentOption("build", "Build and modify code", OpenCodeAgentMode.Primary, true, false),
+                    ],
+                    AvailableCommands =
+                    [
+                        new OpenCodeCommandOption("review", "Review the current changes", OpenCodeCommandSource.RuntimeCommand),
+                    ],
+                },
+            };
+        }
+
+        public static FakeSession CreateWithState(OpenCodeSessionState state, string? statusText = null)
+        {
+            return new FakeSession
+            {
+                State = state,
+                StatusText = statusText ?? state.ToString(),
+                CanCancel = state is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool or OpenCodeSessionState.WaitingForApproval or OpenCodeSessionState.Cancelling,
+            };
+        }
+
+        public static FakeSession CreateLongTranscript(int count, bool includeCompactionMarkers = false)
+        {
+            var start = DateTimeOffset.UtcNow.AddMinutes(-count);
+            var messages = Enumerable.Range(0, count)
+                .Select(index => CreateMessage(
+                    $"msg-long-{index}",
+                    index % 2 == 0 ? OpenCodeMessageRole.User : OpenCodeMessageRole.Assistant,
+                    index % 2 == 0 ? $"user prompt {index}" : $"assistant response {index}",
+                    start.AddSeconds(index),
+                    includeCompactionMarker: includeCompactionMarkers && index > 0 && index % 12 == 0,
+                    isOverflow: includeCompactionMarkers && index > 0 && index % 24 == 0))
+                .ToArray();
+
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Ready",
+                Messages = messages,
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsCompactionMarkers = includeCompactionMarkers,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                },
+            };
+        }
+
+        public static FakeSession CreateVariableHeightTranscript(int count)
+        {
+            var start = DateTimeOffset.UtcNow.AddMinutes(-count);
+            var messages = Enumerable.Range(0, count)
+                .Select(index =>
+                {
+                    var text = index % 9 == 0
+                        ? CreateMultilineText($"assistant wrapped response {index}", 24)
+                        : index % 5 == 0
+                            ? CreateMultilineText($"assistant medium response {index}", 8)
+                            : $"message {index}";
+                    var format = index % 11 == 0 ? OpenCodeTextFormat.Markdown : OpenCodeTextFormat.PlainText;
+                    var parts = new List<OpenCodeMessagePart>();
+                    if (index % 13 == 0)
+                    {
+                        parts.Add(new OpenCodeReasoningMessagePart(CreateMultilineText($"reasoning {index}", 5)));
+                    }
+
+                    if (index % 17 == 0)
+                    {
+                        parts.Add(new OpenCodeToolMessagePart($"tool-{index}", "bash", OpenCodeToolStatus.Completed, "List files", CreateMultilineText($"file {index}", 10), null)
+                        {
+                            Input = $"{{\"command\":\"ls fixture {index}\"}}",
+                        });
+                    }
+
+                    return CreateMessage(
+                        $"msg-variable-{index}",
+                        index % 2 == 0 ? OpenCodeMessageRole.User : OpenCodeMessageRole.Assistant,
+                        format == OpenCodeTextFormat.Markdown
+                            ? $"# Message {index}\n\n{text}\n\n```text\n{CreateMultilineText($"code {index}", 12)}\n```"
+                            : text,
+                        start.AddSeconds(index),
+                        includeCompactionMarker: index > 0 && index % 19 == 0,
+                        isOverflow: false,
+                        format: format,
+                        additionalParts: parts);
+                })
+                .ToArray();
+
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Ready",
+                Messages = messages,
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsMarkdown = true,
+                    SupportsReasoning = true,
+                    SupportsCompactionMarkers = true,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                },
+            };
+        }
+
+        public static FakeSession CreateHugeMixedVariableTranscript(int count)
+        {
+            var start = DateTimeOffset.UtcNow.AddMinutes(-count);
+            var messages = Enumerable.Range(0, count)
+                .Select(index =>
+                {
+                    var text = index % 23 == 0
+                        ? CreateMultilineText($"huge tall wrapped response {index:D4}", 24)
+                        : index % 11 == 0
+                            ? CreateMultilineText($"huge medium response {index:D4}", 7)
+                            : $"huge transcript message {index:D4}";
+                    var format = index % 41 == 0 ? OpenCodeTextFormat.Markdown : OpenCodeTextFormat.PlainText;
+                    var parts = new List<OpenCodeMessagePart>();
+
+                    if (index % 53 == 0)
+                    {
+                        parts.Add(new OpenCodeReasoningMessagePart(CreateMultilineText($"huge reasoning {index:D4}", 6)));
+                    }
+
+                    if (index % 47 == 0)
+                    {
+                        parts.Add(new OpenCodeToolMessagePart($"tool-huge-{index:D4}", "bash", OpenCodeToolStatus.Completed, "List generated fixture files", CreateMultilineText($"tool output {index:D4}", 8), null)
+                        {
+                            Input = $"{{\"command\":\"ls huge-fixture-{index:D4}\"}}",
+                        });
+                    }
+
+                    if (index % 67 == 0)
+                    {
+                        parts.Add(new OpenCodeFileMessagePart($"file:///tmp/huge-{index:D4}.txt", "text/plain", $"huge-{index:D4}.txt"));
+                    }
+
+                    var messageText = format == OpenCodeTextFormat.Markdown
+                        ? $"# Huge Message {index:D4}\n\n{text}\n\n- item {index:D4}\n- item {index + 1:D4}\n\n```text\n{CreateMultilineText($"huge code {index:D4}", 10)}\n```"
+                        : text;
+
+                    return CreateMessage(
+                        $"msg-huge-{index:D4}",
+                        index % 2 == 0 ? OpenCodeMessageRole.User : OpenCodeMessageRole.Assistant,
+                        messageText,
+                        start.AddSeconds(index),
+                        includeCompactionMarker: index > 0 && index % 97 == 0,
+                        isOverflow: index > 0 && index % 194 == 0,
+                        format: format,
+                        additionalParts: parts,
+                        diagnostics: index % 89 == 0 ? [new OpenCodeDiagnosticItem("tokens.total", (1000 + index).ToString(CultureInfo.InvariantCulture))] : null);
+                })
+                .ToArray();
+
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Ready",
+                Messages = messages,
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsMarkdown = true,
+                    SupportsReasoning = true,
+                    SupportsCompactionMarkers = true,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                },
+            };
+        }
+
+        public static FakeSession CreateLongTranscriptWithMarkdownTail(int count)
+        {
+            var session = CreateLongTranscript(count);
+            var tail = CreateMessage(
+                "msg-markdown-tail",
+                OpenCodeMessageRole.Assistant,
+                "Preparing directory list...",
+                DateTimeOffset.UtcNow,
+                format: OpenCodeTextFormat.Markdown);
+
+            session.Messages = session.Messages
+                .Take(Math.Max(0, count - 1))
+                .Append(tail)
+                .ToArray();
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsMarkdown = true,
+                SupportsDiagnostics = true,
+                SupportsMessageActions = true,
+            };
+
+            return session;
+        }
+
+        public static FakeSession CreateLongTranscriptWithReasoningTail(int count)
+        {
+            var session = CreateLongTranscript(count);
+            var reasoning = string.Join(Environment.NewLine, Enumerable.Range(0, 80).Select(index => $"reasoning step {index:D2}"));
+            var tail = new OpenCodeMessage(
+                "msg-reasoning-tail",
+                OpenCodeMessageRole.Assistant,
+                DateTimeOffset.UtcNow,
+                [
+                    new OpenCodeReasoningMessagePart(reasoning),
+                    new OpenCodeTextMessagePart("Final answer after the reasoning trace."),
+                ],
+                new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.Copy);
+
+            session.Messages = session.Messages
+                .Take(Math.Max(0, count - 1))
+                .Append(tail)
+                .ToArray();
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsReasoning = true,
+                SupportsDiagnostics = true,
+                SupportsMessageActions = true,
+            };
+
+            return session;
+        }
+
+        public static FakeSession CreateMarkdownMessage()
+        {
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Ready",
+                Messages =
+                [
+                    CreateMessage(
+                        "msg-markdown",
+                        OpenCodeMessageRole.Assistant,
+                        MarkdownSample,
+                        DateTimeOffset.UtcNow,
+                        format: OpenCodeTextFormat.Markdown),
+                ],
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsMarkdown = true,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                },
+            };
+        }
+
+        public static FakeSession CreateRuntimeDefaultedAssistantMarkdownMessage()
+        {
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Ready",
+                Messages =
+                [
+                    CreateMessage(
+                        "msg-runtime-default-markdown",
+                        OpenCodeMessageRole.Assistant,
+                        RuntimeDefaultedMarkdownSample,
+                        DateTimeOffset.UtcNow,
+                        format: OpenCodeTextFormat.Markdown),
+                ],
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsMarkdown = true,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                },
+            };
+        }
+
+        public static FakeSession CreateMixedTranscript()
+        {
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Ready",
+                Messages =
+                [
+                    CreateMessage(
+                        "msg-user-plain",
+                        OpenCodeMessageRole.User,
+                        "Inspect the current control state.",
+                        DateTimeOffset.UtcNow.AddMinutes(-1),
+                        actions: OpenCodeMessageActionAvailability.Copy),
+                    new OpenCodeMessage(
+                        "msg-mixed",
+                        OpenCodeMessageRole.Assistant,
+                        DateTimeOffset.UtcNow,
+                        new OpenCodeMessagePart[]
+                        {
+                            new OpenCodeTextMessagePart("""
+# Summary
+
+```json
+{"value": 42}
+```
+""", OpenCodeTextFormat.Markdown),
+                            new OpenCodeReasoningMessagePart("Reasoning trace"),
+                            new OpenCodeToolMessagePart("tool-1", "bash", OpenCodeToolStatus.Completed, "Bash", "git status --short", null)
+                            {
+                                Input = "{\"command\":\"git status --short\"}",
+                                Details = new Dictionary<string, string>
+                                {
+                                    ["duration"] = "15ms",
+                                },
+                            },
+                            new OpenCodeFileMessagePart("C:\\repo\\README.md", "text/markdown", "README.md"),
+                        },
+                        new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                        new OpenCodeDiagnosticItem[]
+                        {
+                            new("tokens.total", "42"),
+                            new("finish", "stop"),
+                        },
+                        OpenCodeMessageActionAvailability.Copy | OpenCodeMessageActionAvailability.OpenExternal),
+                ],
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsMarkdown = true,
+                    SupportsReasoning = true,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                },
+            };
+        }
+
+        public static FakeSession CreateToolOnlyTranscript(OpenCodeToolStatus status)
+        {
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.WaitingForTool,
+                StatusText = "Running tools",
+                Messages =
+                [
+                    new OpenCodeMessage(
+                        "msg-tool-only",
+                        OpenCodeMessageRole.Assistant,
+                        DateTimeOffset.UtcNow,
+                        new OpenCodeMessagePart[]
+                        {
+                            new OpenCodeToolMessagePart("tool-1", "bash", status, "List parent directories", "AudioTunePipeline\nBlazorApp1", null)
+                            {
+                                Input = "{\"command\":\"ls ..\"}",
+                            },
+                        },
+                        new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                        Array.Empty<OpenCodeDiagnosticItem>(),
+                        OpenCodeMessageActionAvailability.None),
+                ],
+                ToolActivities =
+                [
+                    new OpenCodeToolActivity("tool-1", "bash", status, "List parent directories", "ls ..", DateTimeOffset.UtcNow),
+                ],
+                Capabilities = new OpenCodeSessionCapabilities(),
+            };
+        }
+
+        public static FakeSession CreateApplyPatchToolTranscript(OpenCodeToolStatus status)
+        {
+            const string patchText = """
+*** Begin Patch
+*** Update File: src/App.cs
+@@
+-old
++new
+*** Add File: docs/new.md
++hello
++world
+*** Delete File: obsolete.txt
+*** End Patch
+""";
+            var input = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string>
+            {
+                ["patchText"] = patchText,
+            });
+
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.WaitingForTool,
+                StatusText = "Running tools",
+                Messages =
+                [
+                    new OpenCodeMessage(
+                        "msg-patch-tool",
+                        OpenCodeMessageRole.Assistant,
+                        DateTimeOffset.UtcNow,
+                        new OpenCodeMessagePart[]
+                        {
+                            new OpenCodeToolMessagePart("tool-patch-1", "apply_patch", status, null, null, null)
+                            {
+                                Input = input,
+                            },
+                        },
+                        new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                        Array.Empty<OpenCodeDiagnosticItem>(),
+                        OpenCodeMessageActionAvailability.None),
+                ],
+                ToolActivities =
+                [
+                    new OpenCodeToolActivity("tool-patch-1", "apply_patch", status, null, null, DateTimeOffset.UtcNow),
+                ],
+                Capabilities = new OpenCodeSessionCapabilities(),
+            };
+        }
+
+        public static FakeSession CreateLongMarkdownTranscript(int count)
+        {
+            var start = DateTimeOffset.UtcNow.AddMinutes(-count);
+            var messages = Enumerable.Range(0, count)
+                .Select(index => CreateMessage(
+                    $"msg-markdown-{index}",
+                    OpenCodeMessageRole.Assistant,
+                    $"""
+# Message {index}
+
+```csharp
+var value = {index};
+```
+""",
+                    start.AddSeconds(index),
+                    format: OpenCodeTextFormat.Markdown))
+                .ToArray();
+
+            return new FakeSession
+            {
+                State = OpenCodeSessionState.Ready,
+                StatusText = "Ready",
+                Messages = messages,
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsMarkdown = true,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                },
+            };
+        }
+
+        public static FakeSession CreateWithApproval(string sessionId, string requestId)
+        {
+            var session = CreateBaseline();
+            session.SessionId = sessionId;
+            session.PendingApproval = new OpenCodeApprovalRequest(
+                requestId,
+                sessionId,
+                "edit",
+                ["src/**"],
+                "call-1",
+                "msg-assistant",
+                new Dictionary<string, string>());
+            return session;
+        }
+
+        public static FakeSession CreateWithQuestion(string sessionId, string requestId)
+        {
+            return new FakeSession
+            {
+                SessionId = sessionId,
+                State = OpenCodeSessionState.WaitingForApproval,
+                StatusText = "Waiting for input",
+                CanCancel = true,
+                Messages =
+                [
+                    new OpenCodeMessage(
+                        "msg-assistant",
+                        OpenCodeMessageRole.Assistant,
+                        DateTimeOffset.UtcNow,
+                        [new OpenCodeTextMessagePart("I need an answer before continuing.")],
+                        new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                        Array.Empty<OpenCodeDiagnosticItem>(),
+                        OpenCodeMessageActionAvailability.Copy),
+                ],
+                PendingQuestion = new OpenCodeQuestionRequest(
+                    requestId,
+                    sessionId,
+                    [
+                        new OpenCodeQuestionPrompt(
+                            "Continue",
+                            "How should I continue?",
+                            [new OpenCodeQuestionOption("continue", "Proceed with the task")],
+                            false,
+                            false),
+                    ],
+                    "call-2",
+                    "msg-assistant"),
+                Capabilities = new OpenCodeSessionCapabilities
+                {
+                    SupportsApprovalHandling = true,
+                    SupportsDiagnostics = true,
+                    SupportsMessageActions = true,
+                },
+            };
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            DisposeAsyncCallCount++;
+            return ValueTask.CompletedTask;
+        }
+
+        public Task StartNewConversationAsync(CancellationToken cancellationToken = default)
+        {
+            StartNewConversationAsyncCallCount++;
+            SessionId = string.Empty;
+            Title = null;
+            State = OpenCodeSessionState.Ready;
+            StatusText = "Runtime ready";
+            Messages = Array.Empty<OpenCodeMessage>();
+            ToolActivities = Array.Empty<OpenCodeToolActivity>();
+            PendingApproval = null;
+            PendingQuestion = null;
+            TodoItems = Array.Empty<OpenCodeTodoItem>();
+            WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>();
+            Capabilities = Capabilities with
+            {
+                SupportsChildSessions = false,
+                ChildSessions = Array.Empty<OpenCodeSessionReference>(),
+                SupportsRuntimeActions = false,
+                RuntimeActions = Array.Empty<OpenCodeRuntimeActionOption>(),
+                SupportsTaskProgress = false,
+                TodoItems = Array.Empty<OpenCodeTodoItem>(),
+            };
+            RaiseChanged(OpenCodeSessionChangeKind.All);
+            return Task.CompletedTask;
+        }
+
+        public void UpdateTailText(string text)
+        {
+            if (Messages.Count == 0)
+            {
+                return;
+            }
+
+            var tail = Messages[^1];
+            var updatedParts = tail.Parts
+                .Where(part => part is not OpenCodeTextMessagePart)
+                .Prepend(new OpenCodeTextMessagePart(text))
+                .ToArray();
+
+            Messages = Messages
+                .Take(Messages.Count - 1)
+                .Append(tail with { Parts = updatedParts })
+                .ToArray();
+
+            RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+        }
+
+        public void UpdateTitle(string? title)
+        {
+            Title = title;
+            RaiseChanged(OpenCodeSessionChangeKind.Title);
+        }
+
+        public void UpdateTailMarkdownText(string text)
+        {
+            if (Messages.Count == 0)
+            {
+                return;
+            }
+
+            var tail = Messages[^1];
+            var updatedParts = tail.Parts
+                .Where(part => part is not OpenCodeTextMessagePart)
+                .Prepend(new OpenCodeTextMessagePart(text, OpenCodeTextFormat.Markdown))
+                .ToArray();
+
+            Messages = Messages
+                .Take(Messages.Count - 1)
+                .Append(tail with { Parts = updatedParts })
+                .ToArray();
+
+            RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+        }
+
+        public void UpdateToolOnlyOutput(string output)
+        {
+            if (Messages.Count == 0)
+            {
+                return;
+            }
+
+            var message = Messages[^1];
+            var updatedParts = message.Parts
+                .Select(part => part is OpenCodeToolMessagePart tool
+                    ? tool with { Summary = output }
+                    : part)
+                .ToArray();
+
+            Messages = Messages
+                .Take(Messages.Count - 1)
+                .Append(message with { Parts = updatedParts })
+                .ToArray();
+
+            RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+        }
+
+        public void AppendAssistantMessage(string messageId, string text, bool includeCompactionMarker = false, bool isOverflow = false)
+        {
+            Messages = Messages
+                .Append(CreateMessage(
+                    messageId,
+                    OpenCodeMessageRole.Assistant,
+                    text,
+                    DateTimeOffset.UtcNow,
+                    includeCompactionMarker,
+                    isOverflow))
+                .ToArray();
+
+            RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+        }
+
+        public void ReplacePendingApproval(string requestId)
+        {
+            PendingApproval = new OpenCodeApprovalRequest(
+                requestId,
+                SessionId,
+                "edit",
+                ["src/**"],
+                "call-edge",
+                Messages.LastOrDefault()?.Id,
+                new Dictionary<string, string>());
+            State = OpenCodeSessionState.WaitingForApproval;
+            StatusText = "Waiting for approval";
+            RaiseChanged(OpenCodeSessionChangeKind.Approval);
+        }
+
+        public void ApplyCombinedTranscriptAndApprovalChange(string messageId, string text, string requestId)
+        {
+            Messages = Messages
+                .Append(CreateMessage(messageId, OpenCodeMessageRole.Assistant, text, DateTimeOffset.UtcNow))
+                .ToArray();
+            PendingApproval = new OpenCodeApprovalRequest(
+                requestId,
+                SessionId,
+                "edit",
+                ["src/**"],
+                "call-combined",
+                messageId,
+                new Dictionary<string, string>());
+            State = OpenCodeSessionState.WaitingForApproval;
+            StatusText = "Waiting for approval";
+            RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State);
+        }
+
+        public void CompleteToolActivities()
+        {
+            ToolActivities = ToolActivities
+                .Select(activity => activity with { Status = OpenCodeToolStatus.Completed })
+                .ToArray();
+            RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+        }
+
+        public void ReplacePendingQuestion(string requestId)
+        {
+            PendingQuestion = new OpenCodeQuestionRequest(
+                requestId,
+                SessionId,
+                [
+                    new OpenCodeQuestionPrompt(
+                        "Continue",
+                        "How should I continue?",
+                        [new OpenCodeQuestionOption("continue", "Proceed with the task")],
+                        false,
+                        false),
+                ],
+                "call-edge-question",
+                Messages.LastOrDefault()?.Id);
+            State = OpenCodeSessionState.WaitingForApproval;
+            StatusText = "Waiting for input";
+            RaiseChanged(OpenCodeSessionChangeKind.Question);
+        }
+
+        public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task SubmitAsync(string text, CancellationToken cancellationToken = default)
+        {
+            SubmitAsyncCallCount++;
+            LastSubmittedText = text;
+            StagedContextStatus = OpenCodeStagedContextStatus.Empty;
+            return SubmitException is null
+                ? Task.CompletedTask
+                : Task.FromException(SubmitException);
+        }
+
+        public Task SubmitAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default)
+        {
+            SubmitAsyncCallCount++;
+            LastPromptSubmission = submission;
+            LastSubmittedText = submission.Text;
+            StagedContextStatus = OpenCodeStagedContextStatus.Empty;
+            return SubmitException is null
+                ? Task.CompletedTask
+                : Task.FromException(SubmitException);
+        }
+
+        public Task StageContextAsync(OpenCodeStagedContext context, CancellationToken cancellationToken = default)
+        {
+            StageContextAsyncCallCount++;
+            LastStagedContext = context;
+            StagedContextStatus = new OpenCodeStagedContextStatus(
+                1,
+                Encoding.UTF8.GetByteCount(context.Text),
+                (long)Math.Round(context.Text.Length / 4d, MidpointRounding.AwayFromZero));
+            RaiseChanged(OpenCodeSessionChangeKind.State);
+            return Task.CompletedTask;
+        }
+
+        public Task ClearStagedContextAsync(string? contextId = null, CancellationToken cancellationToken = default)
+        {
+            LastStagedContext = null;
+            StagedContextStatus = OpenCodeStagedContextStatus.Empty;
+            RaiseChanged(OpenCodeSessionChangeKind.State);
+            return Task.CompletedTask;
+        }
+
+        public Task<OpenCodeSessionSnapshot> ExportSnapshotAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(new OpenCodeSessionSnapshot(
+                OpenCodeSessionSnapshot.CurrentSchemaVersion,
+                SessionId,
+                DateTimeOffset.UtcNow,
+                "C:/repo",
+                State,
+                State,
+                StatusText,
+                LastError,
+                Messages,
+                ToolActivities,
+                Capabilities,
+                Capabilities.CurrentModel,
+                Capabilities.CurrentVariant,
+                null,
+                PendingApproval,
+                PendingQuestion,
+                Array.Empty<OpenCodeSnapshotCheckpointReference>(),
+                Array.Empty<OpenCodeSnapshotNotice>(),
+                Title));
+        }
+
+        public Task ImportSnapshotAsync(OpenCodeSessionSnapshot snapshot, CancellationToken cancellationToken = default)
+        {
+            SessionId = snapshot.SessionId;
+            Title = snapshot.Title;
+            State = snapshot.RestoredState;
+            StatusText = snapshot.StatusText;
+            LastError = snapshot.LastError;
+            Messages = snapshot.Messages;
+            ToolActivities = snapshot.ToolActivities;
+            Capabilities = snapshot.Capabilities;
+            PendingApproval = snapshot.PendingApproval;
+            PendingQuestion = snapshot.PendingQuestion;
+            RaiseChanged(
+                OpenCodeSessionChangeKind.Transcript
+                | OpenCodeSessionChangeKind.ToolActivity
+                | OpenCodeSessionChangeKind.State
+                | OpenCodeSessionChangeKind.Capabilities
+                | OpenCodeSessionChangeKind.Approval
+                | OpenCodeSessionChangeKind.Question
+                | OpenCodeSessionChangeKind.Title);
+            return Task.CompletedTask;
+        }
+
+        public Task CancelAsync(CancellationToken cancellationToken = default)
+        {
+            CancelAsyncCallCount++;
+            State = OpenCodeSessionState.Ready;
+            StatusText = "Ready";
+            RaiseChanged(OpenCodeSessionChangeKind.State);
+            return Task.CompletedTask;
+        }
+
+        public Task RetryLastTurnAsync(CancellationToken cancellationToken = default)
+        {
+            RetryLastTurnAsyncCallCount++;
+            return RetryException is null
+                ? Task.CompletedTask
+                : Task.FromException(RetryException);
+        }
+
+        public Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default)
+        {
+            LastSelectedModel = selection;
+            var selectedModel = Capabilities.AvailableModels.FirstOrDefault(model =>
+                string.Equals(model.ProviderId, selection.ProviderId, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(model.ModelId, selection.ModelId, StringComparison.OrdinalIgnoreCase));
+            Capabilities = Capabilities with
+            {
+                CurrentModel = selection,
+                AvailableVariants = selectedModel?.Variants ?? Array.Empty<string>(),
+                CurrentVariant = selection.Variant,
+            };
+            RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
+            return Task.CompletedTask;
+        }
+
+        public Task SetVariantAsync(string? variant, CancellationToken cancellationToken = default)
+        {
+            LastSelectedVariant = variant;
+            SetVariantAsyncCallCount++;
+            var currentModel = Capabilities.CurrentModel;
+            Capabilities = Capabilities with
+            {
+                CurrentModel = currentModel is null
+                    ? null
+                    : new OpenCodeModelSelection(currentModel.ProviderId, currentModel.ModelId, variant),
+                CurrentVariant = variant,
+            };
+            RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
+            return Task.CompletedTask;
+        }
+
+        public Task SetAgentAsync(string agentName, CancellationToken cancellationToken = default)
+        {
+            LastSelectedAgent = agentName;
+            Capabilities = Capabilities with { CurrentAgent = agentName };
+            RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
+            return Task.CompletedTask;
+        }
+
+        public Task ExecuteCommandAsync(OpenCodeCommandInvocation invocation, CancellationToken cancellationToken = default)
+        {
+            LastCommandInvocation = invocation;
+            return CommandException is null
+                ? Task.CompletedTask
+                : Task.FromException(CommandException);
+        }
+
+        public Task ExecuteShellCommandAsync(OpenCodeShellCommandInvocation invocation, CancellationToken cancellationToken = default)
+        {
+            LastShellCommandInvocation = invocation;
+            return ShellException is null
+                ? Task.CompletedTask
+                : Task.FromException(ShellException);
+        }
+
+        public Task<IReadOnlyList<OpenCodeFileMentionOption>> SearchFilesAsync(string query, bool includeDirectories = true, int limit = 50, CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<OpenCodeFileMentionOption> files = FileMentionOptions ??
+            [
+                new OpenCodeFileMentionOption("src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs", "src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs", false),
+                new OpenCodeFileMentionOption("docs/architecture", "docs/architecture", true),
+            ];
+
+            return Task.FromResult<IReadOnlyList<OpenCodeFileMentionOption>>(files
+                .Where(file => string.IsNullOrWhiteSpace(query)
+                               || file.Display.Contains(query, StringComparison.OrdinalIgnoreCase)
+                               || file.Path.Contains(query, StringComparison.OrdinalIgnoreCase))
+                .Take(limit)
+                .ToArray());
+        }
+
+        public Task<OpenCodeCompactedTranscriptRange> RecallCompactedRangeAsync(OpenCodeCompactionRangeReference reference, CancellationToken cancellationToken = default)
+        {
+            LastCompactionRecallReference = reference;
+            return Task.FromResult(new OpenCodeCompactedTranscriptRange(
+                reference,
+                [CreateMessage("msg-recalled", OpenCodeMessageRole.Assistant, "recalled earlier turn", DateTimeOffset.UtcNow)],
+                true,
+                "Loaded compacted range."));
+        }
+
+        public async Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action, CancellationToken cancellationToken = default)
+        {
+            LastRuntimeAction = action;
+            if (RuntimeActionRelease is not null)
+            {
+                await RuntimeActionRelease.Task.WaitAsync(cancellationToken);
+            }
+
+            if (RuntimeActionException is not null)
+            {
+                throw RuntimeActionException;
+            }
+
+            var result = new OpenCodeRuntimeActionResult(action, $"{action} completed");
+            if (action == OpenCodeRuntimeActionKind.Fork)
+            {
+                result = result with
+                {
+                    SessionReference = new OpenCodeSessionReference("ses-fork", SessionId, "Forked session", null, "build", null, Messages.LastOrDefault()?.Id, null),
+                };
+            }
+            else if (action == OpenCodeRuntimeActionKind.Share && RuntimeActionShareUri is not null)
+            {
+                result = result with { ShareUri = RuntimeActionShareUri };
+            }
+
+            return result;
+        }
+
+        public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
+        {
+            LastApprovalDecision = decision;
+            PendingApproval = null;
+            State = OpenCodeSessionState.Ready;
+            StatusText = "Ready";
+            RaiseChanged(OpenCodeSessionChangeKind.Approval);
+            return Task.CompletedTask;
+        }
+
+        public Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default)
+        {
+            LastQuestionResponse = response;
+            PendingQuestion = null;
+            RaiseChanged(OpenCodeSessionChangeKind.Question);
+            return Task.CompletedTask;
+        }
+
+        public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default)
+        {
+            PendingQuestion = null;
+            RaiseChanged(OpenCodeSessionChangeKind.Question);
+            return Task.CompletedTask;
+        }
+
+        public void RaiseChanged(OpenCodeSessionChangeKind kind)
+        {
+            Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(kind));
+        }
+
+        private static OpenCodeMessage CreateMessage(
+            string id,
+            OpenCodeMessageRole role,
+            string text,
+            DateTimeOffset createdAt,
+            bool includeCompactionMarker = false,
+            bool isOverflow = false,
+            OpenCodeTextFormat format = OpenCodeTextFormat.PlainText,
+            IReadOnlyList<OpenCodeMessagePart>? additionalParts = null,
+            IReadOnlyList<OpenCodeDiagnosticItem>? diagnostics = null,
+            OpenCodeMessageActionAvailability? actions = null)
+        {
+            var parts = new List<OpenCodeMessagePart>
+            {
+                new OpenCodeTextMessagePart(text, format),
+            };
+
+            if (includeCompactionMarker)
+            {
+                parts.Add(new OpenCodeCompactionMessagePart(true, isOverflow));
+            }
+
+            if (additionalParts is not null)
+            {
+                parts.AddRange(additionalParts);
+            }
+
+            var resolvedActions = actions ?? (OpenCodeMessageActionAvailability.Copy
+                | (role == OpenCodeMessageRole.User ? OpenCodeMessageActionAvailability.Retry : OpenCodeMessageActionAvailability.None));
+
+            return new OpenCodeMessage(
+                id,
+                role,
+                createdAt,
+                parts,
+                new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast"), "build"),
+                diagnostics ?? Array.Empty<OpenCodeDiagnosticItem>(),
+                resolvedActions);
+        }
+    }
+
+    private sealed class FakeHostBridge : IOpenCodeHostBridge
+    {
+        private readonly TaskCompletionSource<OpenCodeApprovalRequest> _approvalRequest = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<OpenCodeApprovalDecision> _approvalDecision = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<OpenCodeQuestionRequest> _questionRequest = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<OpenCodeQuestionResponse> _questionResponse = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public CancellationToken LastApprovalCancellationToken { get; private set; }
+
+        public Task<OpenCodeApprovalDecision> RequestApprovalAsync(OpenCodeApprovalRequest request, CancellationToken cancellationToken = default)
+        {
+            LastApprovalCancellationToken = cancellationToken;
+            _approvalRequest.TrySetResult(request);
+            return _approvalDecision.Task;
+        }
+
+        public Task<OpenCodeQuestionResponse> RequestQuestionAsync(OpenCodeQuestionRequest request, CancellationToken cancellationToken = default)
+        {
+            _questionRequest.TrySetResult(request);
+            return _questionResponse.Task;
+        }
+
+        public Task OpenExternalAsync(OpenCodeExternalOpenRequest request, CancellationToken cancellationToken = default)
+        {
+            return Task.CompletedTask;
+        }
+
+        public Task<OpenCodeApprovalRequest> WaitForApprovalRequestAsync() => _approvalRequest.Task;
+
+        public Task<OpenCodeQuestionRequest> WaitForQuestionRequestAsync() => _questionRequest.Task;
+
+        public void CompleteApproval(OpenCodeApprovalDecision decision)
+        {
+            _approvalDecision.TrySetResult(decision);
+        }
+
+        public void CompleteQuestion(OpenCodeQuestionResponse response)
+        {
+            _questionResponse.TrySetResult(response);
+        }
+    }
+
+    private sealed class CountingPendingHostBridge : IOpenCodeHostBridge
+    {
+        public int ApprovalRequestCount { get; private set; }
+
+        public int QuestionRequestCount { get; private set; }
+
+        public int ExternalOpenRequestCount { get; private set; }
+
+        public OpenCodeExternalOpenRequest? LastExternalOpenRequest { get; private set; }
+
+        public Task<OpenCodeApprovalDecision> RequestApprovalAsync(OpenCodeApprovalRequest request, CancellationToken cancellationToken = default)
+        {
+            ApprovalRequestCount++;
+            return new TaskCompletionSource<OpenCodeApprovalDecision>(TaskCreationOptions.RunContinuationsAsynchronously).Task;
+        }
+
+        public Task<OpenCodeQuestionResponse> RequestQuestionAsync(OpenCodeQuestionRequest request, CancellationToken cancellationToken = default)
+        {
+            QuestionRequestCount++;
+            return new TaskCompletionSource<OpenCodeQuestionResponse>(TaskCreationOptions.RunContinuationsAsynchronously).Task;
+        }
+
+        public Task OpenExternalAsync(OpenCodeExternalOpenRequest request, CancellationToken cancellationToken = default)
+        {
+            ExternalOpenRequestCount++;
+            LastExternalOpenRequest = request;
+            return Task.CompletedTask;
+        }
+    }
+
+    private static void BindOwnedSession(OpenCodeControl control, IOpenCodeSession session)
+    {
+        var method = typeof(OpenCodeControl).GetMethod("BindSession", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        method!.Invoke(control, new object?[] { session, true });
+    }
+
+    private static bool IsAtScrollBottom(ScrollViewer scrollViewer)
+    {
+        var bottom = Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height);
+        return bottom - scrollViewer.Offset.Y <= 8;
+    }
+
+    private static ScrollViewer GetTranscriptScrollViewer(OpenCodeControl control)
+    {
+        var scrollViewer = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
+        Assert.NotNull(scrollViewer);
+        return scrollViewer!;
+    }
+
+    private static ScrollState ReadScrollState(ScrollViewer scrollViewer)
+    {
+        return new ScrollState(
+            scrollViewer.Offset.Y,
+            scrollViewer.Extent.Height,
+            scrollViewer.Viewport.Height,
+            Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height));
+    }
+
+    private static void AssertAtBottom(ScrollState state, double tolerance = 8)
+    {
+        Assert.InRange(Math.Abs(state.BottomY - state.OffsetY), 0, tolerance);
+    }
+
+    private static void AssertOffBottomAnchorPreserved(OpenCodeControl control, ScrollViewer scrollViewer, MessageAnchor expectedAnchor, ScrollState expectedState, double tolerance)
+    {
+        var currentState = ReadScrollState(scrollViewer);
+        var currentAnchor = GetFirstVisibleMessageAnchor(control, scrollViewer);
+        Assert.NotNull(currentAnchor);
+        Assert.Equal(expectedAnchor.MessageId, currentAnchor!.Value.MessageId);
+        Assert.InRange(Math.Abs(currentAnchor.Value.Y - expectedAnchor.Y), 0, tolerance);
+        Assert.InRange(Math.Abs(currentState.OffsetY - expectedState.OffsetY), 0, tolerance);
+        Assert.False(IsAtScrollBottom(scrollViewer));
+    }
+
+    private static async Task UserScrollToAsync(OpenCodeControl control, ScrollViewer scrollViewer, double offsetY, bool settle)
+    {
+        InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
+        scrollViewer.Offset = new Vector(scrollViewer.Offset.X, Math.Clamp(offsetY, 0, Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height)));
+        await WaitForLayoutAsync(2);
+        if (settle)
+        {
+            InvokeNonPublicHandler(control, "EndTranscriptUserScrollInput");
+            await WaitForLayoutAsync(4);
+        }
+    }
+
+    private static async Task WaitForLayoutAsync(int passes)
+    {
+        for (var index = 0; index < passes; index++)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        }
+    }
+
+    private static async Task WaitForInitialTranscriptFollowAsync()
+    {
+        await WaitForLayoutAsync(4);
+        await Task.Delay(125);
+        await WaitForLayoutAsync(2);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)
+    {
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            if (predicate())
+            {
+                return;
+            }
+
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            await Task.Delay(25);
+        }
+
+        Assert.True(predicate(), "Timed out waiting for condition.");
+    }
+
+    private static MessageAnchor? GetFirstVisibleMessageAnchor(OpenCodeControl control, ScrollViewer scrollViewer)
+    {
+        var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+        Assert.NotNull(transcript);
+        var messages = ((IEnumerable<object>)transcript!.ItemsSource!).ToArray();
+        return transcript!
+            .GetVisualDescendants()
+            .OfType<Grid>()
+            .Where(group => group.Name == "TranscriptMessageGroup" && messages.Contains(group.DataContext))
+            .Select(item => CreateMessageAnchor(scrollViewer, item))
+            .Where(anchor => anchor is not null)
+            .OrderBy(anchor => Math.Abs(Math.Min(0, anchor!.Value.Y)))
+            .ThenBy(anchor => anchor!.Value.Y)
+            .FirstOrDefault();
+    }
+
+    private static MessageAnchor? GetCenterVisibleMessageAnchor(OpenCodeControl control, ScrollViewer scrollViewer)
+    {
+        var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+        Assert.NotNull(transcript);
+        var messages = ((IEnumerable<object>)transcript!.ItemsSource!).ToArray();
+        var middleY = Math.Max(0, scrollViewer.Viewport.Height / 2);
+        return transcript!
+            .GetVisualDescendants()
+            .OfType<Grid>()
+            .Where(group => group.Name == "TranscriptMessageGroup" && messages.Contains(group.DataContext))
+            .Select(item => CreateMessageAnchor(scrollViewer, item))
+            .Where(anchor => anchor is not null)
+            .OrderBy(anchor => Math.Abs(anchor!.Value.Y - middleY))
+            .ThenBy(anchor => anchor!.Value.Y)
+            .FirstOrDefault();
+    }
+
+    private static MessageAnchor? CreateMessageAnchor(ScrollViewer scrollViewer, Control item)
+    {
+        if (item.DataContext is null)
+        {
+            return null;
+        }
+
+        var property = item.DataContext.GetType().GetProperty("Id");
+        var id = property?.GetValue(item.DataContext)?.ToString();
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return null;
+        }
+
+        var point = item.TranslatePoint(new Point(0, 0), scrollViewer);
+        if (point is null)
+        {
+            return null;
+        }
+
+        var y = point.Value.Y;
+        if (y + item.Bounds.Height < 0 || y > scrollViewer.Viewport.Height)
+        {
+            return null;
+        }
+
+        return new MessageAnchor(id, y);
+    }
+
+    private readonly record struct ScrollState(double OffsetY, double ExtentHeight, double ViewportHeight, double BottomY)
+    {
+        public double DistanceFromBottom => BottomY - OffsetY;
+    }
+
+    private readonly record struct MessageAnchor(string MessageId, double Y);
+
+    private static string CreateMultilineText(string prefix, int count)
+    {
+        return string.Join(Environment.NewLine, Enumerable.Range(0, count).Select(index => $"{prefix} {index}"));
+    }
+
+    private static KeyEventArgs CreateEnterKeyArgs(KeyModifiers modifiers)
+    {
+        return new KeyEventArgs
+        {
+            RoutedEvent = InputElement.KeyDownEvent,
+            Key = Key.Enter,
+            KeyModifiers = modifiers,
+        };
+    }
+
+    private static void InvokeNonPublicHandler(object target, string methodName, params object?[] arguments)
+    {
+        var method = target.GetType().GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        method!.Invoke(target, arguments);
+    }
+
+    private static T ReadResource<T>(OpenCodeControl control, string key)
+    {
+        Assert.True(control.Resources.TryGetResource(key, null, out var value), $"Missing resource '{key}'.");
+        return Assert.IsType<T>(value);
+    }
+
+    private static Rect GetBoundsRelativeTo(Control child, Visual ancestor)
+    {
+        var point = child.TranslatePoint(new Point(0, 0), ancestor);
+        Assert.NotNull(point);
+        return new Rect(point!.Value, child.Bounds.Size);
+    }
+
+    private static Border FindTranscriptTextBubble(Window window, string text)
+    {
+        var bubbles = window.GetVisualDescendants()
+            .OfType<TextBlock>()
+            .Where(block => block.IsVisible && string.Equals(block.Text, text, StringComparison.Ordinal))
+            .Select(block => block.GetVisualAncestors()
+                .OfType<Border>()
+                .FirstOrDefault(border => border.Name == "TranscriptTextBlock"))
+            .Where(border => border is not null)
+            .Distinct()
+            .ToArray();
+        return Assert.Single(bubbles)!;
+    }
+
+    private static void AssertContainedInControl(Rect bounds, Control control, string label)
+    {
+        Assert.True(bounds.Left >= -1, $"{label} should not start left of the control.");
+        Assert.True(bounds.Top >= -1, $"{label} should not start above the control.");
+        Assert.True(bounds.Right <= control.Bounds.Width + 1, $"{label} should not extend beyond the control width.");
+        Assert.True(bounds.Bottom <= control.Bounds.Height + 1, $"{label} should not extend beyond the control height.");
+    }
+
+    private static void AssertRailContrastBackplate(Border rail, Border backplate, Control control, string label)
+    {
+        var railBounds = GetBoundsRelativeTo(rail, control);
+        var backplateBounds = GetBoundsRelativeTo(backplate, control);
+        Assert.True(rail.IsVisible, $"{label} should be visible.");
+        Assert.True(backplate.IsVisible, $"{label} contrast backplate should be visible.");
+        Assert.True(railBounds.Width >= 2, $"{label} should use a visible two-pixel color stroke.");
+        Assert.True(backplateBounds.Width > railBounds.Width, $"{label} should have a contrast backplate wider than the color stroke.");
+        Assert.InRange(Math.Abs(backplateBounds.Right - railBounds.Right), 0, 1.5);
+    }
+
+    private static void AssertRailUsesRoleColor(Border rail, string role, string label)
+    {
+        var expected = ExpectedRailRoleColor(role);
+        var actual = Assert.IsAssignableFrom<ISolidColorBrush>(rail.Background);
+        Assert.Equal(expected, actual.Color);
+    }
+
+    private static Color ExpectedRailRoleColor(string role)
+    {
+        return role switch
+        {
+            nameof(OpenCodeMessageRole.User) => Color.Parse("#7AA2F7"),
+            nameof(OpenCodeMessageRole.Tool) => Color.Parse("#7DD3FC"),
+            nameof(OpenCodeMessageRole.Assistant) => Color.Parse("#8FD694"),
+            _ => Color.Parse("#B9C4D2"),
+        };
+    }
+
+    private static void AssertEditorBrowsable(MemberInfo member, EditorBrowsableState expected)
+    {
+        var attribute = member.GetCustomAttribute<EditorBrowsableAttribute>();
+
+        Assert.NotNull(attribute);
+        Assert.Equal(expected, attribute!.State);
+    }
+
+    private static void AssertHorizontallyContainedInControl(Rect bounds, Control control, string label)
+    {
+        Assert.True(bounds.Left >= -1, $"{label} should not start left of the control.");
+        Assert.True(bounds.Right <= control.Bounds.Width + 1, $"{label} should not extend beyond the control width.");
+    }
+
+    private static bool IsEffectivelyVisible(Control control)
+    {
+        return control.IsVisible
+            && control.GetVisualAncestors().OfType<Control>().All(ancestor => ancestor.IsVisible);
+    }
+
+    private static IReadOnlyList<string?> VisibleText(Visual root)
+    {
+        return root.GetVisualDescendants()
+            .OfType<TextBlock>()
+            .Where(IsEffectivelyVisible)
+            .Select(block => block.Text)
+            .ToArray();
+    }
+
+    private static void AddComposerAttachmentsForTest(OpenCodeControl control, IReadOnlyList<OpenCodePromptAttachment> attachments)
+    {
+        var method = typeof(OpenCodeControl).GetMethod("AddComposerAttachments", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        method!.Invoke(control, [attachments]);
+    }
+
+    private static OpenCodeExternalOpenRequest CreateExternalRequestForTest(string target)
+    {
+        var method = typeof(OpenCodeControl).GetMethod("TryCreateExternalRequest", BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        var arguments = new object?[] { target, null, null };
+        var result = (bool)method!.Invoke(null, arguments)!;
+        Assert.True(result);
+        return Assert.IsType<OpenCodeExternalOpenRequest>(arguments[1]);
+    }
+
+    private static bool ReadBoolProperty(object instance, string propertyName)
+    {
+        return (bool)(instance.GetType().GetProperty(propertyName)!.GetValue(instance) ?? false);
+    }
+
+    private static string ReadStringProperty(object instance, string propertyName)
+    {
+        return instance.GetType().GetProperty(propertyName)!.GetValue(instance)?.ToString() ?? string.Empty;
+    }
+
+    private static string ReadEnumName(object instance, string propertyName)
+    {
+        return ReadStringProperty(instance, propertyName);
+    }
+
+    private static bool IsTranscriptBlockKind(object? instance, string expectedKind)
+    {
+        return instance is not null
+            && string.Equals(ReadEnumName(instance, "Kind"), expectedKind, StringComparison.Ordinal);
+    }
+
+    private static T ReadProperty<T>(object instance, string propertyName)
+    {
+        return (T)instance.GetType().GetProperty(propertyName)!.GetValue(instance)!;
+    }
+
+    private static IEnumerable<object> ReadViewModelMessages(OpenCodeControl control)
+    {
+        Assert.NotNull(control.DataContext);
+        return ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages");
+    }
+
+    private static Button? FindToolDetailToggle(Window window, string headerText)
+    {
+        return window.GetVisualDescendants()
+            .OfType<Button>()
+            .FirstOrDefault(button =>
+            {
+                if (!button.IsVisible || button.Name != "ToolDetailToggleButton" || button.DataContext is null)
+                {
+                    return false;
+                }
+
+                var tool = button.DataContext.GetType().GetProperty("Tool")?.GetValue(button.DataContext);
+                return tool is not null
+                       && ReadStringProperty(tool, "Header").Contains(headerText, StringComparison.OrdinalIgnoreCase);
+            });
+    }
+
+    private static object[] ReadBlocks(object message)
+    {
+        return ReadProperty<IEnumerable<object>>(message, "TextBlocks").ToArray();
+    }
+
+    private static object[] ReadTranscriptBlocks(object message)
+    {
+        return ReadProperty<IEnumerable<object>>(message, "Blocks").ToArray();
+    }
+
+    private static string[] ReadBlockKinds(object message)
+    {
+        return ReadBlocks(message)
+            .Select(block => ReadEnumName(block, "Kind"))
+            .ToArray();
+    }
+
+    private static string ReadBlockDisplayText(object message, int index)
+    {
+        return ReadStringProperty(ReadBlocks(message)[index], "DisplayText");
+    }
+
+    private static int ReadPrivateDictionaryCount(object instance, string fieldName)
+    {
+        var field = instance.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        var value = Assert.IsAssignableFrom<System.Collections.IDictionary>(field!.GetValue(instance));
+        return value.Count;
+    }
+
+    private static void SetNonPublicField(object instance, string fieldName, object? value)
+    {
+        var field = instance.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        field!.SetValue(instance, value);
+    }
+
+    private static bool AreSameOrAdjacentHugeMessageIds(string expected, string actual)
+    {
+        return AreSameOrAdjacentIndexedMessageIds(expected, actual, "msg-huge-");
+    }
+
+    private static bool AreSameOrAdjacentVariableMessageIds(string expected, string actual)
+    {
+        return AreSameOrAdjacentIndexedMessageIds(expected, actual, "msg-variable-");
+    }
+
+    private static bool AreSameOrAdjacentIndexedMessageIds(string expected, string actual, string prefix)
+    {
+        if (string.Equals(expected, actual, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (!expected.StartsWith(prefix, StringComparison.Ordinal) || !actual.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return int.TryParse(expected[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var expectedIndex)
+            && int.TryParse(actual[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var actualIndex)
+            && Math.Abs(expectedIndex - actualIndex) <= 1;
+    }
+
+    private static string ReadFirstStringSegment(object instance, string propertyName)
+    {
+        var value = instance.GetType().GetProperty(propertyName)!.GetValue(instance);
+        var segments = Assert.IsAssignableFrom<IEnumerable<string>>(value);
+        return segments.First();
+    }
+}
