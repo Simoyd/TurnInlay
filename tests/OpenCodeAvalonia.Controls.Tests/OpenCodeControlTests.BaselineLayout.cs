@@ -1,0 +1,771 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Globalization;
+using System.Reflection;
+using System.Text;
+using OpenCodeAvalonia.Core;
+using ShapeEllipse = Avalonia.Controls.Shapes.Ellipse;
+using ShapePath = Avalonia.Controls.Shapes.Path;
+
+namespace OpenCodeAvalonia.Controls.Tests;
+
+
+public sealed partial class OpenCodeControlTests
+{
+    [Fact]
+    public async Task ControlRendersBaselineTranscriptApprovalAndToolState()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(50);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            var approvalCard = control.FindControl<Border>("ApprovalCard");
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
+            var status = control.FindControl<TextBlock>("StatusTextBlock");
+
+            Assert.NotNull(transcript);
+            Assert.NotNull(approvalCard);
+            Assert.NotNull(composer);
+            Assert.NotNull(toolItems);
+            Assert.NotNull(status);
+            Assert.NotNull(transcript!.ItemsSource);
+            Assert.Equal(2, ((IEnumerable<object>)transcript.ItemsSource!).Count());
+            Assert.True(approvalCard!.IsVisible);
+            Assert.False(composer!.IsVisible);
+            Assert.NotNull(toolItems!.ItemsSource);
+            Assert.Single((IEnumerable<object>)toolItems.ItemsSource!);
+            Assert.True(toolItems.IsVisible);
+            var toolChip = ((IEnumerable<object>)toolItems.ItemsSource!).Single();
+            Assert.Equal("bash", ReadProperty<string>(toolChip, "ToolName"));
+            Assert.Equal("Running", ReadProperty<string>(toolChip, "StatusText"));
+            Assert.Equal("Waiting for approval", status!.Text);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task ControlShowsThinRichSurfacesAndRespectsToggles()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
+
+            Assert.NotNull(runTargetButton);
+            Assert.NotNull(transcript);
+            Assert.NotNull(contextSize);
+            Assert.True(runTargetButton!.IsVisible);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI/GPT 5.4 Mini Fast/balanced");
+            Assert.Equal("Context 4.1K (1%)", contextSize!.Text);
+            var richMessage = ((IEnumerable<object>)transcript!.ItemsSource!).Single();
+            Assert.True(ReadBoolProperty(richMessage, "HasReasoning"));
+            Assert.True(ReadBoolProperty(richMessage, "HasCompactionMarkers"));
+            Assert.True(ReadBoolProperty(richMessage, "HasDiagnostics"));
+            Assert.True(ReadBoolProperty(richMessage, "CanCopy"));
+
+            control.FeatureToggles = new OpenCodeFeatureToggles
+            {
+                ShowModelPicker = false,
+                ShowVariantPicker = false,
+                ShowReasoning = false,
+                ShowCompactionMarkers = false,
+                ShowDiagnostics = false,
+                ShowMessageActions = false,
+            };
+
+            await WaitForLayoutAsync(2);
+
+            Assert.False(runTargetButton.IsVisible);
+            richMessage = ((IEnumerable<object>)transcript.ItemsSource!).Single();
+            Assert.False(ReadBoolProperty(richMessage, "HasReasoning"));
+            Assert.False(ReadBoolProperty(richMessage, "HasCompactionMarkers"));
+            Assert.False(ReadBoolProperty(richMessage, "HasDiagnostics"));
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message");
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && button.Name == "DiagnosticsFooterButton");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptDiagnosticsUseRailHoverPopup()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            Assert.NotNull(transcript);
+            var message = Assert.Single((IEnumerable<object>)transcript!.ItemsSource!);
+            var diagnosticsRail = window.GetVisualDescendants()
+                .OfType<Grid>()
+                .SingleOrDefault(grid => grid.IsVisible && grid.Name == "TranscriptMessageBracket" && ReferenceEquals(grid.DataContext, message));
+
+            Assert.NotNull(diagnosticsRail);
+            Assert.Equal("Message debug details rail", AutomationProperties.GetName(diagnosticsRail!));
+            Assert.True(diagnosticsRail!.Focusable);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && button.Name == "DiagnosticsFooterButton");
+            Assert.DoesNotContain(
+                window.GetVisualDescendants().OfType<TextBlock>(),
+                block => block.IsVisible && string.Equals(block.Text, "Debug 1", StringComparison.Ordinal));
+            Assert.DoesNotContain(
+                window.GetVisualDescendants().OfType<TextBlock>(),
+                block => block.IsVisible && string.Equals(block.Text, "Tokens Total", StringComparison.Ordinal));
+            Assert.DoesNotContain(
+                window.GetVisualDescendants().OfType<TextBlock>(),
+                block => block.IsVisible && string.Equals(block.Text, "Timestamp", StringComparison.Ordinal));
+
+            var diagnosticsPopup = Assert.Single(window.GetVisualDescendants()
+                .OfType<Popup>()
+                .Where(popup => popup.Name == "DiagnosticsRailPopup"));
+            Assert.Equal(PlacementMode.RightEdgeAlignedTop, diagnosticsPopup.Placement);
+            Assert.Equal(8, diagnosticsPopup.HorizontalOffset);
+            Assert.False(diagnosticsPopup.IsLightDismissEnabled);
+            Assert.False(diagnosticsPopup.ShouldUseOverlayLayer);
+            Assert.True(diagnosticsPopup.OverlayDismissEventPassThrough);
+            Assert.False(diagnosticsPopup.IsHitTestVisible);
+            Assert.Same(diagnosticsRail, diagnosticsPopup.PlacementTarget);
+            Assert.Same(diagnosticsRail, diagnosticsPopup.OverlayInputPassThroughElement);
+            Assert.Null(ToolTip.GetTip(diagnosticsRail));
+            Assert.False(diagnosticsPopup.IsOpen);
+
+            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureOpenRequested", diagnosticsRail, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerEnteredEvent));
+            await WaitForLayoutAsync(2);
+
+            Assert.Null(FlyoutBase.GetAttachedFlyout(diagnosticsRail));
+            Assert.True(diagnosticsPopup.IsOpen);
+            Assert.True(ReadBoolProperty(diagnosticsRail.DataContext!, "IsDiagnosticsDisclosureOpen"));
+            var diagnosticItems = ReadProperty<IEnumerable<object>>(diagnosticsRail.DataContext!, "DiagnosticItems").ToArray();
+            Assert.Equal(2, diagnosticItems.Length);
+            Assert.Equal("Timestamp", ReadStringProperty(diagnosticItems[0], "Label"));
+            Assert.Contains(diagnosticItems, item => string.Equals(ReadStringProperty(item, "Label"), "Tokens Total", StringComparison.Ordinal));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptDiagnosticsDisclosureOpensFromRailHoverAndFocusPaths()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var diagnosticsRail = Assert.Single(window.GetVisualDescendants()
+                .OfType<Grid>()
+                .Where(grid => grid.IsVisible && grid.Name == "TranscriptMessageBracket"));
+            var diagnosticsPopup = Assert.Single(window.GetVisualDescendants()
+                .OfType<Popup>()
+                .Where(popup => popup.Name == "DiagnosticsRailPopup"));
+            Assert.Null(FlyoutBase.GetAttachedFlyout(diagnosticsRail));
+            Assert.Equal(PlacementMode.RightEdgeAlignedTop, diagnosticsPopup.Placement);
+            Assert.Equal(8, diagnosticsPopup.HorizontalOffset);
+            Assert.False(diagnosticsPopup.IsLightDismissEnabled);
+            Assert.False(diagnosticsPopup.ShouldUseOverlayLayer);
+            Assert.True(diagnosticsPopup.OverlayDismissEventPassThrough);
+            Assert.False(diagnosticsPopup.IsHitTestVisible);
+            Assert.Same(diagnosticsRail, diagnosticsPopup.PlacementTarget);
+            Assert.Same(diagnosticsRail, diagnosticsPopup.OverlayInputPassThroughElement);
+            Assert.Null(ToolTip.GetTip(diagnosticsRail));
+            Assert.False(diagnosticsPopup.IsOpen);
+
+            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureOpenRequested", diagnosticsRail, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerEnteredEvent));
+            await WaitForLayoutAsync(2);
+            Assert.True(diagnosticsPopup.IsOpen);
+            Assert.True(ReadBoolProperty(diagnosticsRail.DataContext!, "IsDiagnosticsDisclosureOpen"));
+
+            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureOpenRequested", diagnosticsRail, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerEnteredEvent));
+            await WaitForLayoutAsync(2);
+            Assert.True(diagnosticsPopup.IsOpen);
+            Assert.True(ReadBoolProperty(diagnosticsRail.DataContext!, "IsDiagnosticsDisclosureOpen"));
+
+            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureCloseRequested", diagnosticsRail, new Avalonia.Interactivity.RoutedEventArgs(InputElement.PointerExitedEvent));
+            await WaitForLayoutAsync(2);
+            Assert.False(diagnosticsPopup.IsOpen);
+            Assert.False(ReadBoolProperty(diagnosticsRail.DataContext!, "IsDiagnosticsDisclosureOpen"));
+
+            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureOpenRequested", diagnosticsRail, new Avalonia.Interactivity.RoutedEventArgs(InputElement.GotFocusEvent));
+            await WaitForLayoutAsync(2);
+            Assert.True(diagnosticsPopup.IsOpen);
+            Assert.True(ReadBoolProperty(diagnosticsRail.DataContext!, "IsDiagnosticsDisclosureOpen"));
+
+            InvokeNonPublicHandler(control, "OnDiagnosticsDisclosureCloseRequested", diagnosticsRail, new Avalonia.Interactivity.RoutedEventArgs(InputElement.LostFocusEvent));
+            await WaitForLayoutAsync(2);
+            Assert.False(diagnosticsPopup.IsOpen);
+            Assert.Equal(2, ReadProperty<IEnumerable<object>>(diagnosticsRail.DataContext!, "DiagnosticItems").Count());
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task VerticalitySpacingResourcesAreAppliedToRepresentativeSurfaces()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            Assert.Equal(new Thickness(8, 7), ReadResource<Thickness>(control, "OpenCodeControlCommandRowPadding"));
+            Assert.Equal(new Thickness(0, 0, 6, 6), ReadResource<Thickness>(control, "OpenCodeControlComposerControlMargin"));
+            Assert.Equal(new Thickness(0, 0, 0, 3), ReadResource<Thickness>(control, "OpenCodeControlDiagnosticsItemMargin"));
+            Assert.Equal(8, ReadResource<double>(control, "OpenCodeControlToolbarInlineGap"));
+
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlErrorCardPadding"), control.FindControl<Border>("ErrorCard")!.Padding);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerCardPadding"), control.FindControl<Border>("CommandPaletteCard")!.Padding);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSuggestionPadding"), control.FindControl<Border>("ComposerSuggestionCard")!.Padding);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerControlMargin"), control.FindControl<Button>("RunTargetButton")!.Margin);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task ControlLayoutKeepsFooterAndComposerContainedAtDesktopAndNarrowWidths()
+    {
+        await _session.Dispatch(async () =>
+        {
+            await AssertLayoutAsync(900, 700);
+            await AssertLayoutAsync(420, 760);
+            return true;
+        }, CancellationToken.None);
+
+        static async Task AssertLayoutAsync(double width, double height)
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = width,
+                Height = height,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var transcriptGroup = Assert.Single(window.GetVisualDescendants()
+                .OfType<Grid>()
+                .Where(grid => grid.Name == "TranscriptMessageGroup"));
+            var rail = Assert.Single(window.GetVisualDescendants()
+                .OfType<Grid>()
+                .Where(grid => grid.IsVisible && grid.Name == "TranscriptMessageBracket"));
+
+            var groupBounds = GetBoundsRelativeTo(transcriptGroup, control);
+            var railBounds = GetBoundsRelativeTo(rail, control);
+
+            AssertContainedInControl(groupBounds, control, "transcript group");
+            AssertContainedInControl(railBounds, control, "message rail");
+
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var attachButton = control.FindControl<Button>("AttachButton");
+            var submitButton = control.FindControl<Button>("SubmitButton");
+            var commandButton = control.FindControl<Button>("CommandPaletteButton");
+            Assert.NotNull(composer);
+            Assert.NotNull(attachButton);
+            Assert.NotNull(submitButton);
+            Assert.NotNull(commandButton);
+            AssertContainedInControl(GetBoundsRelativeTo(composer!, control), control, "composer text box");
+            AssertContainedInControl(GetBoundsRelativeTo(attachButton!, control), control, "attach button");
+            AssertContainedInControl(GetBoundsRelativeTo(submitButton!, control), control, "submit button");
+            AssertContainedInControl(GetBoundsRelativeTo(commandButton!, control), control, "command palette button");
+
+            Assert.DoesNotContain(
+                window.GetVisualDescendants().OfType<TextBlock>(),
+                block => block.IsVisible && string.Equals(block.Text, "Tokens Total", StringComparison.Ordinal));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task UserPromptSideActionsStayBesideContentEdge()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(1);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var textBubble = FindTranscriptTextBubble(window, "user prompt 0");
+            var actionCluster = Assert.Single(window.GetVisualDescendants()
+                .OfType<StackPanel>()
+                .Where(panel => IsEffectivelyVisible(panel) && panel.Name == "MessageActionCluster"));
+
+            var bubbleBounds = GetBoundsRelativeTo(textBubble, control);
+            var actionBounds = GetBoundsRelativeTo(actionCluster, control);
+            Assert.InRange(actionBounds.Left - bubbleBounds.Right, 0, 8);
+            Assert.InRange(Math.Abs(actionBounds.Bottom - bubbleBounds.Bottom), 0, 2.5);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Control>(), control => control.Name == "MessageFooterRow");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ControlRendersReadOnlyTaskProgressWhenCapabilityIsEnabled()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.TodoItems =
+            [
+                new OpenCodeTodoItem("Inspect contracts", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)
+                {
+                    RawStatus = "in_progress",
+                    RawPriority = "high",
+                },
+                new OpenCodeTodoItem("Run focused tests", OpenCodeTodoStatus.Completed, OpenCodeTodoPriority.Medium),
+                new OpenCodeTodoItem("Investigate unknown", OpenCodeTodoStatus.Unknown, OpenCodeTodoPriority.Unknown)
+                {
+                    RawStatus = "blocked",
+                    RawPriority = "later",
+                },
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsTaskProgress = true,
+                TodoItems = fakeSession.TodoItems,
+            };
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var panel = control.FindControl<Border>("TaskProgressPanel");
+            Assert.NotNull(panel);
+            Assert.True(panel!.IsVisible);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "Task progress");
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "Inspect contracts");
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "Active");
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "Done");
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "blocked");
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && Equals(button.Content, "Complete"));
+            Assert.Empty(panel.GetVisualDescendants().OfType<Button>().Where(button => button.IsVisible));
+            Assert.Empty(panel.GetVisualDescendants().OfType<CheckBox>().Where(checkBox => checkBox.IsVisible));
+            Assert.Empty(panel.GetVisualDescendants().OfType<TextBox>().Where(textBox => textBox.IsVisible));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ControlHidesTaskProgressWhenUnsupportedOrDisabled()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var unsupported = FakeSession.CreateRich();
+            unsupported.TodoItems = [new OpenCodeTodoItem("Hidden", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.Low)];
+            var unsupportedControl = new OpenCodeControl { Session = unsupported };
+            var disabled = FakeSession.CreateRich();
+            disabled.TodoItems = [new OpenCodeTodoItem("Hidden", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.Low)];
+            disabled.Capabilities = disabled.Capabilities with { SupportsTaskProgress = true, TodoItems = disabled.TodoItems };
+            var disabledControl = new OpenCodeControl
+            {
+                Session = disabled,
+                FeatureToggles = OpenCodeFeatureToggles.Default with { ShowTaskProgress = false },
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = new StackPanel
+                {
+                    Children = { unsupportedControl, disabledControl },
+                },
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            Assert.False(unsupportedControl.FindControl<Border>("TaskProgressPanel")!.IsVisible);
+            Assert.False(disabledControl.FindControl<Border>("TaskProgressPanel")!.IsVisible);
+
+            window.Close();
+            await unsupported.DisposeAsync();
+            await disabled.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ToolbarTitleFollowsSessionTitleUpdates()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, statusText: "Ready");
+            fakeSession.UpdateTitle("Inspect Repository Setup");
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(50);
+
+            var title = control.FindControl<TextBlock>("HeaderTitleTextBlock");
+            Assert.NotNull(title);
+            Assert.Equal("Inspect Repository Setup", title!.Text);
+
+            fakeSession.UpdateTitle("Generated Build Fix Title");
+            await Task.Delay(50);
+
+            Assert.Equal("Generated Build Fix Title", title.Text);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HeaderTitleOverridePinsToolbarTitle()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, statusText: "Ready");
+            fakeSession.UpdateTitle("Generated Session Title");
+            var control = new OpenCodeControl
+            {
+                HeaderTitle = "Pinned Host Title",
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(50);
+
+            var title = control.FindControl<TextBlock>("HeaderTitleTextBlock");
+            Assert.NotNull(title);
+            Assert.Equal("Pinned Host Title", title!.Text);
+
+            fakeSession.UpdateTitle("Another Generated Title");
+            await Task.Delay(50);
+
+            Assert.Equal("Pinned Host Title", title.Text);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ModelSelectorFiltersModelsBySelectedConnectedProvider()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            Assert.NotNull(runTargetButton);
+            Assert.True(runTargetButton!.IsVisible);
+            FlyoutBase.ShowAttachedFlyout(runTargetButton);
+            await WaitForLayoutAsync(2);
+
+            var providerPicker = control.FindControl<ComboBox>("ProviderPicker");
+            var modelPicker = control.FindControl<ComboBox>("ModelPicker");
+
+            Assert.NotNull(providerPicker);
+            Assert.NotNull(modelPicker);
+            Assert.True(providerPicker!.IsVisible);
+            Assert.True(modelPicker!.IsVisible);
+            Assert.Equal(2, ((IEnumerable<object>)providerPicker.ItemsSource!).Count());
+            Assert.Single((IEnumerable<object>)modelPicker.ItemsSource!);
+            Assert.Equal("OpenAI", ReadProperty<string>(providerPicker.SelectedItem!, "DisplayName"));
+
+            var anthropicProvider = ((IEnumerable<object>)providerPicker.ItemsSource!)
+                .Single(item => ReadProperty<string>(item, "ProviderId") == "anthropic");
+            providerPicker.SelectedItem = anthropicProvider;
+            await Task.Delay(100);
+
+            Assert.Equal("anthropic", fakeSession.Capabilities.CurrentModel!.ProviderId);
+            var filteredModels = ((IEnumerable<object>)modelPicker.ItemsSource!).ToArray();
+            var filteredModel = Assert.Single(filteredModels);
+            Assert.Equal("Claude Opus", ReadProperty<string>(filteredModel, "DisplayName"));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ModelSelectorPreservesCurrentLowVariantWhenTargetModelSupportsIt()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var models = new[]
+            {
+                new OpenCodeModelOption("openai", "gpt-5.5", "GPT-5.5", ["low", "high"], true)
+                {
+                    ProviderName = "OpenAI",
+                },
+                new OpenCodeModelOption("openai", "gpt-5.5-mini", "GPT-5.5 Mini", ["low", "high"], true)
+                {
+                    ProviderName = "OpenAI",
+                },
+            };
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                AvailableModels = models,
+                CurrentModel = new OpenCodeModelSelection("openai", "gpt-5.5", "low"),
+                AvailableVariants = ["low", "high"],
+                CurrentVariant = "low",
+            };
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            Assert.NotNull(runTargetButton);
+            FlyoutBase.ShowAttachedFlyout(runTargetButton!);
+            await WaitForLayoutAsync(2);
+
+            var modelPicker = control.FindControl<ComboBox>("ModelPicker");
+            Assert.NotNull(modelPicker);
+            var miniModel = ((IEnumerable<object>)modelPicker!.ItemsSource!)
+                .Cast<OpenCodeModelOption>()
+                .Single(model => model.ModelId == "gpt-5.5-mini");
+
+            modelPicker.SelectedItem = miniModel;
+            await WaitUntilAsync(
+                () => fakeSession.LastSelectedModel == new OpenCodeModelSelection("openai", "gpt-5.5-mini", "low"),
+                TimeSpan.FromSeconds(2));
+
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI/GPT-5.5 Mini/low");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RunTargetFlyoutUsesCommittedTargetAndNoOpsOnOpenClose()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var models = new[]
+            {
+                new OpenCodeModelOption("openai", "gpt-5-codex", "GPT-5 Codex", Array.Empty<string>(), true)
+                {
+                    ProviderName = "OpenAI",
+                },
+                new OpenCodeModelOption("openai", "gpt-5.5", "GPT-5.5", ["low", "high"], true)
+                {
+                    ProviderName = "OpenAI",
+                },
+            };
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                AvailableModels = models,
+                CurrentModel = new OpenCodeModelSelection("openai", "gpt-5.5", "low"),
+                AvailableVariants = ["low", "high"],
+                CurrentVariant = "low",
+            };
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            Assert.NotNull(runTargetButton);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI/GPT-5.5/low");
+
+            FlyoutBase.ShowAttachedFlyout(runTargetButton!);
+            await WaitForLayoutAsync(2);
+
+            var providerPicker = control.FindControl<ComboBox>("ProviderPicker");
+            var modelPicker = control.FindControl<ComboBox>("ModelPicker");
+            var variantPicker = control.FindControl<ComboBox>("VariantPicker");
+
+            Assert.NotNull(providerPicker);
+            Assert.NotNull(modelPicker);
+            Assert.NotNull(variantPicker);
+            Assert.Equal("openai", ReadProperty<string>(providerPicker!.SelectedItem!, "ProviderId"));
+            Assert.Equal("gpt-5.5", ((OpenCodeModelOption)modelPicker!.SelectedItem!).ModelId);
+            Assert.Equal("low", variantPicker!.SelectedItem);
+
+            FlyoutBase.GetAttachedFlyout(runTargetButton!)?.Hide();
+            await WaitForLayoutAsync(2);
+
+            Assert.Null(fakeSession.LastSelectedModel);
+            Assert.Equal(0, fakeSession.SetVariantAsyncCallCount);
+            Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), fakeSession.Capabilities.CurrentModel);
+            Assert.Equal("low", fakeSession.Capabilities.CurrentVariant);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI/GPT-5.5/low");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+}

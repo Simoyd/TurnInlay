@@ -6,7 +6,7 @@ Branch: `ai/cleanup-readiness-plan`
 
 Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-cleanup-readiness-plan`
 
-Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; later waves pending.
+Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; Wave 4 retry commit `40b9907` is preserved as partial Wave 4 baseline progress, and 4A is selected for this pass while 4B/4D continue as later packages and 4C is deferred until projection/tests are calmer.
 
 ## Purpose
 
@@ -317,24 +317,25 @@ Wave 3 Manual Blocker And Bypass Ledger:
 
 These are move-only or near-move-only packages. They should not be mixed with projection behavior changes unless the coordinator records why.
 
-Wave 4 retry locked decisions, 2026-05-02:
+Wave 4 partial baseline and 4A locked decisions, 2026-05-02:
 
 - Scope is behavior-preserving control decomposition only.
 - Option 2 is included: exact synthetic transcript ID, expansion-key, block-key, fallback diagnostic, and touched copy-action string values are centralized in a Controls-internal helper while preserving the generated values/formulas.
-- Option 3 and the nested disclosure trim gap behavior fix are deferred to Wave 6A Control State Hardening; Wave 4 must not change that behavior.
+- Retry commit `40b990750bc0b13ab19b98647d7d5c819fc2cf5e` is preserved as partial Wave 4 progress, not full Wave 4 completion.
+- Option 3, imported volatile compaction expansion, and the nested disclosure trim gap behavior fix are deferred to later package 6F Control state hardening; Wave 4 must not change that behavior.
 - Public API, transcript behavior, runtime/sidecar/route behavior, XAML names, resource keys, automation names, virtualization, sample-host layout, and deferred SampleOrchestration paths are out of scope.
 - The prior failed lane is not reused; this retry branch owns its own isolated worktree and branch.
 
 | Package | Can run in parallel | Scope | Likely files | Required validation | Dependencies |
 | --- | --- | --- | --- | --- | --- |
-| 4A. Split controls test monolith | No, unless isolated by file scope | Move `OpenCodeControlTests.cs` into focused files and shared fixtures without changing assertions. | Controls test project. | Controls fast tests; then solution fast suite. | After 1C so stale compaction tests are gone. |
-| 4B. Extract transcript projection | No | Move work-boundary/compaction projection helpers into a partial or internal projection module with behavior unchanged. | `OpenCodeControlViewModel.cs` plus new projection file, projection diagnostics tests. | Focused compaction/working/projection diagnostics tests; fast suite. | After 1C; before recall/virtualization rewrites if possible. |
-| 4C. Split render/view-item types | Yes after 4B settles | Move transcript block/detail/message render state/markdown renderer into focused files without renaming bound properties. | Controls source files, XAML if namespace access changes. | Build/XAML compile; controls rendering tests. | After 4B. |
-| 4D. Split `OpenCodeControl.axaml.cs` partials | Yes if each agent owns one concern | Move lifecycle/session, transcript scroll, composer, actions, visual state, and converter code into partial files. | Controls code. | Focused lifecycle/composer/scroll/action tests; fast suite. | After 4A or with careful file ownership. |
+| 4A. Split controls test monolith | Selected/implemented by this pass | Move `OpenCodeControlTests.cs` into focused partial-class files and shared fixtures without changing assertions, traits, method names, or fake-session/helper behavior. | Controls test project. | Controls fast tests; solution fast suite; targeted Controls risk suites. | After 1C so stale compaction tests are gone. |
+| 4B. Extract transcript projection | Later package | Continue extracting work-boundary/compaction projection helpers into a partial or internal projection module with behavior unchanged. | `OpenCodeControlViewModel.cs` plus projection files, projection diagnostics tests. | Focused compaction/working/projection diagnostics tests; fast suite. | After 4A and before recall/virtualization rewrites if possible. |
+| 4C. Split render/view-item types | Deferred | Move transcript block/detail/message render state/markdown renderer into focused files without renaming bound properties only after projection/tests are calmer. | Controls source files, XAML if namespace access changes. | Build/XAML compile; controls rendering tests. | Deferred until 4B/projection and test shape are safer. |
+| 4D. Split `OpenCodeControl.axaml.cs` partials | Later package | Continue code-behind partial extraction for lifecycle/session, transcript scroll, composer, actions, visual state, and converter code. | Controls code. | Focused lifecycle/composer/scroll/action tests; fast suite. | After 4A or with careful file ownership. |
 
 Wave 4 gate: file-size reduction is complete without behavior regression and docs/repo-map mention new source shape only if it helps wayfinding.
 
-Wave 4 retry done ledger:
+Wave 4 partial baseline and 4A done ledger:
 
 | Item | Status | Evidence | Remaining action |
 | --- | --- | --- | --- |
@@ -343,9 +344,10 @@ Wave 4 retry done ledger:
 | Centralize synthetic transcript key constants | Complete | Added `OpenCodeTranscriptProjectionKeys` for exact existing prefixes, span IDs, expansion keys, block keys, fallback diagnostics, and touched copy-action keys; focused stability guard passed. | None. |
 | Split `OpenCodeControlViewModel.cs` conservatively | Complete | `OpenCodeControlViewModel` is partial; projection records and synthetic projection-message helper methods moved to `OpenCodeControlViewModel.Projection.cs`. Render/view item/XAML-bound types remain in place to avoid risky renames. | None. |
 | Split `OpenCodeControl.axaml.cs` conservatively | Complete | Nested event args, `EmptySession`, debug shutdown timing, and transcript anchor type moved to `OpenCodeControl.SessionTypes.cs`; constructor lookups, XAML names, handlers, direct properties, and public API remain in the root code-behind. | None. |
-| Add focused tests | Complete with one scoped deferral | Added public export allowlist, mainline `EditorBrowsable` expansion, synthetic key stability, and working-detail snapshot round-trip guard. A proposed compaction-summary import guard exposed current imported volatile-key expansion behavior; fixing it would be a behavior change, so that guard was removed and the issue stays deferred to Wave 6A with Option 3/control-state hardening. Existing export assertions still prove compaction summary expansion is not exported from normal presentation state. | Wave 6A should decide/fix imported volatile compaction key behavior. |
-| Update wayfinding docs | Complete | `docs/architecture/repo-map.md` now mentions Controls partials and projection/key helpers. | None unless file shape changes again. |
-| Validate and commit | Complete | Required validation passed as recorded below; local task-branch commit is created after this final plan update, and final response records the hash. | None after local commit. |
+| Add focused tests in retry baseline | Complete with one scoped deferral | Added public export allowlist, mainline `EditorBrowsable` expansion, synthetic key stability, and working-detail snapshot round-trip guard. A proposed compaction-summary import guard exposed current imported volatile-key expansion behavior; fixing it would be a behavior change, so that guard was removed and the issue stays deferred to 6F with Option 3/control-state hardening. Existing export assertions still prove compaction summary expansion is not exported from normal presentation state. | 6F should decide/fix imported volatile compaction key behavior. |
+| Implement 4A test monolith split | Complete | `OpenCodeControlTests.cs` was split into focused partial files: `Shared`, `Api`, `BaselineLayout`, `Composer`, `Lifecycle`, `TranscriptRendering`, `TranscriptProjection`, and `TranscriptScroll`; test method names, traits, assertions, fake session, and helpers were moved without behavior edits. | None after local commit. |
+| Update wayfinding docs | Complete | `docs/architecture/repo-map.md` now mentions Controls partials, projection/key helpers, and the split Controls test file shape. | None unless file shape changes again. |
+| Validate and commit | Complete pending local commit | Required validation for the 4A split passed as recorded below; local task-branch commit is created after this final plan update, and final response records the hash. | None after local commit. |
 
 Wave 4 retry validation matrix:
 
@@ -357,6 +359,18 @@ Wave 4 retry validation matrix:
 | `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` | Passed after exact rerun | First run had one Runtime snapshot route-state test report `Unknown` instead of `Supported`; exact rerun passed; full fast solution rerun passed Core 15, Runtime 111, Controls 166, SampleHost 19. |
 | `Risk=TranscriptRendering`, `Risk=TranscriptScroll`, and `Risk=ControlRichSurface` targeted suites | Passed | `Risk=TranscriptRendering`: 4 tests; `Risk=TranscriptScroll`: 13 tests; `Risk=ControlRichSurface`: 7 tests. |
 | `git diff --check` | Passed with line-ending warnings only | Warnings reported LF-to-CRLF normalization for touched files; no whitespace errors. |
+
+Wave 4A validation evidence from `ai/wave4-4a-test-split`:
+
+- `git diff --check`: passed with LF-to-CRLF normalization warnings only for touched docs files; no whitespace errors.
+- Conflict-marker search across tracked leaf files: passed, no matches.
+- Stale phrase search for the requested Wave 4 retry/completion and old 6A hardening wording: passed, no matches.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build OpenCodeAvalonia.sln -m:1`: passed, 0 warnings, 0 errors.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Speed!=Slow" -m:1`: passed, 166 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`: passed, 311 tests across Core, Runtime, Controls, and SampleHost projects.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering" -m:1`: passed, 4 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptScroll" -m:1`: passed, 13 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=ControlRichSurface" -m:1`: passed, 7 tests.
 
 Wave 4 Manual Blocker And Bypass Ledger:
 
@@ -386,6 +400,7 @@ Wave 5 gate: every new runtime route/event/display seam is either live-proven th
 | 6C. Transcript virtualization risk package | Dedicated measured attempt to replace `NonVirtualizingStackLayout` or otherwise prove long-session posture. | `Risk=TranscriptScroll`, rendering tests, memory/layout evidence if claiming improvement. | After scroll logic split. |
 | 6D. XAML resource/style extraction | Move resources/styles out of monolithic XAML; leave recursive/event-heavy template until proven. | Build/XAML compile; controls rendering/layout tests. | After `CompactionEvent` deletion and event-sensitive splits. |
 | 6E. Final readiness audit | Re-run read-only xhigh review lanes against completed cleanup. | Review findings plus full required validation evidence. | Last. |
+| 6F. Control state hardening | Resolve Option 3, imported volatile compaction expansion, and nested disclosure trim behavior after projection/tests are calmer. | Focused projection/presentation-state snapshot tests; fast suite; targeted rendering tests if UI behavior changes. | After 4A and preferably after 4B. |
 
 ## Validation Matrix
 

@@ -1,0 +1,1028 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Globalization;
+using System.Reflection;
+using System.Text;
+using OpenCodeAvalonia.Core;
+using ShapeEllipse = Avalonia.Controls.Shapes.Ellipse;
+using ShapePath = Avalonia.Controls.Shapes.Path;
+
+namespace OpenCodeAvalonia.Controls.Tests;
+
+
+public sealed partial class OpenCodeControlTests
+{
+    [Fact]
+    public async Task ControlShowsOffOverlayBeforeSessionStarts()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var control = new OpenCodeControl();
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var chromeRoot = control.FindControl<Grid>("ChromeRoot");
+            var overlay = control.FindControl<Grid>("StartupOverlay");
+            var snapshot = control.FindControl<Image>("StartupBackdropSnapshot");
+            var powerIcon = control.FindControl<ShapePath>("StartupPowerIcon");
+            var spinner = control.FindControl<Grid>("StartupSpinner");
+            var title = control.FindControl<TextBlock>("StartupOverlayTitleTextBlock");
+
+            Assert.NotNull(chromeRoot);
+            Assert.NotNull(overlay);
+            Assert.NotNull(snapshot);
+            Assert.NotNull(powerIcon);
+            Assert.NotNull(spinner);
+            Assert.NotNull(title);
+            Assert.True(overlay!.IsVisible);
+            Assert.Equal(1, overlay.Opacity);
+            Assert.True(overlay.IsHitTestVisible);
+            Assert.True(chromeRoot!.IsEnabled);
+            Assert.False(chromeRoot.IsHitTestVisible);
+            Assert.True(snapshot!.IsVisible);
+            Assert.True(powerIcon!.IsVisible);
+            Assert.False(spinner!.IsVisible);
+            Assert.Null(control.FindControl<ProgressBar>("StartupProgressBar"));
+            Assert.Equal("OpenCode is off", title!.Text);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartAsyncShowsStartupOverlayUntilBuiltInSessionBinds()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var started = new TaskCompletionSource<IOpenCodeSession>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            var control = new OpenCodeControl
+            {
+                RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = "C:/repo",
+                },
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>((_, _, _, _) => started.Task));
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            var startTask = control.StartAsync();
+            await WaitUntilAsync(
+                () => control.FindControl<Grid>("StartupSpinner")?.IsVisible == true,
+                TimeSpan.FromSeconds(2));
+
+            var chromeRoot = control.FindControl<Grid>("ChromeRoot");
+            var overlay = control.FindControl<Grid>("StartupOverlay");
+            var snapshot = control.FindControl<Image>("StartupBackdropSnapshot");
+            var powerIcon = control.FindControl<ShapePath>("StartupPowerIcon");
+            var spinner = control.FindControl<Grid>("StartupSpinner");
+            var title = control.FindControl<TextBlock>("StartupOverlayTitleTextBlock");
+
+            Assert.NotNull(chromeRoot);
+            Assert.NotNull(overlay);
+            Assert.NotNull(snapshot);
+            Assert.NotNull(powerIcon);
+            Assert.NotNull(spinner);
+            Assert.NotNull(title);
+            Assert.True(overlay!.IsVisible);
+            Assert.Equal(1, overlay.Opacity);
+            Assert.True(overlay.IsHitTestVisible);
+            Assert.True(chromeRoot!.IsEnabled);
+            Assert.False(chromeRoot.IsHitTestVisible);
+            Assert.True(snapshot!.IsVisible);
+            Assert.False(powerIcon!.IsVisible);
+            Assert.True(spinner!.IsVisible);
+            Assert.IsNotType<ProgressBar>(spinner);
+            Assert.Null(control.FindControl<ProgressBar>("StartupProgressBar"));
+            Assert.Equal("Starting OpenCode", title!.Text);
+
+            started.SetResult(fakeSession);
+            await startTask;
+            Assert.False(powerIcon!.IsVisible);
+            Assert.True(spinner!.IsVisible);
+            Assert.Equal("Starting OpenCode", title!.Text);
+            await WaitUntilAsync(() => overlay.Opacity == 0 && !overlay.IsHitTestVisible, TimeSpan.FromSeconds(2));
+            Assert.True(chromeRoot.IsEnabled);
+            Assert.True(chromeRoot.IsHitTestVisible);
+            await WaitUntilAsync(() => !overlay.IsVisible, TimeSpan.FromSeconds(2));
+
+            window.Close();
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartupOverlayUsesPolishedNonProgressBarSpinner()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var control = new OpenCodeControl();
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var spinner = control.FindControl<Grid>("StartupSpinner");
+            var track = control.FindControl<ShapeEllipse>("StartupSpinnerTrack");
+            var arc = control.FindControl<ShapePath>("StartupSpinnerArc");
+            var dot = control.FindControl<ShapeEllipse>("StartupSpinnerDot");
+
+            Assert.NotNull(spinner);
+            Assert.Null(control.FindControl<ProgressBar>("StartupProgressBar"));
+            Assert.IsNotType<ProgressBar>(spinner!);
+            Assert.Equal("OpenCode startup spinner", AutomationProperties.GetName(spinner));
+            Assert.IsType<RotateTransform>(spinner.RenderTransform);
+            Assert.Contains("startupSpinner", spinner.Classes);
+            Assert.NotNull(track);
+            Assert.NotNull(arc);
+            Assert.NotNull(dot);
+            Assert.NotNull(track!.Stroke);
+            Assert.NotNull(arc!.Stroke);
+            Assert.NotNull(dot!.Fill);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartupOverlayUsesChromeSnapshotDefocusLayer()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var control = new OpenCodeControl();
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitUntilAsync(
+                () => control.FindControl<Image>("StartupBackdropSnapshot")?.Source is not null,
+                TimeSpan.FromSeconds(2));
+
+            var snapshot = control.FindControl<Image>("StartupBackdropSnapshot");
+            var scrim = control.FindControl<Border>("StartupBackdropScrim");
+
+            Assert.NotNull(snapshot);
+            Assert.NotNull(scrim);
+            Assert.Null(control.FindControl<ExperimentalAcrylicBorder>("StartupBlurLayer"));
+            Assert.NotNull(snapshot!.Source);
+            Assert.False(snapshot.IsHitTestVisible);
+            Assert.False(scrim!.IsHitTestVisible);
+            Assert.Equal(Stretch.Fill, snapshot.Stretch);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartAsyncFailsWhenPreviewSessionIsAlreadySet()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl
+            {
+                HostBridge = null,
+                RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = "C:\\repo",
+                },
+                Session = fakeSession,
+            };
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => control.StartAsync());
+            Assert.Contains("black-box mode", error.Message, StringComparison.Ordinal);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ActiveSessionIdIsNullForRuntimeReadySessionWithoutUpstreamSession()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+
+            Assert.Null(control.ActiveSessionId);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ReplacingPreviewSessionRequiresResetAsync()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var firstSession = FakeSession.CreateBaseline();
+            var secondSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = firstSession,
+            };
+
+            var error = Assert.Throws<InvalidOperationException>(() => control.Session = secondSession);
+            Assert.Contains("ResetAsync", error.Message, StringComparison.Ordinal);
+
+            await control.ResetAsync();
+            control.Session = secondSession;
+
+            Assert.Same(secondSession, control.Session);
+
+            await control.ResetAsync();
+            await firstSession.DisposeAsync();
+            await secondSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AssigningSessionWhileOwnedBlackBoxSessionIsActiveFailsUntilResetAsyncCalled()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var ownedSession = FakeSession.CreateBaseline();
+            var hostSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl();
+
+            BindOwnedSession(control, ownedSession);
+
+            var error = Assert.Throws<InvalidOperationException>(() => control.Session = hostSession);
+            Assert.Contains("ResetAsync", error.Message, StringComparison.Ordinal);
+
+            await control.ResetAsync();
+            control.Session = hostSession;
+
+            Assert.Equal(1, ownedSession.DisposeAsyncCallCount);
+            Assert.Same(hostSession, control.Session);
+
+            await control.ResetAsync();
+            await hostSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ResetAsyncDisposesOwnedSessionsAndClearsControlState()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var ownedSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl();
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            BindOwnedSession(control, ownedSession);
+            control.SetDraftText("draft text");
+            window.Show();
+            await Task.Delay(50);
+
+            await control.ResetAsync();
+            await Task.Delay(50);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            var approvalCard = control.FindControl<Border>("ApprovalCard");
+            var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
+            var status = control.FindControl<TextBlock>("StatusTextBlock");
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var chromeRoot = control.FindControl<Grid>("ChromeRoot");
+            var overlay = control.FindControl<Grid>("StartupOverlay");
+            var powerIcon = control.FindControl<ShapePath>("StartupPowerIcon");
+
+            Assert.Equal(1, ownedSession.DisposeAsyncCallCount);
+            Assert.Null(control.Session);
+            Assert.NotNull(transcript);
+            Assert.NotNull(approvalCard);
+            Assert.NotNull(toolItems);
+            Assert.NotNull(status);
+            Assert.NotNull(composer);
+            Assert.NotNull(chromeRoot);
+            Assert.NotNull(overlay);
+            Assert.NotNull(powerIcon);
+            Assert.NotNull(transcript!.ItemsSource);
+            Assert.Empty((IEnumerable<object>)transcript.ItemsSource!);
+            Assert.NotNull(toolItems!.ItemsSource);
+            Assert.Empty((IEnumerable<object>)toolItems.ItemsSource!);
+            Assert.False(approvalCard!.IsVisible);
+            Assert.Equal("Not started", status!.Text);
+            Assert.Equal(string.Empty, composer!.Text);
+            Assert.True(overlay!.IsVisible);
+            Assert.True(powerIcon!.IsVisible);
+            Assert.True(chromeRoot!.IsEnabled);
+            Assert.False(chromeRoot.IsHitTestVisible);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ResetAsyncDoesNotDisposeHostProvidedSessions()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+
+            await control.ResetAsync();
+
+            Assert.Equal(0, fakeSession.DisposeAsyncCallCount);
+            Assert.Null(control.Session);
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ShutdownAsyncDisposesOwnedSessionsAndClearsControlState()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var ownedSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl();
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            BindOwnedSession(control, ownedSession);
+            control.SetDraftText("draft text");
+            window.Show();
+            await Task.Delay(50);
+
+            await control.ShutdownAsync();
+            await Task.Delay(50);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            var status = control.FindControl<TextBlock>("StatusTextBlock");
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var overlay = control.FindControl<Grid>("StartupOverlay");
+
+            Assert.Equal(1, ownedSession.DisposeAsyncCallCount);
+            Assert.Null(control.Session);
+            Assert.NotNull(transcript);
+            Assert.NotNull(transcript!.ItemsSource);
+            Assert.Empty((IEnumerable<object>)transcript.ItemsSource!);
+            Assert.Equal("Not started", status!.Text);
+            Assert.Equal(string.Empty, composer!.Text);
+            Assert.True(overlay!.IsVisible);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ShutdownAsyncDoesNotDisposeHostProvidedSessions()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+
+            await control.ShutdownAsync();
+
+            Assert.Equal(0, fakeSession.DisposeAsyncCallCount);
+            Assert.Null(control.Session);
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ShutdownAsyncCancelsInFlightStartupAndDisposesLateStartedSession()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var startupEntered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startupReleased = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var shutdownCancelledStartup = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            var control = new OpenCodeControl
+            {
+                RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = "C:/repo",
+                },
+            };
+            SetNonPublicField(
+                control,
+                "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>(async (_, _, _, token) =>
+                {
+                    startupEntered.SetResult(token);
+                    using var registration = token.Register(() => shutdownCancelledStartup.TrySetResult(true));
+                    await startupReleased.Task.ConfigureAwait(false);
+                    return fakeSession;
+                }));
+
+            var startTask = control.StartAsync();
+            var startupToken = await startupEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+            var shutdownTask = control.ShutdownAsync();
+            await shutdownCancelledStartup.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.True(startupToken.IsCancellationRequested);
+
+            startupReleased.SetResult(true);
+            await shutdownTask.WaitAsync(TimeSpan.FromSeconds(2));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => startTask);
+
+            Assert.Equal(1, fakeSession.DisposeAsyncCallCount);
+            Assert.Null(control.Session);
+            Assert.Null(control.ActiveSessionId);
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => control.StartAsync());
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StaleApprovalCompletionAfterResetRebindDoesNotTargetNewSession()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var hostBridge = new FakeHostBridge();
+            var firstSession = FakeSession.CreateWithApproval("session-a", "approval-a");
+            var secondSession = FakeSession.CreateWithApproval("session-b", "approval-b");
+            var control = new OpenCodeControl
+            {
+                HostBridge = hostBridge,
+                RoutePendingRequestsToHostBridge = true,
+                Session = firstSession,
+            };
+
+            var request = await hostBridge.WaitForApprovalRequestAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal("approval-a", request.RequestId);
+
+            await control.ResetAsync();
+            control.HostBridge = null;
+            control.Session = secondSession;
+            hostBridge.CompleteApproval(new OpenCodeApprovalDecision("approval-a", OpenCodeApprovalReply.Once));
+            await Task.Delay(50);
+
+            Assert.Null(firstSession.LastApprovalDecision);
+            Assert.Null(secondSession.LastApprovalDecision);
+
+            await control.ResetAsync();
+            await firstSession.DisposeAsync();
+            await secondSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StaleQuestionCompletionAfterResetRebindDoesNotTargetNewSession()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var hostBridge = new FakeHostBridge();
+            var firstSession = FakeSession.CreateWithQuestion("session-a", "question-a");
+            var secondSession = FakeSession.CreateWithQuestion("session-b", "question-b");
+            var control = new OpenCodeControl
+            {
+                HostBridge = hostBridge,
+                RoutePendingRequestsToHostBridge = true,
+                Session = firstSession,
+            };
+
+            var request = await hostBridge.WaitForQuestionRequestAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal("question-a", request.RequestId);
+
+            await control.ResetAsync();
+            control.HostBridge = null;
+            control.Session = secondSession;
+            hostBridge.CompleteQuestion(new OpenCodeQuestionResponse("question-a", [["continue"]]));
+            await Task.Delay(50);
+
+            Assert.Null(firstSession.LastQuestionResponse);
+            Assert.Null(secondSession.LastQuestionResponse);
+
+            await control.ResetAsync();
+            await firstSession.DisposeAsync();
+            await secondSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ResetAsyncCancelsPendingHostBridgeApprovalAwait()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var hostBridge = new FakeHostBridge();
+            var fakeSession = FakeSession.CreateWithApproval("session-a", "approval-a");
+            var control = new OpenCodeControl
+            {
+                HostBridge = hostBridge,
+                RoutePendingRequestsToHostBridge = true,
+                Session = fakeSession,
+            };
+
+            await hostBridge.WaitForApprovalRequestAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(hostBridge.LastApprovalCancellationToken.IsCancellationRequested);
+
+            await control.ResetAsync();
+
+            Assert.True(hostBridge.LastApprovalCancellationToken.IsCancellationRequested);
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ToolActivityRemainsVisibleForOwnedSessionPath()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var ownedSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl();
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            BindOwnedSession(control, ownedSession);
+            window.Show();
+            await Task.Delay(50);
+
+            var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
+
+            Assert.NotNull(toolItems);
+            Assert.NotNull(toolItems!.ItemsSource);
+            Assert.Single((IEnumerable<object>)toolItems.ItemsSource!);
+
+            await control.ResetAsync();
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CompletedToolActivityDisappearsFromToolbarChips()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
+            Assert.NotNull(toolItems);
+            Assert.Single((IEnumerable<object>)toolItems!.ItemsSource!);
+            Assert.True(toolItems.IsVisible);
+
+            fakeSession.CompleteToolActivities();
+            await Task.Delay(75);
+
+            Assert.Empty((IEnumerable<object>)toolItems.ItemsSource!);
+            Assert.False(toolItems.IsVisible);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ActiveToolActivityChipsRemainVisibleWithModelControls()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRichWithActiveTool();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 540,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
+            Assert.NotNull(toolItems);
+            Assert.True(toolItems!.IsVisible);
+            Assert.Single((IEnumerable<object>)toolItems.ItemsSource!);
+            Assert.True(toolItems.Bounds.Width > 0);
+
+            var origin = toolItems.TranslatePoint(new Point(0, 0), control);
+            Assert.NotNull(origin);
+            Assert.InRange(origin!.Value.X, 0, control.Bounds.Width - 1);
+            Assert.InRange(origin.Value.Y, 0, control.Bounds.Height - 1);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(OpenCodeSessionState.Uninitialized)]
+    [InlineData(OpenCodeSessionState.Initializing)]
+    [InlineData(OpenCodeSessionState.Running)]
+    [InlineData(OpenCodeSessionState.WaitingForTool)]
+    [InlineData(OpenCodeSessionState.WaitingForApproval)]
+    [InlineData(OpenCodeSessionState.Cancelling)]
+    [InlineData(OpenCodeSessionState.Faulted)]
+    [InlineData(OpenCodeSessionState.Disposed)]
+    public async Task SubmitPromptAsyncRejectsBlockedSessionStates(OpenCodeSessionState state)
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(state);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => control.SubmitPromptAsync("Inspect the repo"));
+
+            Assert.Contains(state.ToString(), error.Message, StringComparison.Ordinal);
+            Assert.Equal(0, fakeSession.SubmitAsyncCallCount);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SubmitPromptAsyncRejectsWhenUserInputIsDisabled()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+                AllowUserInput = false,
+            };
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => control.SubmitPromptAsync("Inspect the repo"));
+
+            Assert.Contains("disabled", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(0, fakeSession.SubmitAsyncCallCount);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StageContextAsyncDelegatesWithoutSubmittingPromptOrChangingDraft()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            control.SetDraftText("visible draft");
+
+            await control.StageContextAsync(new OpenCodeStagedContext("hidden context") { Label = "Hidden" });
+
+            Assert.Equal(1, fakeSession.StageContextAsyncCallCount);
+            Assert.Equal("hidden context", fakeSession.LastStagedContext?.Text);
+            Assert.Equal("Hidden", fakeSession.LastStagedContext?.Label);
+            Assert.Equal(0, fakeSession.SubmitAsyncCallCount);
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.Equal("visible draft", composer?.Text);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ContextFooterIncludesPendingStagedContextEstimate()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+            var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
+            Assert.Equal("Context 4.1K (1%)", contextSize?.Text);
+
+            await control.StageContextAsync(new OpenCodeStagedContext(new string('x', 8_000)) { Label = "Hidden" });
+            await WaitUntilAsync(() => contextSize?.Text?.Contains("staged", StringComparison.Ordinal) == true, TimeSpan.FromSeconds(2));
+
+            Assert.Equal("Context 6.1K (+~2K staged) (1%)", contextSize!.Text);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PromptSubmittedEventRaisedFromBackgroundCallerRunsOnUiThread()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var raisedOnUiThread = false;
+
+            control.PromptSubmitted += (_, _) => raisedOnUiThread = Dispatcher.UIThread.CheckAccess();
+
+            await Task.Run(() => control.SubmitPromptAsync("Inspect the repo"));
+
+            Assert.True(raisedOnUiThread);
+            Assert.Equal(1, fakeSession.SubmitAsyncCallCount);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PendingApprovalDoesNotRouteToHostBridgeByDefault()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var hostBridge = new CountingPendingHostBridge();
+            var fakeSession = FakeSession.CreateWithApproval("session-default", "approval-default");
+            var control = new OpenCodeControl
+            {
+                HostBridge = hostBridge,
+            };
+            var window = new Window { Content = control };
+            var approvalEvents = 0;
+            bool? handledByHostBridge = null;
+
+            control.ApprovalRequested += (_, args) =>
+            {
+                if (args.Approval is not null)
+                {
+                    approvalEvents++;
+                    handledByHostBridge = args.HandledByHostBridge;
+                }
+            };
+
+            control.Session = fakeSession;
+            window.Show();
+            await Task.Delay(75);
+
+            Assert.Equal(1, approvalEvents);
+            Assert.True(handledByHostBridge.HasValue);
+            Assert.False(handledByHostBridge.Value);
+            Assert.Equal(0, hostBridge.ApprovalRequestCount);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ApprovalRequestedEventAndHostBridgeAreEdgeTriggeredForStablePendingApproval()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var hostBridge = new CountingPendingHostBridge();
+            var fakeSession = FakeSession.CreateWithApproval("session-edge", "approval-1");
+            var control = new OpenCodeControl
+            {
+                HostBridge = hostBridge,
+                RoutePendingRequestsToHostBridge = true,
+            };
+            var window = new Window { Content = control };
+            var approvalEvents = 0;
+
+            control.ApprovalRequested += (_, args) =>
+            {
+                if (args.Approval is not null)
+                {
+                    approvalEvents++;
+                }
+            };
+
+            control.Session = fakeSession;
+
+            window.Show();
+            await Task.Delay(75);
+
+            Assert.Equal(1, approvalEvents);
+            Assert.Equal(1, hostBridge.ApprovalRequestCount);
+
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.State);
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Approval);
+            await Task.Delay(75);
+
+            Assert.Equal(1, approvalEvents);
+            Assert.Equal(1, hostBridge.ApprovalRequestCount);
+
+            fakeSession.ReplacePendingApproval("approval-2");
+            await Task.Delay(75);
+
+            Assert.Equal(2, approvalEvents);
+            Assert.Equal(2, hostBridge.ApprovalRequestCount);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task QuestionRequestedEventAndHostBridgeAreEdgeTriggeredForStablePendingQuestion()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var hostBridge = new CountingPendingHostBridge();
+            var fakeSession = FakeSession.CreateWithQuestion("session-edge", "question-1");
+            var control = new OpenCodeControl
+            {
+                HostBridge = hostBridge,
+                RoutePendingRequestsToHostBridge = true,
+            };
+            var window = new Window { Content = control };
+            var questionEvents = 0;
+
+            control.ApprovalRequested += (_, args) =>
+            {
+                if (args.Question is not null)
+                {
+                    questionEvents++;
+                }
+            };
+
+            control.Session = fakeSession;
+
+            window.Show();
+            await Task.Delay(75);
+
+            Assert.Equal(1, questionEvents);
+            Assert.Equal(1, hostBridge.QuestionRequestCount);
+
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.State);
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Question);
+            await Task.Delay(75);
+
+            Assert.Equal(1, questionEvents);
+            Assert.Equal(1, hostBridge.QuestionRequestCount);
+
+            fakeSession.ReplacePendingQuestion("question-2");
+            await Task.Delay(75);
+
+            Assert.Equal(2, questionEvents);
+            Assert.Equal(2, hostBridge.QuestionRequestCount);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MultiLaneSessionChangeSyncsAllChangedControlSurfaces()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(1);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 480,
+                Content = control,
+            };
+            var approvalEvents = 0;
+
+            control.ApprovalRequested += (_, args) =>
+            {
+                if (args.Approval is not null)
+                {
+                    approvalEvents++;
+                }
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            fakeSession.ApplyCombinedTranscriptAndApprovalChange("msg-combined", "combined update", "approval-combined");
+            await Task.Delay(75);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            var approvalCard = control.FindControl<Border>("ApprovalCard");
+
+            Assert.NotNull(transcript);
+            Assert.NotNull(approvalCard);
+            Assert.Equal(2, ((IEnumerable<object>)transcript!.ItemsSource!).Count());
+            Assert.True(approvalCard!.IsVisible);
+            Assert.Equal(1, approvalEvents);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+}

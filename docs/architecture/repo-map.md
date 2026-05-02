@@ -32,7 +32,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `src/OpenCodeAvalonia.Runtime` | OpenCode-backed runtime adapter, custom-sidecar-only process resolution, HTTP plus SSE transport, lazy session lifecycle, restore/autosave, no-reply visible context, route-backed `/turns` facts, optional staged-context/recall seams, and runtime action mapping |
 | `samples/OpenCodeAvalonia.SampleHost` | Runnable debug/proof host with one embedded control, host-owned configuration/navigation, delegated external opens, optional host approval/question bridge routing, visible-context helper, opt-in local HTTP diagnostics, and Debug current-RID dev-sidecar ensure step |
 | `tests/OpenCodeAvalonia.Core.Tests` | Contract and model coverage |
-| `tests/OpenCodeAvalonia.Controls.Tests` | Headless control behavior, transcript, composer, lifecycle, and UI projection coverage |
+| `tests/OpenCodeAvalonia.Controls.Tests` | Headless control behavior, transcript, composer, lifecycle, and UI projection coverage; `OpenCodeControlTests` is split into focused partial files with shared fixtures/helpers |
 | `tests/OpenCodeAvalonia.Runtime.Tests` | Runtime, sidecar identity, fail-closed behavior, fake-server, persistence, visible-context, `/turns`, and live custom-sidecar proof coverage |
 | `tests/OpenCodeAvalonia.SampleHost.Tests` | Sample-host composition, configuration, external-open, visible-context, autosave, host-owned navigation, and debug diagnostics proof coverage |
 

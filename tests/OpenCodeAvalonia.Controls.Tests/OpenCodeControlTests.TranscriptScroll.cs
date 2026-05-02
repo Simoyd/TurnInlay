@@ -1,0 +1,887 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Globalization;
+using System.Reflection;
+using System.Text;
+using OpenCodeAvalonia.Core;
+using ShapeEllipse = Avalonia.Controls.Shapes.Ellipse;
+using ShapePath = Avalonia.Controls.Shapes.Path;
+
+namespace OpenCodeAvalonia.Controls.Tests;
+
+
+public sealed partial class OpenCodeControlTests
+{
+    // Large enough to exceed render-cache capacity and cover every mixed part type without repeating equivalent rows thousands of times.
+    private const int HugeMixedTranscriptMessageCount = 640;
+    private const int HugeMixedTranscriptScrollStepCount = 24;
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task ControlScrollSurfacesReserveScrollbarGutters()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscriptWithMarkdownTail(20);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 520,
+                Height = 420,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            Assert.NotNull(transcript);
+            var transcriptScrollViewer = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
+            Assert.NotNull(transcriptScrollViewer);
+            Assert.False(transcriptScrollViewer!.AllowAutoHide);
+            Assert.Equal(ScrollBarVisibility.Disabled, transcriptScrollViewer.HorizontalScrollBarVisibility);
+            Assert.Equal(ScrollBarVisibility.Auto, transcriptScrollViewer.VerticalScrollBarVisibility);
+
+            var code = string.Join("\n", Enumerable.Range(0, 6).Select(index => $"const veryLongValueName{index} = \"{new string('x', 140)}\";"));
+            fakeSession.UpdateTailMarkdownText($"""
+Here is wide code.
+
+```typescript
+{code}
+```
+""");
+            await WaitUntilAsync(
+                () => control.GetVisualDescendants()
+                    .OfType<ScrollViewer>()
+                    .Any(viewer => viewer.HorizontalScrollBarVisibility == ScrollBarVisibility.Auto
+                        && viewer.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled),
+                TimeSpan.FromSeconds(2));
+
+            var codeScrollViewer = control.GetVisualDescendants()
+                .OfType<ScrollViewer>()
+                .FirstOrDefault(viewer => viewer.HorizontalScrollBarVisibility == ScrollBarVisibility.Auto
+                    && viewer.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled);
+            Assert.NotNull(codeScrollViewer);
+            Assert.False(codeScrollViewer!.AllowAutoHide);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task LongTranscriptStreamingUpdatesReuseStableItemsWithoutCollectionReset()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(180);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var messages = ReadViewModelMessages(control);
+            Assert.Equal(180, messages.Count());
+
+            var itemsSource = Assert.IsAssignableFrom<INotifyCollectionChanged>(messages);
+            var collectionActions = new List<NotifyCollectionChangedAction>();
+            itemsSource.CollectionChanged += (_, args) =>
+            {
+                if (args.Action != NotifyCollectionChangedAction.Move)
+                {
+                    collectionActions.Add(args.Action);
+                }
+            };
+
+            var before = messages.ToArray();
+            var firstBefore = before[0];
+            var tailBefore = before[^1];
+
+            fakeSession.UpdateTailText("assistant streaming 1");
+            fakeSession.UpdateTailText("assistant streaming 2");
+            fakeSession.UpdateTailText("assistant streaming final");
+            await WaitUntilAsync(
+                () => string.Equals(ReadFirstStringSegment(ReadViewModelMessages(control).Last(), "TextSegments"), "assistant streaming final", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(2));
+
+            var after = messages.ToArray();
+
+            Assert.Equal(180, after.Length);
+            Assert.Same(firstBefore, after[0]);
+            Assert.Same(tailBefore, after[^1]);
+            Assert.DoesNotContain(NotifyCollectionChangedAction.Reset, collectionActions);
+            Assert.Equal("assistant streaming final", ReadFirstStringSegment(after[^1], "TextSegments"));
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CompactionHeavyTranscriptAppendsIncrementallyWithoutResettingExistingItems()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(120, includeCompactionMarkers: true);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var messages = ReadViewModelMessages(control);
+            Assert.Equal(120, messages.Count());
+
+            var itemsSource = Assert.IsAssignableFrom<INotifyCollectionChanged>(messages);
+            var collectionActions = new List<NotifyCollectionChangedAction>();
+            itemsSource.CollectionChanged += (_, args) => collectionActions.Add(args.Action);
+
+            var before = messages.ToArray();
+            var firstBefore = before[0];
+
+            fakeSession.AppendAssistantMessage("msg-compaction-tail", "compaction summary", includeCompactionMarker: true, isOverflow: true);
+            await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 121, TimeSpan.FromSeconds(2));
+
+            var after = messages.ToArray();
+
+            Assert.Equal(121, after.Length);
+            Assert.Same(firstBefore, after[0]);
+            Assert.Contains(collectionActions, action => action == NotifyCollectionChangedAction.Add);
+            Assert.DoesNotContain(NotifyCollectionChangedAction.Reset, collectionActions);
+            Assert.True(ReadBoolProperty(after[^1], "HasCompactionMarkers"));
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task TranscriptAutoFollowsOnlyWhileUserRemainsAtBottom()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(80);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 480,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            Assert.NotNull(transcript);
+            var scrollViewer = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
+            Assert.NotNull(scrollViewer);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer!), TimeSpan.FromSeconds(2));
+            Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            fakeSession.AppendAssistantMessage("msg-follow-tail", "new message at bottom");
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
+
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to keep following while at bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            var extentBeforeTailGrowth = scrollViewer.Extent.Height;
+            fakeSession.UpdateTailText(CreateMultilineText("streamed folder", 80));
+            await WaitUntilAsync(() => scrollViewer.Extent.Height > extentBeforeTailGrowth && IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
+
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to stay locked to bottom while the tail message grew. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
+            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, 0);
+            await WaitForLayoutAsync(2);
+            InvokeNonPublicHandler(control, "EndTranscriptUserScrollInput");
+            await WaitForLayoutAsync(4);
+            fakeSession.AppendAssistantMessage("msg-no-follow-tail", "new message while reading above");
+            await WaitForLayoutAsync(4);
+
+            Assert.True(scrollViewer.Offset.Y < Math.Max(1, scrollViewer.Extent.Height - scrollViewer.Viewport.Height - 40));
+
+            InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
+            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height));
+            await WaitForLayoutAsync(2);
+            InvokeNonPublicHandler(control, "EndTranscriptUserScrollInput");
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected direct return to the bottom to relock follow mode. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            var extentBeforeRelockedAppend = scrollViewer.Extent.Height;
+            fakeSession.AppendAssistantMessage("msg-relocked-tail", CreateMultilineText("folder after relock", 60));
+            await WaitUntilAsync(() => scrollViewer.Extent.Height > extentBeforeRelockedAppend && IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
+
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to follow again after the operator returned to the bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task TranscriptAutoFollowSurvivesBurstyTailResizeUpdates()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(80);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 620,
+                Height = 500,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            Assert.NotNull(transcript);
+            var scrollViewer = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
+            Assert.NotNull(scrollViewer);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer!), TimeSpan.FromSeconds(2));
+            Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            fakeSession.AppendAssistantMessage("msg-burst-resize-tail", "streaming tail seed");
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
+            fakeSession.UpdateTailText(CreateMultilineText("burst tail", 18));
+            await WaitForLayoutAsync(1);
+            fakeSession.UpdateTailText(CreateMultilineText("burst tail", 7));
+            await WaitForLayoutAsync(1);
+            fakeSession.UpdateTailText(CreateMultilineText("burst tail", 96));
+            await WaitForLayoutAsync(1);
+            fakeSession.UpdateTailText(CreateMultilineText("burst tail", 42));
+            await WaitForLayoutAsync(1);
+            fakeSession.UpdateTailText(CreateMultilineText("burst tail", 120));
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
+
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to stay bottom-locked through bursty tail resizing. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task TranscriptAutoFollowCorrectsNonUserOffsetDrift()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(80);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 620,
+                Height = 500,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            Assert.NotNull(transcript);
+            var scrollViewer = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
+            Assert.NotNull(scrollViewer);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer!), TimeSpan.FromSeconds(2));
+            Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, 0);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
+
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected non-user offset drift to be forced back to bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            var extentBeforeTailGrowth = scrollViewer.Extent.Height;
+            fakeSession.UpdateTailText(CreateMultilineText("drift corrected tail", 120));
+            await WaitUntilAsync(() => scrollViewer.Extent.Height > extentBeforeTailGrowth && IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
+
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected bottom follow to remain locked after non-user drift. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task TranscriptAutoFollowsWhenTailCodeBlockExpandsAfterLayout()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscriptWithMarkdownTail(80);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 520,
+                Height = 520,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            Assert.NotNull(transcript);
+            var scrollViewer = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
+            Assert.NotNull(scrollViewer);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer!), TimeSpan.FromSeconds(2));
+            Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            var extentBeforeCodeBlock = scrollViewer.Extent.Height;
+            var code = string.Join("\n", Enumerable.Range(0, 80).Select(index => $"yolol {index:D2}"));
+            fakeSession.UpdateTailMarkdownText($"""
+Folders in the parent directory
+
+```text
+{code}
+```
+""");
+            await WaitUntilAsync(() => scrollViewer.Extent.Height > extentBeforeCodeBlock && IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
+
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to follow expanded tail code block. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task TranscriptUserScrollNearBottomDoesNotSnapBackUntilActualBottom()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(120);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 620,
+                Height = 500,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            Assert.NotNull(transcript);
+            var scrollViewer = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
+            Assert.NotNull(scrollViewer);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer!), TimeSpan.FromSeconds(2));
+            Assert.True(IsAtScrollBottom(scrollViewer!), $"Expected transcript to start at bottom. Offset={scrollViewer!.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
+            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, 0);
+            await WaitForLayoutAsync(2);
+            InvokeNonPublicHandler(control, "EndTranscriptUserScrollInput");
+            await WaitForLayoutAsync(4);
+
+            var nearBottom = Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height - 200);
+            Assert.True(nearBottom > 0, "The long transcript should have enough scrollable height for a near-bottom position.");
+
+            InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
+            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, nearBottom);
+            await WaitForLayoutAsync(2);
+            InvokeNonPublicHandler(control, "EndTranscriptUserScrollInput");
+            await WaitForLayoutAsync(4);
+
+            Assert.False(IsAtScrollBottom(scrollViewer), $"Expected near-bottom user scrolling to remain operator-controlled instead of snapping to bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            fakeSession.AppendAssistantMessage("msg-near-bottom-no-follow", CreateMultilineText("tail while near bottom", 40));
+            await WaitForLayoutAsync(6);
+
+            Assert.False(IsAtScrollBottom(scrollViewer), $"Expected new output not to relock until the operator reaches the actual bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
+            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height));
+            await WaitForLayoutAsync(2);
+            InvokeNonPublicHandler(control, "EndTranscriptUserScrollInput");
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
+
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected exact bottom return to relock follow mode. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task ReasoningTraceExpansionPausesTranscriptAutoFollow()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscriptWithReasoningTail(80);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 620,
+                Height = 500,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
+            Assert.True(IsAtScrollBottom(scrollViewer), $"Expected transcript to start at bottom. Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            var reasoningButton = window.GetVisualDescendants()
+                .OfType<Button>()
+                .FirstOrDefault(button => button.Name == "ReasoningDetailToggleButton");
+            Assert.NotNull(reasoningButton);
+            var reasoning = ReadViewModelMessages(control)
+                .SelectMany(ReadTranscriptBlocks)
+                .Where(block => IsTranscriptBlockKind(block, "Reasoning"))
+                .Select(block => ReadProperty<object>(block, "Reasoning"))
+                .Single();
+            Assert.False(ReadProperty<bool>(reasoning, "IsExpanded"));
+            var offsetBeforeExpansion = scrollViewer.Offset.Y;
+            var extentBeforeExpansion = scrollViewer.Extent.Height;
+
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = reasoning }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(6);
+
+            Assert.True(ReadProperty<bool>(reasoning, "IsExpanded"));
+            fakeSession.AppendAssistantMessage("msg-after-reasoning-inspection", CreateMultilineText("new output while reasoning is open", 30));
+            await WaitForLayoutAsync(6);
+
+            Assert.False(IsAtScrollBottom(scrollViewer), $"Expected reasoning inspection to pause bottom-follow instead of snapping to later output. BeforeOffset={offsetBeforeExpansion}, BeforeExtent={extentBeforeExpansion}, Offset={scrollViewer.Offset.Y}, Extent={scrollViewer.Extent.Height}, Viewport={scrollViewer.Viewport.Height}");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task TranscriptBottomLockedResizeTracksRecalculatedBottom()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateVariableHeightTranscript(160);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 760,
+                Height = 520,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(8);
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+            var before = ReadScrollState(scrollViewer);
+
+            window.Width = 480;
+            window.Height = 420;
+            await WaitUntilAsync(
+                () =>
+                {
+                    var current = ReadScrollState(scrollViewer);
+                    return (Math.Abs(current.ExtentHeight - before.ExtentHeight) > 1 || Math.Abs(current.ViewportHeight - before.ViewportHeight) > 1)
+                        && IsAtScrollBottom(scrollViewer);
+                },
+                TimeSpan.FromSeconds(2));
+
+            var narrowed = ReadScrollState(scrollViewer);
+            Assert.True(Math.Abs(narrowed.ExtentHeight - before.ExtentHeight) > 1 || Math.Abs(narrowed.ViewportHeight - before.ViewportHeight) > 1);
+            AssertAtBottom(narrowed);
+
+            window.Width = 900;
+            window.Height = 620;
+            await WaitUntilAsync(() => IsAtScrollBottom(scrollViewer), TimeSpan.FromSeconds(2));
+
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task TranscriptOffBottomAppendAndTailResizePreserveOperatorAnchor()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateVariableHeightTranscript(180);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 720,
+                Height = 480,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForInitialTranscriptFollowAsync();
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
+            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, ReadScrollState(scrollViewer).BottomY * 0.35);
+            await WaitForLayoutAsync(2);
+            InvokeNonPublicHandler(control, "EndTranscriptUserScrollInput");
+            await WaitForLayoutAsync(6);
+
+            var before = ReadScrollState(scrollViewer);
+            var anchorBefore = GetFirstVisibleMessageAnchor(control, scrollViewer);
+            Assert.NotNull(anchorBefore);
+
+            fakeSession.AppendAssistantMessage("msg-stability-tail", CreateMultilineText("tail below viewport", 120));
+            await WaitForLayoutAsync(6);
+            fakeSession.UpdateTailText(CreateMultilineText("tail below viewport resized", 30));
+            await WaitForLayoutAsync(6);
+
+            var after = ReadScrollState(scrollViewer);
+            var anchorAfter = GetFirstVisibleMessageAnchor(control, scrollViewer);
+            Assert.NotNull(anchorAfter);
+            Assert.Equal(anchorBefore!.Value.MessageId, anchorAfter!.Value.MessageId);
+            Assert.InRange(Math.Abs(anchorAfter.Value.Y - anchorBefore.Value.Y), 0, 12);
+            Assert.InRange(Math.Abs(after.OffsetY - before.OffsetY), 0, 16);
+            Assert.False(IsAtScrollBottom(scrollViewer));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task TranscriptOffBottomResizePreservesVisibleMessageAnchor()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateVariableHeightTranscript(180);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 820,
+                Height = 520,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForInitialTranscriptFollowAsync();
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
+            scrollViewer.Offset = new Vector(scrollViewer.Offset.X, ReadScrollState(scrollViewer).BottomY * 0.35);
+            await WaitForLayoutAsync(2);
+            InvokeNonPublicHandler(control, "EndTranscriptUserScrollInput");
+            await WaitForLayoutAsync(6);
+
+            var anchorBefore = GetCenterVisibleMessageAnchor(control, scrollViewer);
+            Assert.NotNull(anchorBefore);
+
+            window.Width = 520;
+            window.Height = 430;
+            await WaitForLayoutAsync(8);
+
+            var anchorAfter = GetCenterVisibleMessageAnchor(control, scrollViewer);
+            Assert.NotNull(anchorAfter);
+            Assert.True(AreSameOrAdjacentVariableMessageIds(anchorBefore!.Value.MessageId, anchorAfter!.Value.MessageId), $"Expected resize to keep the same or adjacent center anchor. Before={anchorBefore.Value.MessageId}, After={anchorAfter.Value.MessageId}");
+            Assert.False(IsAtScrollBottom(scrollViewer));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task HugeMixedTranscriptSlowUserScrollTopToBottomStaysMonotonicAndRelocksOnlyAtBottom()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateHugeMixedVariableTranscript(HugeMixedTranscriptMessageCount);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 760,
+                Height = 520,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(8);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            Assert.NotNull(transcript);
+            Assert.Equal(HugeMixedTranscriptMessageCount, ((IEnumerable<object>)transcript!.ItemsSource!).Count());
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            var panel = transcript.GetVisualDescendants().OfType<StackPanel>().FirstOrDefault();
+            Assert.NotNull(panel);
+
+            await UserScrollToAsync(control, scrollViewer, 0, settle: true);
+            Assert.False(IsAtScrollBottom(scrollViewer));
+
+            var states = new List<ScrollState> { ReadScrollState(scrollViewer) };
+            for (var step = 1; step <= HugeMixedTranscriptScrollStepCount; step++)
+            {
+                var bottom = Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height);
+                var target = bottom * step / HugeMixedTranscriptScrollStepCount;
+                await UserScrollToAsync(control, scrollViewer, target, settle: false);
+                var state = ReadScrollState(scrollViewer);
+                states.Add(state);
+
+                if (step < HugeMixedTranscriptScrollStepCount)
+                {
+                    Assert.True(state.DistanceFromBottom > 8, $"Expected slow user scroll step {step} not to snap to bottom. Offset={state.OffsetY}, Bottom={state.BottomY}");
+                }
+            }
+
+            await UserScrollToAsync(control, scrollViewer, Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height), settle: true);
+            states.Add(ReadScrollState(scrollViewer));
+
+            for (var index = 1; index < states.Count; index++)
+            {
+                Assert.True(states[index].OffsetY + 2 >= states[index - 1].OffsetY, $"Expected monotonic slow scrolling at state {index}. Previous={states[index - 1].OffsetY}, Current={states[index].OffsetY}");
+            }
+
+            AssertAtBottom(states[^1]);
+
+            fakeSession.AppendAssistantMessage("msg-huge-relocked-tail", "tail after relock");
+            await WaitForLayoutAsync(8);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task HugeMixedTranscriptOffBottomAppendAndStreamingTailResizePreserveOperatorAnchor()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateHugeMixedVariableTranscript(HugeMixedTranscriptMessageCount);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 780,
+                Height = 520,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(8);
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            await UserScrollToAsync(control, scrollViewer, ReadScrollState(scrollViewer).BottomY * 0.42, settle: true);
+
+            var before = ReadScrollState(scrollViewer);
+            var anchorBefore = GetFirstVisibleMessageAnchor(control, scrollViewer);
+            Assert.NotNull(anchorBefore);
+
+            fakeSession.AppendAssistantMessage("msg-huge-stability-tail", CreateMultilineText("tail below viewport", 180));
+            await WaitForLayoutAsync(8);
+            AssertOffBottomAnchorPreserved(control, scrollViewer, anchorBefore!.Value, before, 20);
+
+            var markdownCode = string.Join("\n", Enumerable.Range(0, 140).Select(index => $"code line {index:D3}"));
+            fakeSession.UpdateTailText(CreateMultilineText("tail resized taller", 40));
+            await WaitForLayoutAsync(5);
+            AssertOffBottomAnchorPreserved(control, scrollViewer, anchorBefore.Value, before, 20);
+
+            fakeSession.UpdateTailMarkdownText($"""
+## Resized Tail
+
+```text
+{markdownCode}
+```
+""");
+            await WaitForLayoutAsync(8);
+            AssertOffBottomAnchorPreserved(control, scrollViewer, anchorBefore.Value, before, 20);
+
+            fakeSession.UpdateTailText(CreateMultilineText("tail resized short", 8));
+            await WaitForLayoutAsync(5);
+            AssertOffBottomAnchorPreserved(control, scrollViewer, anchorBefore.Value, before, 20);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task HugeMixedTranscriptBottomLockedAppendAndStreamingTailResizeTrackBottom()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateHugeMixedVariableTranscript(HugeMixedTranscriptMessageCount);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 760,
+                Height = 520,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(8);
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            fakeSession.AppendAssistantMessage("msg-huge-bottom-tail", "bottom tail seed");
+            await WaitForLayoutAsync(5);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            fakeSession.UpdateTailText(CreateMultilineText("bottom tail grows", 90));
+            await WaitForLayoutAsync(8);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            fakeSession.UpdateTailText(CreateMultilineText("bottom tail shrinks", 7));
+            await WaitForLayoutAsync(5);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            fakeSession.UpdateTailMarkdownText($"""
+Bottom code block
+
+```text
+{CreateMultilineText("bottom code", 120)}
+```
+""");
+            await WaitForLayoutAsync(8);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task HugeMixedTranscriptHostResizePreservesCorrectScrollMode()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateHugeMixedVariableTranscript(HugeMixedTranscriptMessageCount);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 640,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(8);
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            window.Width = 520;
+            window.Height = 430;
+            await WaitForLayoutAsync(10);
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            await UserScrollToAsync(control, scrollViewer, ReadScrollState(scrollViewer).BottomY * 0.36, settle: true);
+            var before = ReadScrollState(scrollViewer);
+            var anchorBefore = GetCenterVisibleMessageAnchor(control, scrollViewer);
+            Assert.NotNull(anchorBefore);
+
+            window.Width = 860;
+            window.Height = 560;
+            await WaitForLayoutAsync(10);
+
+            var after = ReadScrollState(scrollViewer);
+            var anchorAfter = GetCenterVisibleMessageAnchor(control, scrollViewer);
+            Assert.NotNull(anchorAfter);
+            Assert.True(AreSameOrAdjacentHugeMessageIds(anchorBefore!.Value.MessageId, anchorAfter!.Value.MessageId), $"Expected resize to keep the same or adjacent center anchor. Before={anchorBefore.Value.MessageId}, After={anchorAfter.Value.MessageId}");
+            Assert.False(IsAtScrollBottom(scrollViewer));
+            Assert.True(Math.Abs(after.ExtentHeight - before.ExtentHeight) > 1 || Math.Abs(after.ViewportHeight - before.ViewportHeight) > 1);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+}

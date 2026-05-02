@@ -1,0 +1,1678 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Globalization;
+using System.Reflection;
+using System.Text;
+using OpenCodeAvalonia.Core;
+using ShapeEllipse = Avalonia.Controls.Shapes.Ellipse;
+using ShapePath = Avalonia.Controls.Shapes.Path;
+
+namespace OpenCodeAvalonia.Controls.Tests;
+
+
+public sealed partial class OpenCodeControlTests
+{
+    [Fact]
+    public async Task ReasoningTraceRendersBeforeAssistantOutput()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var textBlocks = window.GetVisualDescendants().OfType<TextBlock>().Where(block => block.IsVisible).ToArray();
+            var reasoningText = Assert.Single(textBlocks.Where(block => Equals(block.Text, "Reasoning trace")).Take(1));
+            var outputText = Assert.Single(textBlocks.Where(block => Equals(block.Text, "Summary")).Take(1));
+            var reasoningPoint = reasoningText.TranslatePoint(new Point(0, 0), window);
+            var outputPoint = outputText.TranslatePoint(new Point(0, 0), window);
+
+            Assert.NotNull(reasoningPoint);
+            Assert.NotNull(outputPoint);
+            Assert.True(reasoningPoint!.Value.Y < outputPoint!.Value.Y);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ThinkingIndicatorShowsInsideActiveAssistantMessageWithSideCopyAction()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRichWithActiveTool();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var indicator = window.GetVisualDescendants()
+                .OfType<Border>()
+                .SingleOrDefault(border => border.Name == "InlineThinkingIndicatorCard" && border.IsVisible);
+            var indicatorText = window.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .SingleOrDefault(block => block.Name == "InlineThinkingIndicatorTextBlock" && block.IsVisible);
+            var indicatorDots = window.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .SingleOrDefault(block => block.Name == "InlineThinkingIndicatorDotsBlock" && block.IsVisible);
+            var copyButton = window.GetVisualDescendants()
+                .OfType<Button>()
+                .SingleOrDefault(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message");
+            var retryButton = window.GetVisualDescendants()
+                .OfType<Button>()
+                .SingleOrDefault(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Retry message");
+
+            Assert.NotNull(indicator);
+            Assert.NotNull(indicatorText);
+            Assert.NotNull(indicatorDots);
+            Assert.NotNull(copyButton);
+            Assert.Null(retryButton);
+            Assert.True(indicator!.IsVisible);
+            Assert.Equal("Using tools", indicatorText!.Text);
+            Assert.NotNull(indicator.DataContext);
+            Assert.Equal("Assistant", ReadProperty<string>(indicator.DataContext!, "Role"));
+            Assert.DoesNotContain(
+                window.GetVisualDescendants().OfType<Border>(),
+                border => border.Name == "ThinkingIndicatorCard" && border.IsVisible);
+
+            var bubble = FindTranscriptTextBubble(window, "Summary");
+            var bubbleBounds = GetBoundsRelativeTo(bubble, control);
+            var copyBounds = GetBoundsRelativeTo(copyButton!, control);
+            var indicatorBounds = GetBoundsRelativeTo(indicator, control);
+            Assert.InRange(copyBounds.Left - bubbleBounds.Right, 0, 8);
+            Assert.InRange(Math.Abs(copyBounds.Bottom - bubbleBounds.Bottom), 0, 2.5);
+            Assert.True(bubbleBounds.Bottom <= indicatorBounds.Top + 1);
+
+            var initialDots = indicatorDots!.Text;
+            for (var attempt = 0; attempt < 10 && string.Equals(indicatorDots.Text, initialDots, StringComparison.Ordinal); attempt++)
+            {
+                await Task.Delay(100);
+            }
+
+            Assert.NotEqual(initialDots, indicatorDots.Text);
+
+            await fakeSession.CancelAsync();
+            await Task.Delay(75);
+
+            Assert.False(indicator.IsVisible);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptRetryMessageButtonIsNotRenderedWhenRetryIsAvailable()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var retryButtons = window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Retry message")
+                .ToArray();
+            var userCopyButton = Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button)
+                    && AutomationProperties.GetName(button) == "Copy message"
+                    && ReadStringProperty(button.DataContext!, "Role") == "User"));
+
+            Assert.Empty(retryButtons);
+            Assert.Equal("msg-user", userCopyButton.CommandParameter);
+            Assert.True(ReadBoolProperty(userCopyButton.DataContext!, "CanRetry"), "The retry-capable user message should keep its non-visual retry state for command palette and programmatic retry paths.");
+            Assert.Equal(0, fakeSession.RetryLastTurnAsyncCallCount);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptMessageActionsRenderCopyOnlyBesideMessages()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateBaseline();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var retryButtons = window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Retry message")
+                .ToArray();
+            var copyButtons = window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message")
+                .ToArray();
+            var actionClusters = window.GetVisualDescendants()
+                .OfType<StackPanel>()
+                .Where(panel => IsEffectivelyVisible(panel) && panel.Name == "MessageActionCluster")
+                .ToArray();
+
+            Assert.Empty(retryButtons);
+            Assert.Equal(["User", "Assistant"], copyButtons.Select(button => ReadStringProperty(button.DataContext!, "Role")).ToArray());
+            Assert.All(copyButtons.Concat(retryButtons), button => Assert.IsNotType<string>(button.Content));
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && Equals(button.Content, "Copy text"));
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Open message target");
+
+            var assistantBubble = FindTranscriptTextBubble(window, "I need approval before editing files.");
+            var assistantActions = Assert.Single(actionClusters, cluster => cluster.GetVisualDescendants().OfType<Button>().Any(button => IsEffectivelyVisible(button) && ReadStringProperty(button.DataContext!, "Role") == "Assistant"));
+            var assistantBubbleBounds = GetBoundsRelativeTo(assistantBubble, control);
+            var assistantActionBounds = GetBoundsRelativeTo(assistantActions, control);
+            Assert.InRange(assistantActionBounds.Left - assistantBubbleBounds.Right, 0, 8);
+            Assert.InRange(Math.Abs(assistantActionBounds.Bottom - assistantBubbleBounds.Bottom), 0, 2.5);
+
+            var userActions = Assert.Single(actionClusters, cluster => cluster.GetVisualDescendants().OfType<Button>().Any(button => IsEffectivelyVisible(button) && ReadStringProperty(button.DataContext!, "Role") == "User"));
+            var userBubble = FindTranscriptTextBubble(window, "Inspect the repo");
+            var userBubbleBounds = GetBoundsRelativeTo(userBubble, control);
+            var userActionBounds = GetBoundsRelativeTo(userActions, control);
+            Assert.InRange(userActionBounds.Left - userBubbleBounds.Right, 0, 8);
+            Assert.InRange(Math.Abs(userActionBounds.Bottom - userBubbleBounds.Bottom), 0, 2.5);
+
+            var userActionNames = userActions.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(IsEffectivelyVisible)
+                .Select(AutomationProperties.GetName)
+                .ToArray();
+            Assert.Equal(["Copy message"], userActionNames);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task ShortAssistantResponseShowsCopyActionBottomAlignedToBubble()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateShortAssistantResponse();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var copyButton = Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message"));
+            var actionCluster = Assert.Single(window.GetVisualDescendants()
+                .OfType<StackPanel>()
+                .Where(panel => IsEffectivelyVisible(panel) && panel.Name == "MessageActionCluster"));
+            var bubble = FindTranscriptTextBubble(window, "pong");
+
+            Assert.Equal("Assistant", ReadStringProperty(copyButton.DataContext!, "Role"));
+            var bubbleBounds = GetBoundsRelativeTo(bubble, control);
+            var actionBounds = GetBoundsRelativeTo(actionCluster, control);
+            Assert.InRange(actionBounds.Left - bubbleBounds.Right, 0, 8);
+            Assert.InRange(Math.Abs(actionBounds.Bottom - bubbleBounds.Bottom), 0, 2.5);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CompletedAssistantTurnShowsAgentAndConnectorModelFooter()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-final",
+                    OpenCodeMessageRole.Assistant,
+                    now,
+                    [new OpenCodeTextMessagePart("Final answer")],
+                    new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), "build") { FinishReason = "stop" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var message = Assert.Single(ReadViewModelMessages(control));
+            Assert.True(ReadBoolProperty(message, "HasTurnFooter"));
+            Assert.Equal("build - openai/gpt-5.5/low", ReadProperty<string>(message, "TurnFooterText"));
+            var footer = Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(), block => IsEffectivelyVisible(block) && block.Name == "TurnFooterTextBlock" && block.Text == "build - openai/gpt-5.5/low");
+            var group = Assert.Single(window.GetVisualDescendants().OfType<Grid>(), grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, message));
+            var rail = Assert.Single(window.GetVisualDescendants().OfType<Border>(), border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, message));
+            Assert.DoesNotContain(group.GetVisualDescendants().OfType<TextBlock>(), block => ReferenceEquals(block, footer));
+            Assert.True(GetBoundsRelativeTo(rail, control).Bottom <= GetBoundsRelativeTo(footer, control).Top + 1.5, "The completed-turn footer should sit below the role rail instead of extending the rail through the footer.");
+
+            fakeSession.Messages =
+            [
+                fakeSession.Messages[0] with
+                {
+                    Metadata = new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.5", "high"), "build") { FinishReason = "stop" },
+                },
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitUntilAsync(
+                () => string.Equals(ReadProperty<string>(Assert.Single(ReadViewModelMessages(control)), "TurnFooterText"), "build - openai/gpt-5.5/high", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(2));
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CompletedAssistantTurnFooterHandlesMissingFieldsAndExclusions()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage("msg-model-only", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("model only")], new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), null) { FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-agent-only", OpenCodeMessageRole.Assistant, now.AddSeconds(1), [new OpenCodeTextMessagePart("agent only")], new OpenCodeMessageMetadata(null, "plan") { FinishReason = "end_turn" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-no-metadata", OpenCodeMessageRole.Assistant, now.AddSeconds(2), [new OpenCodeTextMessagePart("no metadata")], new OpenCodeMessageMetadata(null, null) { FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-tool-call", OpenCodeMessageRole.Assistant, now.AddSeconds(3), [new OpenCodeTextMessagePart("calling tool")], new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.5"), "build") { FinishReason = "tool_calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-intermediate", OpenCodeMessageRole.Assistant, now.AddSeconds(4), [new OpenCodeTextMessagePart("still streaming")], new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.5"), "build"), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-summary", OpenCodeMessageRole.Assistant, now.AddSeconds(5), [new OpenCodeTextMessagePart("summary")], new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.5"), "build") { FinishReason = "stop", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            Assert.Equal("openai/gpt-5.5/low", ReadProperty<string>(messages[0], "TurnFooterText"));
+            Assert.Equal("plan", ReadProperty<string>(messages[1], "TurnFooterText"));
+            Assert.False(ReadBoolProperty(messages[2], "HasTurnFooter"));
+            Assert.False(ReadBoolProperty(messages[3], "HasTurnFooter"));
+            Assert.False(ReadBoolProperty(messages[4], "HasTurnFooter"));
+            Assert.False(ReadBoolProperty(messages[5], "HasTurnFooter"));
+
+            var footerTexts = window.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => IsEffectivelyVisible(block) && block.Name == "TurnFooterTextBlock")
+                .Select(block => block.Text)
+                .ToArray();
+            Assert.Equal(["openai/gpt-5.5/low", "plan"], footerTexts);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task AssistantCopyActionStaysBesideBubbleWhenDiagnosticsArePresent()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var copyButton = Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message"));
+            var actionCluster = Assert.Single(window.GetVisualDescendants()
+                .OfType<StackPanel>()
+                .Where(panel => IsEffectivelyVisible(panel) && panel.Name == "MessageActionCluster"));
+            var bubble = FindTranscriptTextBubble(window, "Summary");
+
+            Assert.Equal("Assistant", ReadStringProperty(copyButton.DataContext!, "Role"));
+            var bubbleBounds = GetBoundsRelativeTo(bubble, control);
+            var actionBounds = GetBoundsRelativeTo(actionCluster, control);
+            Assert.InRange(actionBounds.Left - bubbleBounds.Right, 0, 8);
+            Assert.InRange(Math.Abs(actionBounds.Bottom - bubbleBounds.Bottom), 0, 2.5);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && button.Name == "DiagnosticsFooterButton");
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task MultiTextAssistantMessageUsesOneSideCopyClusterOnLastTextBlock()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages =
+            [
+                fakeSession.Messages[0] with
+                {
+                    Parts =
+                    [
+                        new OpenCodeTextMessagePart("first text"),
+                        new OpenCodeToolMessagePart("call-side", "bash", OpenCodeToolStatus.Completed, "tool", "tool output", null),
+                        new OpenCodeTextMessagePart("second text"),
+                    ],
+                    AvailableActions = OpenCodeMessageActionAvailability.Copy,
+                },
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var copyButton = Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message"));
+            var actionCluster = Assert.Single(window.GetVisualDescendants()
+                .OfType<StackPanel>()
+                .Where(panel => IsEffectivelyVisible(panel) && panel.Name == "MessageActionCluster"));
+            var lastBubble = FindTranscriptTextBubble(window, "second text");
+
+            Assert.Equal("Assistant", ReadStringProperty(copyButton.DataContext!, "Role"));
+            var bubbleBounds = GetBoundsRelativeTo(lastBubble, control);
+            var actionBounds = GetBoundsRelativeTo(actionCluster, control);
+            Assert.InRange(actionBounds.Left - bubbleBounds.Right, 0, 8);
+            Assert.InRange(Math.Abs(actionBounds.Bottom - bubbleBounds.Bottom), 0, 2.5);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptHostDoesNotExposeSelectableTopLevelChrome()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(320, includeCompactionMarkers: true);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 420,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            var transcriptScrollViewer = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
+            Assert.NotNull(transcript);
+            Assert.NotNull(transcriptScrollViewer);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<ListBox>(), list => list.Name == "TranscriptItems");
+            Assert.False(typeof(SelectingItemsControl).IsAssignableFrom(transcript.GetType()));
+
+            var messages = ((IEnumerable<object>)transcript!.ItemsSource!).ToArray();
+            var groups = window.GetVisualDescendants()
+                .OfType<Grid>()
+                .Where(group => group.Name == "TranscriptMessageGroup" && messages.Contains(group.DataContext))
+                .ToArray();
+
+            Assert.Equal(fakeSession.Messages.Count, messages.Length);
+            Assert.True(groups.Length > 0);
+            Assert.DoesNotContain(groups, group => group.GetVisualAncestors().Any(ancestor => ancestor is ListBoxItem));
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<ListBoxItem>(), item => messages.Contains(item.DataContext));
+
+            transcriptScrollViewer!.Offset = new Vector(transcriptScrollViewer.Offset.X, Math.Max(0, transcriptScrollViewer.Extent.Height - transcriptScrollViewer.Viewport.Height));
+            await WaitForLayoutAsync(4);
+
+            Assert.True(transcriptScrollViewer.Extent.Height >= transcriptScrollViewer.Viewport.Height);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MarkdownFormattedMessagesRenderStructuredBlocks()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            Assert.NotNull(transcript);
+            Assert.NotNull(transcript!.ItemsSource);
+
+            var message = ((IEnumerable<object>)transcript.ItemsSource!).Single();
+            var blockKinds = ReadBlockKinds(message);
+
+            Assert.Contains("Heading", blockKinds);
+            Assert.Contains("ListItem", blockKinds);
+            Assert.Contains("CodeBlock", blockKinds);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RuntimeDefaultedAssistantMarkdownRendersStructuredBlocks()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRuntimeDefaultedAssistantMarkdownMessage();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+
+            await Task.Delay(75);
+
+            Assert.NotNull(control.DataContext);
+            var messages = ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages").ToArray();
+            var message = Assert.Single(messages);
+            var blockKinds = ReadBlockKinds(message);
+
+            Assert.Contains("Heading", blockKinds);
+            Assert.Contains("ListItem", blockKinds);
+            Assert.Contains("CodeBlock", blockKinds);
+            Assert.DoesNotContain("# Markdown Test", ReadBlockDisplayText(message, 0), StringComparison.Ordinal);
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MarkdownToggleFallsBackToRawParagraphRendering()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+                FeatureToggles = new OpenCodeFeatureToggles
+                {
+                    ShowMarkdown = false,
+                },
+            };
+
+            await Task.Delay(75);
+
+            Assert.NotNull(control.DataContext);
+            var messages = ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages").ToArray();
+            var message = Assert.Single(messages);
+            var blockKinds = ReadBlockKinds(message);
+
+            Assert.Single(blockKinds);
+            Assert.Equal("Paragraph", blockKinds[0]);
+            Assert.Contains("# Build Plan", ReadBlockDisplayText(message, 0), StringComparison.Ordinal);
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task LargeGeneratedVisibleContextRendersAsCompactInspectableBlock()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var payload = "generated context sentinel " + new string('A', 24_000);
+            var fakeSession = FakeSession.CreateBaseline();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-generated-context",
+                    OpenCodeMessageRole.User,
+                    DateTimeOffset.UtcNow,
+                    [new OpenCodeTextMessagePart(payload)
+                    {
+                        Metadata = new Dictionary<string, string>
+                        {
+                            ["source"] = "host_visible_context",
+                            ["label"] = "Sample host generated context",
+                        },
+                    }],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+            ];
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+
+            await Task.Delay(75);
+
+            var message = Assert.Single(ReadViewModelMessages(control));
+            var transcriptBlock = Assert.Single(ReadTranscriptBlocks(message));
+            Assert.Equal("GeneratedContext", ReadEnumName(transcriptBlock, "Kind"));
+            Assert.Empty(ReadProperty<IEnumerable<object>>(message, "TextBlocks"));
+            Assert.True(ReadBoolProperty(message, "HasDiagnostics"));
+            Assert.Contains(
+                ReadProperty<IEnumerable<object>>(message, "DiagnosticItems"),
+                item => string.Equals(ReadStringProperty(item, "Label"), "Timestamp", StringComparison.Ordinal));
+            Assert.DoesNotContain("Working", ReadProperty<string>(message, "PlainText"), StringComparison.Ordinal);
+            Assert.DoesNotContain("Compacted", ReadProperty<string>(message, "PlainText"), StringComparison.Ordinal);
+
+            var generatedContext = ReadProperty<object>(transcriptBlock, "GeneratedContext");
+            Assert.Contains("Sample host generated context", ReadStringProperty(generatedContext, "DisplayText"), StringComparison.Ordinal);
+            Assert.Contains("generated context sentinel", ReadStringProperty(generatedContext, "PreviewText"), StringComparison.Ordinal);
+            Assert.Equal(payload, ReadStringProperty(generatedContext, "FullText"));
+            Assert.Equal(string.Empty, ReadStringProperty(generatedContext, "ExpandedText"));
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MixedTranscriptRenderingSupportsTextReasoningToolsFilesMarkdownAndDiagnostics()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMixedTranscript();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            Assert.NotNull(transcript);
+            Assert.NotNull(transcript!.ItemsSource);
+
+            var messages = ((IEnumerable<object>)transcript.ItemsSource!).ToArray();
+            Assert.Equal(2, messages.Length);
+
+            var mixedMessage = messages[1];
+            Assert.True(ReadBoolProperty(mixedMessage, "HasText"));
+            Assert.True(ReadBoolProperty(mixedMessage, "HasReasoning"));
+            Assert.True(ReadBoolProperty(mixedMessage, "HasToolSegments"));
+            Assert.True(ReadBoolProperty(mixedMessage, "HasFiles"));
+            Assert.True(ReadBoolProperty(mixedMessage, "HasDiagnostics"));
+            Assert.Contains("CodeBlock", ReadBlockKinds(mixedMessage));
+
+            var toolSegments = ReadProperty<IEnumerable<object>>(mixedMessage, "ToolSegments").ToArray();
+            var toolSegment = Assert.Single(toolSegments);
+            Assert.Equal("bash", ReadProperty<string>(toolSegment, "ToolName"));
+            Assert.Equal("Completed", ReadProperty<string>(toolSegment, "StatusText"));
+            Assert.Equal("git status --short", ReadProperty<string>(toolSegment, "Output"));
+            Assert.Contains("git status --short", ReadProperty<string>(toolSegment, "Input"));
+            Assert.True(ReadBoolProperty(toolSegment, "HasOutput"));
+            Assert.True(ReadBoolProperty(toolSegment, "HasInput"));
+
+            Assert.False(ReadBoolProperty(toolSegment, "IsExpanded"));
+            Assert.NotNull(FindToolDetailToggle(window, "bash"));
+
+            var diagnostics = ReadProperty<IEnumerable<object>>(mixedMessage, "DiagnosticItems").ToArray();
+            Assert.Contains(diagnostics, item => string.Equals(ReadStringProperty(item, "Label"), "Timestamp", StringComparison.Ordinal));
+            Assert.Contains(diagnostics, item => string.Equals(ReadStringProperty(item, "Label"), "Tokens Total", StringComparison.Ordinal));
+            Assert.Contains(diagnostics, item => string.Equals(ReadStringProperty(item, "Value"), "42", StringComparison.Ordinal));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptMessageGroupsProjectOrderedChildBlocksWithoutFlatteningMessages()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-ordered",
+                    OpenCodeMessageRole.Assistant,
+                    DateTimeOffset.UtcNow,
+                    new OpenCodeMessagePart[]
+                    {
+                        new OpenCodeTextMessagePart("first"),
+                        new OpenCodeTextMessagePart("second"),
+                        new OpenCodeToolMessagePart("tool-ordered", "bash", OpenCodeToolStatus.Completed, "Bash", "done", null),
+                        new OpenCodeTextMessagePart("after tool"),
+                        new OpenCodeCompactionMessagePart(true, false) { MarkerId = "compact-ordered" },
+                        new OpenCodeFileMessagePart("C:\\repo\\README.md", "text/markdown", "README.md"),
+                    },
+                    new OpenCodeMessageMetadata(null, null),
+                    [new OpenCodeDiagnosticItem("tokens.total", "9")],
+                    OpenCodeMessageActionAvailability.Copy),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsCompactionMarkers = true,
+                SupportsDiagnostics = true,
+                SupportsMessageActions = true,
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+
+            await Task.Delay(75);
+
+            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var transcriptBlocks = ReadTranscriptBlocks(message);
+
+            Assert.Equal(5, transcriptBlocks.Length);
+            Assert.Equal(["Text", "Tool", "Text", "Compaction", "File"], transcriptBlocks.Select(block => ReadEnumName(block, "Kind")).ToArray());
+            Assert.Equal("first" + Environment.NewLine + "second", ReadProperty<string>(transcriptBlocks[0], "TextForCopy"));
+            Assert.Equal("after tool", ReadProperty<string>(transcriptBlocks[2], "TextForCopy"));
+            Assert.True(ReadBoolProperty(message, "HasDiagnostics"));
+            Assert.True(ReadBoolProperty(message, "CanCopy"));
+            Assert.False(ReadBoolProperty(message, "CanRetry"));
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptMessageGroupsUseRailInsteadOfOuterBubbleCard()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMixedTranscript();
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            Assert.NotNull(transcript);
+            var messages = ((IEnumerable<object>)transcript!.ItemsSource!).ToArray();
+            var groups = window.GetVisualDescendants()
+                .OfType<Grid>()
+                .Where(grid => grid.Name == "TranscriptMessageGroup" && messages.Contains(grid.DataContext))
+                .ToArray();
+            var rails = window.GetVisualDescendants()
+                .OfType<Border>()
+                .Where(border => border.Name == "TranscriptMessageRail" && messages.Contains(border.DataContext))
+                .ToArray();
+
+            Assert.Equal(messages.Length, groups.Length);
+            Assert.Equal(messages.Length, rails.Length);
+            Assert.All(rails, rail => Assert.True(rail.Bounds.Height > 0, "Each transcript group should have a visible rail."));
+            Assert.DoesNotContain(
+                window.GetVisualDescendants().OfType<Border>(),
+                border => messages.Contains(border.DataContext)
+                          && border.Background is not null
+                          && border.BorderThickness == new Thickness(1)
+                          && border.CornerRadius.TopLeft >= 16);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptUserTextBubblesRightAlignWhenShortAndUseAvailableWidthWhenLong()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            const string shortPrompt = "test";
+            var longPrompt = string.Join(" ", Enumerable.Repeat("Long user prompt text should wrap across the available transcript width", 8));
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-short-user",
+                    OpenCodeMessageRole.User,
+                    now.AddMinutes(-2),
+                    [new OpenCodeTextMessagePart(shortPrompt)],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-long-user",
+                    OpenCodeMessageRole.User,
+                    now.AddMinutes(-1),
+                    [new OpenCodeTextMessagePart(longPrompt)],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 520, Height = 520, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            var shortMessage = Assert.Single(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-short-user", StringComparison.Ordinal));
+            var longMessage = Assert.Single(messages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-long-user", StringComparison.Ordinal));
+            var shortGroup = Assert.Single(window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, shortMessage)));
+            var longGroup = Assert.Single(window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, longMessage)));
+            var shortBubble = FindTranscriptTextBubble(window, shortPrompt);
+            var longBubble = FindTranscriptTextBubble(window, longPrompt);
+            var shortGroupBounds = GetBoundsRelativeTo(shortGroup, control);
+            var longGroupBounds = GetBoundsRelativeTo(longGroup, control);
+            var shortBubbleBounds = GetBoundsRelativeTo(shortBubble, control);
+            var longBubbleBounds = GetBoundsRelativeTo(longBubble, control);
+            var contentLaneMargin = ReadResource<Thickness>(control, "OpenCodeControlTranscriptContentLaneMargin");
+            const double userRailColumnWidth = 6;
+            var shortContentRight = shortGroupBounds.Right - userRailColumnWidth;
+            var longContentRight = longGroupBounds.Right - userRailColumnWidth;
+            var shortContentWidth = shortContentRight - (shortGroupBounds.Left + contentLaneMargin.Left);
+            var longContentWidth = longContentRight - (longGroupBounds.Left + contentLaneMargin.Left);
+
+            Assert.InRange(Math.Abs(shortBubbleBounds.Right - shortContentRight), 0, 1.5);
+            Assert.True(shortBubbleBounds.Width < shortContentWidth * 0.5, "Short user prompts should shrink to content instead of filling the whole row.");
+            Assert.InRange(Math.Abs(longBubbleBounds.Right - longContentRight), 0, 1.5);
+            Assert.True(longBubbleBounds.Width > longContentWidth * 0.70, "Long user prompts should keep using the available transcript width before wrapping.");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EmptyAssistantProtocolMessageShowsOneLineNoticeWithoutPlainText()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var now = DateTimeOffset.UtcNow;
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage("msg-empty", OpenCodeMessageRole.Assistant, now, [], new OpenCodeMessageMetadata(null, null) { FinishReason = null }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var message = Assert.Single(ReadViewModelMessages(control));
+            var block = Assert.Single(ReadTranscriptBlocks(message));
+            Assert.Equal("ProtocolNotice", ReadEnumName(block, "Kind"));
+            Assert.Equal(string.Empty, ReadProperty<string>(message, "PlainText"));
+            Assert.Contains("Response opened. No visible Content.", VisibleText(window));
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EmptyAssistantLiveTailSuppressesProtocolNoticeWhileThinking()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Thinking");
+            var now = DateTimeOffset.UtcNow;
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage("msg-empty", OpenCodeMessageRole.Assistant, now, [], new OpenCodeMessageMetadata(null, null) { FinishReason = null }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var message = Assert.Single(ReadViewModelMessages(control));
+            Assert.Empty(ReadTranscriptBlocks(message));
+            Assert.True(ReadProperty<bool>(message, "ShowInlineThinkingIndicator"));
+            Assert.Equal(string.Empty, ReadProperty<string>(message, "PlainText"));
+            Assert.DoesNotContain("Response opened. No visible Content.", VisibleText(window));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EmptyAssistantLiveTailShowsProtocolNoticeAfterRunSettles()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Thinking");
+            var now = DateTimeOffset.UtcNow;
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage("msg-empty", OpenCodeMessageRole.Assistant, now, [], new OpenCodeMessageMetadata(null, null) { FinishReason = null }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+            Assert.DoesNotContain("Response opened. No visible Content.", VisibleText(window));
+
+            await fakeSession.CancelAsync();
+            await Task.Delay(100);
+
+            var message = Assert.Single(ReadViewModelMessages(control));
+            var block = Assert.Single(ReadTranscriptBlocks(message));
+            Assert.Equal("ProtocolNotice", ReadEnumName(block, "Kind"));
+            Assert.False(ReadProperty<bool>(message, "ShowInlineThinkingIndicator"));
+            Assert.Contains("Response opened. No visible Content.", VisibleText(window));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EmptyAssistantLiveTailShowsProtocolNoticeAfterLaterMessageArrives()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Thinking");
+            var now = DateTimeOffset.UtcNow;
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage("msg-empty", OpenCodeMessageRole.Assistant, now, [], new OpenCodeMessageMetadata(null, null) { FinishReason = null }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+            Assert.DoesNotContain("Response opened. No visible Content.", VisibleText(window));
+
+            fakeSession.AppendAssistantMessage("msg-next", "Future response");
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            Assert.Equal(2, messages.Length);
+            var block = Assert.Single(ReadTranscriptBlocks(messages[0]));
+            Assert.Equal("ProtocolNotice", ReadEnumName(block, "Kind"));
+            Assert.Contains("Response opened. No visible Content.", VisibleText(window));
+            Assert.Contains("Future response", VisibleText(window));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptGroupingKeepsPendingApprovalAndQuestionComposerSurfacesVisible()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var approvalSession = FakeSession.CreateWithApproval("session-approval", "approval-visible");
+            var questionSession = FakeSession.CreateWithQuestion("session-question", "question-visible");
+            var approvalControl = new OpenCodeControl { Session = approvalSession };
+            var questionControl = new OpenCodeControl { Session = questionSession };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 900,
+                Content = new StackPanel { Children = { approvalControl, questionControl } },
+            };
+
+            window.Show();
+            await Task.Delay(100);
+
+            Assert.True(approvalControl.FindControl<Border>("ApprovalCard")!.IsVisible);
+            Assert.True(questionControl.FindControl<Border>("QuestionCard")!.IsVisible);
+            Assert.Contains(window.GetVisualDescendants().OfType<Border>(), border => border.Name == "TranscriptMessageRail" && border.IsVisible);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && string.Equals(block.Text, "Working", StringComparison.Ordinal));
+
+            window.Close();
+            await approvalSession.DisposeAsync();
+            await questionSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ToolOnlyAssistantMessageKeepsAssistantGroupWithToolChildBlock()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateToolOnlyTranscript(OpenCodeToolStatus.Running);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            Assert.NotNull(transcript);
+            Assert.NotNull(transcript!.ItemsSource);
+
+            var message = Assert.Single((IEnumerable<object>)transcript.ItemsSource!);
+            Assert.Equal("Assistant", ReadProperty<string>(message, "Role"));
+            Assert.True(ReadBoolProperty(message, "HasToolSegments"));
+            Assert.False(ReadBoolProperty(message, "HasText"));
+            Assert.Equal("Tool", ReadEnumName(Assert.Single(ReadTranscriptBlocks(message)), "Kind"));
+
+            var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
+            Assert.Equal("bash", ReadProperty<string>(toolSegment, "ToolName"));
+            Assert.Equal("Running", ReadProperty<string>(toolSegment, "StatusText"));
+            Assert.True(ReadBoolProperty(toolSegment, "IsExpandedByDefault"));
+
+            var toolToggle = FindToolDetailToggle(window, "bash");
+            Assert.NotNull(toolToggle);
+            Assert.True(ReadBoolProperty(toolSegment, "IsExpanded"));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ToolDetailCopyButtonsCopyOnlySelectedToolField()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateToolOnlyTranscript(OpenCodeToolStatus.Running);
+            var tool = Assert.IsType<OpenCodeToolMessagePart>(fakeSession.Messages[0].Parts[0]);
+            fakeSession.Messages =
+            [
+                fakeSession.Messages[0] with
+                {
+                    Parts =
+                    [
+                        tool with
+                        {
+                            Input = "{\"command\":\"dotnet test\"}",
+                            Summary = "tests passed",
+                            ErrorText = "warning: none",
+                        },
+                    ],
+                },
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var invokedActions = new List<string>();
+            control.MessageInvoked += (_, args) => invokedActions.Add(args.Action);
+
+            window.Show();
+            await Task.Delay(100);
+
+            foreach (var (content, expectedText, expectedAction) in new[]
+                     {
+                         ("Copy input", "{\"command\":\"dotnet test\"}", "copy-tool-input"),
+                         ("Copy output", "tests passed", "copy-tool-output"),
+                         ("Copy error", "warning: none", "copy-tool-error"),
+                     })
+            {
+                var button = window.GetVisualDescendants()
+                    .OfType<Button>()
+                    .FirstOrDefault(candidate => candidate.IsVisible && Equals(candidate.Content, content));
+                Assert.NotNull(button);
+                button!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(75);
+
+                Assert.NotNull(window.Clipboard);
+                Assert.Equal(expectedText, await window.Clipboard!.TryGetTextAsync());
+                Assert.Contains(expectedAction, invokedActions);
+            }
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ApplyPatchToolDetailsShowDerivedPatchProgress()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateApplyPatchToolTranscript(OpenCodeToolStatus.Running);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+
+            await Task.Delay(75);
+
+            Assert.NotNull(control.DataContext);
+            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
+            Assert.Equal("apply_patch", ReadProperty<string>(toolSegment, "ToolName"));
+            Assert.Equal("Patch - Applying patch - 3 files, +3/-1", ReadProperty<string>(toolSegment, "Header"));
+            Assert.True(ReadBoolProperty(toolSegment, "HasPatchProgress"));
+
+            var patchProgress = ReadProperty<object>(toolSegment, "PatchProgress");
+            Assert.Equal("Applying patch", ReadProperty<string>(patchProgress, "PhaseText"));
+            Assert.Equal("3 files, +3/-1", ReadProperty<string>(patchProgress, "SummaryText"));
+
+            var files = ReadProperty<IEnumerable<object>>(patchProgress, "Files").ToArray();
+            Assert.Collection(
+                files,
+                file =>
+                {
+                    Assert.Equal("Patched", ReadProperty<string>(file, "Action"));
+                    Assert.Equal("src/App.cs", ReadProperty<string>(file, "Path"));
+                    Assert.Equal("+1/-1", ReadProperty<string>(file, "ChangeText"));
+                },
+                file =>
+                {
+                    Assert.Equal("Created", ReadProperty<string>(file, "Action"));
+                    Assert.Equal("docs/new.md", ReadProperty<string>(file, "Path"));
+                    Assert.Equal("+2/-0", ReadProperty<string>(file, "ChangeText"));
+                },
+                file =>
+                {
+                    Assert.Equal("Deleted", ReadProperty<string>(file, "Action"));
+                    Assert.Equal("obsolete.txt", ReadProperty<string>(file, "Path"));
+                    Assert.Equal("+0/-0", ReadProperty<string>(file, "ChangeText"));
+                });
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ToolDetailExpansionSurvivesTranscriptRefresh()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateToolOnlyTranscript(OpenCodeToolStatus.Completed);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            Assert.NotNull(transcript);
+
+            var toolToggle = FindToolDetailToggle(window, "bash");
+            Assert.NotNull(toolToggle);
+            Assert.False(ReadBoolProperty(Assert.Single(ReadProperty<IEnumerable<object>>(Assert.Single((IEnumerable<object>)transcript!.ItemsSource!), "ToolSegments")), "IsExpanded"));
+
+            toolToggle!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            var message = Assert.Single((IEnumerable<object>)transcript!.ItemsSource!);
+            var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
+            Assert.True(ReadBoolProperty(toolSegment, "IsExpanded"));
+
+            fakeSession.UpdateToolOnlyOutput("AudioTunePipeline\nBlazorApp1\nOpenCodeAvalonia");
+            await Task.Delay(150);
+
+            message = Assert.Single((IEnumerable<object>)transcript.ItemsSource!);
+            toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
+            Assert.True(ReadBoolProperty(toolSegment, "IsExpanded"));
+
+            toolToggle = FindToolDetailToggle(window, "bash");
+            Assert.NotNull(toolToggle);
+            Assert.True(ReadBoolProperty(toolSegment, "IsExpanded"));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ToolDetailExpansionRoundTripsThroughControlSnapshotPresentationState()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var exportSession = FakeSession.CreateToolOnlyTranscript(OpenCodeToolStatus.Completed);
+            var exportControl = new OpenCodeControl
+            {
+                Session = exportSession,
+            };
+            var exportWindow = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = exportControl,
+            };
+
+            exportWindow.Show();
+            await Task.Delay(100);
+
+            var toolToggle = FindToolDetailToggle(exportWindow, "bash");
+            Assert.NotNull(toolToggle);
+
+            toolToggle!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            var snapshot = await exportControl.ExportSessionSnapshotAsync();
+            var detailState = Assert.Single(snapshot.TranscriptPresentationState!.DetailExpansionStates);
+            Assert.True(detailState.IsExpanded);
+            Assert.DoesNotContain("ls ..", detailState.DetailKey, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("command", detailState.DetailKey, StringComparison.OrdinalIgnoreCase);
+
+            exportWindow.Close();
+
+            var importSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            var importControl = new OpenCodeControl
+            {
+                Session = importSession,
+            };
+            var importWindow = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = importControl,
+            };
+
+            importWindow.Show();
+            await importControl.ImportSessionSnapshotAsync(snapshot);
+            await Task.Delay(150);
+
+            var importedToggle = FindToolDetailToggle(importWindow, "bash");
+            Assert.NotNull(importedToggle);
+            var importedMessage = Assert.Single(ReadViewModelMessages(importControl));
+            var importedToolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(importedMessage, "ToolSegments"));
+            Assert.True(ReadBoolProperty(importedToolSegment, "IsExpanded"));
+
+            importWindow.Close();
+            await exportSession.DisposeAsync();
+            await importSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FencedCodeBlockCopyCopiesOnlyCodeContent()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            var invokedActions = new List<string>();
+
+            control.MessageInvoked += (_, args) => invokedActions.Add(args.Action);
+
+            window.Show();
+            await Task.Delay(100);
+
+            var copyCodeButton = window.GetVisualDescendants()
+                .OfType<Button>()
+                .FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Copy code"));
+
+            Assert.NotNull(copyCodeButton);
+            copyCodeButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            Assert.NotNull(window.Clipboard);
+            var clipboardText = await window.Clipboard!.TryGetTextAsync();
+            Assert.Equal("var answer = 42;\nConsole.WriteLine(answer);", clipboardText!.Replace("\r\n", "\n", StringComparison.Ordinal));
+            Assert.Contains("copy-code", invokedActions);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CodeBlocksExposeSyntaxHighlightTokens()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(75);
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            Assert.NotNull(transcript);
+            Assert.NotNull(transcript!.ItemsSource);
+
+            var message = ((IEnumerable<object>)transcript.ItemsSource!).Single();
+            var codeBlock = ReadBlocks(message).First(block => string.Equals(ReadEnumName(block, "Kind"), "CodeBlock", StringComparison.Ordinal));
+            var codeLines = ReadProperty<IEnumerable<object>>(codeBlock, "CodeLines").ToArray();
+            var tokenKinds = codeLines
+                .SelectMany(line => ReadProperty<IEnumerable<object>>(line, "Tokens"))
+                .Select(token => ReadEnumName(token, "Kind"))
+                .ToArray();
+
+            Assert.Contains(tokenKinds, kind => string.Equals(kind, "Keyword", StringComparison.Ordinal) || string.Equals(kind, "Type", StringComparison.Ordinal));
+            Assert.Contains("Number", tokenKinds);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CodeBlockTextUsesExplicitNonClippingLineMetrics()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var codeTokenTextBlock = window.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .FirstOrDefault(block => block.IsVisible
+                    && block.Classes.Contains("codeBlockToken")
+                    && string.Equals(block.Text, "var", StringComparison.Ordinal));
+
+            Assert.NotNull(codeTokenTextBlock);
+            Assert.Equal(20, codeTokenTextBlock!.LineHeight);
+            Assert.True(codeTokenTextBlock.Bounds.Height >= 19, $"Expected code token text to reserve a non-clipping line box. Bounds={codeTokenTextBlock.Bounds.Height}");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MarkdownMessageActionsRaiseExternalOpenRequests()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            OpenCodeExternalOpenRequest? raisedRequest = null;
+            OpenCodeControl.OpenCodeMessageInvokedEventArgs? invoked = null;
+
+            control.ExternalOpenRequested += (_, args) => raisedRequest = args.Request;
+            control.MessageInvoked += (_, args) => invoked = args;
+
+            window.Show();
+            await Task.Delay(100);
+
+            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var openButton = new Button { CommandParameter = ReadProperty<object>(message, "PrimaryExternalTarget") };
+            InvokeNonPublicHandler(control, "OnOpenExternalClick", openButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            Assert.NotNull(raisedRequest);
+            Assert.Equal(OpenCodeExternalOpenKind.Url, raisedRequest!.Kind);
+            Assert.Equal("https://example.com/docs", raisedRequest.Target);
+            Assert.Equal("msg-markdown", raisedRequest.MessageId);
+            Assert.Equal("MarkdownLink", raisedRequest.SourceSurface);
+            Assert.Equal("Docs", raisedRequest.DisplayContext);
+            Assert.NotNull(invoked);
+            Assert.Equal("open-external", invoked!.Action);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task FooterOpenMessageTargetIsRemovedButInlineLinkAndFileOpenRemain()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            fakeSession.Messages =
+            [
+                fakeSession.Messages[0] with
+                {
+                    Parts =
+                    [
+                        new OpenCodeTextMessagePart("Read [Docs](https://example.com/docs).", OpenCodeTextFormat.Markdown),
+                        new OpenCodeFileMessagePart("C:/repo/README.md", "text/markdown", "README.md"),
+                    ],
+                    AvailableActions = OpenCodeMessageActionAvailability.Copy,
+                },
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var visibleButtons = window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(IsEffectivelyVisible)
+                .ToArray();
+
+            Assert.DoesNotContain(visibleButtons, button => AutomationProperties.GetName(button) == "Open message target");
+            Assert.Contains(visibleButtons, button => AutomationProperties.GetName(button) == "Open external target");
+            Assert.Contains(visibleButtons, button => AutomationProperties.GetName(button) == "Open file part");
+            Assert.Single(visibleButtons.Where(button => AutomationProperties.GetName(button) == "Copy message"));
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ExternalOpenUsesHostBridgeAsHandlerAndEventAsNotificationWhenBridgeIsPresent()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            var hostBridge = new CountingPendingHostBridge();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+                HostBridge = hostBridge,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            OpenCodeControl.OpenCodeExternalOpenRequestedEventArgs? raised = null;
+
+            control.ExternalOpenRequested += (_, args) => raised = args;
+
+            window.Show();
+            await Task.Delay(100);
+
+            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var openButton = new Button { CommandParameter = ReadProperty<object>(message, "PrimaryExternalTarget") };
+            InvokeNonPublicHandler(control, "OnOpenExternalClick", openButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            Assert.NotNull(raised);
+            Assert.True(raised!.HandledByHostBridge);
+            Assert.Equal(1, hostBridge.ExternalOpenRequestCount);
+            Assert.Equal("https://example.com/docs", hostBridge.LastExternalOpenRequest?.Target);
+            Assert.Equal("MarkdownLink", hostBridge.LastExternalOpenRequest?.SourceSurface);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ExternalOpenWithoutHostBridgeLeavesEventAsInteractionPath()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+            OpenCodeControl.OpenCodeExternalOpenRequestedEventArgs? raised = null;
+
+            control.ExternalOpenRequested += (_, args) => raised = args;
+
+            window.Show();
+            await Task.Delay(100);
+
+            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var openButton = new Button { CommandParameter = ReadProperty<object>(message, "PrimaryExternalTarget") };
+            InvokeNonPublicHandler(control, "OnOpenExternalClick", openButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+
+            Assert.NotNull(raised);
+            Assert.False(raised!.HandledByHostBridge);
+            Assert.Equal(OpenCodeExternalOpenKind.Url, raised.Request.Kind);
+            Assert.Equal("msg-markdown", raised.Request.MessageId);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData("http://example.com", OpenCodeExternalOpenKind.Url)]
+    [InlineData("https://example.com", OpenCodeExternalOpenKind.Url)]
+    [InlineData("httpx://example.com", OpenCodeExternalOpenKind.File)]
+    public void RawExternalOpenClassificationOnlyTreatsHttpAndHttpsAsUrls(string target, OpenCodeExternalOpenKind expectedKind)
+    {
+        var request = CreateExternalRequestForTest(target);
+
+        Assert.Equal(expectedKind, request.Kind);
+        Assert.Equal("RawTarget", request.SourceSurface);
+    }
+
+    [Fact]
+    public async Task FileAndToolExternalOpenRequestsCarrySourceContext()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var filePart = new OpenCodeFileMessagePart("C:/repo/README.md", "text/markdown", "README.md");
+            var toolPart = new OpenCodeToolMessagePart("call-open", "bash", OpenCodeToolStatus.Running, "Open output", "Found file", null)
+            {
+                Details = new Dictionary<string, string> { ["path"] = "C:/repo/src/App.cs" },
+            };
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages =
+            [
+                fakeSession.Messages[0] with { Parts = [filePart, toolPart], AvailableActions = OpenCodeMessageActionAvailability.Copy },
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var requests = new List<OpenCodeExternalOpenRequest>();
+            control.ExternalOpenRequested += (_, args) => requests.Add(args.Request);
+
+            window.Show();
+            await Task.Delay(100);
+            foreach (var button in window.GetVisualDescendants().OfType<Button>().Where(button => button.IsVisible && (Equals(button.Content, "Open") || Equals(button.Content, "path"))).ToArray())
+            {
+                button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(50);
+            }
+
+            Assert.Contains(requests, request => request.SourceSurface == "FilePart" && request.MessageId == "msg-rich" && request.DisplayContext == "README.md");
+            Assert.Contains(requests, request => request.SourceSurface == "ToolDetail" && request.ToolCallId == "call-open" && request.MessageId == "msg-rich");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MarkdownAndMessageRenderCachesRemainBounded()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongMarkdownTranscript(320);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+
+            Assert.NotNull(control.DataContext);
+            var viewModel = control.DataContext!;
+            await WaitUntilAsync(
+                () => ReadPrivateDictionaryCount(viewModel, "_messageRenderCache") == 256
+                    && ReadPrivateDictionaryCount(viewModel, "_markdownRenderCache") == 128,
+                TimeSpan.FromSeconds(2));
+            var messageCache = ReadPrivateDictionaryCount(viewModel, "_messageRenderCache");
+            var markdownCache = ReadPrivateDictionaryCount(viewModel, "_markdownRenderCache");
+
+            Assert.Equal(256, messageCache);
+            Assert.Equal(128, markdownCache);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+}
