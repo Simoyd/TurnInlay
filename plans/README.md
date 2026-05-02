@@ -48,7 +48,7 @@ Older files under `plans/` preserve execution evidence. When they conflict with 
 | --- | --- | --- |
 | Current gap ledger | `plans/2026-04-28-post-route-boundary-gap-check-plan.md` | `plans/2026-04-28-implementation-gap-check-plan.md` is pre-route and stale for `/turns` status. |
 | `/turns` route seam | `plans/2026-04-28-route-first-turn-boundary-seam-plan.md` | Pre-route deknot plans may still say no authoritative turn-boundary route exists. |
-| Remaining code reduction | `plans/2026-04-27-code-reduction-deknot-options-plan.md` plus the post-route gap ledger | Treat `/turns` as landed for the current-RID dev slice. |
+| Remaining code reduction | `plans/2026-04-27-code-reduction-deknot-options-plan.md` plus the post-route gap ledger | Treat `/turns` as landed for the current-RID dev slice, and do not route work toward session-scoped event cursor replay as a retained repo obligation. |
 | Visible context sample path | `plans/2026-04-27-visible-context-history-remediation-plan.md` for semantics, plus current sidecar decisions for runtime proof | Official-sidecar validation text in the plan body is historical only. |
 | Provider-only staged context | `docs/reference/control-contract.md` and the post-route gap ledger | Staged-context plans are advanced/custom-artifact history, not the sample/debug context button path. |
 | Compaction collapse | `docs/reference/transcript-projection.md`, `docs/reference/control-contract.md`, and `plans/2026-04-28-post-route-boundary-gap-check-plan.md` | Fake fixture, prompt-first, and pre-`/turns` plans are historical; use the transcript projection reference before dated compaction plans. |
@@ -70,6 +70,7 @@ High-risk historical areas that need visible caution before reuse:
 
 - visible-context, context-byte, and staged-context interpretation plans from 2026-04-26 and 2026-04-27
 - pre-route deknot/gap plans that said no authoritative turn-boundary route existed
+- event cursor replay wording in older route-first/deknot plans; current behavior is best-effort session-filtered SSE plus local filtering, refresh/reconciliation, unfiltered fallback, and polling fallback, not a retained replay-protocol roadmap
 - fake compaction/context fixture plans that predate route-backed `/turns` facts
 - official-sidecar or old runtime-cache validation matrices from before custom-sidecar-only policy
 

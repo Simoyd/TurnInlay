@@ -75,6 +75,7 @@ Still not 100% complete:
 - Some validation is sufficient for the route slice but not strong enough for broader runtime-sidecar claims; current follow-up validation should stay Windows/current-RID and engineering-focused.
 - Historical docs now need supersession cleanup because older gap/deknot plans still describe the route-boundary seam as blocked.
 - 2026-05-02 Wave 4 supersession: composer and tool-display evidence should be followed through the split Controls files recorded in `docs/architecture/repo-map.md` and `plans/2026-05-01-cleanup-readiness-lockdown-plan.md`; stale references below to `OpenCodeControl.axaml.cs` or `OpenCodeControlViewModel.cs` are historical evidence of where the gap lived before Wave 4 decomposition, not current file-routing guidance.
+- 2026-05-02 event replay supersession: session-scoped event cursor replay is no longer an OpenCodeAvalonia-owned current gap, next seam, or maybe-someday obligation. The current runtime uses best-effort `/event?sessionID=...`, local filtering, refresh/reconciliation, unfiltered `/event` fallback, and polling fallback; any future upstream stable replay protocol should be evaluated then as a new external capability.
 
 ## Major Remaining Gaps
 
@@ -82,23 +83,23 @@ Still not 100% complete:
 Status: incomplete.
 
 Expected done state:
-- Route-first authoritative runtime seams replace parent-side reconstruction for session-scoped event replay, compose resolution, command/action resolution, capability/session snapshot, and tool display descriptors.
+- Route-first authoritative runtime seams replace parent-side reconstruction for compose resolution, command/action resolution, capability/session snapshot, and tool display descriptors.
 
 Current evidence:
 - `plans/2026-04-28-route-first-turn-boundary-seam-plan.md` explicitly rejected/deferred those seams for this slice.
-- `OpenCodeRuntimeSession` still owns broad event stream filtering, reconnect/poll fallback, and local capability/session refresh choreography.
+- `OpenCodeRuntimeSession` still owns local capability/session refresh choreography; event-stream correctness intentionally remains on best-effort session-filtered SSE, local filtering, refresh/reconciliation, unfiltered fallback, and polling fallback rather than an OpenCodeAvalonia-owned replay protocol.
 - Historical pre-Wave 4 file-shape evidence: `OpenCodeControl.axaml.cs` owned prompt-part composition, attachment/mention handling, slash/action parsing, and command fallback semantics.
 - Historical pre-Wave 4 file-shape evidence: `OpenCodeControlViewModel.cs` derived `apply_patch` display/progress from tool input rather than a runtime descriptor seam.
 - Wave 4 file-shape update: those composer/tool-display responsibilities now route through concern split files such as `OpenCodeControl.Composer.cs`, `OpenCodeControl.CommandPalette.cs`, `OpenCodeControlViewModel.Rendering.cs`, and the focused transcript/tool view-item files; the runtime-seam gap remains, but the old root-file locations above are no longer current wayfinding.
 
 Missing proof:
-- Upstream routes/events for those seams, normalized contracts, fail-closed behavior, focused tests, current-RID custom sidecar proof, and fallback deletion review.
+- Upstream routes/events for those remaining seams, normalized contracts, fail-closed behavior, focused tests, current-RID custom sidecar proof, and fallback deletion review.
 
 Why not complete:
 - The landed `/turns` seam intentionally addressed only the highest-impact work-boundary knot.
 
 Next closure step:
-- Pick the next highest-value seam from event replay, compose resolver, command/action resolver, capability snapshot, or tool descriptors and repeat the source-vs-artifact workflow.
+- Pick the next highest-value seam from compose resolver, command/action resolver, capability snapshot, or tool descriptors and repeat the source-vs-artifact workflow.
 
 ### 2. Runtime Sidecar Proof Is Slice-Sufficient; Current Follow-Up Is Windows/Current-RID Only
 Status: engineering validation remains for Windows/current-RID runtime confidence.
@@ -262,7 +263,6 @@ Next closure step:
 | Status | Work item | Current state | Done when |
 | --- | --- | --- | --- |
 | completed for current-RID dev slice | Authoritative turn/work-boundary seam | `/turns` route, parent gitlink, runtime mapping, control gating, fail-closed behavior, fast/focused/live proof recorded | Broader release proof is future-plan scope, not current work |
-| incomplete | Session-scoped event replay | Still broad event stream plus local filtering/reconnect/polling | Cursor/replay seam, tests, sidecar proof, fallback deletion review |
 | incomplete | Compose resolver | Prompt parts/attachments/mentions/MIME remain local | Route-backed resolver, diagnostics contract, tests, sidecar proof |
 | incomplete | Command/action resolver | Slash/action/source/disabled semantics remain control-owned | Runtime resolver/preview facts, wrong-route tests, sidecar proof |
 | incomplete | Capability/session snapshot | Startup/refresh still choreographs multiple calls and local capability projection | Coherent runtime envelope, fallback tests, sidecar proof |
@@ -281,7 +281,7 @@ Next closure step:
 1. Add supersession banners to `plans/2026-04-28-implementation-gap-check-plan.md`, `plans/2026-04-27-deknot-closure-implementation-plan.md`, and hazardous visible-context/staged-context historical sections so future agents do not revive stale route or official-sidecar assumptions.
 2. Run/record exact Windows/current-RID engineering risk validation for `Risk=RuntimeSidecar` and `Risk=TranscriptRendering`; run `Risk=TranscriptScroll` if route-backed collapse is considered scroll-material.
 3. Add direct compaction-collapse snapshot export/import reprojection tests; do not reopen overflow raw rendering unless a new failure appears with complete route facts.
-4. Choose and implement the next route-first seam: session event replay is the likely next correctness win; compose/command/tool descriptor seams are likely next code-reduction wins.
+4. Choose and implement the next route-first seam from compose, command/action, capability snapshot, or tool descriptor work; do not route future work toward session-scoped event cursor replay unless upstream independently ships stable replay as a new external capability.
 5. Keep provider credentials out of the current scope; route-backed compaction snapshot tests are enough until a later user/manual live compaction proof is requested.
 6. Keep SampleHost framed as a one-control debug/proof host; no starter upgrade in this plan.
 7. Keep API stabilization, CI/release, non-Windows, speech, formal accessibility validation, and multi-RID/release sidecar work out of this plan. If any of those becomes necessary to complete another item, hard-stop and record a manual blocker/bypass ledger item instead of working around it.

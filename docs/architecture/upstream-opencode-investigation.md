@@ -176,7 +176,7 @@ Concrete evidence:
 
 Implication:
 - Future parity slices should include a parity-intake gate that names the upstream source of truth, the normalized OpenCodeAvalonia contract, the capability/feature toggle, the app/TUI code that must not be copied, and the tests that prove delegation rather than duplication.
-- If a behavior only exists in upstream UI code and materially reduces duplication, prefer a small generic route or SDK seam such as composer draft-to-parts, command resolution preview, session-scoped filtered events, session control snapshots, tool display descriptors, or archived compaction range retrieval.
+- If a behavior only exists in upstream UI code and materially reduces duplication, prefer a small generic route or SDK seam such as composer draft-to-parts, command resolution preview, session control snapshots, tool display descriptors, or archived compaction range retrieval. Session-scoped event cursor replay is not retained as an OpenCodeAvalonia-owned seam obligation.
 - Todo/task progress is route/event-backed and should remain read-only in OpenCodeAvalonia unless upstream exposes a broader generic task-management contract and this repo makes a separate product-boundary decision.
 - For prompt-to-output collapse, the selected first seam is the generic `GET /session/{sessionID}/turns` route. Future event-backed variants can build on that source of truth, but app/TUI transcript grouping code still must not be ported into the Avalonia control.
 - Lazy session startup reduces the need for a pre-session readiness upstream seam in the near term, but a runtime-scope capability snapshot would still reduce client-side capability bootstrapping order if upstream adds one later.
@@ -207,7 +207,7 @@ Implication:
 
 ## Minimal Upstream Seams Most Likely To Help Later
 - landed for the current-RID dev slice: `GET /session/{sessionID}/turns` for authoritative turn/work-boundary facts
-- session-scoped event streaming or easier server-side event filtering
+- current event transport is best-effort session-filtered SSE plus local filtering, unfiltered fallback, refresh/reconciliation, and polling fallback; do not treat session-scoped cursor replay as a retained OpenCodeAvalonia upstream-seam obligation unless upstream independently ships stable replay later
 - composer draft-to-prompt-parts resolution so clients do not clone upstream file/image/context/mention semantics
 - command-resolution preview so clients do not clone template, placeholder, subtask, agent, or model override semantics
 - coherent single-session control snapshots for startup/resume without duplicating route ordering logic

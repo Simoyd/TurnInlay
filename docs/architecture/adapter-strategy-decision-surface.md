@@ -193,7 +193,7 @@ Reviewed outcome:
 - Persistence is a shared boundary: host owns enablement, storage root, autosave, and retention; product code owns snapshot or cache format and restore mechanics inside the approved root.
 - Restore guarantees a stable resume point rather than exact continuation of arbitrary in-flight runtime internals.
 - Existing upstream server plus SSE surfaces are still the first transport path, but early generic hooks are allowed for proven gaps.
-- The most likely early gaps are session-scoped filtered events, generic snapshot import or export, and a reusable startup helper; host-facing tool mediation is now explicitly deferred for v1 while built-in tool activity visibility remains supported.
+- The most likely early gaps are generic snapshot import or export and a reusable startup helper; host-facing tool mediation is now explicitly deferred for v1 while built-in tool activity visibility remains supported, and session-scoped event cursor replay is not retained as a roadmap item from this historical decision surface.
 
 Current conversation update:
 - user prefers local runtime startup in reusable product code rather than sample-only glue

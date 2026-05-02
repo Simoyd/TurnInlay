@@ -107,4 +107,4 @@ This running log captures user answers and resulting adapter-strategy decisions 
 - The supported capability set should be expressed as a normalized envelope, not as a promise of raw CLI parity.
 - The first visible control pass should be phased instead of treating every rich surface as equal-fidelity day-one UI.
 - Runtime packaging should stay separate from the control package even if the downstream UX is self-contained.
-- Existing upstream surfaces already cover startup basics, approvals, and model metadata reasonably well; the most credible early seam gaps are filtered session events, snapshot import or export, and reusable startup. Host tool mediation remains a future/deferred seam rather than a v1 sample requirement.
+- Existing upstream surfaces already cover startup basics, approvals, and model metadata reasonably well; the most credible early seam gaps are snapshot import or export and reusable startup. Host tool mediation remains a future/deferred seam rather than a v1 sample requirement, and session-scoped event cursor replay is not retained as a roadmap item from this historical log.

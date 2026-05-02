@@ -5,7 +5,7 @@ Date: 2026-04-27
 ## Supersession Note
 The P1 authoritative turn/work-boundary route-first slice is now landed for the current-RID dev sidecar path through `plans/2026-04-28-route-first-turn-boundary-seam-plan.md`.
 
-Use this plan for remaining reduction priorities, especially session-scoped events, compose resolution, command/action resolution, capability snapshots, tool display descriptors, and control/API cleanup. Do not treat `/turns` as still pending.
+Use this plan for remaining reduction priorities, especially compose resolution, command/action resolution, capability snapshots, tool display descriptors, and control/API cleanup. Do not treat `/turns` as still pending. Do not treat session-scoped event cursor replay as a retained roadmap, gap, or planned reduction item; current event transport remains best-effort session-filtered SSE plus local filtering, refresh/reconciliation, unfiltered fallback, and polling fallback unless upstream independently ships stable replay in the future.
 
 2026-05-02 Wave 4 supersession: the historical `OpenCodeControl.axaml.cs`, `OpenCodeControlViewModel.cs`, and `OpenCodeControlTests.cs` monolith-knot wording below is no longer an active file-shape claim after commits `0c5f567faf0f95154c54f67ad364394150ea91d8`, `f8ded3abbf190d7029b87fcd10185be0fa3b6cfc`, `09e73158a88dcb4347149b778d8a33f54695aeb0`, and `2df485fe3458cf1ea8d58c18498d79f53400e0f7`; use the current repo map and the Wave 4 ledger in `plans/2026-05-01-cleanup-readiness-lockdown-plan.md` for current split-file routing.
 
@@ -69,12 +69,13 @@ Validation:
 - Control tests proving collapse only from authoritative facts.
 - Live route-containing sidecar validation before claiming supported default behavior.
 
-### P1: Session-Scoped Event Stream With Cursor Replay
-Benefit: very high.
+### Removed Roadmap Item: Session-Scoped Event Stream With Cursor Replay
+Status: removed from OpenCodeAvalonia-owned roadmap/gap tracking.
 
-Why this matters:
-- The runtime currently consumes a broad event stream, filters for the active session, applies message/part deltas, preserves longer streamed text across stale refreshes, and reconciles after reconnects.
-- This is core correctness code, but much of it is compensating client logic that the sidecar could provide as a session-scoped stream with ordering and replay.
+Why it is not a retained reduction priority:
+- Session-scoped replay is an upstream/server transport feature, not a control/runtime obligation OpenCodeAvalonia should keep as maybe-someday work.
+- The current runtime has already implemented the supported local posture: best-effort `/event?sessionID=...`, local current-session filtering, unfiltered `/event` fallback, refresh/reconciliation, and polling fallback.
+- OpenCode desktop/app does not appear to depend on cursor replay as normal recovery, so retaining this as a P1 item biases future agents toward unnecessary upstream work.
 
 Evidence paths:
 - `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs`
@@ -82,18 +83,10 @@ Evidence paths:
 - `docs/architecture/upstream-opencode-investigation.md`
 - `plans/2026-04-25-cli-parity-deduplication-plan.md`
 
-Reduction target:
-- Shrink local event filtering, reconnect reconciliation, live part merge, stale delta preservation, and broad refresh fallback logic.
-
-Preferred seam:
-- Add `GET /session/{id}/event?cursor=...` or equivalent with ordered session-only events, stable event ids/cursors, reconnect replay, part sequence/version metadata, and an explicit state reconciliation route.
-
-Dispatch next:
-- Prototype the sidecar event route and update runtime tests before deleting fallback paths.
-
-Validation:
-- Fake-server reconnect tests with dropped connections, cursor replay, out-of-order stale snapshots, message/part delta ordering, and active-session isolation.
-- Live sidecar event smoke after artifact intake.
+Current routing:
+- Do not design or prototype a replay route from this plan.
+- Do not delete refresh/reconciliation or polling fallback on the theory that cursor replay is owed.
+- If upstream independently ships a stable replay protocol later, evaluate it then as a new external capability with normal source-vs-artifact proof.
 
 ### P1: Runtime Compose Resolver For Draft Text, Mentions, And Attachments
 Benefit: high.
@@ -317,18 +310,16 @@ Validation:
 
 ## Implementation-Ready Sequencing After Custom Sidecar Fix
 1. Authoritative turn/work-boundary/compaction facts remain the highest-benefit reduction slice. The custom sidecar fix means this can be implemented as a real route-first upstream/runtime seam instead of staying blocked on official-sidecar availability.
-2. Session-scoped events with cursor replay are next highest, but they should follow or be staged behind simpler turn facts because event ordering/replay is a larger correctness surface.
-3. Capability/session snapshot routes are the best startup simplification slice once turn/event facts are underway.
-4. Command/action resolver and compose resolver are valuable composer cleanup slices, but the control must keep local UX policy: draft state, caret, selection, history, `/new`, `Ctrl+P`, retry/cancel/focus, share confirmation, and transaction timing.
-5. Tool display descriptors are a lower-risk UI parsing reduction. They should reduce Avalonia tool-schema parsing without creating host tool execution or mediation.
-6. If upstream route work is deliberately paused, run the local control dead-code and move-only extraction pass first, but treat it as maintainability work rather than the maximum code-reduction path.
+2. Capability/session snapshot routes are the best startup simplification slice once turn facts and current route-support truth are stable.
+3. Command/action resolver and compose resolver are valuable composer cleanup slices, but the control must keep local UX policy: draft state, caret, selection, history, `/new`, `Ctrl+P`, retry/cancel/focus, share confirmation, and transaction timing.
+4. Tool display descriptors are a lower-risk UI parsing reduction. They should reduce Avalonia tool-schema parsing without creating host tool execution or mediation.
+5. If upstream route work is deliberately paused, run the local control dead-code and move-only extraction pass first, but treat it as maintainability work rather than the maximum code-reduction path.
 
 ## Validation Matrix For Dedupe Implementation
 | Slice | Required validation |
 | --- | --- |
 | Sidecar/provenance foundation | `dotnet build OpenCodeAvalonia.sln`; `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` with the playbook timeout; app-local custom proof without `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` when claiming sample/dev default; override proof only when override support is the claim; official-sidecar rejection and no-custom-artifact fail-closed tests. |
 | Authoritative turn/work-boundary/compaction facts | Fake-server route-present complete/incomplete/compaction/replay tests; route-missing and inconsistent-fact raw fallback tests; control tests proving `Working` and `Compacted` rows only hide content from authoritative facts; snapshot export/import proof for collapse facts; live current-RID custom sidecar proof before deleting local reconstruction. |
-| Session-scoped event cursor/replay | Fake-server disconnect, cursor replay, stale snapshot, out-of-order delta, duplicate event, and other-session isolation tests; `Risk=RuntimePolling`; live custom sidecar event smoke after artifact intake; fallback broad event/polling behavior retained until cursor replay is proven. |
 | Compose resolver | Runtime resolver contract tests; control tests for `@agent`, `@file`, quoted paths, folders, attachments, disabled capability, route missing, unresolved spans, and prompt fallback; no live-sidecar success claim unless the custom artifact exposes the resolver route. |
 | Command/action resolver | Runtime tests for aliases, disabled reasons, argument hints, capability requirements, and exact dispatch target; control tests for typed `/`, selected suggestion, disabled command/action, draft preservation, and wrong-route prevention. |
 | Capability/session snapshot route | Startup tests for no-session ready mode, eager active session, restored session, route-missing fallback, app-local custom sidecar, override custom sidecar, and no ambient `PATH`; snapshot tests across capabilities, actions, compaction facts, approvals/questions, and unsupported schema. |
@@ -337,7 +328,7 @@ Validation:
 
 ## Implementation Decisions After User Follow-Up
 - Artifact proof bar: treat artifact proof as mandatory for every runtime-seam claim. Source-only, fake-server-only, or docs-only proof cannot justify deleting local fallback/reconstruction or advertising support. Local/dev slices require live proof through the app-local current-RID custom sidecar produced by the one-step workflow. Downstream/release claims require published multi-RID custom artifacts, cache/install identity, integrity stance, and cross-RID validation. Escalate to the user only when a work item wants release publication in the same slice.
-- Turn seam split: implement authoritative turn/work-boundary facts first through a query/snapshot route such as `GET /session/{id}/turns`, optionally with simple `session.turn.started`, `session.turn.updated`, and `session.turn.completed` events. Defer full session-scoped cursor replay to the next P1 seam because it is broader reconnect/order correctness work.
+- Turn seam split: implement authoritative turn/work-boundary facts first through a query/snapshot route such as `GET /session/{id}/turns`, optionally with simple `session.turn.started`, `session.turn.updated`, and `session.turn.completed` events. Do not carry full session-scoped cursor replay forward as the next P1 seam.
 - Staged context posture: keep `StageContextAsync` and `IOpenCodeStagedContextSession` for now, but demote them hard as advanced custom-artifact/provider-only seams. They must stay out of the primary sample path and primary embedding narrative, remain capability-gated/fail-closed, and never justify visible-context, sample-host, or compaction completion claims.
 - Host command placeholder posture: superseded 2026-05-01 by Wave 1 cleanup removing public `OpenCodeCommandSource.Host`. Reintroduce it only with a real host command discovery/execution contract covering collision rules, disabled reasons, result routing, and transcript/status behavior. Escalate only if known external consumers require restoring a public host source.
 - Compaction proof posture: split proof levels. Non-compaction `Working` collapse can reduce reconstruction after authoritative turn facts are live-proven through the current-RID custom sidecar. Compaction collapse needs snapshot export/import and negative deterministic tests first. Automatic overflow/replay compaction requires live provider-backed custom sidecar proof before deleting compaction-specific reconstruction or claiming automatic context-pressure compaction works.
@@ -353,8 +344,6 @@ Validation:
 | --- | --- | --- | --- | --- |
 | selected | Design authoritative turn/work-boundary/compaction runtime seam | very high | high | route schema, current-RID custom sidecar artifact proof plan, fallback rules, and tests are ready for implementation |
 | selected | Implement sidecar route and delete local boundary reconstruction behind capability gate | very high | high | local reconstruction is reduced, raw fallback remains where still needed, current-RID app-local custom sidecar proof passes |
-| pending | Design session-scoped event cursor/replay seam | very high | high | route/event ordering semantics and reconnect tests are specified |
-| pending | Implement event seam and simplify runtime merge/reconnect logic | very high | high | broad global event filtering and fragile merge logic are reduced with tests |
 | pending | Design compose resolver route | high | medium | draft/attachment/mention semantics are runtime-owned and fallback behavior is documented |
 | pending | Migrate composer semantic parsing to resolver | high | medium | local prompt-part parser shrinks and composer tests pass |
 | pending | Design command/action resolver route | high | medium | runtime action/command disabled reasons and aliases are source-qualified by runtime |

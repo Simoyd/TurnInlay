@@ -3,7 +3,7 @@
 ## Goal
 Plan the simple and medium CLI/TUI UI parity fixes that are not already owned by the CLI parity deduplication/lazy-lifecycle work.
 
-This plan is implementation-ready for the residual control/sample-host UX slice only. It does not reopen lazy new-session lifecycle, command-resolution preview, draft-to-parts upstream seams, full undo/redo cursor restoration, session-scoped events/snapshots, tool display descriptors, or compacted-range retrieval.
+This plan is implementation-ready for the residual control/sample-host UX slice only. It does not reopen lazy new-session lifecycle, command-resolution preview, draft-to-parts upstream seams, full undo/redo cursor restoration, session snapshots, tool display descriptors, or compacted-range retrieval. Session-scoped event cursor replay is not retained as a future item from this historical plan.
 
 ## Current Baseline
 - `origin/dev` now includes lazy new-session lifecycle parity: built-in new conversations can start runtime-ready with no active upstream session, first prompt/command/shell lazily creates the session, and `CreateSessionOnStart` is the explicit eager-session opt-in.
@@ -137,7 +137,7 @@ Validation:
 - No draft-to-parts upstream seam implementation.
 - No full undo/redo revert-cursor restoration in this slice.
 - No file mention line-range/MCP-resource implementation in this slice.
-- No session-scoped event stream, coherent session snapshot, or tool display descriptor seam.
+- No coherent session snapshot or tool display descriptor seam; session-scoped event cursor replay is not retained as a future item from this historical plan.
 - No embedded terminal, file tree, editor, browser, diff viewer, global command palette, control-owned tabs, or host tool override/control mediation.
 
 ## Implementation Order

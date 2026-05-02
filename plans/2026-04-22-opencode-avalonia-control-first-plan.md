@@ -146,7 +146,7 @@ The fork strategy should also preserve upstream mergeability by leaving most Ope
 - start from upstream server plus SDK plus SSE rather than from upstream TUI or desktop shell code
 - if local runtime startup is shipped in product code, keep that launcher shell-agnostic and separate from the control assembly
 - only add early upstream seams where a concrete supported-product gap is already evidenced
-- current most likely early seam areas are session-scoped filtered events, generic snapshot import or export, and an officially reusable startup helper; host-facing tool mediation is deferred for v1
+- current most likely early seam areas are generic snapshot import or export and an officially reusable startup helper; host-facing tool mediation is deferred for v1, and session-scoped event cursor replay is not retained as a roadmap item from this historical plan
 
 ### First State Model
 - `Uninitialized`
@@ -255,7 +255,7 @@ The engine should be small enough that downstream ADE builders can replace it wi
   - the shared persistence boundary is: host chooses enablement, storage root, autosave, and retention; product code owns snapshot or cache format and restore mechanics inside the approved root
   - the first visible control pass is phased: baseline transcript, composer, approval, and tool UI first, then thin rich surfaces, then markdown and performance polish
   - existing upstream server plus SSE surfaces should be consumed first; early hooks are justified only for concrete supported-product gaps
-- the most likely early upstream gaps are session-scoped filtered events, generic snapshot import or export, and an officially reusable startup helper; host-facing tool mediation is deferred for v1
+- the most likely early upstream gaps are generic snapshot import or export and an officially reusable startup helper; host-facing tool mediation is deferred for v1, and session-scoped event cursor replay is not retained as a roadmap item from this historical plan
 
 ## Adapter Strategy Review Checklist
 - [x] status: done | owner: Agent 1 | file scope: `docs/architecture/adapter-strategy-decision-surface.md`, `docs/reference/control-contract.md`, `docs/architecture/product-boundary.md` | deliverable: review the black-box control contract, advanced escape hatch, and host boundary for consistency and missing decisions | verification: reconciled findings against current docs and plan | blocker: none | done-when: contract tensions and recommended refinements are explicit

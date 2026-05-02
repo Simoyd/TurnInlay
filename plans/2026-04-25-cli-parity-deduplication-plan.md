@@ -98,13 +98,12 @@ These are the seam candidates that could dramatically reduce duplication while s
 | --- | --- | --- | --- |
 | 1 | Composer draft-to-parts seam | Avoids cloning `build-request-parts.ts` file/image/context/mention semantics | `POST /compose/parts` or `POST /session/{id}/compose` returning normalized prompt parts and optional optimistic display parts |
 | 2 | Command resolution preview | Avoids cloning command template, placeholder, subtask, agent/model override, and validation semantics | `POST /command/{name}/resolve` with args/session/model/agent/input parts and resolved request metadata |
-| 3 | Session-scoped filtered events | Avoids per-client filtering/race handling over global `/event` streams | `/event?sessionID=...&types=...` preserving unfiltered behavior by default |
-| 4 | Session control snapshot | Avoids startup/resume ordering duplication across session/messages/status/permissions/questions/capabilities | `GET /session/{id}/snapshot?messagesLimit=N` with coherent control-facing state |
-| 5 | Pre-session runtime readiness | Avoids manufacturing blank sessions only to discover provider/model/agent/command/file-search readiness | runtime-scoped capability snapshot or clearly reusable initialization route that does not require a session id |
-| 6 | Tool display descriptors | Avoids hardcoding friendly display text for every built-in/future tool | standard display fields on tool parts or `GET /tool/display` metadata |
-| 7 | Compacted range retrieval | Avoids fake recall from visible transcript state | read-only archived range route, aligned with current route-shaped `compacted_range` contract |
-| 8 | Permission/question policy declaration | Avoids cloning CLI run-mode assumptions for embedded hosts | small runtime capability/policy declaration that says the host will mediate requests |
-| 9 | Model variant metadata contract | Avoids re-deriving UI-ready variant/default semantics from provider data | provider/model route fields or a dedicated neutral capability shape |
+| 3 | Session control snapshot | Avoids startup/resume ordering duplication across session/messages/status/permissions/questions/capabilities | `GET /session/{id}/snapshot?messagesLimit=N` with coherent control-facing state |
+| 4 | Pre-session runtime readiness | Avoids manufacturing blank sessions only to discover provider/model/agent/command/file-search readiness | runtime-scoped capability snapshot or clearly reusable initialization route that does not require a session id |
+| 5 | Tool display descriptors | Avoids hardcoding friendly display text for every built-in/future tool | standard display fields on tool parts or `GET /tool/display` metadata |
+| 6 | Compacted range retrieval | Avoids fake recall from visible transcript state | read-only archived range route, aligned with current route-shaped `compacted_range` contract |
+| 7 | Permission/question policy declaration | Avoids cloning CLI run-mode assumptions for embedded hosts | small runtime capability/policy declaration that says the host will mediate requests |
+| 8 | Model variant metadata contract | Avoids re-deriving UI-ready variant/default semantics from provider data | provider/model route fields or a dedicated neutral capability shape |
 
 ## Work Packages
 
@@ -156,12 +155,12 @@ Scope:
 Done when:
 - New-session startup can reach a runtime-ready/no-session state, first submit lazily creates and binds the upstream session, attach/resume remains eager, and session-only actions cannot appear merely because the control was initialized.
 
-### Work Package 5: Event And Snapshot Lifecycle Reduction
-Status: completed as an evaluation/proposal; local route/event fallback remains until upstream exposes a generic seam.
+### Work Package 5: Snapshot Lifecycle Reduction
+Status: completed as an evaluation/proposal; event cursor replay was later removed as a retained roadmap item.
 
 Scope:
-- Evaluate current runtime startup/resume reconciliation code against upstream event and route capabilities.
-- Propose filtered session events and a coherent session snapshot route if they materially reduce adapter state-machine duplication.
+- Evaluate current runtime startup/resume reconciliation code against upstream route capabilities.
+- Propose a coherent session snapshot route if it materially reduces adapter state-machine duplication.
 - Keep local fallback behavior for older sidecars minimal and capability-gated.
 
 Done when:
@@ -213,9 +212,9 @@ Done when:
 - Session-only built-ins are scoped to active sessions, and compact/undo/fork plus redo/unshare carry disabled reasons when upstream message/revert/share prerequisites are missing.
 
 ### Event and snapshot seam evaluation
-- Current runtime startup/reconnect still uses global `/event` plus client-side `sessionID` filtering and `RefreshAllAsync` reconciliation over session info, messages, status, permissions, and questions.
+- Current runtime startup/reconnect uses best-effort `/event?sessionID=...`, local current-session filtering, unfiltered `/event` fallback, polling fallback, and `RefreshAllAsync` reconciliation over session info, messages, status, permissions, and questions.
 - A future upstream `GET /session/{id}/snapshot?messagesLimit=N` would reduce client-side route ordering, refresh races, autosave/import setup, and reconnect duplication, but was not required for the lazy lifecycle slice.
-- A future filtered event route such as `/event?sessionID=...&types=...` would reduce duplicate per-client filtering while preserving the existing global event stream as fallback.
+- Session-scoped event cursor replay is not retained as a future OpenCodeAvalonia seam from this historical plan; if upstream later ships stable replay, evaluate it then as a new external capability.
 
 ### Tool display metadata inventory
 - Current runtime parsing primarily consumes upstream tool part fields: `state.title`, `state.output`, `state.error`, metadata/time/details, and input/argument shapes.

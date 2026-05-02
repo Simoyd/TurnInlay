@@ -313,18 +313,18 @@ Tests:
 - Runtime parser tests for display descriptor fields.
 - Control tests that descriptor-first display works while unknown tools fall back to generic details.
 
-### 13. Session-Scoped Events And Coherent Session Snapshot
-User impact: Current runtime has substantial filtering/reconnect/reconciliation responsibility. A session-scoped event stream and coherent control snapshot could reduce race-prone adapter logic without changing UI shape.
+### 13. Event Transport And Coherent Session Snapshot
+Supersession: session-scoped event cursor replay is no longer retained as an OpenCodeAvalonia-owned roadmap/gap item. Keep the factual current transport posture and route only coherent session snapshot work from this historical review.
 
 Upstream evidence:
-- Existing investigation and dedup plan list session-scoped filtered events and a session control snapshot as minimal seam candidates: `docs/architecture/upstream-opencode-investigation.md:198-205`; `plans/2026-04-25-cli-parity-deduplication-plan.md:97-108`.
+- Existing investigation and dedup history listed session-scoped filtered events and a session control snapshot as minimal seam candidates: `docs/architecture/upstream-opencode-investigation.md:198-205`; `plans/2026-04-25-cli-parity-deduplication-plan.md:97-108`. Current routing keeps only snapshot-style reduction from that pair unless upstream later ships stable replay as a new external capability.
 
 Current repo evidence:
-- Current-state docs describe SSE filtering, polling fallback, refresh coalescing, and stable snapshot behavior: `docs/architecture/current-state.md:50`, `current-state.md:95`, `current-state.md:159-164`.
+- Current-state docs describe best-effort session-filtered SSE, local filtering, unfiltered fallback, polling fallback, refresh coalescing, and stable snapshot behavior.
 
 Owner and future shape:
 - Owner: runtime/upstream seam.
-- Shape: propose generic session-scoped event filtering and a session control snapshot route, preserving fallback behavior for older sidecars.
+- Shape: propose a session control snapshot route, preserving fallback behavior for older sidecars; do not route future work toward session-scoped event cursor replay from this historical plan.
 - Implementation class: `upstream seam-needed`.
 
 Tests:
@@ -379,7 +379,7 @@ These items may exist in CLI/TUI/app behavior but would violate the reusable con
 | Revert cursor/draft restore | Which upstream state should be normalized so undo/redo can restore prompt parts without guessing from transcript? | runtime + upstream seam |
 | Composer draft-to-parts seam | What generic route or SDK helper can resolve text, attachments, selected files, line ranges, agent mentions, and comments? | upstream seam + runtime |
 | Command resolution preview | What preview contract exposes template resolution, placeholders, model/agent override, disabled reason, and subtask behavior? | upstream seam + runtime |
-| Session event/snapshot reduction | Which generic session-scoped event and snapshot shapes reduce adapter logic without coupling to Avalonia? | upstream seam + runtime |
+| Session snapshot reduction | Which generic snapshot shape reduces adapter logic without coupling to Avalonia? | upstream seam + runtime |
 
 ## Candidate Future Features
 | Candidate | Category | Why it is next-useful | Existing coverage to avoid duplicating | Likely proof |
@@ -393,7 +393,7 @@ These items may exist in CLI/TUI/app behavior but would violate the reusable con
 | Question composer precedence | quick win/design-needed | Makes question pending state clearly block prompt input like upstream operator flow | Existing question UI and bridge tests | Controls tests for pending question gates |
 | Sample-host child navigation proof tests | sample-only | Locks the host-owned navigation example without adding shell doctrine | `docs/reference/control-contract.md:80`; `docs/architecture/product-boundary.md:102-103` | SampleHost tests for reset/restart against `ExistingSessionId` |
 | Command resolution preview | upstream-seam-needed | Enables richer command UX without cloning command template logic | `plans/2026-04-25-cli-parity-deduplication-plan.md:133-143` | Upstream helper/route tests plus runtime/control preview tests |
-| Session-scoped events and session snapshot | upstream-seam-needed | Reduces reconnect/startup ordering duplication and race risk | `plans/2026-04-25-cli-parity-deduplication-plan.md:159-168` | Runtime tests for filtered stream, coherent snapshot, and fallback |
+| Session snapshot | upstream-seam-needed | Reduces startup ordering duplication and race risk | `plans/2026-04-25-cli-parity-deduplication-plan.md:159-168` | Runtime tests for coherent snapshot and fallback |
 | Tool display descriptors | upstream-seam-needed | Keeps new upstream/MCP/custom tools readable without per-tool Avalonia updates | `plans/2026-04-25-cli-parity-deduplication-plan.md:170-180` | Descriptor parser/rendering tests |
 | Compacted range retrieval | upstream-seam-needed | Enables real recall without faking from visible transcript | `plans/2026-04-25-power-user-control-roadmap-plan.md:133-160` | Upstream route/runtime/control recall tests |
 | Model variant/default metadata review | design-needed | Avoids re-deriving selector defaults from incomplete provider fields | `plans/2026-04-25-cli-parity-deduplication-plan.md:107` | Runtime selector metadata tests |

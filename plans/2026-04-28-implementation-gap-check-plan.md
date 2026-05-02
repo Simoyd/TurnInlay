@@ -5,7 +5,7 @@ Date: 2026-04-28
 ## Supersession Note
 This plan records the gap state before the route-first turn-boundary seam landed. For the current post-route-boundary gap view, use `plans/2026-04-28-post-route-boundary-gap-check-plan.md`.
 
-The authoritative turn/work-boundary gap described below was later materially closed for the current-RID development path by `plans/2026-04-28-route-first-turn-boundary-seam-plan.md`. The remaining route-first gaps are session-scoped event replay, compose resolution, command/action resolution, capability/session snapshot, tool display descriptors, and stronger validation/release proof.
+The authoritative turn/work-boundary gap described below was later materially closed for the current-RID development path by `plans/2026-04-28-route-first-turn-boundary-seam-plan.md`. Session-scoped event cursor replay was later removed as an OpenCodeAvalonia-owned roadmap/gap item; current transport truth is best-effort session-filtered SSE plus local filtering, refresh/reconciliation, unfiltered fallback, and polling fallback. The remaining route-first gaps are compose resolution, command/action resolution, capability/session snapshot, tool display descriptors, and stronger validation/release proof.
 
 ## Purpose
 Record the post-land implementation gap check for the work governed by:
@@ -51,7 +51,6 @@ Evidence paths:
 
 What remains:
 - Authoritative turn/work-boundary/compaction facts.
-- Session-scoped event cursor replay.
 - Runtime compose resolver.
 - Runtime command/action resolver.
 - Coherent startup capability/session snapshot route.
@@ -59,7 +58,7 @@ What remains:
 
 Why it is not 100% complete:
 - The runtime still reconstructs work boundaries and compaction facts locally from message ids, parent/final-output relationships, compaction metadata, synthetic/replay markers, and idle state.
-- The runtime still consumes broad event streams and preserves local filtering/reconnect/reconciliation logic.
+- The runtime transport intentionally preserves local filtering/reconnect/reconciliation and polling fallback instead of owning a replay protocol.
 - The control still owns composer semantic parsing, command/action classification, and `apply_patch` display parsing.
 - No route-containing custom sidecar artifact is proven for these seams, so deleting local fallback/reconstruction would violate the source-vs-artifact gate.
 
@@ -224,7 +223,6 @@ Done when:
 | Status | Work item | Why not complete | Done when |
 | --- | --- | --- | --- |
 | incomplete | Authoritative turn/work-boundary seam | No upstream route or route-containing sidecar proof; local reconstruction remains required. | Route, normalized contract, fake-server tests, live current-RID custom proof, fallback deletion review. |
-| incomplete | Session-scoped event replay | Runtime still uses broad events, local filtering, polling, and reconnect reconciliation. | Cursor replay route/event, ordering/reconnect tests, live custom proof. |
 | incomplete | Compose resolver | Composer prompt-part, attachment, mention, and MIME semantics remain local. | Route-backed resolver with fallback tests and live proof before local parser removal. |
 | incomplete | Command/action resolver | Aliases, disabled reasons, source handling, and dispatch distinctions remain control-owned. | Runtime resolver facts with wrong-route prevention tests. |
 | incomplete | Capability/session snapshot route | Startup/snapshot still choreographs multiple calls and local projections. | Coherent runtime envelope, fallback tests, and sidecar proof. |
@@ -244,7 +242,7 @@ Done when:
 3. Run app-local one-step sidecar proof and `Risk=RuntimeSidecar` without relying on `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` when claiming default dev path behavior.
 4. Decide public API posture for `OpenCodeCommandSource.Host`, `StageContextAsync`, optional list methods, and advanced host-provided `Session` before release hardening.
 5. Implement the route-first authoritative turn/work-boundary seam with source-vs-artifact matrix and live custom sidecar proof before deleting local reconstruction.
-6. Only after route-first proof, continue with event replay, compose resolver, command/action resolver, snapshot, and tool display descriptor reductions.
+6. Only after route-first proof, continue with compose resolver, command/action resolver, snapshot, and tool display descriptor reductions.
 
 ## Completion Integrity Note
 This gap check is complete as a review and planning artifact only. It does not implement the remaining gaps. Future agents must not treat the existence of this plan as evidence that the listed gaps are closed.

@@ -33,7 +33,7 @@ Remove only the user-confirmed non-current scopes from the active post-route pla
 - Some manual/resource-sensitive items were mistakenly lumped into the hard-descope list. This correction keeps those as discussion items rather than treating them as removed scope.
 
 ## Current Engineering Scope That Remains
-- Route-first seams: session-scoped event replay, compose resolver, command/action resolver, capability/session snapshot, and tool display descriptors.
+- Route-first seams: compose resolver, command/action resolver, capability/session snapshot, and tool display descriptors. Session-scoped event cursor replay is not retained as an OpenCodeAvalonia-owned current gap or deferred obligation.
 - Windows/current-RID runtime validation for changed seams.
 - Compaction snapshot export/import reprojection tests and negative fact tests.
 - Historical docs supersession cleanup where stale route/official-sidecar text can mislead current work.

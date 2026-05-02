@@ -38,7 +38,7 @@ This note records the current compatibility posture for OpenCodeAvalonia consume
 - App-local dev sidecars use provenance stamps when present; release-grade multi-RID custom artifacts, checksum/signature policy, and cache/download identity remain incomplete.
 - For the first RC, compatibility is scoped to a validated custom sidecar for the host's current RID, selected through the existing app-local or override resolver path.
 - RID-specific probing and provenance fields are preserved as compatibility seams for future multi-RID packaging, but RC consumers should not expect package-managed sidecar acquisition or a published multi-RID artifact matrix.
-- Fork-only or future route seams must be capability-gated and fail closed unless the selected custom sidecar artifact is proven to expose them through the supported launch path; command/action resolver parity beyond the current local command-list and action capability guards remains blocked until a real upstream/current-sidecar resolver route is proven, and full event cursor replay remains blocked until real replay/cursor behavior is available through the supported runtime path.
+- Fork-only or future route seams must be capability-gated and fail closed unless the selected custom sidecar artifact is proven to expose them through the supported launch path; command/action resolver parity beyond the current local command-list and action capability guards remains blocked until a real upstream/current-sidecar resolver route is proven. Session-scoped event cursor replay is not a retained OpenCodeAvalonia compatibility promise; if upstream later ships stable replay, evaluate it then as a new external capability.
 
 ## Packages
 - Product assemblies currently use pre-release package metadata.
