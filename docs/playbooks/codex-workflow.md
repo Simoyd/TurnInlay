@@ -53,7 +53,7 @@ Always preserve the repo split:
 - durable docs under `docs/`
 - dated execution notes under `plans/`
 
-If a change starts to push sample orchestration concerns into the reusable control boundary, stop and correct the split.
+If a change starts to recreate sample orchestration or push sample-shell concerns into the reusable control boundary, stop and correct the split.
 
 ## Upstream OpenCode Updates
 Use this workflow when the user asks to update upstream OpenCode, `upstream/opencode`, or the OpenCode fork:

@@ -24,7 +24,7 @@ When docs disagree, use this order:
 - The repo does not ship one finished canonical ADE shell, editor, browser, file viewer, or workflow doctrine.
 - Host apps own shell composition, workspace identity, storage policy, auth/secrets, approval policy, surrounding tools, and cross-session navigation.
 - The sample path is secondary. The accepted direction is to preserve a separate one-control debug host for smoke/debug/dev-sidecar proof and make the richer public sample host the Zellij-parity host shell; the currently landed `samples/OpenCodeAvalonia.SampleHost` still contains the one-control debug/proof implementation until a later split/rename plan lands.
-- `samples/OpenCodeAvalonia.SampleOrchestration` is not present and is not a remembered requirement. Common DebugHost/SampleHost runtime, session, control, lifecycle, diagnostics, persistence, or contract code belongs under `src/`; only sample-shell/demo convenience can justify shared sample code.
+- `samples/OpenCodeAvalonia.SampleOrchestration` is rejected and must not be created. Common DebugHost/SampleHost runtime, session, control, lifecycle, diagnostics, persistence, or contract code belongs under `src/`; sample-shell/demo convenience stays inside sample-host projects.
 - OpenCode upstream code is treated as a black-box runtime behind normalized contracts. Fork seams should be additive, generic, and merge-friendly.
 
 See `docs/architecture/product-boundary.md` for the normative product/sample split.

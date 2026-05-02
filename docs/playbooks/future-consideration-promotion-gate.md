@@ -55,6 +55,6 @@ Future-consideration promotion gate: clear; no speculative or transient item was
 - Current gap: `plans/README.md` routes command/action resolution as a current post-route gap; it can shape planning until superseded.
 - Future consideration: multi-RID sidecar publication remains future release work; do not add validation requirements for it to first-RC current-RID tasks.
 - External/upstream-owned possibility: a future upstream event replay protocol should be evaluated only if upstream ships one; do not keep it as an OpenCodeAvalonia-owned roadmap obligation.
-- Explicit non-goal/rejected: do not create `samples/OpenCodeAvalonia.SampleOrchestration` from old plans; product-worthy integration belongs under `src/`, and only sample-shell/demo glue can justify a future shared sample helper.
+- Explicit non-goal/rejected: do not create `samples/OpenCodeAvalonia.SampleOrchestration`; product-worthy integration belongs under `src/`, and sample-shell/demo convenience stays inside sample-host projects.
 - Advanced escape hatch: direct session/runtime APIs may remain advanced host seams without becoming the normal sample/debug path.
 - Superseded/removed: event cursor replay wording in older plans is historical; do not reintroduce it as a current roadmap item.

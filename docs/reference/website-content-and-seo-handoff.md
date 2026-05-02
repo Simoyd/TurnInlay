@@ -147,7 +147,7 @@ An embeddable AI session framework for Avalonia/.NET hosts.
 Teams want AI-enabled workflow capability inside their own software without rebuilding the hard reusable layer or adopting a vendor shell.
 
 3. What the product actually includes
-`OpenCodeControl`, `OpenCodeAvalonia.Runtime`, `OpenCodeAvalonia.Core`, tests, and a landed debug-container sample host, with broader sample orchestration still deferred.
+`OpenCodeControl`, `OpenCodeAvalonia.Runtime`, `OpenCodeAvalonia.Core`, tests, and a landed debug-container sample host; `SampleOrchestration` is rejected.
 
 4. What the host still owns
 Shell composition, workflow doctrine, identity, approvals policy, storage policy, branding, and surrounding tools.
@@ -159,7 +159,7 @@ Runtime startup, session transport, approvals, resume/persistence, transcript pe
 Current shipped capabilities, platform support, validation, explicit boundary docs, and disciplined non-goals.
 
 7. What is still in progress
-Release-readiness validation and any later sample orchestration helper that proves it is needed beyond the landed sample host.
+Release-readiness validation and later DebugHost/Zellij sample-host implementation work.
 
 ## Strong Value Propositions
 These are the strongest high-value messages that remain truthful:
@@ -412,7 +412,7 @@ Purpose:
 Must include:
 - what the landed `SampleHost` debug-container starter is for
 - why it is intentionally non-authoritative
-- current status: `SampleHost` landed as the one-control debug/proof host, the accepted richer sample-host direction is Zellij parity, and separate `SampleOrchestration` is deferred unless sample-shell/demo glue justifies it after product-worthy integration code has moved under `src/`
+- current status: `SampleHost` landed as the one-control debug/proof host, the accepted richer sample-host direction is Zellij parity, and `SampleOrchestration` is rejected
 
 ### FAQ
 Purpose:

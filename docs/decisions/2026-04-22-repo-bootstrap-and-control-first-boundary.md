@@ -6,6 +6,8 @@ Accepted
 ## Supersession Note
 This remains the bootstrap decision for the repo layout and initial control-first boundary. Current product positioning is now the control-first ADE framework foundation in `docs/architecture/product-boundary.md` and `docs/decisions/2026-04-22-control-first-ade-framework-foundation-positioning.md`; current workflow mechanics are governed by `AGENTS.md` and later worktree/branch decision records. DayTrading, BurnWindow, and PnL-Drive are historical source inspirations only; `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md` records that OpenCodeAvalonia is the current authority. The initially proposed `.github/agents/` catalog has been removed; `.github/copilot-instructions.md` remains as the only GitHub-hosted agent instruction pointer.
 
+Supersession note, 2026-05-02: initial references to sample orchestration are superseded. `SampleOrchestration` is rejected by `docs/decisions/2026-05-02-sample-orchestration-rejected.md`.
+
 ## Context
 The repository started empty but the product direction was already clear:
 

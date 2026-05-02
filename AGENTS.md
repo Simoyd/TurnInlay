@@ -7,7 +7,7 @@ The intended downstream use case is other developers building their own ADEs aro
 
 This repo is not trying to ship one final canonical ADE product or another opinionated supported ADE shell. OpenCode upstream is already building its own ADE, and ADE workflow shape is intentionally left to downstream hosts.
 
-The secondary artifacts are sample/debug starter paths that demonstrate integration patterns without becoming architecture authority. The accepted direction is to keep a separate one-control debug host and make the richer sample host the Zellij-parity shell; sample orchestration remains optional future glue only if repeated sample code justifies it.
+The secondary artifacts are sample/debug starter paths that demonstrate integration patterns without becoming architecture authority. The accepted direction is to keep a separate one-control debug host and make the richer sample host the Zellij-parity shell; sample orchestration is rejected and must not be created.
 
 ## Critical Non-Negotiables
 - OpenCodeAvalonia is the current authority for this repo. DayTrading, BurnWindow, and PnL-Drive are historical source inspirations, not live external policy authorities.
@@ -71,8 +71,8 @@ The secondary artifacts are sample/debug starter paths that demonstrate integrat
 - Completion integrity is now a locked repo workflow requirement: agents must audit requested scope before reporting completion, and incomplete requested work, stale docs, missing required validation, or missing safe handoff must be reported as incomplete or blocked rather than as `No problems`.
 - The 2026-05-01 philosophy/workflow hardening pass confirms this newer repo supersedes the previous repos as authority while preserving DayTrading's evidence discipline, PnL-Drive's Avalonia/UI validation habits, and online agent-workflow guidance around isolated worktrees, bounded read-only lanes, explicit validation evidence, and compact critical instructions.
 - The future-consideration promotion gate is locked by `docs/decisions/2026-05-02-future-consideration-promotion-gate.md` and routed through `docs/playbooks/future-consideration-promotion-gate.md`: future/deferred/speculative/transient items are not current obligations unless explicitly promoted.
-- The debug-host/Zellij-sample-host split is locked by `docs/decisions/2026-05-02-debug-host-and-zellij-sample-host-split.md`: keep a separate one-control debug host role, route richer public sample-host work toward Zellij parity, defer physical project renames/splits until sample-host implementation work resumes, and do not create `SampleOrchestration` unless a later plan proves a tiny sample-shell-only helper is needed after product-worthy integration code has moved under `src/`.
-- The sample common-code boundary is locked by `docs/decisions/2026-05-02-sample-common-code-product-boundary.md`: duplicated runtime/session/control integration belongs under `src/`, not a sample orchestration layer; shared sample code is allowed only for sample-shell/demo convenience.
+- The debug-host/Zellij-sample-host split is locked by `docs/decisions/2026-05-02-debug-host-and-zellij-sample-host-split.md`: keep a separate one-control debug host role, route richer public sample-host work toward Zellij parity, defer physical project renames/splits until sample-host implementation work resumes, and do not create `SampleOrchestration`.
+- The sample common-code boundary is locked by `docs/decisions/2026-05-02-sample-common-code-product-boundary.md`, and `SampleOrchestration` is rejected by `docs/decisions/2026-05-02-sample-orchestration-rejected.md`: duplicated runtime/session/control integration belongs under `src/`, not a sample orchestration layer; shared sample code is allowed only for sample-shell/demo convenience inside sample-host projects.
 - Agent-only docs optimization routes agents through `docs/README.md`, `docs/decisions/README.md`, and `docs/reference/transcript-projection.md`; avoid duplicating long current-behavior paragraphs across front-door docs when one authoritative reference can own the detail.
 
 ## Fundamental Guardrails
@@ -296,7 +296,7 @@ Treat these as locked until a durable decision record changes them:
 - Primary artifact: a reusable Avalonia control that can be embedded in another app.
 - Supported product boundary: a control-first ADE framework foundation built around that control plus reusable runtime/contracts.
 - This repo does not ship one final canonical ADE product or one required ADE shell shape.
-- Secondary starter paths: a separate one-control debug host for smoke/debug/dev-sidecar proof and a richer Zellij-parity sample host for host-owned shell composition; optional sample orchestration is future glue only if repeated sample code justifies it.
+- Secondary starter paths: a separate one-control debug host for smoke/debug/dev-sidecar proof and a richer Zellij-parity sample host for host-owned shell composition; sample orchestration is rejected and must not be added.
 - Host apps own ADE composition, workspace identity, persistence policy, approvals policy, surrounding shell UI, and business-specific workflow.
 - Host apps also own integrated code editors, browsers, file viewers, and other surrounding tool surfaces.
 - The control owns presentation, interaction, transcript rendering, status, and operator affordances for one active session.
@@ -344,7 +344,7 @@ See `docs/architecture/product-boundary.md` and `docs/reference/control-contract
 - For future-consideration promotion changes, use `docs/decisions/2026-05-02-future-consideration-promotion-gate.md` and `docs/playbooks/future-consideration-promotion-gate.md`; do not let speculative items silently reshape plans or completion criteria.
 
 ## Current Repo Layout
-Use `docs/architecture/repo-map.md` for the current path map. Do not create deferred paths such as `samples/OpenCodeAvalonia.SampleOrchestration` or its tests from an old canonical-layout block unless a current plan explicitly promotes that work.
+Use `docs/architecture/repo-map.md` for the current path map. Do not create rejected paths such as `samples/OpenCodeAvalonia.SampleOrchestration` or its tests from an old canonical-layout block or future sample-host work.
 
 ## Planning Default
 Before any multi-file write task or any task that changes product boundaries:
@@ -423,8 +423,9 @@ See `docs/playbooks/agent-dispatch-prompt-standard.md`.
 - First slice should support one control instance bound to one active session with one active run.
 
 ## Sample Orchestration Rules
-- Do not create a sample orchestration layer by default.
-- If DebugHost and SampleHost repeat runtime/session/control integration code, treat that as evidence to improve `src/OpenCodeAvalonia.Runtime`, `src/OpenCodeAvalonia.Core`, or `src/OpenCodeAvalonia.Controls`, not as a reason to add `samples/OpenCodeAvalonia.SampleOrchestration`.
+- Do not create a sample orchestration layer.
+- Do not create `samples/OpenCodeAvalonia.SampleOrchestration`, a matching test project, or any shared sample orchestration engine.
+- If DebugHost and SampleHost repeat runtime/session/control integration code, treat that as evidence to improve `src/OpenCodeAvalonia.Runtime`, `src/OpenCodeAvalonia.Core`, or `src/OpenCodeAvalonia.Controls`, not as a reason to add a sample layer.
 - Shared sample code is allowed only for sample-shell/demo convenience such as sample CLI parsing, debug log display, demo panel models, or Zellij sample layout loading.
 - A sample engine, if ever explicitly promoted, must teach one readable sample-shell flow only, stay tiny and replaceable, and not become the authoritative framework architecture.
 - Treat any sample engine as illustrative starter glue code, not as the supported downstream integration model by itself.

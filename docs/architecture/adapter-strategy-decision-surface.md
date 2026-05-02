@@ -3,7 +3,9 @@
 Last updated: 2026-04-22
 
 ## Supersession Note
-This is a historical adapter-strategy record from the first implementation wave. Current runtime, sidecar, and route-first authority lives in `docs/architecture/current-state.md`, `docs/architecture/product-boundary.md`, `docs/reference/control-contract.md`, `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md`, `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md`, and the plan routing in `plans/README.md`.
+This is a historical adapter-strategy record from the first implementation wave. Current runtime, sidecar, route-first, and sample-boundary authority lives in `docs/architecture/current-state.md`, `docs/architecture/product-boundary.md`, `docs/reference/control-contract.md`, `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md`, `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md`, `docs/decisions/2026-05-02-sample-orchestration-rejected.md`, and the plan routing in `plans/README.md`.
+
+Supersession note, 2026-05-02: `SampleOrchestration` is rejected. Historical glossary and strategy text below is not permission to create a sample orchestration project, layer, namespace, package, or shared engine.
 
 This note zooms in on the immediate next step from `docs/architecture/current-state.md`: turn the completed upstream investigation into a concrete first adapter strategy.
 
@@ -15,7 +17,7 @@ The goal is to decide how the first OpenCode-backed session adapter should talk 
 - `upstream OpenCode`: the existing OpenCode project under `upstream/opencode` that this repo is researching and forking from.
 - `upstream server`: the HTTP plus SSE API surface exposed by upstream OpenCode. This is not the LLM itself. It is the OpenCode runtime surface that can in turn talk to providers or agents.
 - `host app`: the application embedding the Avalonia control.
-- `sample orchestration`: example glue code showing one way to start or wire a runtime, without making that glue the product boundary.
+- `sample orchestration`: historical rejected idea for example glue code; current policy rejects a `SampleOrchestration` layer and routes reusable integration under `src/`.
 
 Concrete mental model:
 

@@ -75,7 +75,7 @@ Think of it as a reusable AI operator surface plus runtime/session infrastructur
   Automated coverage around contracts, runtime behavior, lifecycle rules, transcript performance, and control behavior.
 
 - `samples/`
-  A barebones runnable sample host for smoke testing `OpenCodeControl` in a host. It is intentionally a debug container, not a finished ADE shell. Sample orchestration is not a default layer; product-worthy integration belongs under `src/`, and only sample-shell/demo convenience can justify shared sample code.
+  A barebones runnable sample host for smoke testing `OpenCodeControl` in a host. It is intentionally a debug container, not a finished ADE shell. `SampleOrchestration` is rejected; product-worthy integration belongs under `src/`, and sample-shell/demo convenience stays inside sample-host projects.
 
 ## Where It Fits
 
@@ -109,7 +109,7 @@ The host (you) still owns shell composition, workflow doctrine, identity, approv
 - starter/reference paths under `samples/`
 - landed barebones one-control debug/proof host under `samples/OpenCodeAvalonia.SampleHost`
 - accepted direction to keep that debug host separate and make the richer sample host a Zellij-parity shell later
-- no current `SampleOrchestration` project; common runtime/session/control integration should move into `src/`, while shared sample code is only for sample-shell/demo convenience
+- no `SampleOrchestration` project or future sample orchestration layer; common runtime/session/control integration should move into `src/`, while sample-shell/demo convenience stays inside sample-host projects
 - not a finished end-user shell product
 - not one canonical shell or workflow doctrine
 - not an embedded editor, browser, or general file-viewer shell
@@ -120,7 +120,7 @@ The `samples/` path is intended as a small starter path, not as the public produ
 
 The first landed sample is `samples/OpenCodeAvalonia.SampleHost`, a deliberately plain debug container that embeds one `OpenCodeControl`, starts the black-box runtime path from a host-provided workspace, logs control events, and delegates external opens through a sample `HostBridge`; approvals/questions remain composer-contained by default unless the host explicitly opts into bridge routing. That project is expected to become or move into the separate debug-host role when sample-host work resumes.
 
-The richer public sample-host direction is Zellij parity around host-owned shell composition. Sample orchestration is intentionally not a default layer: if duplicated DebugHost/SampleHost code is product-worthy integration, it belongs in `src/`; only sample-shell/demo convenience should be shared under `samples/`.
+The richer public sample-host direction is Zellij parity around host-owned shell composition. `SampleOrchestration` is rejected: if duplicated DebugHost/SampleHost code is product-worthy integration, it belongs in `src/`; sample-shell/demo convenience stays in the relevant sample host project.
 
 That path is there to help teams get moving faster, but it is not meant to define the architecture for everyone.
 
