@@ -28,6 +28,7 @@ This note records the current compatibility posture for OpenCodeAvalonia consume
 - `OpenCodeSessionSnapshot` is versioned and must reject unsupported schema versions clearly.
 - Snapshot evolution should be additive where possible and should preserve raw fallback behavior for unknown optional state.
 - Snapshot restore carries normalized transcript/operator state, not arbitrary raw upstream in-flight execution internals.
+- Imported snapshot route-state values are historical facts only and do not prove the current selected runtime artifact still supports that route. Valid imported work-boundary facts may be used as local restored projection data while current route support remains unknown/unsupported until the runtime proves it; invalid, stale, or inconsistent imported work-boundary facts are dropped with a restore notice and raw transcript fallback.
 
 ## Runtime Sidecars
 - The built-in resolver supports only custom `1.14.24-avalonia.*` sidecars.

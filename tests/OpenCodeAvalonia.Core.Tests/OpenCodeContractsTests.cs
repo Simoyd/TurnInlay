@@ -362,6 +362,16 @@ public sealed class OpenCodeContractsTests
             [
                 new OpenCodeTranscriptDetailExpansionState("v1:tool|message:msg-1|call:tool-1", true, DateTimeOffset.UtcNow),
             ]),
+            WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary(
+                    "turn:msg-1",
+                    "msg-1",
+                    [],
+                    [],
+                    null,
+                    OpenCodeTranscriptWorkBoundaryStatus.Incomplete),
+            ],
         };
 
         var json = JsonSerializer.Serialize(snapshot);
@@ -391,6 +401,7 @@ public sealed class OpenCodeContractsTests
         var detailState = Assert.Single(restored.TranscriptPresentationState!.DetailExpansionStates);
         Assert.Equal("v1:tool|message:msg-1|call:tool-1", detailState.DetailKey);
         Assert.True(detailState.IsExpanded);
+        Assert.Equal("turn:msg-1", Assert.Single(restored.WorkBoundaries).WorkId);
     }
 
     [Fact]

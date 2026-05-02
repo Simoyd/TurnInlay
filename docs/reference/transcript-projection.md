@@ -24,6 +24,7 @@ This reference is the current agent route for transcript rendering, work-boundar
 - Runtime-backed work-span collapse requires deterministic runtime data, currently authoritative `/turns` facts from the supported custom sidecar path.
 - The runtime maps route facts to normalized `OpenCodeTranscriptWorkBoundary` values only when start message, intermediate ids, compaction boundary ids, final output id, and optional compaction-collapse facts are internally consistent and backed by visible transcript messages.
 - Malformed, inconsistent, missing, stale, or unsupported route facts fail closed for that refresh. The control renders raw message groups instead of guessing from static transcript shape.
+- Snapshot restore may reuse validated imported work-boundary facts as local restored projection data, but those facts do not mark the current selected artifact's `/turns` route as supported. Malformed, stale, or inconsistent imported facts are dropped with the existing restore-notice/raw-transcript fallback.
 - The control hides only message ids represented by valid collapse facts or explicit runtime machinery rules. It must not hide unrelated same-text user content.
 
 ## Compaction Projection
@@ -52,6 +53,6 @@ This reference is the current agent route for transcript rendering, work-boundar
 
 ## Current Gaps
 
-- Snapshot import/reprojection proof remains separate from the route-backed live projection rules.
+- Broader capability/session snapshot envelopes remain future route-first work beyond the minimal imported work-boundary route-truth hardening.
 - Provider-overflow proof is later user/manual live compaction proof and is not required for current route-backed compaction snapshot tests.
 - Future route-first seams include session-scoped event replay, compose resolution, command/action resolution, capability/session snapshot envelopes, and tool display descriptors.

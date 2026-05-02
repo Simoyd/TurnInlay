@@ -3041,25 +3041,11 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task ImportSnapshotPreservesAuthoritativeWorkBoundaryCapability()
+    public async Task ImportSnapshotPreservesLocalWorkBoundariesWithoutPromotingRouteSupport()
     {
         using var server = new FakeOpenCodeServer();
+        server.DisableTurnsRoute();
         await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
-        server.SetTurnsPayload(server.SessionId, new
-        {
-            turns = new[]
-            {
-                new
-                {
-                    id = "turn:msg-start",
-                    startMessageID = "msg-start",
-                    intermediateMessageIDs = new[] { "msg-hidden" },
-                    compactionBoundaryMessageIDs = Array.Empty<string>(),
-                    finalOutputMessageID = "msg-final",
-                    status = "complete",
-                },
-            },
-        });
         var snapshot = new OpenCodeSessionSnapshot(
             OpenCodeSessionSnapshot.CurrentSchemaVersion,
             "snapshot-session",
@@ -3098,6 +3084,8 @@ public sealed class OpenCodeRuntimeSessionTests
             Array.Empty<OpenCodeToolActivity>(),
             OpenCodeSessionCapabilities.Empty with
             {
+                SupportsVisibleContextHistory = true,
+                VisibleContextHistoryRouteState = OpenCodeRuntimeRouteSupport.Supported,
                 SupportsAuthoritativeWorkBoundaries = true,
                 AuthoritativeWorkBoundariesRouteState = OpenCodeRuntimeRouteSupport.Supported,
             },
@@ -3124,10 +3112,84 @@ public sealed class OpenCodeRuntimeSessionTests
         await ((IOpenCodeSnapshotSession)session).ImportSnapshotAsync(snapshot);
 
         Assert.True(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
-        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.AuthoritativeWorkBoundariesRouteState);
+        Assert.NotEqual(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.AuthoritativeWorkBoundariesRouteState);
+        Assert.False(session.Capabilities.SupportsVisibleContextHistory);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.VisibleContextHistoryRouteState);
         var boundary = Assert.Single(session.WorkBoundaries);
         Assert.Equal("msg-start", boundary.StartMessageId);
         Assert.Equal("msg-final", boundary.FinalOutputMessageId);
+    }
+
+    [Fact]
+    public async Task ImportSnapshotDropsInvalidWorkBoundariesAndRestoresRawTranscriptWithNotice()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.DisableTurnsRoute();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var snapshot = new OpenCodeSessionSnapshot(
+            OpenCodeSessionSnapshot.CurrentSchemaVersion,
+            "snapshot-session",
+            DateTimeOffset.UtcNow,
+            Path.GetTempPath(),
+            OpenCodeSessionState.Ready,
+            OpenCodeSessionState.Ready,
+            "Ready",
+            null,
+            [
+                new OpenCodeMessage(
+                    "msg-start",
+                    OpenCodeMessageRole.User,
+                    DateTimeOffset.UtcNow.AddMinutes(-2),
+                    [new OpenCodeTextMessagePart("restored prompt")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-hidden",
+                    OpenCodeMessageRole.Assistant,
+                    DateTimeOffset.UtcNow.AddMinutes(-1),
+                    [new OpenCodeTextMessagePart("restored hidden work")],
+                    new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start", FinishReason = "tool-calls" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ],
+            Array.Empty<OpenCodeToolActivity>(),
+            OpenCodeSessionCapabilities.Empty with
+            {
+                SupportsAuthoritativeWorkBoundaries = true,
+                AuthoritativeWorkBoundariesRouteState = OpenCodeRuntimeRouteSupport.Supported,
+            },
+            null,
+            null,
+            null,
+            null,
+            null,
+            Array.Empty<OpenCodeSnapshotCheckpointReference>(),
+            Array.Empty<OpenCodeSnapshotNotice>())
+        {
+            WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary(
+                    "turn:msg-start",
+                    "msg-start",
+                    ["msg-hidden"],
+                    Array.Empty<string>(),
+                    "msg-missing-final",
+                    OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ],
+        };
+
+        await ((IOpenCodeSnapshotSession)session).ImportSnapshotAsync(snapshot);
+
+        Assert.False(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        Assert.NotEqual(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.AuthoritativeWorkBoundariesRouteState);
+        Assert.Empty(session.WorkBoundaries);
+        Assert.Contains(session.Messages, message => message.Id == "msg-start");
+        Assert.Contains(session.Messages, message => message.Id == "msg-hidden");
+        var notice = Assert.Single(session.Messages, message =>
+            message.Diagnostics.Any(diagnostic => diagnostic.Key == "snapshotNotice" && diagnostic.Value == "work-boundary-facts-dropped"));
+        var noticeText = Assert.IsType<OpenCodeTextMessagePart>(Assert.Single(notice.Parts));
+        Assert.Contains("Raw transcript messages were restored", noticeText.Text, StringComparison.Ordinal);
     }
 
     [Fact]

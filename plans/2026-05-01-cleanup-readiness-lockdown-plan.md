@@ -530,6 +530,43 @@ These packages are higher-risk and may require upstream OpenCode source edits pl
 | 5C. Session-scoped event cursor replay | Maybe | Prefer session-specific event replay/stream with cursor, keep polling fallback until proven. | Fake reconnect/replay tests and live event smoke. | Do not remove reconciliation/polling in the first pass without strong proof. |
 | 5D. Tool display descriptors | Maybe | Move tool display details, especially patch progress, toward normalized runtime descriptors. | Fake descriptor tests; live proof if upstream artifact changes. | Do not add host tool mediation/control. |
 
+Wave 5B implementation evidence, 2026-05-02:
+
+- Scope completed: added a minimal runtime-internal route-support envelope and changed snapshot import so historical `OpenCodeSessionCapabilities` route states no longer mutate or prove current selected-artifact support.
+- Snapshot semantics: validated imported work-boundary facts are preserved as local restored projection data, including across later unsupported/empty route refreshes, while the current `/turns` route state remains unknown or unsupported until the runtime proves it from the selected artifact.
+- Fail-closed restore: imported work-boundary facts that are missing, stale, malformed, or inconsistent with restored transcript messages are dropped; raw snapshot transcript messages are restored and a `work-boundary-facts-dropped` restore notice is added.
+- Out-of-scope kept out: no upstream routes, sidecar artifact claims, provider/manual proof, release artifact work, SampleOrchestration, host layout work, 5A command/action resolver, 5C event replay, or 5D tool descriptor behavior was added.
+
+Wave 5B done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Verify assigned worktree and branch | Complete | `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short` showed the assigned worktree, branch `ai/cleanup-readiness-plan`, and clean initial status. | None. |
+| Inspect current runtime/snapshot capability implementation | Complete | Reviewed runtime route-state fields, capability projection, snapshot import/export, `/turns` validation, and focused Core/Runtime tests. | None. |
+| Centralize selected-artifact route support truth in runtime internals | Complete | Route support is held in the runtime-internal `RuntimeRouteSupportEnvelope`; public capabilities are projected from it. | None. |
+| Correct snapshot import route-state authority | Complete | Imported capability route states are scrubbed before projection and no longer call into runtime route-state mutation. | None. |
+| Preserve valid local restored work-boundary facts | Complete | Valid imported work boundaries survive restore and later unsupported/empty `/turns` refreshes without marking `/turns` route support as supported. | None. |
+| Drop invalid imported work-boundary facts safely | Complete | Invalid imported facts are rejected against restored messages, raw transcript messages remain, and a restore notice is projected. | None. |
+| Update focused tests | Complete | Core snapshot round-trip now includes work-boundary facts; Runtime tests cover local import without route promotion and invalid imported fact fallback. | None. |
+| Update durable docs | Complete | Updated current-state, control-contract, compatibility/versioning, transcript-projection, and this active plan. | None. |
+| Validate and commit | Complete after local handoff commit | Build, focused tests, fast suite, and whitespace check are recorded below; final response records the commit hash. | None after local commit. |
+
+Wave 5B validation evidence:
+
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build OpenCodeAvalonia.sln -m:1`: passed, 0 warnings, 0 errors.
+- `dotnet test tests/OpenCodeAvalonia.Core.Tests/OpenCodeAvalonia.Core.Tests.csproj --no-build --filter "FullyQualifiedName~SessionSnapshot|FullyQualifiedName~Capabilities" -m:1`: passed, 2 tests.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --no-build --filter "FullyQualifiedName~Snapshot|FullyQualifiedName~RouteState|FullyQualifiedName~VisibleContext|FullyQualifiedName~StageContext|FullyQualifiedName~CompactionRecall|FullyQualifiedName~TaskProgress|FullyQualifiedName~Authoritative" -m:1`: passed, 23 tests.
+- First `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --no-build --filter "Speed!=Slow" -m:1` run failed one SampleHost headless disposal `NullReferenceException`; exact rerun of `SampleConfigurationMapsHostDialogRoutingOnlyWhenOptedIn` passed.
+- Second `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --no-build --filter "Speed!=Slow" -m:1` run exposed a race where an unsupported/empty `/turns` refresh could clear valid imported local work-boundary facts; fixed by preserving imported facts across those refreshes.
+- Final `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --no-build --filter "Speed!=Slow" -m:1`: passed Core 15, Runtime 112, Controls 166, SampleHost 19.
+- `git diff --check`: passed with LF-to-CRLF normalization warnings only.
+
+Wave 5B Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
+
 Wave 5 gate: every new runtime route/event/display seam is either live-proven through the supported custom sidecar path or capability-gated/fail-closed.
 
 ### Wave 6: Final Refactors, Virtualization, And Release Readiness Checks

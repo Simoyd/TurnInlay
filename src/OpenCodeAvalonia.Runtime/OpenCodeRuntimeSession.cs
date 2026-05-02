@@ -89,11 +89,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private string? _lastAutosaveFingerprint;
     private Uri? _shareUri;
     private string? _revertMessageId;
-    private OpenCodeRuntimeRouteSupport _taskProgressRouteState = OpenCodeRuntimeRouteSupport.Unknown;
-    private OpenCodeRuntimeRouteSupport _stagedContextRouteState = OpenCodeRuntimeRouteSupport.Unknown;
-    private OpenCodeRuntimeRouteSupport _visibleContextHistoryRouteState = OpenCodeRuntimeRouteSupport.Unknown;
-    private OpenCodeRuntimeRouteSupport _compactionRecallRouteState = OpenCodeRuntimeRouteSupport.Unknown;
-    private OpenCodeRuntimeRouteSupport _authoritativeWorkBoundaryRouteState = OpenCodeRuntimeRouteSupport.Unknown;
+    private bool _hasImportedWorkBoundaryFacts;
+    private readonly RuntimeRouteSupportEnvelope _routeSupport = new();
     private int _pendingStreamingDeltaCharacters;
     private DateTimeOffset _lastStreamingDeltaNotificationUtc = DateTimeOffset.MinValue;
     private long _diagnosticSequence;
@@ -428,7 +425,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             body["id"] = context.Id;
         }
 
-        if (IsRouteUnsupported(_stagedContextRouteState))
+        if (IsRouteUnsupported(_routeSupport.StagedContext))
         {
             throw new NotSupportedException("The active OpenCode runtime does not expose staged context staging.");
         }
@@ -452,7 +449,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         var path = string.IsNullOrWhiteSpace(contextId)
             ? $"/session/{SessionId}/context/stage"
             : $"/session/{SessionId}/context/stage/{Uri.EscapeDataString(contextId)}";
-        if (IsRouteUnsupported(_stagedContextRouteState))
+        if (IsRouteUnsupported(_routeSupport.StagedContext))
         {
             throw new NotSupportedException("The active OpenCode runtime does not expose staged context staging.");
         }
@@ -492,7 +489,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         await EnsureActiveSessionAsync(cancellationToken).ConfigureAwait(false);
-        if (IsRouteUnsupported(_visibleContextHistoryRouteState))
+        if (IsRouteUnsupported(_routeSupport.VisibleContextHistory))
         {
             throw new NotSupportedException("The active OpenCode runtime does not expose visible context history append.");
         }
@@ -913,7 +910,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             query += $"&tail_start_id={Uri.EscapeDataString(reference.TailStartMessageId)}";
         }
 
-        if (IsRouteUnsupported(_compactionRecallRouteState))
+        if (IsRouteUnsupported(_routeSupport.CompactionRecall))
         {
             throw new NotSupportedException("The active OpenCode runtime does not expose compacted transcript range recall.");
         }
@@ -1079,7 +1076,10 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
         EnsureCanImportSnapshot();
 
-        var notices = BuildImportNotices(snapshot);
+        var importedWorkBoundaries = ValidateImportedWorkBoundaries(snapshot.WorkBoundaries, snapshot.Messages, out var droppedWorkBoundaryFacts)
+            ? snapshot.WorkBoundaries
+            : Array.Empty<OpenCodeTranscriptWorkBoundary>();
+        var notices = BuildImportNotices(snapshot, droppedWorkBoundaryFacts);
         ResetRestoredState();
         ClearWorkBoundaries();
 
@@ -1094,26 +1094,18 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
                 snapshot.PreferredModel.ModelId,
                 NormalizeVariant(snapshot.PreferredVariant ?? snapshot.PreferredModel.Variant));
         _preferredAgent = snapshot.PreferredAgent;
-        WorkBoundaries = snapshot.WorkBoundaries;
+        WorkBoundaries = importedWorkBoundaries;
+        _hasImportedWorkBoundaryFacts = importedWorkBoundaries.Count > 0;
         UpdateTitle(snapshot.Title);
         LastError = snapshot.LastError;
 
         if (HasSnapshotCapabilities(snapshot.Capabilities))
         {
             Capabilities = NormalizeImportedRouteCapabilities(snapshot.Capabilities);
-            ApplyImportedRouteStates(Capabilities);
         }
 
         RebuildCombinedState();
         UpdateCapabilitiesFromMessages(Messages);
-        if (snapshot.WorkBoundaries.Count > 0 && snapshot.Capabilities.SupportsAuthoritativeWorkBoundaries)
-        {
-            Capabilities = Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
-        }
-        else
-        {
-            WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>();
-        }
         SetState(snapshot.RestoredState, snapshot.StatusText);
         await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
 
@@ -2100,6 +2092,24 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     private void ClearWorkBoundaries()
     {
         WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>();
+        _hasImportedWorkBoundaryFacts = false;
+    }
+
+    private static IReadOnlyList<OpenCodeTranscriptWorkBoundary> MergeImportedAndLoadedWorkBoundaries(
+        IReadOnlyList<OpenCodeTranscriptWorkBoundary> priorWorkBoundaries,
+        IReadOnlyList<OpenCodeTranscriptWorkBoundary>? loadedWorkBoundaries)
+    {
+        if (loadedWorkBoundaries is null || loadedWorkBoundaries.Count == 0)
+        {
+            return priorWorkBoundaries;
+        }
+
+        var loadedIds = loadedWorkBoundaries
+            .Select(boundary => boundary.WorkId)
+            .ToHashSet(StringComparer.Ordinal);
+        return loadedWorkBoundaries
+            .Concat(priorWorkBoundaries.Where(boundary => !loadedIds.Contains(boundary.WorkId)))
+            .ToReadOnly();
     }
 
     private static IReadOnlyList<OpenCodeTranscriptWorkBoundary> CreateProvisionalStreamingCompactionBoundaries(
@@ -2551,9 +2561,11 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             ApplyStatus(statusTask.Result);
             var priorWorkBoundaries = WorkBoundaries;
             var loadedWorkBoundaries = await LoadAuthoritativeWorkBoundariesAsync(cancellationToken).ConfigureAwait(false);
-            WorkBoundaries = loadedWorkBoundaries ?? priorWorkBoundaries;
+            WorkBoundaries = _hasImportedWorkBoundaryFacts
+                ? MergeImportedAndLoadedWorkBoundaries(priorWorkBoundaries, loadedWorkBoundaries)
+                : loadedWorkBoundaries ?? priorWorkBoundaries;
             RefreshStreamingCompactionBoundaries(
-                clearWhenNoLiveCompactionCandidate: loadedWorkBoundaries is null || loadedWorkBoundaries.Count == 0,
+                clearWhenNoLiveCompactionCandidate: !_hasImportedWorkBoundaryFacts && (loadedWorkBoundaries is null || loadedWorkBoundaries.Count == 0),
                 preserveExistingCompactionOnly: loadedWorkBoundaries is null);
 
             UpdateCapabilitiesFromMessages(Messages);
@@ -3130,7 +3142,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private async Task<IReadOnlyList<OpenCodeTodoItem>> LoadTodoItemsAsync(CancellationToken cancellationToken)
     {
-        if (IsRouteUnsupported(_taskProgressRouteState))
+        if (IsRouteUnsupported(_routeSupport.TaskProgress))
         {
             return Array.Empty<OpenCodeTodoItem>();
         }
@@ -3153,7 +3165,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private async Task<IReadOnlyList<OpenCodeTranscriptWorkBoundary>?> LoadAuthoritativeWorkBoundariesAsync(CancellationToken cancellationToken)
     {
-        if (IsRouteUnsupported(_authoritativeWorkBoundaryRouteState))
+        if (IsRouteUnsupported(_routeSupport.AuthoritativeWorkBoundary))
         {
             RecordDiagnosticEvent("turns", null, true, "skipped-unsupported", null, null, null, null);
             return null;
@@ -3532,8 +3544,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             MarkTaskProgressRouteSupported();
             Capabilities = Capabilities with
             {
-                SupportsTaskProgress = HasActiveSession && IsRouteSupported(_taskProgressRouteState),
-                TaskProgressRouteState = _taskProgressRouteState,
+                SupportsTaskProgress = HasActiveSession && IsRouteSupported(_routeSupport.TaskProgress),
+                TaskProgressRouteState = _routeSupport.TaskProgress,
                 TodoItems = TodoItems,
             };
             return true;
@@ -3797,14 +3809,14 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsShellCommands = true,
             SupportsChildSessions = HasActiveSession,
             SupportsRuntimeActions = HasActiveSession,
-            SupportsTaskProgress = HasActiveSession && IsRouteSupported(_taskProgressRouteState),
-            SupportsStagedContext = HasActiveSession && IsRouteSupported(_stagedContextRouteState),
-            SupportsVisibleContextHistory = HasActiveSession && IsRouteSupported(_visibleContextHistoryRouteState),
-            TaskProgressRouteState = _taskProgressRouteState,
-            StagedContextRouteState = _stagedContextRouteState,
-            VisibleContextHistoryRouteState = _visibleContextHistoryRouteState,
-            CompactionRecallRouteState = _compactionRecallRouteState,
-            AuthoritativeWorkBoundariesRouteState = _authoritativeWorkBoundaryRouteState,
+            SupportsTaskProgress = HasActiveSession && IsRouteSupported(_routeSupport.TaskProgress),
+            SupportsStagedContext = HasActiveSession && IsRouteSupported(_routeSupport.StagedContext),
+            SupportsVisibleContextHistory = HasActiveSession && IsRouteSupported(_routeSupport.VisibleContextHistory),
+            TaskProgressRouteState = _routeSupport.TaskProgress,
+            StagedContextRouteState = _routeSupport.StagedContext,
+            VisibleContextHistoryRouteState = _routeSupport.VisibleContextHistory,
+            CompactionRecallRouteState = _routeSupport.CompactionRecall,
+            AuthoritativeWorkBoundariesRouteState = _routeSupport.AuthoritativeWorkBoundary,
             AvailableModels = new ReadOnlyCollection<OpenCodeModelOption>(models),
             CurrentModel = currentSelection,
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
@@ -3835,29 +3847,29 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
                 SupportsStagedContext = false,
                 SupportsVisibleContextHistory = false,
                 TodoItems = Array.Empty<OpenCodeTodoItem>(),
-                TaskProgressRouteState = _taskProgressRouteState,
-                StagedContextRouteState = _stagedContextRouteState,
-                VisibleContextHistoryRouteState = _visibleContextHistoryRouteState,
-                CompactionRecallRouteState = _compactionRecallRouteState,
-                AuthoritativeWorkBoundariesRouteState = _authoritativeWorkBoundaryRouteState,
+                TaskProgressRouteState = _routeSupport.TaskProgress,
+                StagedContextRouteState = _routeSupport.StagedContext,
+                VisibleContextHistoryRouteState = _routeSupport.VisibleContextHistory,
+                CompactionRecallRouteState = _routeSupport.CompactionRecall,
+                AuthoritativeWorkBoundariesRouteState = _routeSupport.AuthoritativeWorkBoundary,
             };
         }
 
         return capabilities with
         {
             SupportsChildSessions = true,
-            SupportsCompactionRecall = IsRouteSupported(_compactionRecallRouteState),
+            SupportsCompactionRecall = IsRouteSupported(_routeSupport.CompactionRecall),
             SupportsAuthoritativeWorkBoundaries = HasEffectiveWorkBoundarySupport(),
             SupportsRuntimeActions = true,
             RuntimeActions = CreateRuntimeActionOptions(Messages),
-            SupportsTaskProgress = IsRouteSupported(_taskProgressRouteState),
-            SupportsStagedContext = IsRouteSupported(_stagedContextRouteState),
-            SupportsVisibleContextHistory = IsRouteSupported(_visibleContextHistoryRouteState),
-            TaskProgressRouteState = _taskProgressRouteState,
-            StagedContextRouteState = _stagedContextRouteState,
-            VisibleContextHistoryRouteState = _visibleContextHistoryRouteState,
-            CompactionRecallRouteState = _compactionRecallRouteState,
-            AuthoritativeWorkBoundariesRouteState = _authoritativeWorkBoundaryRouteState,
+            SupportsTaskProgress = IsRouteSupported(_routeSupport.TaskProgress),
+            SupportsStagedContext = IsRouteSupported(_routeSupport.StagedContext),
+            SupportsVisibleContextHistory = IsRouteSupported(_routeSupport.VisibleContextHistory),
+            TaskProgressRouteState = _routeSupport.TaskProgress,
+            StagedContextRouteState = _routeSupport.StagedContext,
+            VisibleContextHistoryRouteState = _routeSupport.VisibleContextHistory,
+            CompactionRecallRouteState = _routeSupport.CompactionRecall,
+            AuthoritativeWorkBoundariesRouteState = _routeSupport.AuthoritativeWorkBoundary,
             TodoItems = TodoItems,
         };
     }
@@ -3883,67 +3895,66 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void MarkStagedContextRouteSupported()
     {
-        SetRouteState(ref _stagedContextRouteState, OpenCodeRuntimeRouteSupport.Supported);
+        SetRouteState(RuntimeRoute.StagedContext, OpenCodeRuntimeRouteSupport.Supported);
     }
 
     private void MarkStagedContextRouteUnsupported()
     {
-        SetRouteState(ref _stagedContextRouteState, OpenCodeRuntimeRouteSupport.Unsupported);
+        SetRouteState(RuntimeRoute.StagedContext, OpenCodeRuntimeRouteSupport.Unsupported);
     }
 
     private void MarkVisibleContextHistoryRouteSupported()
     {
-        SetRouteState(ref _visibleContextHistoryRouteState, OpenCodeRuntimeRouteSupport.Supported);
+        SetRouteState(RuntimeRoute.VisibleContextHistory, OpenCodeRuntimeRouteSupport.Supported);
     }
 
     private void MarkVisibleContextHistoryRouteUnsupported()
     {
-        SetRouteState(ref _visibleContextHistoryRouteState, OpenCodeRuntimeRouteSupport.Unsupported);
+        SetRouteState(RuntimeRoute.VisibleContextHistory, OpenCodeRuntimeRouteSupport.Unsupported);
     }
 
     private void MarkCompactionRecallRouteSupported()
     {
-        SetRouteState(ref _compactionRecallRouteState, OpenCodeRuntimeRouteSupport.Supported);
+        SetRouteState(RuntimeRoute.CompactionRecall, OpenCodeRuntimeRouteSupport.Supported);
     }
 
     private void MarkCompactionRecallRouteUnsupported()
     {
-        SetRouteState(ref _compactionRecallRouteState, OpenCodeRuntimeRouteSupport.Unsupported);
+        SetRouteState(RuntimeRoute.CompactionRecall, OpenCodeRuntimeRouteSupport.Unsupported);
     }
 
     private void MarkAuthoritativeWorkBoundaryRouteSupported()
     {
-        SetRouteState(ref _authoritativeWorkBoundaryRouteState, OpenCodeRuntimeRouteSupport.Supported);
+        SetRouteState(RuntimeRoute.AuthoritativeWorkBoundary, OpenCodeRuntimeRouteSupport.Supported);
     }
 
     private void MarkAuthoritativeWorkBoundaryRouteUnsupported()
     {
-        SetRouteState(ref _authoritativeWorkBoundaryRouteState, OpenCodeRuntimeRouteSupport.Unsupported);
+        SetRouteState(RuntimeRoute.AuthoritativeWorkBoundary, OpenCodeRuntimeRouteSupport.Unsupported);
     }
 
     private void MarkAuthoritativeWorkBoundaryFactsInvalid()
     {
-        SetRouteState(ref _authoritativeWorkBoundaryRouteState, OpenCodeRuntimeRouteSupport.Unknown);
+        SetRouteState(RuntimeRoute.AuthoritativeWorkBoundary, OpenCodeRuntimeRouteSupport.Unknown);
     }
 
     private void MarkTaskProgressRouteSupported()
     {
-        SetRouteState(ref _taskProgressRouteState, OpenCodeRuntimeRouteSupport.Supported);
+        SetRouteState(RuntimeRoute.TaskProgress, OpenCodeRuntimeRouteSupport.Supported);
     }
 
     private void MarkTaskProgressRouteUnsupported()
     {
-        SetRouteState(ref _taskProgressRouteState, OpenCodeRuntimeRouteSupport.Unsupported);
+        SetRouteState(RuntimeRoute.TaskProgress, OpenCodeRuntimeRouteSupport.Unsupported);
     }
 
-    private void SetRouteState(ref OpenCodeRuntimeRouteSupport field, OpenCodeRuntimeRouteSupport state)
+    private void SetRouteState(RuntimeRoute route, OpenCodeRuntimeRouteSupport state)
     {
-        if (field == state)
+        if (!_routeSupport.Set(route, state))
         {
             return;
         }
 
-        field = state;
         Capabilities = ApplySessionScopedCapabilities(Capabilities);
         NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
     }
@@ -3958,9 +3969,71 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         return state == OpenCodeRuntimeRouteSupport.Unsupported;
     }
 
+    private enum RuntimeRoute
+    {
+        VisibleContextHistory,
+        StagedContext,
+        CompactionRecall,
+        AuthoritativeWorkBoundary,
+        TaskProgress,
+    }
+
+    private sealed class RuntimeRouteSupportEnvelope
+    {
+        public OpenCodeRuntimeRouteSupport VisibleContextHistory { get; private set; } = OpenCodeRuntimeRouteSupport.Unknown;
+
+        public OpenCodeRuntimeRouteSupport StagedContext { get; private set; } = OpenCodeRuntimeRouteSupport.Unknown;
+
+        public OpenCodeRuntimeRouteSupport CompactionRecall { get; private set; } = OpenCodeRuntimeRouteSupport.Unknown;
+
+        public OpenCodeRuntimeRouteSupport AuthoritativeWorkBoundary { get; private set; } = OpenCodeRuntimeRouteSupport.Unknown;
+
+        public OpenCodeRuntimeRouteSupport TaskProgress { get; private set; } = OpenCodeRuntimeRouteSupport.Unknown;
+
+        public bool Set(RuntimeRoute route, OpenCodeRuntimeRouteSupport state)
+        {
+            var current = route switch
+            {
+                RuntimeRoute.VisibleContextHistory => VisibleContextHistory,
+                RuntimeRoute.StagedContext => StagedContext,
+                RuntimeRoute.CompactionRecall => CompactionRecall,
+                RuntimeRoute.AuthoritativeWorkBoundary => AuthoritativeWorkBoundary,
+                RuntimeRoute.TaskProgress => TaskProgress,
+                _ => OpenCodeRuntimeRouteSupport.Unknown,
+            };
+            if (current == state)
+            {
+                return false;
+            }
+
+            switch (route)
+            {
+                case RuntimeRoute.VisibleContextHistory:
+                    VisibleContextHistory = state;
+                    break;
+                case RuntimeRoute.StagedContext:
+                    StagedContext = state;
+                    break;
+                case RuntimeRoute.CompactionRecall:
+                    CompactionRecall = state;
+                    break;
+                case RuntimeRoute.AuthoritativeWorkBoundary:
+                    AuthoritativeWorkBoundary = state;
+                    break;
+                case RuntimeRoute.TaskProgress:
+                    TaskProgress = state;
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(route), route, null);
+            }
+
+            return true;
+        }
+    }
+
     private bool HasEffectiveWorkBoundarySupport()
     {
-        return IsRouteSupported(_authoritativeWorkBoundaryRouteState) || WorkBoundaries.Count > 0;
+        return IsRouteSupported(_routeSupport.AuthoritativeWorkBoundary) || WorkBoundaries.Count > 0;
     }
 
     private IReadOnlyList<OpenCodeRuntimeActionOption> CreateRuntimeActionOptions(IReadOnlyList<OpenCodeMessage> messages)
@@ -4461,12 +4534,12 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsVariantSelection = selected?.Variants.Count > 0,
             SupportsRuntimeActions = HasActiveSession,
             RuntimeActions = HasActiveSession ? CreateRuntimeActionOptions(messages) : Array.Empty<OpenCodeRuntimeActionOption>(),
-            SupportsTaskProgress = HasActiveSession && IsRouteSupported(_taskProgressRouteState),
-            TaskProgressRouteState = _taskProgressRouteState,
-            StagedContextRouteState = _stagedContextRouteState,
-            VisibleContextHistoryRouteState = _visibleContextHistoryRouteState,
-            CompactionRecallRouteState = _compactionRecallRouteState,
-            AuthoritativeWorkBoundariesRouteState = _authoritativeWorkBoundaryRouteState,
+            SupportsTaskProgress = HasActiveSession && IsRouteSupported(_routeSupport.TaskProgress),
+            TaskProgressRouteState = _routeSupport.TaskProgress,
+            StagedContextRouteState = _routeSupport.StagedContext,
+            VisibleContextHistoryRouteState = _routeSupport.VisibleContextHistory,
+            CompactionRecallRouteState = _routeSupport.CompactionRecall,
+            AuthoritativeWorkBoundariesRouteState = _routeSupport.AuthoritativeWorkBoundary,
             SupportsStagedContext = Capabilities.SupportsStagedContext,
             TodoItems = HasActiveSession ? TodoItems : Array.Empty<OpenCodeTodoItem>(),
         };
@@ -4560,9 +4633,125 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private IReadOnlyList<OpenCodeSnapshotNotice> BuildImportNotices(OpenCodeSessionSnapshot snapshot)
+    private static bool ValidateImportedWorkBoundaries(
+        IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
+        IReadOnlyList<OpenCodeMessage> messages,
+        out bool droppedWorkBoundaryFacts)
+    {
+        droppedWorkBoundaryFacts = false;
+        if (workBoundaries.Count == 0)
+        {
+            return true;
+        }
+
+        var messagesById = new Dictionary<string, OpenCodeMessage>(StringComparer.Ordinal);
+        var indexById = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var index = 0; index < messages.Count; index++)
+        {
+            var message = messages[index];
+            if (string.IsNullOrWhiteSpace(message.Id)
+                || !messagesById.TryAdd(message.Id, message)
+                || !indexById.TryAdd(message.Id, index))
+            {
+                droppedWorkBoundaryFacts = true;
+                return false;
+            }
+        }
+
+        var valid = workBoundaries.All(boundary => ValidateImportedWorkBoundary(boundary, messagesById, indexById));
+        droppedWorkBoundaryFacts = !valid;
+        return valid;
+    }
+
+    private static bool ValidateImportedWorkBoundary(
+        OpenCodeTranscriptWorkBoundary boundary,
+        IReadOnlyDictionary<string, OpenCodeMessage> messagesById,
+        IReadOnlyDictionary<string, int> indexById)
+    {
+        if (string.IsNullOrWhiteSpace(boundary.WorkId)
+            || string.IsNullOrWhiteSpace(boundary.StartMessageId)
+            || !messagesById.TryGetValue(boundary.StartMessageId, out var startMessage)
+            || startMessage.Role != OpenCodeMessageRole.User)
+        {
+            return false;
+        }
+
+        var startIndex = indexById[boundary.StartMessageId];
+        var finalOutputMessageId = boundary.FinalOutputMessageId;
+        if (boundary.Status == OpenCodeTranscriptWorkBoundaryStatus.Complete)
+        {
+            if (string.IsNullOrWhiteSpace(finalOutputMessageId)
+                || !messagesById.TryGetValue(finalOutputMessageId, out var finalMessage)
+                || finalMessage.Role == OpenCodeMessageRole.User
+                || !IsTerminalAssistantTurnMessage(finalMessage)
+                || indexById[finalOutputMessageId] <= startIndex)
+            {
+                return false;
+            }
+        }
+
+        var finalIndex = string.IsNullOrWhiteSpace(finalOutputMessageId) || !indexById.TryGetValue(finalOutputMessageId, out var parsedFinalIndex)
+            ? -1
+            : parsedFinalIndex;
+        if (!ValidateOperationalMessageIds(boundary.IntermediateMessageIds, messagesById, indexById, startIndex, finalIndex)
+            || !ValidateCompactionBoundaryMessageIds(boundary.CompactionBoundaryMessageIds, messagesById, indexById, startIndex, finalIndex))
+        {
+            return false;
+        }
+
+        if (boundary.Status == OpenCodeTranscriptWorkBoundaryStatus.Complete
+            && IsImplicitTerminalAssistantTurnMessage(messagesById[finalOutputMessageId!])
+            && DuplicatesIntermediateAssistantText(finalOutputMessageId!, boundary.IntermediateMessageIds, messagesById))
+        {
+            return false;
+        }
+
+        if (boundary.CompactionCollapse is not null
+            && !ValidateImportedCompactionCollapse(boundary.CompactionCollapse, messagesById, indexById, startIndex, finalIndex))
+        {
+            return false;
+        }
+
+        return boundary.Status != OpenCodeTranscriptWorkBoundaryStatus.Complete
+               || HasValidFinalOutputParent(
+                   boundary.StartMessageId,
+                   finalOutputMessageId!,
+                   boundary.CompactionCollapse,
+                   messagesById,
+                   indexById,
+                   startIndex,
+                   finalIndex);
+    }
+
+    private static bool ValidateImportedCompactionCollapse(
+        OpenCodeTranscriptCompactionCollapse collapse,
+        IReadOnlyDictionary<string, OpenCodeMessage> messagesById,
+        IReadOnlyDictionary<string, int> indexById,
+        int startIndex,
+        int finalIndex)
+    {
+        return collapse.IsComplete
+               && messagesById.TryGetValue(collapse.CompactionMessageId, out var compactionMessage)
+               && compactionMessage.Parts.OfType<OpenCodeCompactionMessagePart>().Any()
+               && messagesById.TryGetValue(collapse.SummaryMessageId, out var summaryMessage)
+               && summaryMessage.Role == OpenCodeMessageRole.Assistant
+               && summaryMessage.Metadata.IsSummaryMessage
+               && ValidateOperationalMessageIds(collapse.PreCompactionMessageIds, messagesById, indexById, startIndex, finalIndex)
+               && ValidateOperationalMessageIds(collapse.PostCompactionMessageIds, messagesById, indexById, startIndex, finalIndex)
+               && ValidatePromptMessageIds(collapse.SyntheticPromptMessageIds, messagesById, indexById, startIndex, finalIndex)
+               && ValidatePromptMessageIds(collapse.ReplayPromptMessageIds, messagesById, indexById, startIndex, finalIndex);
+    }
+
+    private IReadOnlyList<OpenCodeSnapshotNotice> BuildImportNotices(OpenCodeSessionSnapshot snapshot, bool droppedWorkBoundaryFacts)
     {
         var notices = snapshot.RestoreNotices.ToList();
+        if (droppedWorkBoundaryFacts)
+        {
+            notices.Add(new OpenCodeSnapshotNotice(
+                "work-boundary-facts-dropped",
+                "Imported work-boundary facts were missing, stale, or inconsistent with the restored transcript. Raw transcript messages were restored instead."));
+        }
+
         if (!PathsEqual(snapshot.WorkspacePath, _normalizedWorkspacePath))
         {
             notices.Add(new OpenCodeSnapshotNotice(
@@ -4700,28 +4889,18 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         return capabilities with
         {
-            VisibleContextHistoryRouteState = NormalizeImportedRouteState(capabilities.VisibleContextHistoryRouteState, capabilities.SupportsVisibleContextHistory),
-            StagedContextRouteState = NormalizeImportedRouteState(capabilities.StagedContextRouteState, capabilities.SupportsStagedContext),
-            CompactionRecallRouteState = NormalizeImportedRouteState(capabilities.CompactionRecallRouteState, capabilities.SupportsCompactionRecall),
-            AuthoritativeWorkBoundariesRouteState = NormalizeImportedRouteState(capabilities.AuthoritativeWorkBoundariesRouteState, capabilities.SupportsAuthoritativeWorkBoundaries),
-            TaskProgressRouteState = NormalizeImportedRouteState(capabilities.TaskProgressRouteState, capabilities.SupportsTaskProgress),
+            SupportsVisibleContextHistory = false,
+            SupportsStagedContext = false,
+            SupportsCompactionRecall = false,
+            SupportsAuthoritativeWorkBoundaries = false,
+            SupportsTaskProgress = false,
+            VisibleContextHistoryRouteState = OpenCodeRuntimeRouteSupport.Unknown,
+            StagedContextRouteState = OpenCodeRuntimeRouteSupport.Unknown,
+            CompactionRecallRouteState = OpenCodeRuntimeRouteSupport.Unknown,
+            AuthoritativeWorkBoundariesRouteState = OpenCodeRuntimeRouteSupport.Unknown,
+            TaskProgressRouteState = OpenCodeRuntimeRouteSupport.Unknown,
+            TodoItems = Array.Empty<OpenCodeTodoItem>(),
         };
-    }
-
-    private static OpenCodeRuntimeRouteSupport NormalizeImportedRouteState(OpenCodeRuntimeRouteSupport state, bool supportsRoute)
-    {
-        return state == OpenCodeRuntimeRouteSupport.Unknown && supportsRoute
-            ? OpenCodeRuntimeRouteSupport.Supported
-            : state;
-    }
-
-    private void ApplyImportedRouteStates(OpenCodeSessionCapabilities capabilities)
-    {
-        _visibleContextHistoryRouteState = capabilities.VisibleContextHistoryRouteState;
-        _stagedContextRouteState = capabilities.StagedContextRouteState;
-        _compactionRecallRouteState = capabilities.CompactionRecallRouteState;
-        _authoritativeWorkBoundaryRouteState = capabilities.AuthoritativeWorkBoundariesRouteState;
-        _taskProgressRouteState = capabilities.TaskProgressRouteState;
     }
 
     private async Task CaptureRecoverableBoundaryAsync(CancellationToken cancellationToken)
@@ -5678,7 +5857,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private string GetAuthoritativeWorkBoundaryRouteState()
     {
-        return _authoritativeWorkBoundaryRouteState switch
+        return _routeSupport.AuthoritativeWorkBoundary switch
         {
             OpenCodeRuntimeRouteSupport.Supported => "supported",
             OpenCodeRuntimeRouteSupport.Unsupported => "unsupported",

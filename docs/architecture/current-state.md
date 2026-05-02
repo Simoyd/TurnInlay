@@ -64,7 +64,7 @@ Contract detail lives in `docs/reference/control-contract.md`; transcript projec
 
 ## Current Gaps
 
-- Remaining route-first seams are incomplete: session-scoped event replay, compose resolution, command/action resolution, capability/session snapshot envelopes, and tool display descriptors.
+- Remaining route-first seams are incomplete: session-scoped event replay, compose resolution, command/action resolution, broader capability/session snapshot envelopes, and tool display descriptors. Minimal snapshot route-truth hardening is landed for imported local work-boundary facts: historical snapshot route states no longer promote current selected-artifact support.
 - Route-backed compaction projection is current for authoritative `/turns` facts: deterministic compactions project separate expandable `Compacted - <summary preview>` archive rows, reveal original content through normal nested rendering, keep final outputs visible when required, hide represented runtime machinery, and fail closed to raw message groups when facts are missing, malformed, stale, or inconsistent.
 - Active assistant activity wording is phase-safe and latest-activity-scoped within the current turn. Compaction wording applies only while the latest relevant turn activity is the compaction marker/summary.
 - Current compaction carry-forward behavior: each non-latest compaction's real summary and replay/fallback prompt are carried into the following archive when one exists, while the latest compaction keeps its summary and replay/fallback prompt as top-level rows before optional post-compaction `Working` and final output rows.
