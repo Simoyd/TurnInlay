@@ -1,0 +1,944 @@
+using System.Collections.Specialized;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using OpenCodeAvalonia.Core;
+using Dispatcher = Avalonia.Threading.Dispatcher;
+using DispatcherPriority = Avalonia.Threading.DispatcherPriority;
+
+namespace OpenCodeAvalonia.Controls;
+
+public partial class OpenCodeControl
+{
+    private void OnTranscriptMessagesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (_transcriptBottomLocked)
+        {
+            QueueTranscriptAutoFollow();
+            return;
+        }
+
+        QueueTranscriptAnchorRestore();
+    }
+
+    private void OnTranscriptLayoutUpdated(object? sender, EventArgs e)
+    {
+        EnsureTranscriptScrollViewer();
+        if (_transcriptBottomLocked && !_transcriptUserScrollActive && !IsTranscriptPinnedToBottom())
+        {
+            ScrollTranscriptToBottom();
+            QueueTranscriptAutoFollow();
+        }
+    }
+
+    private void OnTranscriptSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (_transcriptBottomLocked)
+        {
+            QueueTranscriptAutoFollow();
+            return;
+        }
+
+        QueueTranscriptAnchorRestore();
+    }
+
+    private void OnTranscriptPointerWheelChanged(object? sender, PointerWheelEventArgs e)
+    {
+        if (Math.Abs(e.Delta.Y) > 0.01)
+        {
+            BeginTranscriptUserScrollInput();
+        }
+    }
+
+    private void OnTranscriptKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End or Key.Space)
+        {
+            BeginTranscriptUserScrollInput();
+        }
+    }
+
+    private void OnTranscriptPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (IsTranscriptScrollbarInput(e.Source))
+        {
+            BeginTranscriptUserScrollInput();
+        }
+    }
+
+    private void OnTranscriptPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_transcriptUserScrollActive)
+        {
+            EndTranscriptUserScrollInput();
+        }
+    }
+
+    private void OnTranscriptDetailExpanderPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Expander expander)
+        {
+            BeginTranscriptDetailExpanderInteraction(expander);
+        }
+    }
+
+    private void OnTranscriptDetailExpanderKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (sender is Expander expander && e.Key is Key.Enter or Key.Space)
+        {
+            BeginTranscriptDetailExpanderInteraction(expander);
+        }
+    }
+
+    private void OnToolDetailTogglePointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Control control)
+        {
+            BeginTranscriptDetailInteraction(control);
+        }
+    }
+
+    private void OnToolDetailToggleKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (sender is Control control && e.Key is Key.Enter or Key.Space)
+        {
+            BeginTranscriptDetailInteraction(control);
+        }
+    }
+
+    private void OnTranscriptDetailTogglePointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Control control)
+        {
+            BeginTranscriptDetailInteraction(control);
+        }
+    }
+
+    private void OnTranscriptDetailToggleKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (sender is Control control && e.Key is Key.Enter or Key.Space)
+        {
+            BeginTranscriptDetailInteraction(control);
+        }
+    }
+
+    private void OnTranscriptDetailToggleClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button)
+        {
+            return;
+        }
+
+        var detail = button.CommandParameter as IOpenCodeExpandableTranscriptDetail
+            ?? button.DataContext as IOpenCodeExpandableTranscriptDetail;
+        if (detail is null)
+        {
+            return;
+        }
+
+        Control control = button;
+        var isOperatorInteraction = ReferenceEquals(_pendingTranscriptDetailExpanderInteraction, control);
+        if (!isOperatorInteraction)
+        {
+            BeginTranscriptDetailInteraction(control);
+        }
+
+        _viewModel.SetTranscriptDetailExpansion(detail, !detail.IsExpanded);
+        if (detail is OpenCodeCompactionSummaryViewItem { IsExpanded: true } summary)
+        {
+            TryStartCompactionFallbackRecall(summary);
+        }
+
+        QueueTranscriptDetailAnchorRestore(control, _transcriptDetailAnchorGeneration, 0);
+        _pendingTranscriptDetailExpanderInteraction = null;
+    }
+
+    private void TryStartCompactionFallbackRecall(OpenCodeCompactionSummaryViewItem summary)
+    {
+        if (summary.ShouldRequestFallbackRecall)
+        {
+            RunUiAction(() => RecallCompactedRangeForRowAsync(summary));
+        }
+    }
+
+    private async Task RecallCompactedRangeForRowAsync(OpenCodeCompactionSummaryViewItem summary)
+    {
+        var generation = await Dispatcher.UIThread.InvokeAsync(summary.BeginFallbackRecall);
+        if (_activeSession is not IOpenCodeCompactionRecallSession recallSession || summary.Reference is null)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => summary.ApplyFallbackRecallFailure(generation, "Compacted range recall is unavailable for this session."));
+            return;
+        }
+
+        try
+        {
+            var range = await recallSession.RecallCompactedRangeAsync(summary.Reference, CancellationToken.None).ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(() => summary.ApplyFallbackRecall(generation, range));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => summary.ApplyFallbackRecallFailure(generation, ex.Message));
+        }
+    }
+
+    private void OnToolDetailToggleClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { CommandParameter: OpenCodeToolDetailViewItem detail } button)
+        {
+            return;
+        }
+
+        Control control = button;
+        var isOperatorInteraction = ReferenceEquals(_pendingTranscriptDetailExpanderInteraction, control);
+        if (!isOperatorInteraction)
+        {
+            BeginTranscriptDetailInteraction(control);
+        }
+
+        _viewModel.SetToolDetailExpansion(detail, !detail.IsExpanded);
+        QueueTranscriptDetailAnchorRestore(control, _transcriptDetailAnchorGeneration, 0);
+        _pendingTranscriptDetailExpanderInteraction = null;
+    }
+
+    private void OnDiagnosticsDisclosureOpenRequested(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: OpenCodeMessageViewItem { HasDiagnostics: true } message })
+        {
+            message.SetDiagnosticsDisclosureOpen(true);
+        }
+    }
+
+    private void OnDiagnosticsDisclosureCloseRequested(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: OpenCodeMessageViewItem message })
+        {
+            message.SetDiagnosticsDisclosureOpen(false);
+        }
+    }
+
+    private void OnTranscriptDetailExpanderExpansionChanged(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Expander expander)
+        {
+            return;
+        }
+
+        var isOperatorInteraction = ReferenceEquals(_pendingTranscriptDetailExpanderInteraction, expander);
+        var toolDetail = expander.DataContext switch
+        {
+            OpenCodeToolDetailViewItem detail => detail,
+            OpenCodeTranscriptBlockViewItem { Tool: { } detail } => detail,
+            _ => null,
+        };
+        if (isOperatorInteraction && toolDetail is not null)
+        {
+            _viewModel.SetToolDetailExpansion(toolDetail, expander.IsExpanded);
+        }
+
+        if (isOperatorInteraction)
+        {
+            QueueTranscriptDetailAnchorRestore(expander, _transcriptDetailAnchorGeneration, 0);
+            _pendingTranscriptDetailExpanderInteraction = null;
+        }
+    }
+
+    private void OnTranscriptScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        if (sender is not ScrollViewer scrollViewer)
+        {
+            return;
+        }
+
+        if (_transcriptProgrammaticScroll)
+        {
+            if (_transcriptBottomLocked && !_transcriptUserScrollActive && !IsTranscriptAtBottom(scrollViewer))
+            {
+                QueueTranscriptAutoFollow();
+            }
+
+            return;
+        }
+
+        if ((_transcriptUserScrollActive || _transcriptUserScrollPending) && ApplyTranscriptUserScrollInput(scrollViewer))
+        {
+            return;
+        }
+
+        if (_pendingTranscriptDetailAnchor is { } anchor)
+        {
+            RestoreTranscriptDetailAnchor(anchor);
+            return;
+        }
+
+        if (_transcriptBottomLocked && !_transcriptUserScrollActive && !IsTranscriptAtBottom(scrollViewer))
+        {
+            QueueTranscriptAutoFollow();
+            return;
+        }
+
+    }
+
+    private void EnsureTranscriptScrollViewer()
+    {
+        // The transcript owns an explicit named scroll host; keep this guard for older call sites.
+    }
+
+    private void QueueTranscriptAutoFollow()
+    {
+        if (!_transcriptBottomLocked || _transcriptUserScrollActive)
+        {
+            return;
+        }
+
+        if (_transcriptFollowQueued)
+        {
+            return;
+        }
+
+        _transcriptFollowQueued = true;
+        var generation = _transcriptFollowGeneration;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _transcriptFollowQueued = false;
+            if (generation != _transcriptFollowGeneration)
+            {
+                return;
+            }
+
+            FollowTranscriptToBottomIfNeeded();
+        }, DispatcherPriority.Background);
+    }
+
+    private void FollowTranscriptToBottomIfNeeded(int pass = 0)
+    {
+        if (!_transcriptBottomLocked || _transcriptUserScrollActive)
+        {
+            return;
+        }
+
+        EnsureTranscriptScrollViewer();
+        ScrollTranscriptToBottom();
+
+        if (_transcriptBottomLocked && !_transcriptUserScrollActive && pass < 4)
+        {
+            var generation = _transcriptFollowGeneration;
+            QueueTranscriptFollowCorrection(generation, 3);
+        }
+    }
+
+    private void QueueTranscriptFollowCorrection(long generation, int remainingPasses)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_transcriptBottomLocked
+                || _transcriptUserScrollActive
+                || generation != _transcriptFollowGeneration)
+            {
+                return;
+            }
+
+            ScrollTranscriptToBottom();
+            if (remainingPasses > 1 && !IsTranscriptPinnedToBottom())
+            {
+                QueueTranscriptFollowCorrection(generation, remainingPasses - 1);
+            }
+        }, DispatcherPriority.Background);
+    }
+
+    private void ScrollTranscriptToBottom()
+    {
+        EnsureTranscriptScrollViewer();
+        _transcriptProgrammaticScroll = true;
+        try
+        {
+            _transcriptViewportAnchor = null;
+            _transcriptScrollViewer.ScrollToEnd();
+            var bottom = Math.Max(0, _transcriptScrollViewer.Extent.Height - _transcriptScrollViewer.Viewport.Height);
+            _transcriptScrollViewer.Offset = new Vector(_transcriptScrollViewer.Offset.X, bottom);
+            if (IsTranscriptAtBottom(_transcriptScrollViewer))
+            {
+                _transcriptUserScrollPending = false;
+            }
+        }
+        finally
+        {
+            _transcriptProgrammaticScroll = false;
+        }
+    }
+
+    private void CaptureTranscriptViewportAnchor()
+    {
+        EnsureTranscriptScrollViewer();
+        CaptureTranscriptViewportAnchor(_transcriptScrollViewer);
+    }
+
+    private void CaptureTranscriptViewportAnchor(ScrollViewer scrollViewer)
+    {
+        var anchor = FindFirstVisibleTranscriptAnchor(scrollViewer);
+        if (anchor is not null)
+        {
+            _transcriptViewportAnchor = anchor;
+        }
+    }
+
+    private void QueueTranscriptAnchorRestore()
+    {
+        if (_transcriptBottomLocked || _transcriptUserScrollActive)
+        {
+            return;
+        }
+
+        if (_transcriptViewportAnchor is null)
+        {
+            CaptureTranscriptViewportAnchor();
+        }
+
+        if (_transcriptViewportAnchor is null || _transcriptAnchorRestoreQueued)
+        {
+            return;
+        }
+
+        _transcriptAnchorRestoreQueued = true;
+        var generation = ++_transcriptAnchorGeneration;
+        QueueTranscriptAnchorRestore(generation, 0);
+    }
+
+    private void QueueTranscriptAnchorRestore(long generation, int pass)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (generation != _transcriptAnchorGeneration)
+            {
+                _transcriptAnchorRestoreQueued = false;
+                return;
+            }
+
+            RestoreTranscriptViewportAnchorIfNeeded(captureAfterRestore: pass >= 2);
+            if (pass < 2 && !_transcriptBottomLocked && !_transcriptUserScrollActive)
+            {
+                QueueTranscriptAnchorRestore(generation, pass + 1);
+                return;
+            }
+
+            _transcriptAnchorRestoreQueued = false;
+        }, DispatcherPriority.Background);
+    }
+
+    private void RestoreTranscriptViewportAnchorIfNeeded(bool captureAfterRestore)
+    {
+        if (_transcriptBottomLocked || _transcriptUserScrollActive || _transcriptViewportAnchor is null)
+        {
+            return;
+        }
+
+        EnsureTranscriptScrollViewer();
+        var scrollViewer = _transcriptScrollViewer;
+        var anchor = _transcriptViewportAnchor.Value;
+        var current = FindTranscriptAnchor(scrollViewer, anchor.MessageId);
+        if (current is null)
+        {
+            return;
+        }
+
+        var deltaY = current.Value.Y - anchor.Y;
+        if (Math.Abs(deltaY) > 0.5)
+        {
+            var bottom = Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height);
+            var offsetY = Math.Clamp(scrollViewer.Offset.Y + deltaY, 0, bottom);
+            _transcriptProgrammaticScroll = true;
+            try
+            {
+                scrollViewer.Offset = new Vector(scrollViewer.Offset.X, offsetY);
+            }
+            finally
+            {
+                _transcriptProgrammaticScroll = false;
+            }
+        }
+
+        if (captureAfterRestore)
+        {
+            CaptureTranscriptViewportAnchor(scrollViewer);
+        }
+    }
+
+    private TranscriptViewportAnchor? FindFirstVisibleTranscriptAnchor(ScrollViewer scrollViewer)
+    {
+        var middleY = Math.Max(0, scrollViewer.Viewport.Height / 2);
+        return _transcriptItems
+            .GetVisualDescendants()
+            .OfType<Grid>()
+            .Where(IsTopLevelTranscriptMessageGroup)
+            .Select(item => CreateTranscriptAnchor(scrollViewer, item, visibleOnly: true))
+            .Where(anchor => anchor is not null)
+            .OrderBy(anchor => Math.Abs(anchor!.Value.Y - middleY))
+            .ThenBy(anchor => anchor!.Value.Y)
+            .FirstOrDefault();
+    }
+
+    private TranscriptViewportAnchor? FindTranscriptAnchor(ScrollViewer scrollViewer, string messageId)
+    {
+        return _transcriptItems
+            .GetVisualDescendants()
+            .OfType<Grid>()
+            .Where(IsTopLevelTranscriptMessageGroup)
+            .Select(item => CreateTranscriptAnchor(scrollViewer, item, visibleOnly: false))
+            .FirstOrDefault(anchor => anchor is not null && string.Equals(anchor.Value.MessageId, messageId, StringComparison.Ordinal));
+    }
+
+    private bool IsTopLevelTranscriptMessageGroup(Grid group)
+    {
+        return string.Equals(group.Name, "TranscriptMessageGroup", StringComparison.Ordinal)
+            && group.DataContext is OpenCodeMessageViewItem message
+            && _viewModel.Messages.Contains(message);
+    }
+
+    private static TranscriptViewportAnchor? CreateTranscriptAnchor(ScrollViewer scrollViewer, Control item, bool visibleOnly)
+    {
+        if (item.DataContext is not OpenCodeMessageViewItem message)
+        {
+            return null;
+        }
+
+        var point = item.TranslatePoint(new Point(0, 0), scrollViewer);
+        if (point is null)
+        {
+            return null;
+        }
+
+        var y = point.Value.Y;
+        if (visibleOnly && (y + item.Bounds.Height < 0 || y > scrollViewer.Viewport.Height))
+        {
+            return null;
+        }
+
+        return new TranscriptViewportAnchor(message.Id, y);
+    }
+
+    private static bool IsTranscriptAtBottom(ScrollViewer scrollViewer)
+    {
+        var bottom = Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height);
+        return bottom - scrollViewer.Offset.Y <= TranscriptBottomTolerance;
+    }
+
+    private bool IsTranscriptPinnedToBottom()
+    {
+        EnsureTranscriptScrollViewer();
+        return IsTranscriptAtBottom(_transcriptScrollViewer);
+    }
+
+    private void BeginTranscriptUserScrollInput()
+    {
+        EnsureTranscriptScrollViewer();
+        _transcriptUserScrollActive = true;
+        _transcriptUserScrollPending = true;
+        _transcriptUserScrollGeneration++;
+        _transcriptFollowGeneration++;
+        _transcriptUserScrollStartOffsetY = _transcriptScrollViewer.Offset.Y;
+        _transcriptUserScrollStartBottomY = Math.Max(0, _transcriptScrollViewer.Extent.Height - _transcriptScrollViewer.Viewport.Height);
+
+        QueueTranscriptUserScrollIdleCheck(_transcriptUserScrollGeneration);
+    }
+
+    private void PauseTranscriptAutoFollowForDetailInteraction()
+    {
+        CaptureTranscriptViewportAnchor();
+        _transcriptBottomLocked = false;
+        _transcriptUserScrollActive = false;
+        _transcriptUserScrollPending = false;
+        _transcriptUserScrollGeneration++;
+        _transcriptFollowGeneration++;
+    }
+
+    private void BeginTranscriptDetailExpanderInteraction(Expander expander)
+    {
+        BeginTranscriptDetailInteraction(expander);
+    }
+
+    private void BeginTranscriptDetailInteraction(Control control)
+    {
+        _pendingTranscriptDetailExpanderInteraction = control;
+        CaptureTranscriptDetailAnchor(control);
+        PauseTranscriptAutoFollowForDetailInteraction();
+        QueueTranscriptDetailAnchorRestore(control, _transcriptDetailAnchorGeneration, 0);
+    }
+
+    private void CaptureTranscriptDetailAnchor(Control anchor)
+    {
+        EnsureTranscriptScrollViewer();
+        _transcriptDetailAnchorGeneration++;
+        _pendingTranscriptDetailAnchor = null;
+        _hasPendingTranscriptDetailAnchorPoint = false;
+
+        _pendingTranscriptDetailAnchor = anchor;
+        _pendingTranscriptDetailOffsetY = _transcriptScrollViewer.Offset.Y;
+
+        var point = anchor.TranslatePoint(new Point(0, 0), _transcriptScrollViewer);
+        if (point is null)
+        {
+            return;
+        }
+
+        _hasPendingTranscriptDetailAnchorPoint = true;
+        _pendingTranscriptDetailAnchorY = point.Value.Y;
+    }
+
+    private void QueueTranscriptDetailAnchorRestore(Control anchor, long generation, int pass)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (generation != _transcriptDetailAnchorGeneration || !ReferenceEquals(_pendingTranscriptDetailAnchor, anchor))
+            {
+                return;
+            }
+
+            RestoreTranscriptDetailAnchor(anchor);
+            if (pass < 2)
+            {
+                QueueTranscriptDetailAnchorRestore(anchor, generation, pass + 1);
+                return;
+            }
+
+            QueueTranscriptDetailAnchorCleanup(generation);
+        }, DispatcherPriority.Background);
+    }
+
+    private void QueueTranscriptDetailAnchorCleanup(long generation)
+    {
+        _ = ClearTranscriptDetailAnchorAfterDelayAsync(generation);
+    }
+
+    private async Task ClearTranscriptDetailAnchorAfterDelayAsync(long generation)
+    {
+        await Task.Delay(500).ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (generation == _transcriptDetailAnchorGeneration)
+            {
+                _pendingTranscriptDetailAnchor = null;
+                _hasPendingTranscriptDetailAnchorPoint = false;
+            }
+        });
+    }
+
+    private void RestoreTranscriptDetailAnchor(Control anchor)
+    {
+        EnsureTranscriptScrollViewer();
+        var point = anchor.TranslatePoint(new Point(0, 0), _transcriptScrollViewer);
+        var hasAnchorPoint = _hasPendingTranscriptDetailAnchorPoint && point is not null;
+        if (!hasAnchorPoint
+            && Math.Abs(_transcriptScrollViewer.Offset.Y - _pendingTranscriptDetailOffsetY) <= TranscriptBottomTolerance)
+        {
+            return;
+        }
+
+        var deltaY = hasAnchorPoint ? point!.Value.Y - _pendingTranscriptDetailAnchorY : 0;
+        if (Math.Abs(deltaY) <= 0.5
+            && Math.Abs(_transcriptScrollViewer.Offset.Y - _pendingTranscriptDetailOffsetY) <= TranscriptBottomTolerance)
+        {
+            return;
+        }
+
+        var maximumOffsetY = Math.Max(0, _transcriptScrollViewer.Extent.Height - _transcriptScrollViewer.Viewport.Height);
+        var targetOffsetY = Math.Abs(deltaY) > 0.5
+            ? _transcriptScrollViewer.Offset.Y + deltaY
+            : _pendingTranscriptDetailOffsetY;
+        targetOffsetY = Math.Clamp(targetOffsetY, 0, maximumOffsetY);
+
+        _transcriptProgrammaticScroll = true;
+        try
+        {
+            _transcriptScrollViewer.Offset = new Vector(_transcriptScrollViewer.Offset.X, targetOffsetY);
+        }
+        finally
+        {
+            _transcriptProgrammaticScroll = false;
+        }
+    }
+
+    private bool ApplyTranscriptUserScrollInput(ScrollViewer scrollViewer)
+    {
+        if (!_transcriptUserScrollActive && !_transcriptUserScrollPending)
+        {
+            return false;
+        }
+
+        _transcriptUserScrollGeneration++;
+
+        if (IsTranscriptAtBottom(scrollViewer))
+        {
+            _transcriptBottomLocked = true;
+            _transcriptViewportAnchor = null;
+            _transcriptUserScrollPending = false;
+            QueueTranscriptAutoFollow();
+            QueueTranscriptUserScrollIdleCheck(_transcriptUserScrollGeneration);
+            return true;
+        }
+
+        _transcriptBottomLocked = false;
+        _transcriptUserScrollPending = false;
+        CaptureTranscriptViewportAnchor(scrollViewer);
+        QueueTranscriptUserScrollIdleCheck(_transcriptUserScrollGeneration);
+        return true;
+    }
+
+    private void EndTranscriptUserScrollInput()
+    {
+        if (!_transcriptUserScrollActive && !_transcriptUserScrollPending)
+        {
+            return;
+        }
+
+        var wasPending = _transcriptUserScrollPending;
+        _transcriptUserScrollGeneration++;
+        _transcriptUserScrollActive = false;
+        _transcriptUserScrollPending = false;
+
+        EnsureTranscriptScrollViewer();
+        var bottom = Math.Max(0, _transcriptScrollViewer.Extent.Height - _transcriptScrollViewer.Viewport.Height);
+        var bottomIntentTolerance = Math.Max(TranscriptBottomTolerance, _transcriptScrollViewer.Viewport.Height * 0.08);
+        if (bottom - _transcriptScrollViewer.Offset.Y <= bottomIntentTolerance
+            || _transcriptScrollViewer.Offset.Y >= _transcriptUserScrollStartBottomY - TranscriptBottomTolerance)
+        {
+            _transcriptBottomLocked = true;
+            _transcriptViewportAnchor = null;
+            ScrollTranscriptToBottom();
+            QueueTranscriptAutoFollow();
+        }
+        else if (wasPending
+            && Math.Abs(_transcriptScrollViewer.Offset.Y - _transcriptUserScrollStartOffsetY) > TranscriptBottomTolerance)
+        {
+            _transcriptBottomLocked = false;
+        }
+        else if (_transcriptBottomLocked)
+        {
+            QueueTranscriptAutoFollow();
+        }
+
+        if (!_transcriptBottomLocked)
+        {
+            CaptureTranscriptViewportAnchor(_transcriptScrollViewer);
+        }
+    }
+
+    private void QueueTranscriptUserScrollIdleCheck(long generation)
+    {
+        _ = EndTranscriptUserScrollInputAfterIdleAsync(generation);
+    }
+
+    private async Task EndTranscriptUserScrollInputAfterIdleAsync(long generation)
+    {
+        await Task.Delay(250).ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (generation == _transcriptUserScrollGeneration && _transcriptUserScrollActive)
+            {
+                EndTranscriptUserScrollInput();
+            }
+        });
+    }
+
+    private static bool IsTranscriptScrollbarInput(object? source)
+    {
+        return source is Visual visual
+            && (visual is ScrollBar or Thumb
+                || visual.GetVisualAncestors().Any(ancestor => ancestor is ScrollBar or Thumb));
+    }
+
+    private void OnCopyMessageClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        RunUiAction(async () =>
+        {
+            if (sender is not Button button)
+            {
+                return;
+            }
+
+            var message = _viewModel.GetMessage(button.CommandParameter as string);
+            if (message is null)
+            {
+                return;
+            }
+
+            await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(message.Id, "copy")).ConfigureAwait(false);
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null)
+            {
+                await clipboard.SetTextAsync(message.PlainText).ConfigureAwait(false);
+            }
+        });
+    }
+
+    private void OnCopyCodeBlockClick(object? sender, RoutedEventArgs e)
+    {
+        RunUiAction(async () =>
+        {
+            if (sender is not Button button || button.CommandParameter is not OpenCodeTextBlockViewItem block || !block.CanCopyCode)
+            {
+                return;
+            }
+
+            await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(block.MessageId, "copy-code")).ConfigureAwait(false);
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null)
+            {
+                await clipboard.SetTextAsync(block.Code).ConfigureAwait(false);
+            }
+        });
+    }
+
+    private void OnCopyTextBlockClick(object? sender, RoutedEventArgs e)
+    {
+        RunUiAction(async () =>
+        {
+            if (sender is not Button button)
+            {
+                return;
+            }
+
+            var text = button.CommandParameter switch
+            {
+                OpenCodeTranscriptBlockViewItem block when block.CanCopyText => block.TextForCopy,
+                OpenCodeGeneratedContextViewItem generatedContext => generatedContext.FullText,
+                _ => null,
+            };
+            var messageId = button.CommandParameter switch
+            {
+                OpenCodeTranscriptBlockViewItem block => block.MessageId,
+                OpenCodeGeneratedContextViewItem generatedContext => generatedContext.MessageId,
+                _ => null,
+            };
+            if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(messageId))
+            {
+                return;
+            }
+
+            await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(messageId, "copy-text")).ConfigureAwait(false);
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null)
+            {
+                await clipboard.SetTextAsync(text).ConfigureAwait(false);
+            }
+        });
+    }
+
+    private void OnCopyToolFieldClick(object? sender, RoutedEventArgs e)
+    {
+        RunUiAction(async () =>
+        {
+            if (sender is not Button button
+                || button.CommandParameter is not OpenCodeToolCopyTargetViewItem target
+                || !target.CanCopy)
+            {
+                return;
+            }
+
+            await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(target.MessageId, target.Action)).ConfigureAwait(false);
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null)
+            {
+                await clipboard.SetTextAsync(target.Text).ConfigureAwait(false);
+            }
+        });
+    }
+
+    private void OnOpenExternalClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        RunUiAction(async () =>
+        {
+            if (sender is not Button button || !TryCreateExternalRequest(button.CommandParameter, out var request, out var messageId))
+            {
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(messageId))
+            {
+                await RaiseOnUiThreadAsync(MessageInvoked, new OpenCodeMessageInvokedEventArgs(messageId, "open-external")).ConfigureAwait(false);
+            }
+
+            if (string.IsNullOrWhiteSpace(request.SessionId) && !string.IsNullOrWhiteSpace(_activeSession?.SessionId))
+            {
+                request = request with { SessionId = _activeSession.SessionId };
+            }
+
+            var hostBridge = HostBridge;
+            await RaiseOnUiThreadAsync(ExternalOpenRequested, new OpenCodeExternalOpenRequestedEventArgs(request, hostBridge is not null)).ConfigureAwait(false);
+            if (hostBridge is not null)
+            {
+                var cancellationToken = _hostBridgeCts.Token;
+                try
+                {
+                    await hostBridge.OpenExternalAsync(request, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                }
+            }
+        });
+    }
+
+    private void OnChildSessionClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { CommandParameter: OpenCodeSessionReference reference })
+        {
+            return;
+        }
+
+        RaiseOnUiThread(
+            SessionNavigationRequested,
+            new OpenCodeSessionNavigationRequestedEventArgs(new OpenCodeSessionNavigationRequest(reference, OpenCodeSessionNavigationDirection.Specific, "child-session")));
+    }
+
+    private void OnRetryCompactionRecallClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { CommandParameter: OpenCodeCompactionSummaryViewItem summary })
+        {
+            RunUiAction(() => RecallCompactedRangeForRowAsync(summary));
+        }
+    }
+
+    private static bool TryCreateExternalRequest(object? parameter, out OpenCodeExternalOpenRequest request, out string? messageId)
+    {
+        switch (parameter)
+        {
+            case OpenCodeExternalTargetViewItem target:
+                request = new OpenCodeExternalOpenRequest(target.Kind, target.Target, target.DisplayName)
+                {
+                    MessageId = target.MessageId,
+                    MessagePartId = target.MessagePartId,
+                    ToolCallId = target.ToolCallId,
+                    SourceSurface = target.SourceSurface,
+                    DisplayContext = target.DisplayContext,
+                };
+                messageId = target.MessageId;
+                return true;
+            case string rawTarget when !string.IsNullOrWhiteSpace(rawTarget):
+                request = new OpenCodeExternalOpenRequest(
+                    Uri.TryCreate(rawTarget, UriKind.Absolute, out var uri) && IsHttpOrHttps(uri)
+                        ? OpenCodeExternalOpenKind.Url
+                        : OpenCodeExternalOpenKind.File,
+                    rawTarget,
+                    rawTarget)
+                {
+                    SourceSurface = "RawTarget",
+                    DisplayContext = rawTarget,
+                };
+                messageId = null;
+                return true;
+            default:
+                request = default!;
+                messageId = null;
+                return false;
+        }
+    }
+
+    private static bool IsHttpOrHttps(Uri uri)
+    {
+        return string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+               || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+    }
+}
