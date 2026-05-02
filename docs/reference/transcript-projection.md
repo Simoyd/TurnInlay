@@ -12,6 +12,7 @@ This reference is the current agent route for transcript rendering, work-boundar
 
 - One normalized `OpenCodeMessage` projects as one compact top-level plain-rail group.
 - Child blocks preserve normalized part order. Text/markdown parts coalesce only while no non-text part intervenes.
+- Tool rows prefer `OpenCodeToolMessagePart.DisplayDescriptor` display hints when present, then fall back to the existing `apply_patch` parser and generic raw tool detail rendering. Descriptor hints are presentation-only and must not imply host tool execution, mediation, decisions, or overrides.
 - User rails align to the right-side content edge; assistant, tool, `Working`, and compaction rows use the left rail tier stack.
 - Transcript density is a core guardrail: collapsed operational affordances stay as compact rows, not large cards; spacing should be reasoned about in text lines.
 - Message-level copy is one compact side action anchored to the selected content block; scoped code/tool copy and external-open affordances stay on the content that owns the target.
@@ -55,4 +56,4 @@ This reference is the current agent route for transcript rendering, work-boundar
 
 - Broader capability/session snapshot envelopes remain future route-first work beyond the minimal imported work-boundary route-truth hardening.
 - Provider-overflow proof is later user/manual live compaction proof and is not required for current route-backed compaction snapshot tests.
-- Future route-first seams include session-scoped event replay, compose resolution, command/action resolution, capability/session snapshot envelopes, and tool display descriptors.
+- Future route-first seams include session-scoped event replay, compose resolution, command/action resolution, capability/session snapshot envelopes, and an upstream/current-sidecar source for tool display descriptors. Local Core/Controls descriptor rendering is available when normalized tool parts already carry display hints, but no current sidecar support is claimed by that local rendering slice.

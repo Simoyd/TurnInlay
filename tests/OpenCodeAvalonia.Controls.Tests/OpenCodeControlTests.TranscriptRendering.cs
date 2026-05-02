@@ -1196,6 +1196,119 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ToolDisplayDescriptorOverridesDerivedToolDetailsWhenPresent()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateApplyPatchToolTranscript(OpenCodeToolStatus.Running);
+            var tool = Assert.IsType<OpenCodeToolMessagePart>(fakeSession.Messages[0].Parts[0]);
+            fakeSession.Messages =
+            [
+                fakeSession.Messages[0] with
+                {
+                    Parts =
+                    [
+                        tool with
+                        {
+                            Details = new Dictionary<string, string>
+                            {
+                                ["raw"] = "fallback detail",
+                            },
+                            DisplayDescriptor = new OpenCodeToolDisplayDescriptor("Descriptor patch - Half done", "Descriptor title", "Half done")
+                            {
+                                Details =
+                                [
+                                    new OpenCodeToolDisplayDetailDescriptor("Descriptor detail", "safe display value"),
+                                ],
+                                PatchProgress = new OpenCodeToolPatchProgressDescriptor("Reviewing patch", "descriptor scope")
+                                {
+                                    Files =
+                                    [
+                                        new OpenCodeToolPatchProgressFileDescriptor("src/Descriptor.cs", "Reviewed", 7, 2),
+                                    ],
+                                },
+                            },
+                        },
+                    ],
+                },
+            ];
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+
+            await Task.Delay(75);
+
+            Assert.NotNull(control.DataContext);
+            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
+            Assert.Equal("Descriptor patch - Half done", ReadProperty<string>(toolSegment, "Header"));
+            Assert.Equal("Descriptor title", ReadProperty<string>(toolSegment, "Title"));
+            Assert.Equal("Half done", ReadProperty<string>(toolSegment, "StatusText"));
+            Assert.True(ReadBoolProperty(toolSegment, "HasPatchProgress"));
+
+            var patchProgress = ReadProperty<object>(toolSegment, "PatchProgress");
+            Assert.Equal("Reviewing patch", ReadProperty<string>(patchProgress, "PhaseText"));
+            Assert.Equal("descriptor scope", ReadProperty<string>(patchProgress, "SummaryText"));
+            var file = Assert.Single(ReadProperty<IEnumerable<object>>(patchProgress, "Files"));
+            Assert.Equal("Reviewed", ReadProperty<string>(file, "Action"));
+            Assert.Equal("src/Descriptor.cs", ReadProperty<string>(file, "Path"));
+            Assert.Equal("+7/-2", ReadProperty<string>(file, "ChangeText"));
+
+            var details = ReadProperty<IEnumerable<object>>(toolSegment, "Details").ToArray();
+            var detail = Assert.Single(details);
+            Assert.Equal("Descriptor detail", ReadProperty<string>(detail, "Label"));
+            Assert.Equal("safe display value", ReadProperty<string>(detail, "Value"));
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ToolDisplayDescriptorEmptyPatchProgressFallsBackToApplyPatchParser()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateApplyPatchToolTranscript(OpenCodeToolStatus.Running);
+            var tool = Assert.IsType<OpenCodeToolMessagePart>(fakeSession.Messages[0].Parts[0]);
+            fakeSession.Messages =
+            [
+                fakeSession.Messages[0] with
+                {
+                    Parts =
+                    [
+                        tool with
+                        {
+                            DisplayDescriptor = new OpenCodeToolDisplayDescriptor(null, null, null)
+                            {
+                                PatchProgress = new OpenCodeToolPatchProgressDescriptor(null, null),
+                            },
+                        },
+                    ],
+                },
+            ];
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+
+            await Task.Delay(75);
+
+            Assert.NotNull(control.DataContext);
+            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
+            Assert.Equal("Patch - Applying patch - 3 files, +3/-1", ReadProperty<string>(toolSegment, "Header"));
+            var patchProgress = ReadProperty<object>(toolSegment, "PatchProgress");
+            Assert.Equal("Applying patch", ReadProperty<string>(patchProgress, "PhaseText"));
+            Assert.Equal("3 files, +3/-1", ReadProperty<string>(patchProgress, "SummaryText"));
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ToolDetailExpansionSurvivesTranscriptRefresh()
     {
         await _session.Dispatch(async () =>

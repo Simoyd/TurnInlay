@@ -588,11 +588,16 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
     public static OpenCodeToolDetailViewItem Create(OpenCodeToolMessagePart part, string messageId, int toolPartOrdinal)
     {
         var toolName = string.IsNullOrWhiteSpace(part.ToolName) ? "tool" : part.ToolName;
-        var statusText = FormatToolStatus(part.Status);
+        var descriptor = part.DisplayDescriptor;
+        var title = string.IsNullOrWhiteSpace(descriptor?.Title) ? part.Title : descriptor!.Title;
+        var statusText = string.IsNullOrWhiteSpace(descriptor?.StatusText) ? FormatToolStatus(part.Status) : descriptor!.StatusText!;
         var patchProgress = OpenCodePatchProgressViewItem.TryCreate(part);
-        var header = patchProgress?.Header ?? (string.IsNullOrWhiteSpace(part.Title) || string.Equals(part.Title, toolName, StringComparison.OrdinalIgnoreCase)
+        var header = !string.IsNullOrWhiteSpace(descriptor?.Header)
+            ? descriptor!.Header!
+            : patchProgress?.Header ?? (string.IsNullOrWhiteSpace(title) || string.Equals(title, toolName, StringComparison.OrdinalIgnoreCase)
             ? $"{toolName} - {statusText}"
-            : $"{toolName} - {part.Title} - {statusText}");
+            : $"{toolName} - {title} - {statusText}");
+        var details = CreateDetails(part, out var detailsAreDisplayDescriptors);
 
         return new OpenCodeToolDetailViewItem(
             messageId,
@@ -601,14 +606,40 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
             toolName,
             statusText,
             header,
-            part.Title,
+            title,
             part.Input,
             part.Summary,
             part.ErrorText,
             patchProgress,
-            part.Details.Select(detail => OpenCodeDiagnosticViewItem.Create(new OpenCodeDiagnosticItem(detail.Key, detail.Value))).ToArray(),
-            CreateToolExternalTargets(part, messageId),
+            details.Select(detail => CreateDetailViewItem(detail, detailsAreDisplayDescriptors)).ToArray(),
+            CreateToolExternalTargets(part, messageId, details, title),
             part.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running);
+    }
+
+    private static OpenCodeDiagnosticViewItem CreateDetailViewItem(OpenCodeToolDisplayDetailDescriptor detail, bool isDisplayDescriptor)
+    {
+        return isDisplayDescriptor
+            ? new OpenCodeDiagnosticViewItem(detail.Label, detail.Value)
+            : OpenCodeDiagnosticViewItem.Create(new OpenCodeDiagnosticItem(detail.Label, detail.Value));
+    }
+
+    private static IReadOnlyList<OpenCodeToolDisplayDetailDescriptor> CreateDetails(OpenCodeToolMessagePart part, out bool isDisplayDescriptor)
+    {
+        if (part.DisplayDescriptor?.Details is { Count: > 0 } descriptorDetails)
+        {
+            isDisplayDescriptor = true;
+            return descriptorDetails
+                .Where(static detail => !string.IsNullOrWhiteSpace(detail.Label) || !string.IsNullOrWhiteSpace(detail.Value))
+                .Select(static detail => new OpenCodeToolDisplayDetailDescriptor(
+                    string.IsNullOrWhiteSpace(detail.Label) ? "Detail" : detail.Label.Trim(),
+                    detail.Value?.Trim() ?? string.Empty))
+                .ToArray();
+        }
+
+        isDisplayDescriptor = false;
+        return part.Details
+            .Select(static detail => new OpenCodeToolDisplayDetailDescriptor(detail.Key, detail.Value))
+            .ToArray();
     }
 
     private static OpenCodeToolCopyTargetViewItem? CreateCopyTarget(string messageId, string action, string? text)
@@ -618,17 +649,21 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
             : new OpenCodeToolCopyTargetViewItem(messageId, action, text);
     }
 
-    private static IReadOnlyList<OpenCodeExternalTargetViewItem> CreateToolExternalTargets(OpenCodeToolMessagePart part, string messageId)
+    private static IReadOnlyList<OpenCodeExternalTargetViewItem> CreateToolExternalTargets(
+        OpenCodeToolMessagePart part,
+        string messageId,
+        IReadOnlyList<OpenCodeToolDisplayDetailDescriptor> details,
+        string? title)
     {
-        return part.Details
-            .Select(detail => TryCreateToolExternalTarget(part, messageId, detail.Key, detail.Value))
+        return details
+            .Select(detail => TryCreateToolExternalTarget(part, messageId, detail.Label, detail.Value, title))
             .Where(target => target is not null)
             .Select(target => target!)
             .DistinctBy(target => (target.Kind, target.Target, target.DisplayName), EqualityComparer<(OpenCodeExternalOpenKind, string, string)>.Default)
             .ToArray();
     }
 
-    private static OpenCodeExternalTargetViewItem? TryCreateToolExternalTarget(OpenCodeToolMessagePart part, string messageId, string key, string value)
+    private static OpenCodeExternalTargetViewItem? TryCreateToolExternalTarget(OpenCodeToolMessagePart part, string messageId, string key, string value, string? title)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -648,7 +683,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged
             string.IsNullOrWhiteSpace(key) ? trimmed : key,
             kind,
             "ToolDetail",
-            string.IsNullOrWhiteSpace(part.Title) ? part.ToolName : part.Title,
+            string.IsNullOrWhiteSpace(title) ? part.ToolName : title,
             part.CallId);
     }
 
@@ -727,6 +762,16 @@ internal sealed record OpenCodePatchProgressViewItem(
 
     public static OpenCodePatchProgressViewItem? TryCreate(OpenCodeToolMessagePart part)
     {
+        var descriptor = part.DisplayDescriptor?.PatchProgress;
+        if (descriptor is not null)
+        {
+            var descriptorProgress = CreateFromDescriptor(descriptor);
+            if (descriptorProgress is not null)
+            {
+                return descriptorProgress;
+            }
+        }
+
         if (!string.Equals(part.ToolName, "apply_patch", StringComparison.OrdinalIgnoreCase)
             && !string.Equals(part.ToolName, "patch", StringComparison.OrdinalIgnoreCase))
         {
@@ -758,6 +803,35 @@ internal sealed record OpenCodePatchProgressViewItem(
         var deletions = files.Sum(file => file.Deletions);
         var fileLabel = files.Count == 1 ? "1 file" : $"{files.Count.ToString(CultureInfo.InvariantCulture)} files";
         var summary = $"{fileLabel}, +{additions.ToString(CultureInfo.InvariantCulture)}/-{deletions.ToString(CultureInfo.InvariantCulture)}";
+        return new OpenCodePatchProgressViewItem(phase, summary, files);
+    }
+
+    private static OpenCodePatchProgressViewItem? CreateFromDescriptor(OpenCodeToolPatchProgressDescriptor descriptor)
+    {
+        var phase = string.IsNullOrWhiteSpace(descriptor.PhaseText) ? "Patch" : descriptor.PhaseText.Trim();
+        var files = descriptor.Files
+            .Where(static file => !string.IsNullOrWhiteSpace(file.Path))
+            .Select(static file => new OpenCodePatchFileViewItem(
+                string.IsNullOrWhiteSpace(file.Action) ? "Patched" : file.Action.Trim(),
+                file.Path.Trim(),
+                file.Additions.GetValueOrDefault(),
+                file.Deletions.GetValueOrDefault()))
+            .ToArray();
+        var summary = !string.IsNullOrWhiteSpace(descriptor.SummaryText)
+            ? descriptor.SummaryText.Trim()
+            : files.Length == 0
+                ? "patch progress"
+                : files.Length == 1
+                    ? "1 file"
+                    : $"{files.Length.ToString(CultureInfo.InvariantCulture)} files";
+
+        if (string.IsNullOrWhiteSpace(descriptor.PhaseText)
+            && string.IsNullOrWhiteSpace(descriptor.SummaryText)
+            && files.Length == 0)
+        {
+            return null;
+        }
+
         return new OpenCodePatchProgressViewItem(phase, summary, files);
     }
 

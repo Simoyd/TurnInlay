@@ -605,6 +605,22 @@ public sealed record OpenCodeCompactionMessagePart(bool IsAutomatic, bool IsOver
 
 public sealed record OpenCodeFileMessagePart(string Target, string MimeType, string? FileName) : OpenCodeMessagePart;
 
+public sealed record OpenCodeToolDisplayDescriptor(string? Header, string? Title, string? StatusText)
+{
+    public IReadOnlyList<OpenCodeToolDisplayDetailDescriptor> Details { get; init; } = Array.Empty<OpenCodeToolDisplayDetailDescriptor>();
+
+    public OpenCodeToolPatchProgressDescriptor? PatchProgress { get; init; }
+}
+
+public sealed record OpenCodeToolDisplayDetailDescriptor(string Label, string Value);
+
+public sealed record OpenCodeToolPatchProgressDescriptor(string? PhaseText, string? SummaryText)
+{
+    public IReadOnlyList<OpenCodeToolPatchProgressFileDescriptor> Files { get; init; } = Array.Empty<OpenCodeToolPatchProgressFileDescriptor>();
+}
+
+public sealed record OpenCodeToolPatchProgressFileDescriptor(string Path, string? Action, int? Additions, int? Deletions);
+
 public sealed record OpenCodeToolMessagePart(
     string CallId,
     string ToolName,
@@ -616,6 +632,8 @@ public sealed record OpenCodeToolMessagePart(
     public string? Input { get; init; }
 
     public IReadOnlyDictionary<string, string> Details { get; init; } = new Dictionary<string, string>();
+
+    public OpenCodeToolDisplayDescriptor? DisplayDescriptor { get; init; }
 }
 
 public sealed record OpenCodeChildSessionMessagePart(OpenCodeSessionReference Reference) : OpenCodeMessagePart;

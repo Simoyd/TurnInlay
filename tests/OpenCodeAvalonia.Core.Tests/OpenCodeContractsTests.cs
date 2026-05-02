@@ -324,6 +324,20 @@ public sealed class OpenCodeContractsTests
                             {
                                 ["duration"] = "10ms",
                             },
+                            DisplayDescriptor = new OpenCodeToolDisplayDescriptor("Search - Completed", "Search", "Completed")
+                            {
+                                Details =
+                                [
+                                    new OpenCodeToolDisplayDetailDescriptor("Matches", "2"),
+                                ],
+                                PatchProgress = new OpenCodeToolPatchProgressDescriptor("Applied patch", "1 file")
+                                {
+                                    Files =
+                                    [
+                                        new OpenCodeToolPatchProgressFileDescriptor("src/App.cs", "Patched", 1, 0),
+                                    ],
+                                },
+                            },
                         },
                     },
                     new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast", "high"), "agent"),
@@ -394,6 +408,13 @@ public sealed class OpenCodeContractsTests
                 var tool = Assert.IsType<OpenCodeToolMessagePart>(part);
                 Assert.Contains("hello", tool.Input ?? string.Empty);
                 Assert.Equal("10ms", tool.Details["duration"]);
+                Assert.NotNull(tool.DisplayDescriptor);
+                Assert.Equal("Search - Completed", tool.DisplayDescriptor!.Header);
+                Assert.Equal("Matches", Assert.Single(tool.DisplayDescriptor.Details).Label);
+                var patchFile = Assert.Single(tool.DisplayDescriptor.PatchProgress!.Files);
+                Assert.Equal("src/App.cs", patchFile.Path);
+                Assert.Equal(1, patchFile.Additions);
+                Assert.Equal(0, patchFile.Deletions);
             });
         Assert.Single(restored.CheckpointReferences);
         Assert.Single(restored.RestoreNotices);

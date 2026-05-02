@@ -6,7 +6,7 @@ Branch: `ai/cleanup-readiness-plan`
 
 Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-cleanup-readiness-plan`
 
-Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; Wave 4 retry commit `40b9907` is preserved as partial Wave 4 baseline progress, 4A is complete on commit `0c5f567faf0f95154c54f67ad364394150ea91d8`, 4B projection extraction is implemented on `ai/wave4-4b-projection`, 4D code-behind partial continuation is implemented on `ai/wave4-4d-codebehind`, 4C render/view-item splitting is implemented on `ai/wave4-4c-render-split`, Wave 5B route-support truth is implemented on the coordinator branch, and Wave 5A minimal command/action fail-closed hardening is implemented on the coordinator branch without adding fake resolver routes.
+Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; Wave 4 retry commit `40b9907` is preserved as partial Wave 4 baseline progress, 4A is complete on commit `0c5f567faf0f95154c54f67ad364394150ea91d8`, 4B projection extraction is implemented on `ai/wave4-4b-projection`, 4D code-behind partial continuation is implemented on `ai/wave4-4d-codebehind`, 4C render/view-item splitting is implemented on `ai/wave4-4c-render-split`, Wave 5B route-support truth is implemented on the coordinator branch, Wave 5A minimal command/action fail-closed hardening is implemented on the coordinator branch without adding fake resolver routes, and Wave 5D local descriptor rendering is implemented on the coordinator branch without runtime parser or sidecar support claims.
 
 ## Purpose
 
@@ -602,6 +602,46 @@ Wave 5A validation evidence:
 - `git diff --check`: passed with LF-to-CRLF normalization warnings only.
 
 Wave 5A Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
+
+Wave 5D local descriptor rendering evidence, 2026-05-02:
+
+- Scope completed: implemented the descriptor-optional local Core/Controls rendering slice for tool display details.
+- Core contract: `OpenCodeToolMessagePart.DisplayDescriptor` now carries additive display-only header, title, status text, detail rows, and patch-progress hints through `OpenCodeToolDisplayDescriptor` records.
+- Controls rendering: tool detail rows prefer descriptor header/title/status/details/patch progress when present, then fall back to the existing `apply_patch` parser and generic raw detail rendering when descriptors are absent or incomplete.
+- Expansion behavior: tool expansion keys still use the existing call-id/ordinal privacy-safe key path; descriptor text is not added to exported expansion keys.
+- Scope kept out: no `SupportsToolDisplayDescriptors` capability, no runtime parser support, no upstream/opencode source or submodule init, no current-sidecar support claim, no host tool mediation/control, no SampleOrchestration, and no host layout work.
+
+Wave 5D done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Verify assigned worktree and branch | Complete | `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short` showed the assigned worktree, branch `ai/cleanup-readiness-plan`, and clean initial status. | None. |
+| Inspect current tool rendering and contract shape | Complete | Reviewed `OpenCodeToolMessagePart`, Controls tool-detail view items, existing `apply_patch` parser, rendering state, and focused Core/Controls/Runtime tests. | None. |
+| Add descriptor-optional Core contract | Complete | Added `OpenCodeToolDisplayDescriptor`, detail descriptor, patch-progress descriptor, and patch-file descriptor records plus `OpenCodeToolMessagePart.DisplayDescriptor`. | None. |
+| Prefer descriptors in Controls rendering | Complete | `OpenCodeToolDetailViewItem` now uses descriptor header/title/status/details/patch-progress first while preserving raw detail fallback and `apply_patch` parser fallback. | None. |
+| Preserve existing parser/tests and keys | Complete | Existing `ApplyPatchToolDetailsShowDerivedPatchProgress`, copy-field, and expansion snapshot tests continue to pass; expansion-key generation was not changed. | None. |
+| Update focused tests | Complete | Core snapshot JSON test covers descriptor round trip; Controls descriptor tests prove descriptor display precedence over derived patch details/raw details and incomplete descriptor patch-progress fallback to the existing parser. Runtime tests were not added because runtime parsing was not changed. | None. |
+| Update durable docs | Complete | Updated current-state, control-contract, transcript-projection, compatibility/versioning, repo-map, and this active plan. | None. |
+| Validate and commit | Complete after local handoff commit | Validation evidence is recorded below; final response records the commit hash. | None after local commit. |
+
+Wave 5D validation evidence:
+
+- First `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build OpenCodeAvalonia.sln -m:1` attempt failed with one compile error because descriptor patch-file hints initially used a display `ChangeText` string while the existing Controls view item requires addition/deletion counts; fixed by changing the descriptor to additive/deletion count hints.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build OpenCodeAvalonia.sln -m:1`: passed, 0 warnings, 0 errors.
+- `dotnet test tests/OpenCodeAvalonia.Core.Tests/OpenCodeAvalonia.Core.Tests.csproj --filter "FullyQualifiedName~ToolDisplayDescriptor|FullyQualifiedName~SessionSnapshot" -m:1`: passed, 2 tests.
+- First `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ToolDisplayDescriptor|FullyQualifiedName~ApplyPatchToolDetailsShowDerivedPatchProgress|FullyQualifiedName~ToolDetailCopyButtonsCopyOnlySelectedToolField|FullyQualifiedName~ToolDetailExpansionRoundTripsThroughControlSnapshotPresentationState" -m:1` attempt failed the new descriptor test because descriptor detail labels were still flowing through generic diagnostic label formatting; fixed so descriptor detail labels render as supplied while raw details keep existing formatting.
+- Rerun `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ToolDisplayDescriptor|FullyQualifiedName~ApplyPatchToolDetailsShowDerivedPatchProgress|FullyQualifiedName~ToolDetailCopyButtonsCopyOnlySelectedToolField|FullyQualifiedName~ToolDetailExpansionRoundTripsThroughControlSnapshotPresentationState" -m:1`: passed, 5 tests.
+- Runtime focused parser tests: not run/not applicable because runtime parser support was intentionally not added for this local Core/Controls slice.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering" -m:1`: passed, 4 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`: passed Core 15, Runtime 115, Controls 168, SampleHost 19.
+- `git diff --check`: passed with LF-to-CRLF normalization warnings only.
+- `git grep -n -E "^(<<<<<<<|=======|>>>>>>>)" -- .`: passed, no matches.
+
+Wave 5D Manual Blocker And Bypass Ledger:
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
