@@ -2668,6 +2668,44 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task CommandListRoute404DisablesSlashCommandsAndCommandExecutionFailsClosed()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.DisableCommandListRoute();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+
+        Assert.False(session.Capabilities.SupportsSlashCommands);
+        Assert.Empty(session.Capabilities.AvailableCommands);
+
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            ((IOpenCodeCommandSession)session).ExecuteCommandAsync(new OpenCodeCommandInvocation("review", "branch")));
+        Assert.Null(server.LastCommandBodyJson);
+        Assert.Equal(0, server.CreateSessionRequestCount);
+    }
+
+    [Fact]
+    public async Task RuntimeCommandExecutionRejectsUnknownAndDisabledCommandsBeforePosting()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetCommandsPayload(new object[]
+        {
+            new { name = "review", description = "review changes", source = "command", disabledReason = "Policy disabled" },
+        });
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            ((IOpenCodeCommandSession)session).ExecuteCommandAsync(new OpenCodeCommandInvocation("missing", "branch")));
+        Assert.Null(server.LastCommandBodyJson);
+        Assert.Equal(0, server.CreateSessionRequestCount);
+
+        var disabled = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ((IOpenCodeCommandSession)session).ExecuteCommandAsync(new OpenCodeCommandInvocation("review", "branch")));
+        Assert.Contains("Policy disabled", disabled.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(server.LastCommandBodyJson);
+        Assert.Equal(0, server.CreateSessionRequestCount);
+    }
+
+    [Fact]
     public async Task AgentCommandAndShellMethodsUseUpstreamRuntimeRoutes()
     {
         using var server = new FakeOpenCodeServer();
@@ -2795,6 +2833,7 @@ public sealed class OpenCodeRuntimeSessionTests
             complete = true,
             messages = new[] { server.CreateAssistantMessage("msg-archive", "archived turn") },
         });
+        server.SetShareUri(new Uri("https://example.com/share/existing"));
         await using var session = await server.CreateSessionAsync();
 
         var range = await ((IOpenCodeCompactionRecallSession)session).RecallCompactedRangeAsync(new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact"));
@@ -2904,6 +2943,25 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Undo && action.IsDisabled);
         Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Fork && action.IsDisabled);
         Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Redo && !action.IsDisabled);
+    }
+
+    [Fact]
+    public async Task RuntimeActionExecutionRejectsMissingAndDisabledActionsBeforePosting()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var noUserSession = await server.CreateSessionAsync();
+
+        var disabled = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ((IOpenCodeRuntimeActionSession)noUserSession).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact));
+        Assert.Contains("prior user message", disabled.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(server.LastRuntimeActionPath);
+
+        using var unavailableServer = new FakeOpenCodeServer();
+        await using var unavailableSession = await unavailableServer.CreateSessionAsync();
+
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            ((IOpenCodeRuntimeActionSession)unavailableSession).ExecuteRuntimeActionAsync((OpenCodeRuntimeActionKind)999));
+        Assert.Null(unavailableServer.LastRuntimeActionPath);
     }
 
     [Fact]
@@ -3973,6 +4031,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private bool _stagedContextRouteSupported = true;
         private bool _visibleContextHistoryRouteSupported = true;
         private bool _compactionRecallRouteSupported = true;
+        private bool _commandListRouteSupported = true;
 
         public FakeOpenCodeServer()
         {
@@ -4604,6 +4663,14 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        public void DisableCommandListRoute()
+        {
+            lock (_sync)
+            {
+                _commandListRouteSupported = false;
+            }
+        }
+
         public void SetChildrenPayload(object payload)
         {
             lock (_sync)
@@ -4789,6 +4856,14 @@ public sealed class OpenCodeRuntimeSessionTests
             {
                 lock (_sync)
                 {
+                    if (!_commandListRouteSupported)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.NotFound)
+                        {
+                            Content = new StringContent(path),
+                        };
+                    }
+
                     return JsonResponse(_commandsPayload.Clone());
                 }
             }

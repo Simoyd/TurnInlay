@@ -811,17 +811,20 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(invocation);
-        await EnsureActiveSessionAsync(cancellationToken).ConfigureAwait(false);
 
         if (string.IsNullOrWhiteSpace(invocation.Name))
         {
             throw new ArgumentException("Command name is required.", nameof(invocation));
         }
 
-        SetState(OpenCodeSessionState.Running, $"Running /{invocation.Name.Trim()}...");
+        var commandName = invocation.Name.Trim();
+        var command = ResolveExecutableRuntimeCommand(commandName);
+        await EnsureActiveSessionAsync(cancellationToken).ConfigureAwait(false);
+
+        SetState(OpenCodeSessionState.Running, $"Running /{commandName}...");
         var body = new Dictionary<string, object?>
         {
-            ["command"] = invocation.Name.Trim(),
+            ["command"] = command.Name,
             ["arguments"] = invocation.Arguments ?? string.Empty,
         };
 
@@ -931,9 +934,11 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         ThrowIfDisposed();
         EnsureActiveSession();
 
+        var actionOption = ResolveExecutableRuntimeAction(action);
+
         if (action == OpenCodeRuntimeActionKind.Share && _shareUri is not null)
         {
-            return new OpenCodeRuntimeActionResult(action, "Share URL already exists.") { ShareUri = _shareUri };
+            return new OpenCodeRuntimeActionResult(action, "Share URL already exists.") { ShareUri = actionOption.ShareUri ?? _shareUri };
         }
 
         var model = GetRuntimeActionModel();
@@ -3948,6 +3953,16 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         SetRouteState(RuntimeRoute.TaskProgress, OpenCodeRuntimeRouteSupport.Unsupported);
     }
 
+    private void MarkCommandListRouteSupported()
+    {
+        SetRouteState(RuntimeRoute.CommandList, OpenCodeRuntimeRouteSupport.Supported);
+    }
+
+    private void MarkCommandListRouteUnsupported()
+    {
+        SetRouteState(RuntimeRoute.CommandList, OpenCodeRuntimeRouteSupport.Unsupported);
+    }
+
     private void SetRouteState(RuntimeRoute route, OpenCodeRuntimeRouteSupport state)
     {
         if (!_routeSupport.Set(route, state))
@@ -3976,6 +3991,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
         CompactionRecall,
         AuthoritativeWorkBoundary,
         TaskProgress,
+        CommandList,
     }
 
     private sealed class RuntimeRouteSupportEnvelope
@@ -3990,6 +4006,8 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
 
         public OpenCodeRuntimeRouteSupport TaskProgress { get; private set; } = OpenCodeRuntimeRouteSupport.Unknown;
 
+        public OpenCodeRuntimeRouteSupport CommandList { get; private set; } = OpenCodeRuntimeRouteSupport.Unknown;
+
         public bool Set(RuntimeRoute route, OpenCodeRuntimeRouteSupport state)
         {
             var current = route switch
@@ -3999,6 +4017,7 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
                 RuntimeRoute.CompactionRecall => CompactionRecall,
                 RuntimeRoute.AuthoritativeWorkBoundary => AuthoritativeWorkBoundary,
                 RuntimeRoute.TaskProgress => TaskProgress,
+                RuntimeRoute.CommandList => CommandList,
                 _ => OpenCodeRuntimeRouteSupport.Unknown,
             };
             if (current == state)
@@ -4022,6 +4041,9 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
                     break;
                 case RuntimeRoute.TaskProgress:
                     TaskProgress = state;
+                    break;
+                case RuntimeRoute.CommandList:
+                    CommandList = state;
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(route), route, null);
@@ -4052,6 +4074,50 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             new(OpenCodeRuntimeActionKind.Share, "Share", RequiresHostPolicy: true) { ShareUri = _shareUri },
             new(OpenCodeRuntimeActionKind.Unshare, "Unshare", RequiresHostPolicy: true) { DisabledReason = needsShare, ShareUri = _shareUri },
         };
+    }
+
+    private OpenCodeCommandOption ResolveExecutableRuntimeCommand(string commandName)
+    {
+        if (!IsRouteSupported(_routeSupport.CommandList))
+        {
+            throw new NotSupportedException("The active OpenCode runtime does not expose slash command discovery.");
+        }
+
+        var command = Capabilities.AvailableCommands.FirstOrDefault(item => string.Equals(item.Name, commandName, StringComparison.OrdinalIgnoreCase));
+        if (command is null)
+        {
+            throw new NotSupportedException($"The runtime slash command '/{commandName}' is not available.");
+        }
+
+        if (command.IsDisabled)
+        {
+            var reason = string.IsNullOrWhiteSpace(command.DisabledReason) ? "The command is disabled." : command.DisabledReason;
+            throw new InvalidOperationException($"The runtime slash command '/{command.Name}' is disabled: {reason}");
+        }
+
+        return command;
+    }
+
+    private OpenCodeRuntimeActionOption ResolveExecutableRuntimeAction(OpenCodeRuntimeActionKind action)
+    {
+        if (!Capabilities.SupportsRuntimeActions)
+        {
+            throw new NotSupportedException("The active OpenCode runtime does not support runtime-backed actions.");
+        }
+
+        var option = Capabilities.RuntimeActions.FirstOrDefault(item => item.Kind == action);
+        if (option is null)
+        {
+            throw new NotSupportedException($"The runtime action '{action}' is not available.");
+        }
+
+        if (option.IsDisabled)
+        {
+            var reason = string.IsNullOrWhiteSpace(option.DisabledReason) ? "The action is disabled." : option.DisabledReason;
+            throw new InvalidOperationException($"The runtime action '{option.DisplayName}' is disabled: {reason}");
+        }
+
+        return option;
     }
 
     private IReadOnlyList<OpenCodeMessage> GetVisibleUserMessages(IReadOnlyList<OpenCodeMessage> messages)
@@ -4086,7 +4152,14 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         try
         {
-            using var document = await SendAndReadDocumentAsync(HttpMethod.Get, "/command", null, cancellationToken).ConfigureAwait(false);
+            using var document = await SendAndReadOptionalDocumentAsync(HttpMethod.Get, "/command", null, cancellationToken).ConfigureAwait(false);
+            if (document is null)
+            {
+                MarkCommandListRouteUnsupported();
+                return Array.Empty<OpenCodeCommandOption>();
+            }
+
+            MarkCommandListRouteSupported();
             return document.RootElement.ValueKind == JsonValueKind.Array
                 ? document.RootElement.EnumerateArray().Select(ParseCommandOption).Where(command => command is not null).Select(command => command!).ToReadOnly()
                 : Array.Empty<OpenCodeCommandOption>();
@@ -4137,6 +4210,9 @@ public sealed class OpenCodeRuntimeSession : IOpenCodeSession,
             Hints = command.TryGetProperty("hints", out var hints) && hints.ValueKind == JsonValueKind.Array
                 ? hints.EnumerateArray().Select(value => value.GetString()).Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value!).ToReadOnly()
                 : Array.Empty<string>(),
+            DisabledReason = GetOptionalString(command, "disabledReason")
+                ?? GetOptionalString(command, "disabled_reason")
+                ?? (GetOptionalBoolean(command, "disabled") == true ? "Disabled by the runtime." : null),
         };
     }
 

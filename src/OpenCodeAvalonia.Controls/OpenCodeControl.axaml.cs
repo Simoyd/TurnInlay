@@ -759,6 +759,29 @@ public partial class OpenCodeControl : UserControl
     {
         ArgumentNullException.ThrowIfNull(invocation);
         EnsureSession();
+        if (string.IsNullOrWhiteSpace(invocation.Name))
+        {
+            throw new ArgumentException("Command name is required.", nameof(invocation));
+        }
+
+        var commandName = invocation.Name.Trim();
+        if (!_activeSession!.Capabilities.SupportsSlashCommands)
+        {
+            throw new NotSupportedException("The active session does not support slash commands.");
+        }
+
+        var command = _activeSession.Capabilities.AvailableCommands.FirstOrDefault(item => string.Equals(item.Name, commandName, StringComparison.OrdinalIgnoreCase));
+        if (command is null)
+        {
+            throw new NotSupportedException($"The runtime slash command '/{commandName}' is not available.");
+        }
+
+        if (command.IsDisabled)
+        {
+            var reason = string.IsNullOrWhiteSpace(command.DisabledReason) ? "The command is disabled." : command.DisabledReason;
+            throw new InvalidOperationException($"The runtime slash command '/{command.Name}' is disabled: {reason}");
+        }
+
         if (_activeSession is not IOpenCodeCommandSession commandSession)
         {
             throw new NotSupportedException("The active session does not support slash commands.");
@@ -782,6 +805,23 @@ public partial class OpenCodeControl : UserControl
     public async Task ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action, CancellationToken cancellationToken = default)
     {
         EnsureSession();
+        if (!_activeSession!.Capabilities.SupportsRuntimeActions)
+        {
+            throw new NotSupportedException("The active session does not support runtime-backed actions.");
+        }
+
+        var actionOption = FindRuntimeActionOption(action);
+        if (actionOption is null)
+        {
+            throw new NotSupportedException($"The runtime action '{action}' is not available.");
+        }
+
+        if (actionOption.IsDisabled)
+        {
+            var reason = string.IsNullOrWhiteSpace(actionOption.DisabledReason) ? "The action is disabled." : actionOption.DisabledReason;
+            throw new InvalidOperationException($"The runtime action '{actionOption.DisplayName}' is disabled: {reason}");
+        }
+
         if (_activeSession is not IOpenCodeRuntimeActionSession actionSession)
         {
             throw new NotSupportedException("The active session does not support runtime-backed actions.");
@@ -789,10 +829,9 @@ public partial class OpenCodeControl : UserControl
 
         if (action == OpenCodeRuntimeActionKind.Share)
         {
-            var shareOption = FindRuntimeActionOption(OpenCodeRuntimeActionKind.Share);
-            if (shareOption?.ShareUri is not null)
+            if (actionOption.ShareUri is not null)
             {
-                await CopyShareUriAsync(shareOption.ShareUri, "Existing share URL copied to the clipboard.", cancellationToken).ConfigureAwait(false);
+                await CopyShareUriAsync(actionOption.ShareUri, "Existing share URL copied to the clipboard.", cancellationToken).ConfigureAwait(false);
                 return;
             }
 

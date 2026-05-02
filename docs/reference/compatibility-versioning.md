@@ -21,7 +21,7 @@ This note records the current compatibility posture for OpenCodeAvalonia consume
 ## Optional Session Interfaces
 - Optional interfaces advertise capability only when paired with coherent `OpenCodeSessionCapabilities` data.
 - Unsupported optional behavior should be absent or fail closed, not partially advertised.
-- For route-backed optional seams, `OpenCodeSessionCapabilities` route-state properties distinguish unknown support from known unsupported artifacts; `Supports*` booleans are effective affordance flags, not the durable artifact-support ledger by themselves.
+- For route-backed optional seams, `OpenCodeSessionCapabilities` route-state properties distinguish unknown support from known unsupported artifacts; `Supports*` booleans are effective affordance flags, not the durable artifact-support ledger by themselves. Runtime slash command discovery currently keeps its route-support truth internal: successful `GET /command` populates `AvailableCommands`, while `404` leaves slash command affordances unavailable and direct runtime command execution fails closed.
 - Host-provided sessions are host-owned for lifetime and must survive explicit reset/rebind rules documented in `docs/reference/control-contract.md`.
 
 ## Snapshots
@@ -36,7 +36,7 @@ This note records the current compatibility posture for OpenCodeAvalonia consume
 - App-local dev sidecars use provenance stamps when present; release-grade multi-RID custom artifacts, checksum/signature policy, and cache/download identity remain incomplete.
 - For the first RC, compatibility is scoped to a validated custom sidecar for the host's current RID, selected through the existing app-local or override resolver path.
 - RID-specific probing and provenance fields are preserved as compatibility seams for future multi-RID packaging, but RC consumers should not expect package-managed sidecar acquisition or a published multi-RID artifact matrix.
-- Fork-only or future route seams must be capability-gated and fail closed unless the selected custom sidecar artifact is proven to expose them through the supported launch path.
+- Fork-only or future route seams must be capability-gated and fail closed unless the selected custom sidecar artifact is proven to expose them through the supported launch path; command/action resolver parity beyond the current local command-list and action capability guards remains blocked until a real upstream/current-sidecar resolver route is proven.
 
 ## Packages
 - Product assemblies currently use pre-release package metadata.

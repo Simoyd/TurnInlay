@@ -6,7 +6,7 @@ Branch: `ai/cleanup-readiness-plan`
 
 Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-cleanup-readiness-plan`
 
-Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; Wave 4 retry commit `40b9907` is preserved as partial Wave 4 baseline progress, 4A is complete on commit `0c5f567faf0f95154c54f67ad364394150ea91d8`, 4B projection extraction is implemented on `ai/wave4-4b-projection`, 4D code-behind partial continuation is implemented on `ai/wave4-4d-codebehind`, and 4C render/view-item splitting is implemented on `ai/wave4-4c-render-split` as the final remaining Wave 4 package.
+Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; Wave 4 retry commit `40b9907` is preserved as partial Wave 4 baseline progress, 4A is complete on commit `0c5f567faf0f95154c54f67ad364394150ea91d8`, 4B projection extraction is implemented on `ai/wave4-4b-projection`, 4D code-behind partial continuation is implemented on `ai/wave4-4d-codebehind`, 4C render/view-item splitting is implemented on `ai/wave4-4c-render-split`, Wave 5B route-support truth is implemented on the coordinator branch, and Wave 5A minimal command/action fail-closed hardening is implemented on the coordinator branch without adding fake resolver routes.
 
 ## Purpose
 
@@ -562,6 +562,46 @@ Wave 5B validation evidence:
 - `git diff --check`: passed with LF-to-CRLF normalization warnings only.
 
 Wave 5B Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
+
+Wave 5A minimal hardening evidence, 2026-05-02:
+
+- Scope completed: implemented only the local/fail-closed slice while full authoritative command/action resolver support remains blocked on a real upstream/current-sidecar resolver route and artifact proof.
+- Runtime command discovery: `GET /command` success now records internal command-list route support truth; `404` records unsupported support truth, leaves slash command affordances unavailable, and prevents direct command execution from posting to `/session/{id}/command`.
+- Direct runtime command execution: built-in runtime and control public command paths reject empty, unknown, disabled, or unsupported commands before posting to the runtime command route.
+- Direct runtime action execution: built-in runtime and control public action paths reject missing or disabled current action capability rows before posting the existing local action routes.
+- Scope kept out: no upstream OpenCode source changes, no fake resolver routes, no public resolver/API expansion, no host command execution, no host tool mediation, no TUI/app code ports, no sidecar claims, no provider/manual proof, no SampleOrchestration, and no host layout work.
+- UX policy preserved: `/new`, Ctrl+P, retry/cancel/focus, history, share confirmation, transactional clearing, selected suggestions, runtime-action slash affordances, and fallback-to-prompt behavior remain in place.
+
+Wave 5A done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Verify assigned worktree and branch | Complete | `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short` showed the assigned worktree, branch `ai/cleanup-readiness-plan`, and clean initial status. | None. |
+| Inspect current command/action implementation | Complete | Reviewed built-in runtime command loading/execution, runtime-action mapping, command/action capability projection, composer slash handling, command palette handling, and focused Runtime/Controls tests. | None. |
+| Add internal command-list route support truth | Complete | `RuntimeRouteSupportEnvelope` now tracks command-list route support internally; `GET /command` success/404 updates that truth without adding a public route-state property. | None. |
+| Harden direct runtime command execution | Complete | Unknown, disabled, and unsupported runtime commands are rejected before lazy session creation or `/session/{id}/command` posting. | None. |
+| Harden direct runtime action execution | Complete | Missing or disabled runtime actions are rejected before posting existing local action routes. | None. |
+| Preserve local UX policy and boundaries | Complete | Composer fallback tests still prove unknown/disabled slash text remains a prompt; runtime-action slash and Ctrl+P rows still use local control descriptors and normalized action execution. | None. |
+| Update focused tests | Complete | Runtime tests cover `/command` 404 fail-closed command behavior, unknown/disabled command rejection, and disabled/missing runtime-action rejection; Controls tests cover direct command/action guards inside existing composer/palette scenarios. | None. |
+| Update durable docs | Complete | Updated current-state, control-contract, compatibility/versioning, and this active plan. | None. |
+| Validate and commit | Complete after local handoff commit | Build, focused Runtime/Controls tests, fast suite after one expected test update, and whitespace check passed as recorded below; final commit hash is recorded in the final response. | None after local commit. |
+
+Wave 5A validation evidence:
+
+- First `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build OpenCodeAvalonia.sln -m:1` attempt failed with one compile error from using `OpenCodeRuntimeActionOption.Title`; fixed to `DisplayName`.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build OpenCodeAvalonia.sln -m:1`: passed, 0 warnings, 0 errors.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~Command|FullyQualifiedName~RuntimeAction|FullyQualifiedName~RouteState" -m:1`: passed, 11 tests.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ComposerExecutesSlashAndShellCommandsThroughRuntimeSeams|FullyQualifiedName~ComposerFallsBackToPromptForUnknownDisabledOrHiddenSlashAndShellText|FullyQualifiedName~ComposerShowsRuntimeActionsAsBuiltinSlashCommands|FullyQualifiedName~CommandPaletteOpensWithCtrlPAndInvokesControlLocalRuntimeActions" -m:1`: passed, 4 tests.
+- First `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` run failed existing `RuntimeRecallsCompactedRangeAndExecutesActionsThroughRoutes` because the new fail-closed guard correctly rejected `/unshare` when the fake server had no active share URI; the test was updated to establish an existing share before asserting the unshare route.
+- Rerun `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~Command|FullyQualifiedName~RuntimeAction|FullyQualifiedName~RouteState" -m:1`: passed, 11 tests.
+- Final `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`: passed Core 15, Runtime 115, Controls 166, SampleHost 19.
+- `git diff --check`: passed with LF-to-CRLF normalization warnings only.
+
+Wave 5A Manual Blocker And Bypass Ledger:
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |

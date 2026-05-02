@@ -507,6 +507,13 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal("!dotnet test", fakeSession.LastSubmittedText);
             Assert.Null(fakeSession.LastShellCommandInvocation);
 
+            await Assert.ThrowsAsync<NotSupportedException>(() =>
+                control.ExecuteCommandAsync(new OpenCodeCommandInvocation("missing", "args")));
+            var disabled = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                control.ExecuteCommandAsync(new OpenCodeCommandInvocation("disabled", "args")));
+            Assert.Contains("Policy", disabled.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Null(fakeSession.LastCommandInvocation);
+
             await control.ResetAsync();
             await fakeSession.DisposeAsync();
             return true;
@@ -551,6 +558,22 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(OpenCodeRuntimeActionKind.Compact, fakeSession.LastRuntimeAction);
             Assert.Null(fakeSession.LastCommandInvocation);
             Assert.False(palette.IsVisible);
+
+            await Assert.ThrowsAsync<NotSupportedException>(() => control.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Fork));
+            Assert.Equal(OpenCodeRuntimeActionKind.Compact, fakeSession.LastRuntimeAction);
+
+            var disabledSession = FakeSession.CreateRich();
+            disabledSession.Capabilities = disabledSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Redo, "Redo") { DisabledReason = "Nothing to redo" }],
+            };
+            var disabledControl = new OpenCodeControl { Session = disabledSession };
+            var disabledAction = await Assert.ThrowsAsync<InvalidOperationException>(() => disabledControl.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Redo));
+            Assert.Contains("Nothing to redo", disabledAction.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Null(disabledSession.LastRuntimeAction);
+            await disabledControl.ResetAsync();
+            await disabledSession.DisposeAsync();
 
             window.Close();
             await fakeSession.DisposeAsync();
