@@ -96,6 +96,12 @@ public sealed partial class OpenCodeControlTests
         Assert.Equal("copy-tool-input", OpenCodeTranscriptProjectionKeys.CopyToolInputAction);
         Assert.Equal("copy-tool-output", OpenCodeTranscriptProjectionKeys.CopyToolOutputAction);
         Assert.Equal("copy-tool-error", OpenCodeTranscriptProjectionKeys.CopyToolErrorAction);
+        Assert.True(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:tool|message:msg|call:call-1"));
+        Assert.True(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:working|message:msg"));
+        Assert.True(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:generated-context|message:msg|part:2"));
+        Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:compaction-summary|message:msg"));
+        Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:reasoning|message:msg|part:3"));
+        Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:unknown|message:msg"));
     }
 
     [Fact]

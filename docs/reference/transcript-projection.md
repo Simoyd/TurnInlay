@@ -32,6 +32,7 @@ This reference is the current agent route for transcript rendering, work-boundar
 
 - Deterministic compactions project expandable `Compacted - <summary preview>` archive rows when authoritative collapse facts are available.
 - Separate valid route-backed compaction-bearing boundaries project separate top-level archive rows. Opening one archive row closes other expanded archive rows without removing them.
+- Archive-row expansion is operator-local and does not persist through snapshot presentation state. Collapsing a parent archive, `Working`, or generated-context row recursively clears nested detail expansion so reopening starts from current default detail behavior.
 - Expanding an archive row reveals the original compacted transcript content with normal nested message/tool rendering.
 - Local archive detail remains primary. Row-local runtime recall runs only when compaction recall is enabled, the active capability/route state is known supported, the row has a valid recall reference, and no safe local archive detail is available. Unsupported or unknown recall state must not create background retry churn; transient recall failures may remain user-retryable.
 - Raw compaction markers, summary envelopes, `compaction_replay`, `compaction_continue`, and display-only original-prompt projections are protocol/projection machinery, not safe local archived transcript detail by themselves.

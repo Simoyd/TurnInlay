@@ -944,6 +944,26 @@ public sealed partial class OpenCodeControlTests
             var preMessage = Assert.Single(ReadProperty<IEnumerable<object>>(nestedPreWorking, "Messages"));
             var preTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(preMessage, "Blocks")), "Tool");
             Assert.Equal("pre tool output", ReadProperty<string>(preTool, "Output"));
+            InvokeNonPublicHandler(control, "OnToolDetailToggleClick", new Button { CommandParameter = preTool }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            Assert.True(ReadProperty<bool>(preTool, "IsExpanded"));
+
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            Assert.False(ReadProperty<bool>(compacted, "IsExpanded"));
+            Assert.False(ReadProperty<bool>(nestedPreWorking, "IsExpanded"));
+            Assert.False(ReadProperty<bool>(preTool, "IsExpanded"));
+
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = compacted }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            compactedMessages = ReadProperty<IEnumerable<object>>(compacted, "Messages").ToArray();
+            nestedPreWorkingMessage = Assert.Single(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
+            nestedPreWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(nestedPreWorkingMessage)), "Working");
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = nestedPreWorking }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            preMessage = Assert.Single(ReadProperty<IEnumerable<object>>(nestedPreWorking, "Messages"));
+            preTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(preMessage, "Blocks")), "Tool");
+            Assert.False(ReadProperty<bool>(preTool, "IsExpanded"));
 
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = secondWorking }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
@@ -958,6 +978,13 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal("post tool output", ReadProperty<string>(secondWorkingTool, "Output"));
             var workingDetailRegions = window.GetVisualDescendants().OfType<ItemsControl>().Where(element => element.Name == "WorkingTranscriptDetailRegion" && IsTranscriptBlockKind(element.DataContext, "Working")).ToArray();
             Assert.True(workingDetailRegions.Length >= 2, "Expanded archive and post-compaction Working rows should both expose normal transcript detail regions.");
+            InvokeNonPublicHandler(control, "OnToolDetailToggleClick", new Button { CommandParameter = secondWorkingTool }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            Assert.True(ReadProperty<bool>(secondWorkingTool, "IsExpanded"));
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = secondWorking }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            Assert.False(ReadProperty<bool>(secondWorking, "IsExpanded"));
+            Assert.False(ReadProperty<bool>(secondWorkingTool, "IsExpanded"));
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Control>(), element => element.Margin.Left < 0 || element.Margin.Top < 0 || element.Margin.Right < 0 || element.Margin.Bottom < 0);
             Assert.Contains(ReadViewModelMessages(control), message => ReadTranscriptBlocks(message).Any(block => IsTranscriptBlockKind(block, "CompactionSummary")));
             Assert.Contains("Compacted - Summary preview", VisibleText(window));
@@ -2192,6 +2219,90 @@ public sealed partial class OpenCodeControlTests
 
             window.Close();
             await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ImportedPresentationStateIgnoresVolatileCompactionSummaryExpansion()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var messages = new[]
+            {
+                new OpenCodeMessage("msg-start", OpenCodeMessageRole.User, now.AddMinutes(-6), [new OpenCodeTextMessagePart("Start work")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-pre", OpenCodeMessageRole.Assistant, now.AddMinutes(-5), [new OpenCodeToolMessagePart("call-pre", "bash", OpenCodeToolStatus.Completed, "pre tool", "pre tool output", null)], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-compact", OpenCodeMessageRole.User, now.AddMinutes(-4), [new OpenCodeCompactionMessagePart(true, false) { MarkerId = "marker-1", TailStartMessageId = "tail-1" }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-summary", OpenCodeMessageRole.Assistant, now.AddMinutes(-3), [new OpenCodeTextMessagePart("Summary preview with full details")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-continue", OpenCodeMessageRole.User, now.AddMinutes(-2), [new OpenCodeTextMessagePart("continue") { IsSynthetic = true, Metadata = new Dictionary<string, string> { ["compaction_continue"] = "true" } }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-final", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("Final answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-continue", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+            };
+            var capabilities = new OpenCodeSessionCapabilities
+            {
+                SupportsAuthoritativeWorkBoundaries = true,
+                SupportsCompactionMarkers = true,
+                SupportsMessageActions = true,
+            };
+            var boundaries = new[]
+            {
+                new OpenCodeTranscriptWorkBoundary("work-1", "msg-start", ["msg-pre"], ["msg-compact"], "msg-final", OpenCodeTranscriptWorkBoundaryStatus.Complete)
+                {
+                    CompactionCollapse = new OpenCodeTranscriptCompactionCollapse("msg-compact", "msg-summary", "Summary preview", "Summary preview with full details", ["msg-pre"], [], ["msg-continue"], [], "marker-1", "tail-1"),
+                },
+            };
+            var compactionMessageId = OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryMessageId("work-1:msg-compact:msg-summary");
+            var importedVolatileState = new OpenCodeTranscriptPresentationState(
+            [
+                new OpenCodeTranscriptDetailExpansionState(OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryExpansionKey(compactionMessageId), true, now),
+                new OpenCodeTranscriptDetailExpansionState("v1:reasoning|message:msg-summary|part:0", true, now),
+                new OpenCodeTranscriptDetailExpansionState("v1:unknown|message:msg-summary", true, now),
+            ]);
+            var snapshot = new OpenCodeSessionSnapshot(
+                OpenCodeSessionSnapshot.CurrentSchemaVersion,
+                "ses-import",
+                now,
+                "C:/repo",
+                OpenCodeSessionState.Ready,
+                OpenCodeSessionState.Ready,
+                "Ready",
+                null,
+                messages,
+                Array.Empty<OpenCodeToolActivity>(),
+                capabilities,
+                null,
+                null,
+                null,
+                null,
+                null,
+                Array.Empty<OpenCodeSnapshotCheckpointReference>(),
+                Array.Empty<OpenCodeSnapshotNotice>())
+            {
+                WorkBoundaries = boundaries,
+                TranscriptPresentationState = importedVolatileState,
+            };
+            var importSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            importSession.WorkBoundaries = boundaries;
+            var control = new OpenCodeControl { Session = importSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await control.ImportSessionSnapshotAsync(snapshot);
+            await Task.Delay(150);
+
+            var archiveMessage = ReadViewModelMessages(control).Single(message => ReadProperty<string>(message, "Id").StartsWith("oca-compacted:", StringComparison.Ordinal));
+            var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(archiveMessage)), "CompactionSummary");
+            Assert.False(ReadProperty<bool>(compacted, "IsExpanded"));
+            Assert.DoesNotContain("pre tool output", VisibleText(window));
+
+            var exported = await control.ExportSessionSnapshotAsync();
+            var exportedKeys = exported.TranscriptPresentationState?.DetailExpansionStates.Select(state => state.DetailKey).ToArray() ?? [];
+            Assert.DoesNotContain(exportedKeys, key => key.StartsWith("v1:compaction-summary|", StringComparison.Ordinal));
+            Assert.DoesNotContain(exportedKeys, key => key.StartsWith("v1:reasoning|", StringComparison.Ordinal));
+            Assert.DoesNotContain(exportedKeys, key => key.StartsWith("v1:unknown|", StringComparison.Ordinal));
+
+            window.Close();
+            await importSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }

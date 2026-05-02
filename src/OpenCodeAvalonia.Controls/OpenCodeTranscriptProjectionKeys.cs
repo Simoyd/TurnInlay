@@ -80,6 +80,14 @@ internal static class OpenCodeTranscriptProjectionKeys
         return $"v1:tool|message:{NormalizeMessageId(messageId)}|ordinal:{FormatOrdinal(ordinal)}|hash:{hash}";
     }
 
+    public static bool IsPersistentExpansionKey(string? expansionKey)
+    {
+        return !string.IsNullOrWhiteSpace(expansionKey)
+               && (expansionKey.StartsWith("v1:tool|", StringComparison.Ordinal)
+                   || expansionKey.StartsWith("v1:working|", StringComparison.Ordinal)
+                   || expansionKey.StartsWith("v1:generated-context|", StringComparison.Ordinal));
+    }
+
     public static string CreateWorkingBlockKey(string workId)
     {
         return $"{workId}:working";

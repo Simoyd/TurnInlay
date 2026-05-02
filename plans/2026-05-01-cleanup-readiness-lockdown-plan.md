@@ -874,6 +874,38 @@ Event cursor replay cleanup Manual Blocker And Bypass Ledger:
 | 6E. Final readiness audit | Re-run read-only xhigh review lanes against completed cleanup. | Review findings plus full required validation evidence. | Last. |
 | 6F. Control state hardening | Resolve Option 3, imported volatile compaction expansion, and nested disclosure trim behavior after projection/tests are calmer. | Focused projection/presentation-state snapshot tests; fast suite; targeted rendering tests if UI behavior changes. | After 4A and preferably after 4B. |
 
+Wave 6F control state hardening implementation, 2026-05-02:
+
+Scope: repo-local Controls state hardening only. This pass filters non-persistent transcript detail expansion keys from imported/exported presentation state, preserves the single-open compaction archive policy across normal operator actions, recursively clears nested disclosure state when parent archive/detail rows collapse, and resets transcript scroll/detail anchor state across reset/rebind/shutdown. Virtualization, runtime route changes, sidecar behavior, public contract expansion, SampleHost layout work, and `SampleOrchestration` remain out of scope.
+
+Wave 6F done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Verify assigned worktree and branch | Complete | `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short` showed the assigned worktree, branch `ai/cleanup-readiness-plan`, and clean initial status. | None. |
+| Filter volatile imported expansion state | Complete | Presentation-state import/export now allows only persistent transcript-detail key families and ignores `v1:compaction-summary|...`/reasoning/unknown keys; focused snapshot test passed. | None. |
+| Preserve single-open compaction archive behavior | Complete | Normal click behavior remains single-open; imported volatile compaction expansion and stale render-cache reuse no longer reopen archives outside operator action. | None. |
+| Reset nested disclosure state recursively | Complete | Parent disclosure collapse now clears nested tool/working/generated-context/compaction state recursively; focused projection coverage passed. | None. |
+| Reset transcript interaction state across lifecycle | Complete | Reset/rebind/shutdown now invalidate scroll follow/user/anchor/detail generations and clear pending detail anchors; lifecycle/scroll validation passed. | None. |
+| Update durable docs | Complete | `docs/reference/control-contract.md`, `docs/reference/transcript-projection.md`, and this plan record the final state. | None. |
+| Validate and commit | Complete after local handoff commit | Validation evidence is recorded below; final response records the commit hash. | None after local commit. |
+
+Wave 6F validation evidence:
+
+- `git diff --check` passed with LF-to-CRLF warnings only.
+- `git grep -n -E '^(<<<<<<<|=======$|>>>>>>>)' -- . ':!upstream/opencode/node_modules' ':!**/bin/**' ':!**/obj/**'` returned no conflict-marker matches.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build "OpenCodeAvalonia.sln" -m:1` passed.
+- Focused Wave 6F Controls filter passed after fixes: `SyntheticTranscriptProjectionKeysPreserveGeneratedValues`, `TranscriptProjectsCompactionBoundaryWithExpandableArchiveFirst`, `ImportedPresentationStateIgnoresVolatileCompactionSummaryExpansion`, `WorkingDetailExpansionRoundTripsThroughControlSnapshotPresentationState`, `ResetAsyncDisposesOwnedSessionsAndClearsControlState`, and `ShutdownAsyncDisposesOwnedSessionsAndClearsControlState`.
+- `dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --filter "Speed!=Slow"` passed: 169 tests.
+- `dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --no-build --filter "Risk=TranscriptRendering|Risk=TranscriptScroll|Risk=ControlRichSurface"` passed: 24 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test "OpenCodeAvalonia.sln" --no-build --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 118, Controls 169, SampleHost 19 tests.
+
+Wave 6F Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
+
 ### Locked Future: Transcript Virtualization
 
 Transcript virtualization remains a locked future product-quality goal, but it is no longer part of Wave 6 implementation scope. The next virtualization attempt should happen after the Zellij-parity host path has enough real multi-conversation usage to establish measured transcript performance, memory, scroll-stability, and operator-experience evidence.

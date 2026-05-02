@@ -599,10 +599,12 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     public OpenCodeTranscriptPresentationState? ExportTranscriptPresentationState()
     {
-        var statesByKey = new Dictionary<string, OpenCodeTranscriptDetailExpansionState>(_detailExpansionOverrides, StringComparer.Ordinal);
+        var statesByKey = _detailExpansionOverrides
+            .Where(state => OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey(state.Key))
+            .ToDictionary(state => state.Key, state => state.Value, StringComparer.Ordinal);
         foreach (var detail in Messages.SelectMany(message => message.ToolSegments))
         {
-            if (detail.HasOperatorExpansionState)
+            if (detail.HasOperatorExpansionState && OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey(detail.ExpansionKey))
             {
                 statesByKey[detail.ExpansionKey] = new OpenCodeTranscriptDetailExpansionState(
                     detail.ExpansionKey,
@@ -613,7 +615,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         foreach (var detail in Messages.SelectMany(GetExpandableTranscriptDetails))
         {
-            if (detail.PersistsExpansionState && detail.HasOperatorExpansionState)
+            if (detail.PersistsExpansionState
+                && detail.HasOperatorExpansionState
+                && OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey(detail.ExpansionKey))
             {
                 statesByKey[detail.ExpansionKey] = new OpenCodeTranscriptDetailExpansionState(
                     detail.ExpansionKey,
@@ -634,6 +638,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public void ImportTranscriptPresentationState(OpenCodeTranscriptPresentationState? state)
     {
         _detailExpansionOverrides.Clear();
+        ClearRenderCaches();
         if (state is null)
         {
             ApplyExpansionOverridesToMessages();
@@ -642,7 +647,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         foreach (var detailState in state.DetailExpansionStates)
         {
-            if (!string.IsNullOrWhiteSpace(detailState.DetailKey))
+            if (OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey(detailState.DetailKey))
             {
                 _detailExpansionOverrides[detailState.DetailKey] = detailState;
             }
@@ -655,10 +660,13 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     {
         ArgumentNullException.ThrowIfNull(detail);
         detail.RestoreExpansionState(isExpanded, hasOperatorExpansionState: true);
-        _detailExpansionOverrides[detail.ExpansionKey] = new OpenCodeTranscriptDetailExpansionState(
-            detail.ExpansionKey,
-            isExpanded,
-            DateTimeOffset.UtcNow);
+        if (OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey(detail.ExpansionKey))
+        {
+            _detailExpansionOverrides[detail.ExpansionKey] = new OpenCodeTranscriptDetailExpansionState(
+                detail.ExpansionKey,
+                isExpanded,
+                DateTimeOffset.UtcNow);
+        }
     }
 
     public void SetTranscriptDetailExpansion(IOpenCodeExpandableTranscriptDetail detail, bool isExpanded)
@@ -672,11 +680,12 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         if (!isExpanded)
         {
+            ResetNestedDetailExpansionState(detail);
             detail.ResetVolatileState();
         }
 
         detail.RestoreExpansionState(isExpanded, hasOperatorExpansionState: true);
-        if (detail.PersistsExpansionState)
+        if (detail.PersistsExpansionState && OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey(detail.ExpansionKey))
         {
             _detailExpansionOverrides[detail.ExpansionKey] = new OpenCodeTranscriptDetailExpansionState(
                 detail.ExpansionKey,
@@ -724,9 +733,23 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             foreach (var detail in GetExpandableTranscriptDetails(nested))
             {
                 _detailExpansionOverrides.Remove(detail.ExpansionKey);
+                ResetNestedDetailExpansionState(detail);
                 detail.ResetVolatileState();
                 detail.RestoreExpansionState(false, hasOperatorExpansionState: false);
             }
+        }
+    }
+
+    private void ResetNestedDetailExpansionState(IOpenCodeExpandableTranscriptDetail detail)
+    {
+        switch (detail)
+        {
+            case OpenCodeWorkingSpanViewItem working when working.IsExpanded:
+                ResetNestedExpansionState(working.Messages);
+                break;
+            case OpenCodeCompactionSummaryViewItem compactionSummary when compactionSummary.IsExpanded:
+                ResetNestedExpansionState(compactionSummary.Messages);
+                break;
         }
     }
 
@@ -1191,12 +1214,16 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var currentKeys = Messages
             .SelectMany(message => message.ToolSegments)
             .Select(detail => detail.ExpansionKey)
-            .Concat(Messages.SelectMany(GetExpandableTranscriptDetails).Select(detail => detail.ExpansionKey))
+            .Concat(Messages
+                .SelectMany(GetExpandableTranscriptDetails)
+                .Where(detail => detail.PersistsExpansionState)
+                .Select(detail => detail.ExpansionKey))
+            .Where(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey)
             .ToHashSet(StringComparer.Ordinal);
 
         foreach (var key in _detailExpansionOverrides.Keys.ToArray())
         {
-            if (!currentKeys.Contains(key))
+            if (!OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey(key) || !currentKeys.Contains(key))
             {
                 _detailExpansionOverrides.Remove(key);
             }

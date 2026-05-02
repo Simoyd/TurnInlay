@@ -289,7 +289,7 @@ public partial class OpenCodeControl
 
     private void QueueTranscriptAutoFollow()
     {
-        if (!_transcriptBottomLocked || _transcriptUserScrollActive)
+        if (_activeSession is null || !_transcriptBottomLocked || _transcriptUserScrollActive)
         {
             return;
         }
@@ -722,6 +722,38 @@ public partial class OpenCodeControl
         if (!_transcriptBottomLocked)
         {
             CaptureTranscriptViewportAnchor(_transcriptScrollViewer);
+        }
+    }
+
+    private void ResetTranscriptInteractionState()
+    {
+        _transcriptBottomLocked = true;
+        _transcriptProgrammaticScroll = false;
+        _transcriptFollowQueued = false;
+        _transcriptFollowGeneration++;
+        _transcriptUserScrollActive = false;
+        _transcriptUserScrollPending = false;
+        _transcriptUserScrollGeneration++;
+        _transcriptUserScrollStartOffsetY = 0;
+        _transcriptUserScrollStartBottomY = 0;
+        _transcriptViewportAnchor = null;
+        _transcriptAnchorRestoreQueued = false;
+        _transcriptAnchorGeneration++;
+        _pendingTranscriptDetailExpanderInteraction = null;
+        _pendingTranscriptDetailAnchor = null;
+        _hasPendingTranscriptDetailAnchorPoint = false;
+        _pendingTranscriptDetailAnchorY = 0;
+        _pendingTranscriptDetailOffsetY = 0;
+        _transcriptDetailAnchorGeneration++;
+
+        _transcriptProgrammaticScroll = true;
+        try
+        {
+            _transcriptScrollViewer.Offset = new Vector(_transcriptScrollViewer.Offset.X, 0);
+        }
+        finally
+        {
+            _transcriptProgrammaticScroll = false;
         }
     }
 

@@ -327,6 +327,14 @@ public sealed partial class OpenCodeControlTests
             control.SetDraftText("draft text");
             window.Show();
             await Task.Delay(50);
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
+            SetNonPublicField(control, "_transcriptBottomLocked", false);
+            SetNonPublicField(control, "_transcriptFollowQueued", true);
+            SetNonPublicField(control, "_transcriptAnchorRestoreQueued", true);
+            SetNonPublicField(control, "_pendingTranscriptDetailExpanderInteraction", new Button());
+            SetNonPublicField(control, "_pendingTranscriptDetailAnchor", new Button());
+            SetNonPublicField(control, "_hasPendingTranscriptDetailAnchorPoint", true);
 
             await control.ResetAsync();
             await Task.Delay(50);
@@ -361,6 +369,8 @@ public sealed partial class OpenCodeControlTests
             Assert.True(powerIcon!.IsVisible);
             Assert.True(chromeRoot!.IsEnabled);
             Assert.False(chromeRoot.IsHitTestVisible);
+            AssertTranscriptInteractionStateReset(control);
+            Assert.Equal(0, scrollViewer.Offset.Y);
 
             window.Close();
             return true;
@@ -406,6 +416,14 @@ public sealed partial class OpenCodeControlTests
             control.SetDraftText("draft text");
             window.Show();
             await Task.Delay(50);
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
+            SetNonPublicField(control, "_transcriptBottomLocked", false);
+            SetNonPublicField(control, "_transcriptFollowQueued", true);
+            SetNonPublicField(control, "_transcriptAnchorRestoreQueued", true);
+            SetNonPublicField(control, "_pendingTranscriptDetailExpanderInteraction", new Button());
+            SetNonPublicField(control, "_pendingTranscriptDetailAnchor", new Button());
+            SetNonPublicField(control, "_hasPendingTranscriptDetailAnchorPoint", true);
 
             await control.ShutdownAsync();
             await Task.Delay(50);
@@ -423,6 +441,8 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal("Not started", status!.Text);
             Assert.Equal(string.Empty, composer!.Text);
             Assert.True(overlay!.IsVisible);
+            AssertTranscriptInteractionStateReset(control);
+            Assert.Equal(0, scrollViewer.Offset.Y);
 
             window.Close();
             return true;

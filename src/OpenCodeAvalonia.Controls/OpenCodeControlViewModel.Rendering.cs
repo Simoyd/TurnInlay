@@ -38,6 +38,11 @@ internal sealed partial class OpenCodeControlViewModel
 
     private void RestoreToolExpansionOverride(OpenCodeToolDetailViewItem detail)
     {
+        if (!OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey(detail.ExpansionKey))
+        {
+            return;
+        }
+
         if (_detailExpansionOverrides.TryGetValue(detail.ExpansionKey, out var state))
         {
             detail.RestoreExpansionState(state.IsExpanded, hasOperatorExpansionState: true);
@@ -46,10 +51,25 @@ internal sealed partial class OpenCodeControlViewModel
 
     private void RestoreTranscriptDetailExpansionOverride(IOpenCodeExpandableTranscriptDetail detail)
     {
+        if (!detail.PersistsExpansionState || !OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey(detail.ExpansionKey))
+        {
+            return;
+        }
+
         if (_detailExpansionOverrides.TryGetValue(detail.ExpansionKey, out var state))
         {
             detail.RestoreExpansionState(state.IsExpanded, hasOperatorExpansionState: true);
         }
+    }
+
+    private void ClearRenderCaches()
+    {
+        _messageRenderCache.Clear();
+        _messageRenderCacheNodes.Clear();
+        _messageRenderCacheLru.Clear();
+        _markdownRenderCache.Clear();
+        _markdownRenderCacheNodes.Clear();
+        _markdownRenderCacheLru.Clear();
     }
 
     private OpenCodeMarkdownParseResult GetOrCreateMarkdownParseResult(string markdown)

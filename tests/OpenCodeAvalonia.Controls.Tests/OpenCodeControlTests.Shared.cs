@@ -1761,6 +1761,26 @@ var value = {index};
         field!.SetValue(instance, value);
     }
 
+    private static T ReadNonPublicField<T>(object instance, string fieldName)
+    {
+        var field = instance.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        return (T)field!.GetValue(instance)!;
+    }
+
+    private static void AssertTranscriptInteractionStateReset(OpenCodeControl control)
+    {
+        Assert.True(ReadNonPublicField<bool>(control, "_transcriptBottomLocked"));
+        Assert.False(ReadNonPublicField<bool>(control, "_transcriptFollowQueued"));
+        Assert.False(ReadNonPublicField<bool>(control, "_transcriptUserScrollActive"));
+        Assert.False(ReadNonPublicField<bool>(control, "_transcriptUserScrollPending"));
+        Assert.Null(ReadNonPublicField<object?>(control, "_transcriptViewportAnchor"));
+        Assert.False(ReadNonPublicField<bool>(control, "_transcriptAnchorRestoreQueued"));
+        Assert.Null(ReadNonPublicField<Control?>(control, "_pendingTranscriptDetailExpanderInteraction"));
+        Assert.Null(ReadNonPublicField<Control?>(control, "_pendingTranscriptDetailAnchor"));
+        Assert.False(ReadNonPublicField<bool>(control, "_hasPendingTranscriptDetailAnchorPoint"));
+    }
+
     private static bool AreSameOrAdjacentHugeMessageIds(string expected, string actual)
     {
         return AreSameOrAdjacentIndexedMessageIds(expected, actual, "msg-huge-");

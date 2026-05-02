@@ -42,6 +42,7 @@ public partial class OpenCodeControl
         ResetHandledPendingRequestState();
         ClearQueuedSync();
         _shareConsentAccepted = false;
+        ResetTranscriptInteractionState();
 
         if (session is not null)
         {
@@ -85,12 +86,13 @@ public partial class OpenCodeControl
         CloseCommandPalette();
         ClearPromptHistory();
         _selectedFileMentions.Clear();
-        _transcriptBottomLocked = true;
+        ResetTranscriptInteractionState();
         _viewModel.ClearDecisionReviewRecords();
         _viewModel.ImportTranscriptPresentationState(null);
         _viewModel.SetStartupInProgress(false);
         _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, FeatureToggles, DiagnosticsEnabled, AllowUserInput, HeaderTitle);
         ApplyPropertyState();
+        ResetTranscriptInteractionState();
 
         return (previous, previousOwnsSession);
     }
