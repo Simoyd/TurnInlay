@@ -1,14 +1,16 @@
 # 2026-04-22 Post-Workpiece-3 Rebaseline Plan
 
 ## Status
-Active
+Superseded historical execution record.
+
+Current authority is `plans/2026-05-01-cleanup-readiness-lockdown-plan.md`, `docs/architecture/current-state.md`, and the current decision records under `docs/decisions/`. This plan is preserved as historical evidence for the post-workpiece-3 rebaseline; it is not active execution authority and must not be used to reopen stale runtime, sidecar, sample, or transcript-rendering claims.
 
 ## Why This Plan Exists
 Work pieces `1`, `2`, and `3` are now landed.
 
 The repo needed a fresh structured forward plan based on the actual current code, tests, contracts, runtime posture, and product boundary after those completed passes, not just the earlier remaining-work grouping.
 
-This plan is now the active execution authority moving forward.
+This plan was the active execution authority at the time it was written. It is now superseded by the 2026-05-01 cleanup/readiness plan, current-state dashboard, and current decision records named above.
 
 ## Authority Inputs
 - `AGENTS.md`
@@ -37,7 +39,7 @@ This plan is now the active execution authority moving forward.
 - Advanced mode remains explicitly preview/deferred and is not part of the active execution plan.
 - Product work stays under `src/`; sample/reference work stays under `samples/`.
 - No upstream source changes should be made unless a concrete supported-product gap remains after repo-side fixes.
-- Runtime packaging should now aim cross-platform first.
+- Runtime packaging should not be read from this historical plan as cross-platform first-RC scope. Current first-RC sidecar support is custom-only and current-RID only; RID-aware seams remain future packaging groundwork.
 - Markdown should now be treated as an explicit structured contract/rendering concern rather than only a renderer decision over plain text.
 - Sample/reference work must demonstrate the product boundary, not compensate for missing product work.
 
@@ -57,7 +59,7 @@ Reviewed lanes:
 ### 1. Runtime Product Closure
 Scope:
 - prove the first supported packaged runtime path in `OpenCodeAvalonia.Runtime`
-- lock the first cross-platform RID matrix
+- historical goal at the time: lock a first cross-platform RID matrix; current superseding truth is first-RC current-RID custom sidecar only
 - remove supported-path dependence on repo-local `upstream/opencode`
 - remove supported-path dependence on consumer-time Bun
 - eliminate the Windows `openai` repair from the supported path
@@ -72,8 +74,8 @@ Why first:
 Status: completed
 
 Outcome:
-- the supported runtime path now uses a runtime-owned upstream-release sidecar flow in `OpenCodeAvalonia.Runtime`
-- the first cross-platform RID matrix is now locked to `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, and `osx-arm64`
+- the supported runtime path moved into `OpenCodeAvalonia.Runtime`, but this historical `upstream-release sidecar` wording is superseded by the current custom-sidecar-only policy
+- the old cross-platform RID matrix claim is superseded; first RC supports only the host's current-RID custom `1.14.24-avalonia.*` sidecar through the app-local or override path, while multi-RID package acquisition remains future work
 - the supported path no longer depends on repo-local `upstream/opencode`, downstream Bun, or the Windows `openai` repair workaround
 - runtime-owned autosave discovery/restore, workspace-mismatch warning, and workspace-wide retention across session directories are now landed
 - no upstream source changes were needed
@@ -97,7 +99,7 @@ Status: completed
 Outcome:
 - transcript sync now applies selective updates by `OpenCodeSessionChangeKind` instead of full control/view-model rebuilds on every session refresh
 - transcript items are reused by stable message id and updated incrementally without relying on `Messages.Clear()` for normal refreshes
-- the transcript surface now uses a virtualized `ListBox`/`VirtualizingStackPanel` path with bounded per-message render caches
+- historical claim superseded: the transcript surface has incremental/keyed update and bounded render-cache work, but true `ListBox`/`VirtualizingStackPanel` virtualization is not current implemented truth and is future work after Zellij-parity host usage evidence
 - approval/question host-facing events are now edge-triggered for unchanged pending request ids
 - focused control tests now cover long streaming histories, compaction-heavy updates, and virtualization behavior
 
@@ -256,8 +258,8 @@ The next honest step is now layout/Zellij sample evolution or final validation/r
 - [x] status: done | owner: Agent 6 | file scope: all authority docs, plans, `src/`, and `tests/` | deliverable: integrated synthesis that turns the current repo state into one new structured forward plan with confidence levels and explicit deferrals | verification: synthesized all lanes into one sequenced plan | blocker: none | done-when: a new active structured plan is explicit and ready to adopt
 
 ## Work Board
-- [x] status: completed | owner: completed implementation agent | file scope: `src/OpenCodeAvalonia.Runtime`, runtime tests, runtime docs/metadata | deliverable: Runtime Product Closure | verification: `dotnet build OpenCodeAvalonia.sln`; `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --no-build`; supported packaged-sidecar smoke and RID-matrix asset reachability | blocker: none | done-when: packaged runtime path and runtime-owned persistence closure are credible
-- [x] status: completed | owner: completed implementation agent | file scope: `src/OpenCodeAvalonia.Controls`, control tests, relevant docs | deliverable: Control Transcript Performance Baseline | verification: `dotnet build OpenCodeAvalonia.sln`; `dotnet test OpenCodeAvalonia.sln --no-build`; long-session streaming, compaction-heavy, edge-triggered pending-event, and virtualization-focused control tests | blocker: none | done-when: transcript updates and rendering are bounded enough for long sessions
+- [x] status: completed but superseded in sidecar scope | owner: completed implementation agent | file scope: `src/OpenCodeAvalonia.Runtime`, runtime tests, runtime docs/metadata | deliverable: Runtime Product Closure | verification: historical build/runtime tests plus packaged-sidecar smoke; any RID-matrix asset-reachability wording is superseded by the current first-RC current-RID custom-sidecar policy | blocker: none | done-when: packaged runtime path and runtime-owned persistence closure are credible for the historical work piece
+- [x] status: completed but superseded in virtualization scope | owner: completed implementation agent | file scope: `src/OpenCodeAvalonia.Controls`, control tests, relevant docs | deliverable: Control Transcript Performance Baseline | verification: `dotnet build OpenCodeAvalonia.sln`; `dotnet test OpenCodeAvalonia.sln --no-build`; long-session streaming, compaction-heavy, and edge-triggered pending-event tests; true transcript virtualization is future work after Zellij-parity host usage evidence | blocker: none | done-when: transcript updates and rendering are bounded enough for long sessions without claiming current true virtualization
 - [x] status: completed | owner: completed implementation agent | file scope: core/control contracts, control runtime rendering, tests/docs | deliverable: Explicit Markdown And Rendering Polish | verification: `dotnet build OpenCodeAvalonia.sln`; `dotnet test OpenCodeAvalonia.sln --no-build`; markdown rendering, toggle fallback, code-block copy/highlighting, diagnostics/message-action, and markdown/render-cache-focused tests | blocker: none | done-when: markdown and render polish are real product features rather than placeholders
 - [x] status: completed | owner: completed implementation agent | file scope: core/runtime/control code, focused tests, docs/plans | deliverable: Pre-Host Integration Hardening | verification: `dotnet build OpenCodeAvalonia.sln`; `dotnet test OpenCodeAvalonia.sln` | blocker: none | done-when: `plans/2026-04-23-pre-host-integration-hardening-plan.md` is completed or blockers are explicit
 - [x] status: completed | owner: task worktree implementation agent | file scope: `samples/OpenCodeAvalonia.SampleHost`, sample tests, sample docs | deliverable: Reference Integration Slice closure pass | verification: sample host route-mapping tests plus `dotnet build OpenCodeAvalonia.sln` and `dotnet test OpenCodeAvalonia.sln` | blocker: none | done-when: sample/reference code demonstrates the settled product path without stale host-bridge/default-routing ambiguity or becoming product authority

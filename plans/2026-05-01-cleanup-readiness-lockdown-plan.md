@@ -870,7 +870,7 @@ Wave 5C validation evidence:
 - Final `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~EventStream" -m:1`: passed, 4 tests.
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`: passed Core 15, Runtime 118, Controls 168, SampleHost 19.
 - `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling" -m:1`: passed Runtime 2 tests; other projects reported no matching tests.
-- `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1`: passed Runtime 9 tests; other projects reported no matching tests.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1`: passed as command-level validation; Runtime 9 tests were reported and other projects reported no matching tests, but this Wave 5C evidence does not claim live custom-sidecar artifact proof unless the historical output also proves asset-root-backed live assertions ran.
 - `git diff --check`: passed with LF-to-CRLF normalization warnings only.
 
 Wave 5C Manual Blocker And Bypass Ledger:
@@ -1257,7 +1257,7 @@ Wave 6E validation evidence:
 - `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test "OpenCodeAvalonia.sln" --filter "Speed!=Slow" -m:1`: passed; Core 15, Runtime 120, Controls 170, SampleHost 19 tests.
 - `dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --filter "Risk=TranscriptRendering|Risk=TranscriptScroll|Risk=ControlRichSurface" -m:1`: passed, 24 tests.
 - `dotnet test "OpenCodeAvalonia.sln" --filter "Risk=RuntimePolling" -m:1`: passed; Runtime 2 tests, with no matching tests in Core/Controls/SampleHost projects.
-- `dotnet test "OpenCodeAvalonia.sln" --filter "Risk=RuntimeSidecar" -m:1`: passed; Runtime 9 tests, with no matching tests in Core/Controls/SampleHost projects and no environment-gated skips reported.
+- `dotnet test "OpenCodeAvalonia.sln" --filter "Risk=RuntimeSidecar" -m:1`: passed as a test command; Runtime 9 tests were reported, with no matching tests in Core/Controls/SampleHost projects. This is command-level validation only unless the historical output also proves `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` was populated and the live asset-root assertions actually ran; Wave 6E does not claim live custom-sidecar artifact proof from this command alone.
 - `git diff --check`: passed with LF-to-CRLF normalization warnings only for touched Markdown files; no whitespace errors.
 - `git grep -n -E '^(<<<<<<<|=======$|>>>>>>>)' -- . ':!upstream/opencode/node_modules' ':!**/bin/**' ':!**/obj/**'`: passed, no matches.
 
@@ -1272,10 +1272,41 @@ Wave 6E targeted stale-term grep evidence:
 Residual risks:
 
 - Historical plans may still contain old terms where they are explicitly historical, superseded, rejected, or future-only context; Wave 6E fixes the current-looking traps identified by the audit rather than rewriting historical records wholesale.
-- `Risk=RuntimeSidecar` can prove only the test path that runs in this environment; if environment gating skips it, 6E must report that as skipped/not applicable rather than live sidecar proof.
+- `Risk=RuntimeSidecar` can prove only the test path that runs in this environment. Because the exact historical output recorded here does not prove runtime asset-root provenance, Wave 6E treats it as command-level validation and does not claim live custom-sidecar artifact proof; if environment gating skips live assertions, future reports must say skipped/not applicable rather than live sidecar proof.
 - This closure does not claim release-grade sidecar distribution, multi-RID support, stable `1.0` API compatibility, formal accessibility validation, host tool override/control, host command execution, merge to `dev`, root sync, or worktree cleanup.
 
 Wave 6E Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
+
+## Final Deep-Dive Documentation Follow-Up
+
+Date: 2026-05-02
+
+Scope: docs-only wording correction for two final six-wave deep-dive audit findings. This pass improves sidecar validation wording in the Wave 6E record and supersedes stale active-authority/current-claim wording in `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md`. It does not run or require new live sidecar proof, change product/runtime APIs, change tests/scripts/code, weaken the custom current-RID sidecar-only policy, alter sample behavior, merge/push, root-sync, or clean up the worktree.
+
+Follow-up done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Verify assigned worktree and branch | Complete | `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short` showed `C:/Users/operator/source/repos/worktrees/OpenCodeAvalonia-cleanup-readiness-plan`, branch `ai/cleanup-readiness-plan`, and clean initial status. | None. |
+| Correct Wave 6E sidecar wording | Complete | Wave 6E now records `Risk=RuntimeSidecar` as command-level validation unless the historical output proves `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` was populated and live asset-root assertions ran. | None. |
+| Supersede stale rebaseline active-authority wording | Complete | `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md` now has top-level supersession wording that routes to this plan, current-state, and current decisions. | None. |
+| Supersede stale cross-platform sidecar matrix claims | Complete | The old rebaseline plan now marks cross-platform RID matrix wording as historical/superseded and routes first RC to current-RID custom-sidecar-only truth. | None. |
+| Supersede stale true virtualization claims | Complete | The old rebaseline plan now stops claiming current true `ListBox`/`VirtualizingStackPanel` virtualization and routes transcript virtualization to future work after Zellij-parity host usage evidence. | None. |
+| Validate docs-only follow-up | Complete after final validation | Required validation commands are recorded below. | None after local commit. |
+| Commit local handoff | Complete after local handoff commit | Final response records the commit hash. | None after commit. |
+
+Follow-up validation evidence:
+
+- `git diff --check`: passed with LF-to-CRLF normalization warnings only for touched Markdown files; no whitespace errors.
+- `git grep -n -E 'Status: Active|active execution authority|VirtualizingStackPanel|virtualized ListBox|cross-platform RID matrix|Risk=RuntimeSidecar.*passed' -- plans/2026-04-22-post-workpiece-3-rebaseline-plan.md plans/2026-05-01-cleanup-readiness-lockdown-plan.md docs/reference/compatibility-versioning.md docs/architecture/current-state.md`: reviewed after edits. Remaining matches are allowed only as superseded historical wording, future-scoped validation matrix wording, or current non-overclaim custom-sidecar policy wording.
+- `git grep -n -E '^(<<<<<<<|=======$|>>>>>>>)' -- '*.md'`: passed, no matches.
+- Build/tests: not run, not applicable because this is a docs-only wording correction and the user did not require new live sidecar proof.
+
+Follow-up Manual Blocker And Bypass Ledger:
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
