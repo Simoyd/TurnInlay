@@ -124,6 +124,79 @@ public sealed class OpenCodeRuntimeSmokeTests
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
+    public async Task TwoBuiltInRuntimeSessionsShareOneSelectedSidecarProcess()
+    {
+        var artifactRoot = GetRequiredArtifactRoot(nameof(TwoBuiltInRuntimeSessionsShareOneSelectedSidecarProcess));
+
+        var repoRoot = FindRepoRoot();
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(TwoBuiltInRuntimeSessionsShareOneSelectedSidecarProcess));
+
+            var startedBefore = OpenCodeSharedSidecarLeaseManager.Shared.StartedProcessCount;
+            var configuration = new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = repoRoot,
+                CreateSessionOnStart = true,
+                PreferredModel = new OpenCodeModelSelection("test", "test-model"),
+            };
+
+            var sessions = await Task.WhenAll(
+                OpenCodeRuntime.StartSessionAsync(configuration),
+                OpenCodeRuntime.StartSessionAsync(configuration));
+
+            await using var first = sessions[0];
+            await using var second = sessions[1];
+
+            Assert.False(string.IsNullOrWhiteSpace(first.SessionId));
+            Assert.False(string.IsNullOrWhiteSpace(second.SessionId));
+            Assert.NotEqual(first.SessionId, second.SessionId);
+            Assert.Equal(OpenCodeSessionState.Ready, first.State);
+            Assert.Equal(OpenCodeSessionState.Ready, second.State);
+            Assert.Equal(startedBefore + 1, OpenCodeSharedSidecarLeaseManager.Shared.StartedProcessCount);
+            Assert.True(OpenCodeSharedSidecarLeaseManager.Shared.ActiveEntryCount >= 1);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+
+            try
+            {
+                Directory.Delete(poisonedPathDirectory, recursive: true);
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
     public async Task SupportedSidecarArtifactExposesStagedContextRoute()
     {
         var artifactRoot = GetRequiredArtifactRoot(nameof(SupportedSidecarArtifactExposesStagedContextRoute));

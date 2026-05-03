@@ -55,6 +55,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly string _normalizedWorkspacePath;
     private readonly string? _storageRoot;
     private readonly OpenCodePersistenceOptions _persistenceOptions;
+    private readonly IOpenCodeSidecarLeaseProvider _sidecarLeaseProvider;
+    private readonly Func<Uri, HttpClient>? _httpClientFactory;
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly SemaphoreSlim _sessionLifecycleLock = new(1, 1);
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
@@ -68,7 +70,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly Queue<OpenCodeRuntimeDiagnosticRefresh> _diagnosticRefreshes = new();
     private readonly Dictionary<string, StagedContextMeasurement> _stagedContexts = new(StringComparer.Ordinal);
     private HttpClient? _httpClient;
-    private OpenCodeServerProcess? _serverProcess;
+    private OpenCodeSidecarLease? _serverLease;
     private Task? _eventLoopTask;
     private CancellationTokenSource? _eventLoopCts;
     private string? _eventLoopSessionId;
@@ -121,7 +123,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         OpenCodeRuntimeConfiguration configuration,
         HttpClient? httpClient,
         string? storageRoot = null,
-        OpenCodePersistenceOptions? persistenceOptions = null)
+        OpenCodePersistenceOptions? persistenceOptions = null,
+        IOpenCodeSidecarLeaseProvider? sidecarLeaseProvider = null,
+        Func<Uri, HttpClient>? httpClientFactory = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
@@ -134,6 +138,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _normalizedWorkspacePath = NormalizeWorkspacePath(configuration.WorkspacePath);
         _storageRoot = string.IsNullOrWhiteSpace(storageRoot) ? null : storageRoot;
         _persistenceOptions = persistenceOptions ?? OpenCodePersistenceOptions.Disabled;
+        _sidecarLeaseProvider = sidecarLeaseProvider ?? OpenCodeSharedSidecarLeaseManager.Shared;
+        _httpClientFactory = httpClientFactory;
         _httpClient = httpClient;
         _preferredModel = configuration.PreferredModel;
         _preferredAgent = configuration.PreferredAgent;
@@ -239,13 +245,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 }
                 else
                 {
-                    _serverProcess = await OpenCodeServerProcess.StartAsync(
-                        _normalizedWorkspacePath,
-                        _configuration.Hostname,
-                        _configuration.Port,
-                        _configuration.PureMode,
+                    _serverLease = await _sidecarLeaseProvider.AcquireAsync(
+                        new OpenCodeSidecarLeaseRequest(
+                            _normalizedWorkspacePath,
+                            _configuration.Hostname,
+                            _configuration.Port,
+                            _configuration.PureMode),
                         cancellationToken).ConfigureAwait(false);
-                    _httpClient = CreateHttpClient(_serverProcess.Endpoint);
+                    _httpClient = CreateHttpClient(_serverLease.Endpoint);
                 }
             }
 
@@ -1211,9 +1218,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         _httpClient?.Dispose();
-        if (_serverProcess is not null)
+        if (_serverLease is not null)
         {
-            await _serverProcess.DisposeAsync().ConfigureAwait(false);
+            await _serverLease.DisposeAsync().ConfigureAwait(false);
         }
 
         _sessionLifecycleLock.Dispose();

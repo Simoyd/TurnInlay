@@ -125,14 +125,16 @@ Each runtime-seam implementation must name the upstream route/event/source of tr
 
 Current built-in runtime behavior:
 
-- one `OpenCodeRuntimeSession` per control;
+- one `OpenCodeRuntimeSession` state object and one `HttpClient` per control/session;
+- same-workspace compatible built-in sessions acquire an internal reference-counted lease to one repo-selected custom sidecar process when `ServerEndpoint` is null;
+- advanced host-supplied `ServerEndpoint` bypasses the shared manager;
 - instance SSE starts at `/event?sessionID=<active session id>`;
 - local filtering remains active;
 - current fallback behavior can use plain `/event` for compatibility with the existing per-session implementation.
 
 Shared sidecar direction:
 
-- future shared sidecar manager should own event fanout centrally;
+- current same-workspace process leasing is in place, while future shared sidecar manager work should own event fanout centrally;
 - `/global/event` should be evaluated as the preferred shared-manager stream because it matches desktop's one-server-many-session topology;
 - the manager must unwrap by `payload`, demux by `directory`, and route by `payload.properties.sessionID` where present;
 - controls should receive normalized session-scoped changes, not raw desktop app event envelopes;
@@ -157,7 +159,7 @@ An optional OpenCodeAvalonia provider/account user control is allowed only as pa
 
 Tool parity follows a visibility-first boundary for this pass. The control should show OpenCode-owned tool/action activity and results, but should not add host override/control, custom tool execution, or tool-policy ownership for this parity pass. Host tool override/control remains a later advanced option that requires a separate explicit plan and contract decision before implementation.
 
-The shared coordinator should be magic and internal. The normal host path should not require a pre-started coordinator or manually supplied endpoint: if a compatible control starts and no coordinator is running, `OpenCodeAvalonia.Runtime` should start one with defaults. Different working directories and repo-local `AGENTS.md` files should share the same sidecar when the runtime supports session/workspace-level isolation. Separate sidecar pools are explicitly out of scope unless the user gives firm confirmation later.
+The shared coordinator should be magic and internal. The normal host path should not require a pre-started coordinator or manually supplied endpoint: if a compatible same-workspace control starts and no compatible lease exists, `OpenCodeAvalonia.Runtime` starts one with defaults. Cross-workspace one-process sharing remains out of scope until the runtime proves session/workspace-level isolation across different working directories and repo-local `AGENTS.md` contexts; separate sidecar pools are explicitly out of scope unless the user gives firm confirmation later.
 
 ## PTY Terminal Posture
 

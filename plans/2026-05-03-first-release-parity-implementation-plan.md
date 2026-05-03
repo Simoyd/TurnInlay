@@ -379,13 +379,18 @@ Done when:
 | Add Work Unit 1 resolver/provenance tests | Complete | Runtime tests cover explicit selected identity, official-version rejection, arbitrary custom-suffix rejection, release without dev stamp, dev missing/stale provenance failure, dev matching provenance success, missing custom artifact failure, source-gitlink guard, and existing operational route fail-closed cases. |
 | Update Work Unit 1 durable docs | Complete | Updated `AGENTS.md`, `README.md`, current-state, sidecar policy, version-lock policy, compatibility, control-contract, release-readiness, and this plan to reflect exact selected release/dev sidecar identities. |
 | Validate Work Unit 1 | Complete | Validation section records targeted tests, build, fast suite, and live `Risk=RuntimeSidecar` proof against the task-worktree app-local dev sidecar. |
-| Commit task-branch handoff | Pending | Required after validation. |
+| Implement Work Unit 2 same-workspace shared sidecar leasing | Complete | Built-in `OpenCodeRuntimeSession` now acquires an internal reference-counted shared lease when `ServerEndpoint` is null; lease keys include normalized workspace, hostname, port, pure mode, selected executable/version/identity, expected fork commit, and a private launch-environment fingerprint, while excluding session id, title, model/agent, storage, host bridge, UI state, and autosave settings. |
+| Preserve external-server and per-session transport boundaries for Work Unit 2 | Complete | Host-supplied `ServerEndpoint` bypasses the manager; each runtime session keeps its own `HttpClient`, state, active session id, `/event?sessionID=<active session id>` request, local event filtering, polling, and refresh behavior. No `/global/event`, public sidecar manager, public endpoint lease, PID, binary path, dynamic sidecar negotiation, cross-workspace sharing, or sample orchestration was added. |
+| Add Work Unit 2 manager and runtime-session tests | Complete | New focused tests cover concurrent same-key acquire coalescing, reference-count disposal, last-lease process disposal, startup failure retry, cancellation, different key separation, exited process non-reuse, built-in lease-provider use, `ServerEndpoint` bypass, per-session event requests/filtering, and one shared lease surviving another session's disposal. |
+| Update Work Unit 2 durable docs | Complete | Updated `AGENTS.md`, `README.md`, current-state, control-contract, desktop-parity seams, compatibility/versioning, release-readiness, and this plan to distinguish implemented same-workspace leasing from pending `/global/event` fanout, cross-workspace sharing, and broader shared-topology safety proof. |
+| Validate Work Unit 2 | Complete | Validation section records targeted lifecycle/session tests, solution build, fast suite with exact failed-test rerun, `Risk=RuntimePolling`, and live current-RID `Risk=RuntimeSidecar` proof for two built-in sessions sharing one selected sidecar process. |
+| Commit task-branch handoff | Pending | Required after final validation. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| None for Work Unit 1 | None | None | None | None | Not needed | Clear | Continue |
+| None for Work Units 1-2 | None | None | None | None | Not needed | Clear | Continue |
 
 ## Validation
 
@@ -405,3 +410,13 @@ Work Unit 1 validation:
 - Solution build: `dotnet build OpenCodeAvalonia.sln` passed with 0 warnings and 0 errors; the DebugHost build target produced the repo-local app-local dev sidecar at `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net8.0/runtimes/win-x64/native` with version `1.14.24-avalonia.dev`.
 - Fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed: Core 15, Runtime 123, DebugHost 20, Controls 170; 328 total passed, 0 failed.
 - Live current-RID sidecar proof: with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set to `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net8.0/runtimes/win-x64/native`, `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Risk=RuntimeSidecar"` passed: 12 passed, 0 failed.
+
+Work Unit 2 validation:
+
+- Targeted shared sidecar manager/session tests: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeSharedSidecarLeaseManagerTests|FullyQualifiedName~OpenCodeRuntimeSessionSharedSidecarTests"` passed: 9 passed, 0 failed.
+- Solution build: `dotnet build OpenCodeAvalonia.sln` passed with 0 warnings and 0 errors; the DebugHost build target produced the app-local dev sidecar at `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net8.0/runtimes/win-x64/native` with version `1.14.24-avalonia.dev`.
+- First fast suite run: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` failed only `OpenCodeAvalonia.Runtime.Tests.OpenCodeSharedSidecarLeaseManagerTests.ConcurrentSameKeyAcquireCoalescesStartup` because the fake process-factory key used the real environment fingerprint and parallel fast tests could mutate environment variables between concurrent fake acquires. The fake key was corrected to a deterministic test-only fingerprint; product lease keys still include the real private launch-environment fingerprint.
+- Exact failed-test rerun: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeSharedSidecarLeaseManagerTests.ConcurrentSameKeyAcquireCoalescesStartup"` passed: 1 passed, 0 failed.
+- Runtime polling risk group: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Risk=RuntimePolling"` passed: 2 passed, 0 failed.
+- Live current-RID sidecar proof: with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set to `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net8.0/runtimes/win-x64/native`, `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Risk=RuntimeSidecar"` passed: 13 passed, 0 failed. This includes `TwoBuiltInRuntimeSessionsShareOneSelectedSidecarProcess`, proving two built-in runtime sessions on the same normalized workspace coalesce to one selected custom sidecar process for this Work Unit 2 slice.
+- Final fast suite rerun: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed: Core 15, Runtime 132, DebugHost 20, Controls 170; 337 total passed, 0 failed.

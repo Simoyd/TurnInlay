@@ -16,7 +16,7 @@ The goal is straightforward: become the best open-source foundation for teams th
 
 Pre-release.
 
-Core assemblies, tests, runtime-owned sidecar startup, explicit markdown/rendering support, the baseline black-box control path, and a polished one-control debug host are already landed.
+Core assemblies, tests, runtime-owned custom sidecar startup with same-workspace shared leasing, explicit markdown/rendering support, the baseline black-box control path, and a polished one-control debug host are already landed.
 The route-first `/turns` seam for authoritative work-boundary collapse is landed for the current-RID dev sidecar path. First RC is single/current-RID only for sidecar support; it will not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Retained host-provided session and direct runtime-session seams are advanced pre-release escape hatches, not the default integration path. Remaining pre-release work includes additional route-first runtime seams, stronger compaction/snapshot proof, release-sidecar integrity posture, accessibility/manual validation, host-session compatibility hardening, deeper API minimization, and any follow-up sample refinement found during manual smoke testing.
 
 ## Quick Start
@@ -66,7 +66,7 @@ Think of it as a reusable AI operator surface plus runtime/session infrastructur
   The embeddable `OpenCodeControl` UI component for one active OpenCode session, with transcript UI, status, cancellation, approvals, and message actions inside host software.
 
 - `src/OpenCodeAvalonia.Runtime`
-  Built-in OpenCode-backed runtime adapter with startup, custom app-local sidecar support, HTTP plus SSE transport, snapshots, autosave, and stable-resume mechanics. Official OpenCode sidecars, old official caches, and ambient `PATH` executables are unsupported fallbacks.
+  Built-in OpenCode-backed runtime adapter with startup, custom app-local sidecar support, automatic same-workspace shared sidecar leasing, HTTP plus SSE transport, snapshots, autosave, and stable-resume mechanics. Official OpenCode sidecars, old official caches, and ambient `PATH` executables are unsupported fallbacks.
 
 - `src/OpenCodeAvalonia.Core`
   Durable host-facing contracts, normalized session models, approvals, questions, capabilities, and external-open requests.
@@ -127,7 +127,7 @@ That path is there to help teams get moving faster, but it is not meant to defin
 ## Current Implementation State
 
 - working black-box control path
-- runtime-owned custom sidecar startup with app-local dev-sidecar support and fail-closed behavior when no supported custom sidecar is available
+- runtime-owned custom sidecar startup with app-local dev-sidecar support, automatic same-workspace shared leasing for compatible built-in sessions, and fail-closed behavior when no supported custom sidecar is available
 - RID-aware resolver seams for Windows, Linux, and macOS, with first-RC runtime proof limited to the selected current-RID custom sidecar
 - transcript rendering, composer input, status, cancellation, approvals, and question handling
 - tool activity visibility, retry and error handling, diagnostics, and message actions

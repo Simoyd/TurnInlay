@@ -10,11 +10,13 @@ public sealed partial class OpenCodeRuntimeSession
 {
     private HttpClient CreateHttpClient(Uri endpoint)
     {
-        var client = new HttpClient
+        var client = _httpClientFactory?.Invoke(endpoint) ?? new HttpClient
         {
             BaseAddress = endpoint,
             Timeout = Timeout.InfiniteTimeSpan,
         };
+        client.BaseAddress ??= endpoint;
+        client.Timeout = Timeout.InfiniteTimeSpan;
         client.DefaultRequestHeaders.Add("x-opencode-directory", Uri.EscapeDataString(_normalizedWorkspacePath));
         return client;
     }
