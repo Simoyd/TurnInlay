@@ -30,8 +30,8 @@ OpenCode Desktop and OpenCodeAvalonia both talk to OpenCode runtime state throug
 | --- | --- | --- |
 | Runtime communication is HTTP/SSE server routes | Yes | This is the real sidecar/runtime seam and keeps upstream mergeability. |
 | One sidecar/server can host many sessions | Yes | Desktop proves this topology; multi-control hosts should not start one sidecar per control. |
-| Shared event fanout should be manager-owned | Yes in direction, not yet implemented | Desktop uses app-wide event demux. OpenCodeAvalonia should centralize shared-sidecar events in runtime, not make every control invent orchestration. |
-| `/global/event` is a candidate shared-manager stream | Likely yes for shared manager, not as a direct per-control swap | Its wrapped `{ directory, payload }` shape fits one-server-many-session fanout, but current per-session code expects raw `/event` payloads. |
+| Shared event fanout should be manager-owned | Yes for the built-in managed path | Desktop uses app-wide event demux. OpenCodeAvalonia centralizes same-workspace shared-sidecar events in runtime, not in host or control orchestration. |
+| `/global/event` is the managed shared-manager stream | Yes for same-workspace built-in leases | Its wrapped `{ directory, payload }` shape fits one-server-many-session fanout; the runtime manager unwraps/demuxes and sessions still receive only session-scoped payloads. |
 | Native IPC bridge | No | Desktop needs IPC because the UI is a web renderer. Avalonia/.NET is already native code, so product code should call runtime/OS/host callbacks directly. |
 | Tauri/Electron updater/window/storage/WSL bridge | No | These are desktop shell concerns, not reusable control/runtime contracts. |
 | PTY terminal WebSocket UI | No for reusable control | PTY is an embedded interactive console/terminal pane, not LLM chat transport. It belongs with external editor/browser/viewer/terminal shell surfaces. |
@@ -128,16 +128,17 @@ Current built-in runtime behavior:
 - one `OpenCodeRuntimeSession` state object and one `HttpClient` per control/session;
 - same-workspace compatible built-in sessions acquire an internal reference-counted lease to one repo-selected custom sidecar process when `ServerEndpoint` is null;
 - advanced host-supplied `ServerEndpoint` bypasses the shared manager;
-- instance SSE starts at `/event?sessionID=<active session id>`;
-- local filtering remains active;
-- current fallback behavior can use plain `/event` for compatibility with the existing per-session implementation.
+- managed built-in sessions subscribe to one manager-owned `/global/event` stream per lease key/process;
+- the manager unwraps `{ directory, payload }`, accepts missing directory only for `server.connected`/`server.heartbeat`, ignores non-matching directories, routes bus-style payloads by `payload.properties.sessionID`, treats connected as reconciliation, treats heartbeat as liveness only, and treats sync variants as diagnostic-only in the current slice;
+- local session-id isolation remains active inside `OpenCodeRuntimeSession` before applying events;
+- missing or incompatible `/global/event` fails closed for the managed path instead of falling back to `/event`;
+- advanced `ServerEndpoint`, direct injected `HttpClient`, and non-managed internal test paths retain `/event?sessionID=<active session id>` and the previous plain `/event` fallback for compatibility.
 
 Shared sidecar direction:
 
-- current same-workspace process leasing is in place, while future shared sidecar manager work should own event fanout centrally;
-- `/global/event` should be evaluated as the preferred shared-manager stream because it matches desktop's one-server-many-session topology;
-- the manager must unwrap by `payload`, demux by `directory`, and route by `payload.properties.sessionID` where present;
-- controls should receive normalized session-scoped changes, not raw desktop app event envelopes;
+- current same-workspace process leasing and manager-owned event fanout are in place for the built-in managed path;
+- controls receive normalized session-scoped changes, not raw desktop app event envelopes;
+- broader shared-topology safety, coherent bootstrap, lifecycle/catalog, tool/action, snapshot, provider/account, composer reproof, and live Windows/current-RID validation remain later work units;
 - do not add another layer of silent event fallbacks for shared topology. The selected custom sidecar must support the required stream shape, or shared topology must fail closed until a plan explicitly accepts a narrower degraded mode.
 
 ## Native Bridge Posture

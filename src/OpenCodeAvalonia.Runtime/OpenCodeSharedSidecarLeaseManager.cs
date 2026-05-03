@@ -43,13 +43,16 @@ internal sealed class OpenCodeSidecarLease : IAsyncDisposable
     private readonly Func<ValueTask> _release;
     private int _released;
 
-    internal OpenCodeSidecarLease(Uri endpoint, Func<ValueTask> release)
+    internal OpenCodeSidecarLease(Uri endpoint, Func<ValueTask> release, OpenCodeGlobalEventHub? globalEventHub = null)
     {
         Endpoint = endpoint;
         _release = release;
+        GlobalEventHub = globalEventHub;
     }
 
     public Uri Endpoint { get; }
+
+    internal OpenCodeGlobalEventHub? GlobalEventHub { get; }
 
     public async ValueTask DisposeAsync()
     {
@@ -129,7 +132,8 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             throw new InvalidOperationException("The shared OpenCode sidecar process exited before it could be leased.");
         }
 
-        return new OpenCodeSidecarLease(process.Endpoint, () => ReleaseAsync(entry));
+        var globalEventHub = entry.GetOrCreateGlobalEventHub(process.Endpoint);
+        return new OpenCodeSidecarLease(process.Endpoint, () => ReleaseAsync(entry), globalEventHub);
     }
 
     private async Task<IOpenCodeServerProcess> StartAndTrackAsync(OpenCodeSidecarLaunch launch, CancellationToken cancellationToken)
@@ -142,6 +146,7 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
     private async ValueTask ReleaseAsync(LeaseEntry entry)
     {
         IOpenCodeServerProcess? processToDispose = null;
+        OpenCodeGlobalEventHub? hubToDispose = null;
         var disposeCancellation = true;
         lock (_sync)
         {
@@ -171,6 +176,14 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             {
                 processToDispose = entry.StartupTask.Result;
             }
+
+            hubToDispose = entry.GlobalEventHub;
+            entry.GlobalEventHub = null;
+        }
+
+        if (hubToDispose is not null)
+        {
+            await hubToDispose.DisposeAsync().ConfigureAwait(false);
         }
 
         if (processToDispose is not null)
@@ -209,6 +222,13 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
         public Task<IOpenCodeServerProcess> StartupTask { get; set; } = Task.FromCanceled<IOpenCodeServerProcess>(new CancellationToken(true));
 
         public int RefCount { get; set; }
+
+        public OpenCodeGlobalEventHub? GlobalEventHub { get; set; }
+
+        public OpenCodeGlobalEventHub GetOrCreateGlobalEventHub(Uri endpoint)
+        {
+            return GlobalEventHub ??= new OpenCodeGlobalEventHub(endpoint, Key.NormalizedWorkspacePath);
+        }
 
         public bool CanAcquire
         {

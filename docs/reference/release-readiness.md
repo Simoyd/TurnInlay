@@ -12,7 +12,7 @@ This note records the current pre-release packaging and validation stance.
 - First RC preserves RID-aware resolver/provenance seams for future multi-RID packaging, but it does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix.
 - The one-step Debug sample sidecar workflow is a development convenience and proof path, not release artifact distribution.
 - Local current-RID sidecar proof can validate the selected app-local or override artifact against fake-provider runtime routes. It does not create CI, multi-RID, release packaging, signing, download, or real provider-quality evidence.
-- Same-workspace shared sidecar leasing is implemented for the built-in path, but broader shared-topology release claims still require the later `/global/event` fanout and safety-isolation work units. Local current-RID proof for this slice must show multiple built-in sessions sharing one validated custom sidecar process without premature process teardown.
+- Same-workspace shared sidecar leasing and manager-owned `/global/event` fanout are implemented for the built-in path, but broader shared-topology release claims still require coherent bootstrap/capability, lifecycle/catalog, safety-isolation, tool/action, snapshot, provider/account, composer reproof, and Windows/current-RID closeout work units. Local current-RID proof for the integrated path must show multiple built-in sessions sharing one validated custom sidecar process and one global event stream without premature process teardown or cross-session leakage.
 
 ## CI
 - `.github/workflows/ci.yml` is temporarily manual-only through `workflow_dispatch`; it does not run automatically for push or pull request events.
@@ -49,7 +49,7 @@ This note records the current pre-release packaging and validation stance.
 - Pack output and package content inspection.
 - Current-RID custom sidecar provenance for any live runtime claim.
 - Full `Risk=RuntimeSidecar` result when sidecar behavior changes or release claims depend on it.
-- Multi-control shared-sidecar proof before broader app/process-level sidecar sharing claims, including concurrent startup, two sessions on one process, one-control reset/shutdown isolation, and event/approval/question scoping; Work Unit 2 covers same-workspace leasing only, while `/global/event` fanout and safety scoping remain later evidence.
+- Multi-control shared-sidecar proof before broader app/process-level sidecar sharing claims, including concurrent startup, two sessions on one process, one-control reset/shutdown isolation, manager-owned global event fanout, and approval/question scoping; Work Units 2-3 cover same-workspace leasing plus global event demux, while broader safety scoping remains later evidence.
 - Relevant transcript/rendering slow-risk results when transcript projection changes materially.
 - Manual accessibility evidence for the platform being claimed.
 - Release notes or changelog entry tying package version, sidecar version, and known unsupported behavior together.

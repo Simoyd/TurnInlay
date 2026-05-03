@@ -14,7 +14,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     public async Task BuiltInRuntimeStartupAcquiresSidecarLease()
     {
         using var server = new MultiSessionOpenCodeServer();
-        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint);
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
         await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = Path.GetTempPath(),
@@ -32,7 +32,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     public async Task ExternalServerEndpointBypassesSidecarLeaseProvider()
     {
         using var server = new MultiSessionOpenCodeServer(new Uri("http://external.test/"));
-        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint) { ThrowOnAcquire = true };
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient) { ThrowOnAcquire = true };
         await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = Path.GetTempPath(),
@@ -47,10 +47,10 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
-    public async Task SharedLeaseKeepsPerSessionEventRequestsAndSurvivesOtherSessionDisposal()
+    public async Task SharedLeaseUsesOneGlobalEventStreamAndSurvivesOtherSessionDisposal()
     {
         using var server = new MultiSessionOpenCodeServer();
-        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint);
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
         var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = Path.GetTempPath(),
@@ -65,12 +65,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await first.InitializeAsync();
         await second.InitializeAsync();
 
-        await WaitUntilAsync(() => server.EventRequestPaths.Count >= 2, TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
 
         Assert.Equal(2, leaseProvider.AcquireCount);
         Assert.Equal(2, leaseProvider.ActiveLeaseCount);
-        Assert.Contains($"/event?sessionID={Uri.EscapeDataString(first.SessionId)}", server.EventRequestPaths);
-        Assert.Contains($"/event?sessionID={Uri.EscapeDataString(second.SessionId)}", server.EventRequestPaths);
+        Assert.Equal(["/global/event"], server.GlobalEventRequestPaths);
+        Assert.Empty(server.EventRequestPaths);
 
         await first.DisposeAsync();
 
@@ -85,6 +85,208 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         Assert.Equal(2, leaseProvider.ReleaseCount);
         Assert.Equal(0, leaseProvider.ActiveLeaseCount);
+    }
+
+    [Fact]
+    public async Task GlobalEventFanoutRoutesOnlySameDirectoryMatchingSessionEvents()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.GetTempPath();
+        await using var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+        await using var second = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+
+        await first.InitializeAsync();
+        await second.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.SetMessages(first.SessionId, [server.CreateAssistantMessage("msg_first", "FIRST")]);
+        server.PushGlobalEvent(workspace, "message.updated", new
+        {
+            sessionID = first.SessionId,
+            info = new { id = "msg_first", sessionID = first.SessionId },
+        });
+
+        await WaitUntilAsync(() => HasText(first, "FIRST"), TimeSpan.FromSeconds(3));
+        Assert.DoesNotContain(second.Messages, message => HasText(message, "FIRST"));
+
+        server.SetMessages(first.SessionId, [server.CreateAssistantMessage("msg_other_dir", "OTHER DIRECTORY")]);
+        server.PushGlobalEvent(Path.Combine(workspace, "other"), "message.updated", new
+        {
+            sessionID = first.SessionId,
+            info = new { id = "msg_other_dir", sessionID = first.SessionId },
+        });
+        await Task.Delay(300);
+        Assert.DoesNotContain(first.Messages, message => HasText(message, "OTHER DIRECTORY"));
+
+        server.SetMessages(second.SessionId, [server.CreateAssistantMessage("msg_second", "SECOND")]);
+        server.PushGlobalEvent(workspace, "message.updated", new
+        {
+            sessionID = second.SessionId,
+            info = new { id = "msg_second", sessionID = second.SessionId },
+        });
+
+        await WaitUntilAsync(() => HasText(second, "SECOND"), TimeSpan.FromSeconds(3));
+        Assert.DoesNotContain(first.Messages, message => HasText(message, "SECOND"));
+
+        server.PushGlobalEvent(workspace, "message.updated", new { info = new { id = "no-session" } });
+        await Task.Delay(300);
+        Assert.Empty(server.EventRequestPaths);
+    }
+
+    [Fact]
+    public async Task GlobalConnectedReconcilesHeartbeatUpdatesLivenessAndSyncVariantsStayDiagnosticOnly()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.GetTempPath();
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_connected", "CONNECTED REFRESH")]);
+        server.PushGlobalServerConnected();
+        await WaitUntilAsync(() => HasText(session, "CONNECTED REFRESH"), TimeSpan.FromSeconds(3));
+
+        server.PushGlobalHeartbeat();
+        await WaitUntilAsync(() => leaseProvider.GetGlobalEventHub(workspace)?.LastHeartbeatUtc is not null, TimeSpan.FromSeconds(3));
+
+        server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_sync", "SYNC SHOULD NOT APPLY")]);
+        server.PushGlobalEnvelope(workspace, new
+        {
+            type = "storage.sync",
+            properties = new { sessions = new[] { session.SessionId } },
+        });
+
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticSnapshot(includeRawPayload: true).Events.Any(entry =>
+                entry.Kind == "global-sse" && entry.Action == "ignored-sync"),
+            TimeSpan.FromSeconds(3));
+        Assert.DoesNotContain(session.Messages, message => HasText(message, "SYNC SHOULD NOT APPLY"));
+    }
+
+    [Fact]
+    public async Task GlobalMalformedEnvelopeDoesNotFallbackToPerSessionEventStream()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.GetTempPath(),
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalRaw("{\"type\":\"message.updated\"}");
+        await Task.Delay(300);
+
+        Assert.Empty(server.EventRequestPaths);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+    }
+
+    [Fact]
+    public async Task ManagedGlobalEvent404FailsClosedWithoutPerSessionFallback()
+    {
+        using var server = new MultiSessionOpenCodeServer
+        {
+            GlobalEventStatusCode = HttpStatusCode.NotFound,
+        };
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.GetTempPath(),
+            CreateSessionOnStart = true,
+        });
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => session.InitializeAsync());
+
+        Assert.Equal(["/global/event"], server.GlobalEventRequestPaths);
+        Assert.Empty(server.EventRequestPaths);
+    }
+
+    [Fact]
+    public async Task ManagedRawGlobalEventDataFailsClosedWithoutPerSessionFallback()
+    {
+        using var server = new MultiSessionOpenCodeServer
+        {
+            EmitRawGlobalFirstEvent = true,
+        };
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.GetTempPath(),
+            CreateSessionOnStart = true,
+        });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.InitializeAsync());
+
+        Assert.Equal(["/global/event"], server.GlobalEventRequestPaths);
+        Assert.Empty(server.EventRequestPaths);
+    }
+
+    [Fact]
+    public async Task GlobalReconnectUsesReconciliationWithoutReplayHeaders()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.GetTempPath();
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_reconnect", "RECONNECTED")]);
+        server.CloseGlobalEventStreams();
+
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count >= 2, TimeSpan.FromSeconds(5));
+        await WaitUntilAsync(() => HasText(session, "RECONNECTED"), TimeSpan.FromSeconds(3));
+
+        Assert.Equal(0, server.LastEventIdRequestCount);
+        Assert.Empty(server.EventRequestPaths);
+    }
+
+    [Fact]
+    public async Task ExternalServerEndpointKeepsPerSessionEventStreamFallback()
+    {
+        using var server = new MultiSessionOpenCodeServer(new Uri("http://external-events.test/"));
+        server.RejectFilteredEventStreams = true;
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient) { ThrowOnAcquire = true };
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.GetTempPath(),
+            ServerEndpoint = server.Endpoint,
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+
+        await WaitUntilAsync(
+            () => server.EventRequestPaths.Contains($"/event?sessionID={Uri.EscapeDataString(session.SessionId)}")
+                && server.EventRequestPaths.Contains("/event"),
+            TimeSpan.FromSeconds(3));
+
+        Assert.Contains($"/event?sessionID={Uri.EscapeDataString(session.SessionId)}", server.EventRequestPaths);
+        Assert.Contains("/event", server.EventRequestPaths);
+        Assert.Empty(server.GlobalEventRequestPaths);
     }
 
     private static OpenCodeRuntimeSession CreateSession(
@@ -115,9 +317,20 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.True(predicate(), "Condition was not satisfied before timeout.");
     }
 
-    private sealed class FakeSidecarLeaseProvider(Uri endpoint) : IOpenCodeSidecarLeaseProvider
+    private static bool HasText(OpenCodeRuntimeSession session, string text)
+    {
+        return session.Messages.Any(message => HasText(message, text));
+    }
+
+    private static bool HasText(OpenCodeMessage message, string text)
+    {
+        return message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == text);
+    }
+
+    private sealed class FakeSidecarLeaseProvider(Uri endpoint, Func<Uri, HttpClient> httpClientFactory) : IOpenCodeSidecarLeaseProvider
     {
         private int _activeLeaseCount;
+        private readonly Dictionary<string, OpenCodeGlobalEventHub> _globalEventHubs = new(StringComparer.OrdinalIgnoreCase);
 
         public bool ThrowOnAcquire { get; init; }
 
@@ -126,6 +339,16 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         public int ReleaseCount { get; private set; }
 
         public int ActiveLeaseCount => Volatile.Read(ref _activeLeaseCount);
+
+        public OpenCodeGlobalEventHub? GetGlobalEventHub(string workspace)
+        {
+            lock (_globalEventHubs)
+            {
+                return _globalEventHubs.TryGetValue(Path.GetFullPath(workspace).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), out var hub)
+                    ? hub
+                    : null;
+            }
+        }
 
         public Task<OpenCodeSidecarLease> AcquireAsync(OpenCodeSidecarLeaseRequest request, CancellationToken cancellationToken)
         {
@@ -136,12 +359,31 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             }
 
             Interlocked.Increment(ref _activeLeaseCount);
-            return Task.FromResult(new OpenCodeSidecarLease(endpoint, () =>
+            var normalizedWorkspace = Path.GetFullPath(request.NormalizedWorkspacePath)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            OpenCodeGlobalEventHub hub;
+            lock (_globalEventHubs)
+            {
+                if (!_globalEventHubs.TryGetValue(normalizedWorkspace, out hub!))
+                {
+                    hub = new OpenCodeGlobalEventHub(endpoint, normalizedWorkspace, httpClientFactory);
+                    _globalEventHubs[normalizedWorkspace] = hub;
+                }
+            }
+
+            return Task.FromResult(new OpenCodeSidecarLease(endpoint, async () =>
             {
                 ReleaseCount++;
-                Interlocked.Decrement(ref _activeLeaseCount);
-                return ValueTask.CompletedTask;
-            }));
+                if (Interlocked.Decrement(ref _activeLeaseCount) == 0)
+                {
+                    lock (_globalEventHubs)
+                    {
+                        _globalEventHubs.Remove(normalizedWorkspace);
+                    }
+
+                    await hub.DisposeAsync().ConfigureAwait(false);
+                }
+            }, hub));
         }
     }
 
@@ -149,9 +391,13 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         private readonly object _sync = new();
         private readonly List<string> _eventRequestPaths = [];
+        private readonly List<string> _globalEventRequestPaths = [];
         private readonly List<string> _promptSessionIds = [];
+        private readonly List<SseStream> _globalEventStreams = [];
         private readonly HashSet<string> _sessionIds = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _messagesBySession = new(StringComparer.Ordinal);
         private int _sessionCounter;
+        private int _lastEventIdRequestCount;
 
         public MultiSessionOpenCodeServer(Uri? endpoint = null)
         {
@@ -160,6 +406,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         public Uri Endpoint { get; }
 
+        public HttpStatusCode GlobalEventStatusCode { get; init; } = HttpStatusCode.OK;
+
+        public bool EmitRawGlobalFirstEvent { get; init; }
+
+        public bool RejectFilteredEventStreams { get; set; }
+
+        public int LastEventIdRequestCount => Volatile.Read(ref _lastEventIdRequestCount);
+
         public IReadOnlyList<string> EventRequestPaths
         {
             get
@@ -167,6 +421,17 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 lock (_sync)
                 {
                     return _eventRequestPaths.ToArray();
+                }
+            }
+        }
+
+        public IReadOnlyList<string> GlobalEventRequestPaths
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _globalEventRequestPaths.ToArray();
                 }
             }
         }
@@ -191,8 +456,104 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             };
         }
 
+        public object CreateAssistantMessage(string id, string text)
+        {
+            return new
+            {
+                info = new
+                {
+                    id,
+                    role = "assistant",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "text",
+                        text,
+                    },
+                },
+            };
+        }
+
+        public void SetMessages(string sessionId, IReadOnlyList<object> messages)
+        {
+            lock (_sync)
+            {
+                _messagesBySession[sessionId] = JsonSerializer.Serialize(messages);
+            }
+        }
+
+        public void PushGlobalEvent(string? directory, string type, object properties)
+        {
+            PushGlobalEnvelope(directory, new
+            {
+                type,
+                properties,
+            });
+        }
+
+        public void PushGlobalEnvelope(string? directory, object payload)
+        {
+            PushGlobalRaw(JsonSerializer.Serialize(directory is null
+                ? new Dictionary<string, object?> { ["payload"] = payload }
+                : new Dictionary<string, object?> { ["directory"] = directory, ["payload"] = payload }));
+        }
+
+        public void PushGlobalServerConnected()
+        {
+            PushGlobalEnvelope(null, new
+            {
+                type = "server.connected",
+                properties = new { },
+            });
+        }
+
+        public void PushGlobalHeartbeat()
+        {
+            PushGlobalEnvelope(null, new
+            {
+                type = "server.heartbeat",
+                properties = new { },
+            });
+        }
+
+        public void PushGlobalRaw(string json)
+        {
+            SseStream[] streams;
+            lock (_sync)
+            {
+                streams = _globalEventStreams.ToArray();
+            }
+
+            foreach (var stream in streams)
+            {
+                stream.WriteEvent(json);
+            }
+        }
+
+        public void CloseGlobalEventStreams()
+        {
+            SseStream[] streams;
+            lock (_sync)
+            {
+                streams = _globalEventStreams.ToArray();
+                _globalEventStreams.Clear();
+            }
+
+            foreach (var stream in streams)
+            {
+                stream.Complete();
+            }
+        }
+
         public void Dispose()
         {
+            CloseGlobalEventStreams();
         }
 
         private HttpResponseMessage Handle(HttpRequestMessage request)
@@ -236,12 +597,70 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     _eventRequestPaths.Add(request.RequestUri?.PathAndQuery ?? path);
                 }
 
+                if (RejectFilteredEventStreams && !string.IsNullOrWhiteSpace(request.RequestUri?.Query))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.NotFound);
+                }
+
                 var stream = new SseStream();
                 stream.WriteEvent(JsonSerializer.Serialize(new
                 {
                     type = "server.connected",
                     properties = new { },
                 }));
+
+                var response = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StreamContent(stream),
+                };
+                response.Content.Headers.ContentType = MediaTypeHeaderValue.Parse("text/event-stream");
+                return response;
+            }
+
+            if (request.Method == HttpMethod.Get && path == "/global/event")
+            {
+                lock (_sync)
+                {
+                    _globalEventRequestPaths.Add(request.RequestUri?.PathAndQuery ?? path);
+                }
+
+                if (request.Headers.TryGetValues("Last-Event-ID", out _))
+                {
+                    Interlocked.Increment(ref _lastEventIdRequestCount);
+                }
+
+                if (GlobalEventStatusCode != HttpStatusCode.OK)
+                {
+                    return new HttpResponseMessage(GlobalEventStatusCode)
+                    {
+                        Content = new StringContent("global event unavailable"),
+                    };
+                }
+
+                var stream = new SseStream();
+                lock (_sync)
+                {
+                    _globalEventStreams.Add(stream);
+                }
+
+                if (EmitRawGlobalFirstEvent)
+                {
+                    stream.WriteEvent(JsonSerializer.Serialize(new
+                    {
+                        type = "server.connected",
+                    }));
+                }
+                else
+                {
+                    stream.WriteEvent(JsonSerializer.Serialize(new
+                    {
+                        payload = new
+                        {
+                            type = "server.connected",
+                            properties = new { },
+                        },
+                    }));
+                }
 
                 var response = new HttpResponseMessage(HttpStatusCode.OK)
                 {
@@ -271,7 +690,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
                 if (request.Method == HttpMethod.Get && suffix == "/message")
                 {
-                    return JsonResponse(Array.Empty<object>());
+                    lock (_sync)
+                    {
+                        return RawJsonResponse(_messagesBySession.TryGetValue(sessionId, out var messages)
+                            ? messages
+                            : "[]");
+                    }
                 }
 
                 if (request.Method == HttpMethod.Get && suffix == "/todo")
@@ -352,6 +776,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             };
         }
 
+        private static HttpResponseMessage RawJsonResponse(string json)
+        {
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            };
+        }
+
         private sealed class Handler(MultiSessionOpenCodeServer server) : HttpMessageHandler
         {
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -384,6 +816,11 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         public void WriteEvent(string json)
         {
             _chunks.Writer.TryWrite(Encoding.UTF8.GetBytes($"data: {json}\n\n"));
+        }
+
+        public void Complete()
+        {
+            _chunks.Writer.TryComplete();
         }
 
         public override void Flush()

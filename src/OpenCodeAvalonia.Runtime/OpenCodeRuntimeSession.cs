@@ -73,6 +73,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private OpenCodeSidecarLease? _serverLease;
     private Task? _eventLoopTask;
     private CancellationTokenSource? _eventLoopCts;
+    private OpenCodeGlobalEventSubscription? _globalEventSubscription;
     private string? _eventLoopSessionId;
     private long _eventLoopGeneration;
     private bool _eventStreamUseUnfiltered;
@@ -264,7 +265,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 var sessionInfo = await AttachSessionAsync(_configuration.ExistingSessionId!, cancellationToken).ConfigureAwait(false);
                 ApplySessionInfo(sessionInfo);
-                StartEventLoopIfNeeded();
+                await StartEventLoopIfNeededAsync(cancellationToken).ConfigureAwait(false);
                 await RestoreLatestAutosaveIfEnabledAsync(cancellationToken).ConfigureAwait(false);
                 await RefreshAllAsync(OpenCodeSessionChangeKind.Transcript, cancellationToken).ConfigureAwait(false);
                 return;
@@ -1193,6 +1194,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _disposed = true;
         _disposeCts.Cancel();
 
+        if (_globalEventSubscription is not null)
+        {
+            try
+            {
+                await _globalEventSubscription.DisposeAsync().ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+        }
+
         if (_eventLoopTask is not null)
         {
             try
@@ -1252,7 +1264,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             var sessionInfo = await CreateSessionAsync(cancellationToken).ConfigureAwait(false);
             ApplySessionInfo(sessionInfo);
             Capabilities = ApplySessionScopedCapabilities(Capabilities);
-            StartEventLoopIfNeeded();
+            await StartEventLoopIfNeededAsync(cancellationToken).ConfigureAwait(false);
             SetState(OpenCodeSessionState.Ready, "Ready");
             NotifyChanged(OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Capabilities | OpenCodeSessionChangeKind.Title);
         }
@@ -1269,7 +1281,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private void StartEventLoopIfNeeded()
+    private async Task StartEventLoopIfNeededAsync(CancellationToken cancellationToken)
+    {
+        if (_serverLease?.GlobalEventHub is { } globalEventHub)
+        {
+            await StartGlobalEventSubscriptionIfNeededAsync(globalEventHub, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        StartPerSessionEventLoopIfNeeded();
+    }
+
+    private void StartPerSessionEventLoopIfNeeded()
     {
         if (_disposed || !HasActiveSession)
         {
@@ -1299,6 +1322,92 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
+    private async Task StartGlobalEventSubscriptionIfNeededAsync(
+        OpenCodeGlobalEventHub globalEventHub,
+        CancellationToken cancellationToken)
+    {
+        if (_disposed || !HasActiveSession)
+        {
+            return;
+        }
+
+        var sessionId = SessionId;
+        CancellationTokenSource loopCts;
+        long generation;
+        OpenCodeGlobalEventSubscription? oldSubscription = null;
+        lock (_eventLoopSync)
+        {
+            if (_disposed || string.IsNullOrWhiteSpace(sessionId) || !string.Equals(SessionId, sessionId, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            if (_eventLoopTask is { IsCompleted: false }
+                && _globalEventSubscription is not null
+                && string.Equals(_eventLoopSessionId, sessionId, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _eventLoopCts?.Cancel();
+            oldSubscription = _globalEventSubscription;
+            loopCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token, cancellationToken);
+            _eventLoopCts = loopCts;
+            _eventLoopSessionId = sessionId;
+            generation = ++_eventLoopGeneration;
+            _globalEventSubscription = null;
+            _eventLoopTask = null;
+        }
+
+        if (oldSubscription is not null)
+        {
+            await oldSubscription.DisposeAsync().ConfigureAwait(false);
+        }
+
+        try
+        {
+            var subscription = await globalEventHub.SubscribeAsync(
+                sessionId,
+                (delivery, token) => HandleGlobalEventDeliveryAsync(delivery, sessionId, generation, token),
+                loopCts.Token).ConfigureAwait(false);
+
+            var disposeImmediately = false;
+            lock (_eventLoopSync)
+            {
+                if (IsCurrentEventLoopSession(sessionId, generation))
+                {
+                    _globalEventSubscription = subscription;
+                    _eventLoopTask = subscription.Completion;
+                }
+                else
+                {
+                    disposeImmediately = true;
+                }
+            }
+
+            if (disposeImmediately)
+            {
+                await subscription.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            lock (_eventLoopSync)
+            {
+                if (generation == _eventLoopGeneration)
+                {
+                    _eventLoopCts?.Cancel();
+                    _eventLoopCts = null;
+                    _eventLoopSessionId = null;
+                    _eventLoopTask = null;
+                    _globalEventSubscription = null;
+                }
+            }
+
+            throw;
+        }
+    }
+
     private void CancelEventLoopForSessionChange()
     {
         lock (_eventLoopSync)
@@ -1307,6 +1416,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             _eventLoopCts?.Cancel();
             _eventLoopCts = null;
             _eventLoopSessionId = null;
+            if (_globalEventSubscription is not null)
+            {
+                _ = _globalEventSubscription.DisposeAsync();
+                _globalEventSubscription = null;
+            }
         }
     }
 
@@ -1667,6 +1781,26 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             default:
                 return;
         }
+    }
+
+    private async Task HandleGlobalEventDeliveryAsync(
+        OpenCodeGlobalEventDelivery delivery,
+        string eventLoopSessionId,
+        long generation,
+        CancellationToken cancellationToken)
+    {
+        if (!IsCurrentEventLoopSession(eventLoopSessionId, generation))
+        {
+            return;
+        }
+
+        if (delivery.DiagnosticOnly)
+        {
+            RecordDiagnosticEvent("global-sse", null, null, "ignored-sync", null, null, null, delivery.PayloadJson);
+            return;
+        }
+
+        await HandleServerSentEventAsync(delivery.PayloadJson, eventLoopSessionId, generation, cancellationToken).ConfigureAwait(false);
     }
 
     private bool IsCurrentSessionEvent(JsonElement properties)
