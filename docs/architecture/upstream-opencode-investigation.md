@@ -41,10 +41,13 @@ Concrete evidence:
 - desktop shells mount `AppInterface`
 - `packages/app` exports `AppBaseProviders` and `AppInterface`
 - this is a shared shell surface, not a reusable single-session control boundary
+- follow-up topology investigation on 2026-05-03 confirmed the desktop app uses one app-level sidecar/server for many sessions, with app-level routing/session selection and global event demux rather than one sidecar process per session or view
 
 Implication:
 - do not try to fork `packages/app` into Avalonia parity
 - consume runtime transport and session state, not the upstream app shell
+- OpenCodeAvalonia should match the useful runtime topology by implementing an internal shared custom sidecar manager for compatible controls, while still avoiding desktop shell ownership in the reusable control
+- desktop-native IPC and PTY terminal UI are not reusable runtime seams for this repo: IPC exists because upstream desktop has a web renderer, while PTY is an interactive terminal surface outside the reusable control boundary
 
 ### 3. Shell-owned open behavior is already separate from runtime state
 Relevant paths:
