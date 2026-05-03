@@ -15,7 +15,7 @@ Official `anomalyco/opencode` sidecars are no longer a supported fallback, compa
 - The exact official version `1.14.24` is invalid even when an executable exists in override, app-local, or old cache-shaped locations.
 - The runtime must not download official assets or reuse the old official `1.14.24/<rid>` runtime cache.
 - App-local dev sidecars with `opencode-dev-sidecar.stamp.json` must have matching RID, version, parent gitlink, upstream commit, and executable hash before launch.
-- The sample-host Debug build remains the normal development path for producing the app-local custom sidecar from the repo-recorded `upstream/opencode` gitlink.
+- The DebugHost Debug build remains the normal development path for producing the app-local custom sidecar from the repo-recorded `upstream/opencode` gitlink.
 - The explicit source-launch lane behind `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=1` is development-only and must validate that the source checkout contains the custom fork seams; it is not an official runtime fallback.
 - `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is an override for a custom fork artifact, not a generic escape hatch to run arbitrary or official `opencode` binaries.
 - Host-supplied `OpenCodeRuntimeConfiguration.ServerEndpoint` is an advanced external-server mode outside the built-in sidecar resolver. The sample/default path must not use it to bypass custom sidecar enforcement.

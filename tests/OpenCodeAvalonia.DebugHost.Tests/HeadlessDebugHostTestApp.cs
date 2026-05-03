@@ -2,9 +2,9 @@ using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Themes.Fluent;
 
-namespace OpenCodeAvalonia.SampleHost.Tests;
+namespace OpenCodeAvalonia.DebugHost.Tests;
 
-public sealed class HeadlessSampleHostTestApp : Application
+public sealed class HeadlessDebugHostTestApp : Application
 {
     public override void Initialize()
     {
@@ -13,7 +13,7 @@ public sealed class HeadlessSampleHostTestApp : Application
 
     public static AppBuilder BuildAvaloniaApp()
     {
-        return AppBuilder.Configure<HeadlessSampleHostTestApp>()
+        return AppBuilder.Configure<HeadlessDebugHostTestApp>()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions());
     }
 }

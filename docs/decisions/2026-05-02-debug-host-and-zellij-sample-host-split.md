@@ -13,7 +13,7 @@ The split is:
 - Sample host: a richer replaceable sample shell that demonstrates host-owned composition around the reusable control, with Zellij-style layout parity as the promoted sample-layout direction.
 - Sample orchestration: rejected. The split does not require or permit a `SampleOrchestration` project, layer, or shared orchestration engine.
 
-The currently landed `samples/OpenCodeAvalonia.SampleHost` still contains the single-control debug/proof implementation until a later implementation plan performs the physical split or rename. Agents must not infer from this decision that the split has already been implemented in project layout.
+Implementation update, 2026-05-03: the physical rename for the one-control debug/proof implementation has landed at `samples/OpenCodeAvalonia.DebugHost` with tests under `tests/OpenCodeAvalonia.DebugHost.Tests`. Agents must not recreate `samples/OpenCodeAvalonia.SampleHost` as part of the future richer sample-host work.
 
 ## Boundaries
 - The debug host remains the default place for one-control smoke testing, debug diagnostics, and dev-sidecar workflow proof.
@@ -28,7 +28,7 @@ The existing one-control sample is valuable as a deterministic debug and smoke p
 Keeping these roles separate prevents the debug loop from becoming noisy and prevents the richer sample from being mistaken for the supported ADE product.
 
 ## Consequences
-- Current docs and plans should route single-control smoke/debug behavior to the future debug host role, even while the physical project is still `samples/OpenCodeAvalonia.SampleHost`.
+- Current docs and plans should route single-control smoke/debug behavior to `samples/OpenCodeAvalonia.DebugHost`.
 - Current docs and plans should route Zellij layout work to the future sample-host role, not to the reusable control.
-- A later implementation plan is needed to choose project names, migration order, tests, README updates, and whether existing `SampleHost` is renamed or copied before the Zellij sample is built.
+- A later implementation plan is still needed for the richer Zellij-parity sample host project name, migration order, tests, and README updates.
 - Release and package claims are unchanged: sample hosts remain non-packable samples, and first RC remains single/current-RID for sidecar support.

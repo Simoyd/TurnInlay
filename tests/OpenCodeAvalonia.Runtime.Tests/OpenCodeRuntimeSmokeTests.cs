@@ -614,7 +614,7 @@ public sealed class OpenCodeRuntimeSmokeTests
         var artifactRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
         Assert.False(
             string.IsNullOrWhiteSpace(artifactRoot),
-            $"{testName} requires OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT. Build the Debug SampleHost first so the current-RID app-local sidecar is present, then set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to that native directory or exact executable path.");
+            $"{testName} requires OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT. Build the DebugHost first so the current-RID app-local sidecar is present, then set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to that native directory or exact executable path.");
 
         var fullArtifactRoot = Path.GetFullPath(artifactRoot!);
         Assert.True(

@@ -70,9 +70,9 @@ internal static class OpenCodeRuntimeSidecarResolver
 
         // Intentional guardrail: do not download official anomalyco/opencode assets or reuse
         // the old official 1.14.24 cache. Agents must use the repo-recorded fork sidecar
-        // produced by the sample-host ensure script or an explicitly supplied custom artifact.
+        // produced by the DebugHost ensure script or an explicitly supplied custom artifact.
         throw new InvalidOperationException(
-            "No valid custom OpenCodeAvalonia sidecar was found. Official anomalyco/opencode sidecars are unsupported for this repo. Run the Debug sample-host build to create the app-local fork sidecar, or set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to a custom fork sidecar whose --version starts with '1.14.24-avalonia.'.");
+            "No valid custom OpenCodeAvalonia sidecar was found. Official anomalyco/opencode sidecars are unsupported for this repo. Run the DebugHost build to create the app-local fork sidecar, or set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to a custom fork sidecar whose --version starts with '1.14.24-avalonia.'.");
     }
 
     private static async Task<OpenCodeResolvedRuntimeSidecar> ValidateResolvedSidecarAsync(

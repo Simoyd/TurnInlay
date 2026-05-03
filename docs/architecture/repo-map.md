@@ -19,7 +19,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `plans/` | Dated execution records and gap ledgers; see `plans/README.md` before relying on an old plan |
 | `scripts/` | Repo-local helper scripts, including measured tests, current-RID dev sidecar preparation, agent workflow automation, and merge-closeout recovery |
 | `src/` | Product code |
-| `samples/` | Debug/proof and sample-host code; the accepted direction is a separate one-control debug host plus a richer Zellij-parity sample host, but the physical split has not landed yet |
+| `samples/` | Debug/proof and sample-host code; the landed DebugHost is separate from the future richer Zellij-parity sample host |
 | `tests/` | Automated verification |
 | `upstream/opencode/` | Forked OpenCode submodule used for inspection and additive generic runtime seams |
 
@@ -30,13 +30,13 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `src/OpenCodeAvalonia.Core` | Normalized contracts, message models, optional tool display descriptors, capabilities, approvals/questions, snapshots, composer/action/navigation/visible-context/compaction/work-boundary contracts, and session interfaces |
 | `src/OpenCodeAvalonia.Controls` | Reusable Avalonia `OpenCodeControl`, scoped `OpenCodeControl.Resources.axaml` and `OpenCodeControl.Styles.axaml` dictionaries, concern-based code-behind partials (`SessionLifecycle`, `Transcript`, `Composer`, `CommandPalette`, `StartupOverlay`, `XamlHelpers`, and `SessionTypes`), view-model state plus rendering/diagnostics partials, focused internal transcript/message/detail/text/render view-item files, markdown/syntax/model-display helpers, transcript projection/key helpers, diagnostics snapshot builder/redactor helpers, black-box lifecycle, composer UX, runtime-action affordances, visible-context UX, and host-facing control events |
 | `src/OpenCodeAvalonia.Runtime` | OpenCode-backed runtime adapter, custom-sidecar-only process resolution, HTTP plus SSE transport, lazy session lifecycle, restore/autosave, no-reply visible context, route-backed `/turns` facts, optional staged-context/recall seams, and runtime action mapping; `OpenCodeRuntimeSession` is split into root state/lifecycle plus `ProtocolParsing`, `Snapshots`, and `Transport` partial files |
-| `samples/OpenCodeAvalonia.SampleHost` | Current runnable one-control debug/proof host with host-owned configuration/navigation, delegated external opens, optional host approval/question bridge routing, visible-context helper, opt-in local HTTP diagnostics, and Debug current-RID dev-sidecar ensure step; this is expected to become or move into the separate debug host role before the richer Zellij-parity sample host is implemented |
+| `samples/OpenCodeAvalonia.DebugHost` | Current runnable one-control debug/proof host with host-owned configuration/navigation, delegated external opens, optional host approval/question bridge routing, visible-context helper, opt-in local HTTP diagnostics, side-by-side control/debug layout, and Debug current-RID dev-sidecar ensure step |
 | `tests/OpenCodeAvalonia.Core.Tests` | Contract and model coverage |
 | `tests/OpenCodeAvalonia.Controls.Tests` | Headless control behavior, transcript, composer, lifecycle, and UI projection coverage; `OpenCodeControlTests` is split into focused partial files with shared fixtures/helpers |
 | `tests/OpenCodeAvalonia.Runtime.Tests` | Runtime, sidecar identity, fail-closed behavior, fake-server, persistence, visible-context, `/turns`, and live custom-sidecar proof coverage |
-| `tests/OpenCodeAvalonia.SampleHost.Tests` | Sample-host composition, configuration, external-open, visible-context, autosave, host-owned navigation, and debug diagnostics proof coverage |
+| `tests/OpenCodeAvalonia.DebugHost.Tests` | Debug-host composition, configuration, external-open, visible-context, autosave, host-owned navigation, layout/accessibility metadata, and debug diagnostics proof coverage |
 
-Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleOrchestration` and `tests/OpenCodeAvalonia.SampleOrchestration.Tests` are not current projects or path-map entries and must not be created from historical canonical-layout plans or future sample-host work. Common runtime/session/control integration belongs under `src/`, not a layered sample project. Sample-shell/demo convenience stays inside the relevant sample host project. The richer Zellij-parity sample host is a promoted direction, but its project path/name and migration order are future implementation decisions.
+Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleHost`, `samples/OpenCodeAvalonia.SampleOrchestration`, `tests/OpenCodeAvalonia.SampleHost.Tests`, and `tests/OpenCodeAvalonia.SampleOrchestration.Tests` are not current projects or path-map entries. Do not recreate the old `SampleHost` as the future richer sample in this task, and do not create sample orchestration from historical canonical-layout plans or future sample-host work. Common runtime/session/control integration belongs under `src/`, not a layered sample project. Sample-shell/demo convenience stays inside the relevant sample host project. The richer Zellij-parity sample host is a promoted direction, but its project path/name and migration order are future implementation decisions.
 
 ## Docs Map
 
@@ -58,7 +58,7 @@ Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleOrchestration` and `
 | `docs/decisions/` | ADRs and locked policy; `docs/decisions/README.md` routes current process/product decisions |
 | `docs/playbooks/` | Operating playbooks, including docs maintenance, test selection, dispatch prompts, and Codex workflow summaries |
 | `docs/playbooks/agent-workflow-scripts.md` | Script-backed task worktree, commit, upstream submodule, full merge-to-dev, and fast prepared-branch closeout guide |
-| `docs/playbooks/sample-host-live-diagnostics.md` | Debug-only loopback diagnostics usage for the sample host |
+| `docs/playbooks/debug-host-live-diagnostics.md` | Debug-only loopback diagnostics usage for DebugHost |
 | `plans/README.md` | Current plan authority index, area routing, and high-risk historical-plan warnings |
 
 ## Plan Routing

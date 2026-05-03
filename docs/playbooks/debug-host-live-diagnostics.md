@@ -1,10 +1,10 @@
-# Sample Host Live Diagnostics
+# Debug Host Live Diagnostics
 
-Use this playbook to inspect the live `SampleHost` debug/proof app when transcript projection, collapse, refresh ordering, or runtime event state cannot be diagnosed from screenshots or automated fake-server tests alone.
+Use this playbook to inspect the live `DebugHost` debug/proof app when transcript projection, collapse, refresh ordering, or runtime event state cannot be diagnosed from screenshots or automated fake-server tests alone.
 
 ## Scope
 
-- This is a debug-only `SampleHost` surface, not a stable product API.
+- This is a debug-only `DebugHost` surface, not a stable product API.
 - The listener is disabled by default.
 - The listener binds only to `127.0.0.1`.
 - Endpoints are read-only and require a bearer token.
@@ -13,7 +13,7 @@ Use this playbook to inspect the live `SampleHost` debug/proof app when transcri
 ## Enable
 
 ```powershell
-dotnet run --project samples/OpenCodeAvalonia.SampleHost -- --workspace "<path-to-workspace>" --diagnostics-http true
+dotnet run --project samples/OpenCodeAvalonia.DebugHost -- --workspace "<path-to-workspace>" --diagnostics-http true
 ```
 
 Optional flags:
@@ -21,13 +21,13 @@ Optional flags:
 - `--diagnostics-port <port>`: use a fixed loopback port; omitted or `0` chooses a random port.
 - `--diagnostics-token <token>`: use a known token; omitted generates a random per-process token.
 
-The sample host debug log prints the endpoint, token, and an `Invoke-WebRequest` example when the listener starts. The listener is debug-only, read-only, loopback-bound, and token-gated. Exported diagnostic JSON redacts that token from copied or served debug-log entries, and known path-bearing debug-log fields are redacted from structured log metadata unless `includePaths=true` is explicitly requested.
+The DebugHost debug log prints the endpoint, token, and an `Invoke-WebRequest` example when the listener starts. The listener is debug-only, read-only, loopback-bound, and token-gated. Exported diagnostic JSON redacts that token from copied or served debug-log entries, and known path-bearing debug-log fields are redacted from structured log metadata unless `includePaths=true` is explicitly requested.
 
 ## Endpoints
 
 - `GET /debug/health`
 - `GET /debug/config`
-- `GET /debug/sample-host`
+- `GET /debug/host`
 - `GET /debug/session`
 - `GET /debug/messages`
 - `GET /debug/work-boundaries`
@@ -41,7 +41,7 @@ Example:
 Invoke-WebRequest -Headers @{Authorization='Bearer <token>'} 'http://127.0.0.1:<port>/debug/diagnostic-snapshot?includeText=true&includeToolInputs=false&historyLimit=300'
 ```
 
-If local HTTP is not reachable from the agent harness, use the sample host's `Copy redacted diagnostic JSON` button and paste the resulting JSON.
+If local HTTP is not reachable from the agent harness, use DebugHost's `Copy JSON` button and paste the resulting JSON.
 
 ## Redaction
 
@@ -64,6 +64,6 @@ Useful query options:
 
 When text is excluded, diagnostics include length and a stable short SHA-256 hash prefix instead of content. File targets, workspace paths, storage roots, and known path-bearing debug-log fields are controlled by `includePaths`, not by `includeText`.
 
-Debug-log redaction for known SampleHost path-bearing fields is metadata-backed: workspace start/restart paths, control external-open file targets, bridge external-open file targets, and external-open display context fields carry internal redaction markers when the visible log line is created. The exported diagnostics mapper uses those markers for `includePaths=false`; `includePaths=true` is the explicit opt-in that leaves those values visible. Known workspace/storage path replacement remains as a defensive fallback for legacy/simple free-form entries and exception text, but external-open redaction does not depend on prefix/suffix parsing of raw strings.
+Debug-log redaction for known DebugHost path-bearing fields is metadata-backed: workspace start/restart paths, control external-open file targets, bridge external-open file targets, and external-open display context fields carry internal redaction markers when the visible log line is created. The exported diagnostics mapper uses those markers for `includePaths=false`; `includePaths=true` is the explicit opt-in that leaves those values visible. Known workspace/storage path replacement remains as a defensive fallback for legacy/simple free-form entries and exception text, but external-open redaction does not depend on prefix/suffix parsing of raw strings.
 
 The copy button intentionally includes bounded message text previews (`includeText=true`, `maxTextChars=240`) while excluding paths, tool inputs, and raw payloads. Use query parameters explicitly if a live HTTP diagnostic needs a different redaction shape.

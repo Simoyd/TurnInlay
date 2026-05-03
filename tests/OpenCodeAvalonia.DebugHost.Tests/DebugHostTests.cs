@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Automation;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
@@ -8,11 +9,11 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 
-namespace OpenCodeAvalonia.SampleHost.Tests;
+namespace OpenCodeAvalonia.DebugHost.Tests;
 
-public sealed class SampleHostTests : IDisposable
+public sealed class DebugHostTests : IDisposable
 {
-    private readonly HeadlessUnitTestSession _session = HeadlessUnitTestSession.StartNew(typeof(HeadlessSampleHostTestApp));
+    private readonly HeadlessUnitTestSession _session = HeadlessUnitTestSession.StartNew(typeof(HeadlessDebugHostTestApp));
 
     public void Dispose()
     {
@@ -27,7 +28,7 @@ public sealed class SampleHostTests : IDisposable
 
         await _session.Dispatch(async () =>
         {
-            var window = new MainWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
+            var window = new MainWindow(new DebugHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
             window.Show();
             await Task.Delay(50);
 
@@ -36,7 +37,7 @@ public sealed class SampleHostTests : IDisposable
             Assert.Same(window.HostBridge, window.ControlSurface.HostBridge);
             Assert.False(window.HostDialogRoutingEnabled);
             Assert.False(window.ControlSurface.RoutePendingRequestsToHostBridge);
-            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("sample host initialized; auto-start disabled", StringComparison.Ordinal));
+            Assert.Contains(window.DebugLogEntries, entry => entry.Contains("debug host initialized; auto-start disabled", StringComparison.Ordinal));
 
             window.Close();
             return true;
@@ -44,14 +45,59 @@ public sealed class SampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task SampleConfigurationMapsRuntimeAndAutosavePolicy()
+    public async Task MainWindowUsesSideBySideDebugHostLayoutWithAccessibleControls()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var storage = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new DebugHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
+            window.Show();
+            await Task.Delay(50);
+
+            Assert.Equal(1500, window.Width);
+            Assert.Equal(900, window.Height);
+            Assert.Equal(1120, window.MinWidth);
+            Assert.Equal(720, window.MinHeight);
+            Assert.Single(window.GetVisualDescendants().OfType<OpenCodeControl>());
+
+            var control = window.ControlSurface;
+            var controlHost = control.GetVisualParent<Border>();
+            Assert.NotNull(controlHost);
+            Assert.Equal(0, Grid.GetColumn(controlHost!));
+            Assert.Equal(new Avalonia.Thickness(0), controlHost.BorderThickness);
+            Assert.Equal("Embedded OpenCode control", AutomationProperties.GetName(control));
+
+            var workspaceBox = window.GetVisualDescendants().OfType<TextBox>().Single(textBox => textBox.Name == "WorkspacePathBox");
+            var storageBox = window.GetVisualDescendants().OfType<TextBox>().Single(textBox => textBox.Name == "StorageRootBox");
+            var appendButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "AppendVisibleContextButton");
+            var copyButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "CopyDiagnosticsButton");
+
+            Assert.Equal("Workspace path", AutomationProperties.GetName(workspaceBox));
+            Assert.Equal("Debug host storage root", AutomationProperties.GetName(storageBox));
+            Assert.Equal("Append visible context", AutomationProperties.GetName(appendButton));
+            Assert.Equal("Copy redacted diagnostic JSON", AutomationProperties.GetName(copyButton));
+            Assert.NotNull(ToolTip.GetTip(workspaceBox));
+            Assert.NotNull(ToolTip.GetTip(appendButton));
+
+            var debugLog = window.GetVisualDescendants().OfType<ListBox>().Single(listBox => listBox.Name == "DebugLogList");
+            Assert.Equal("Debug log entries", AutomationProperties.GetName(debugLog));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DebugHostConfigurationMapsRuntimeAndAutosavePolicy()
     {
         using var workspace = TemporaryDirectory.Create();
         using var storage = TemporaryDirectory.Create();
 
         await _session.Dispatch(() =>
         {
-            var window = new MainWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
+            var window = new MainWindow(new DebugHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
 
             Assert.True(window.TryConfigureControlForStart(out var errorMessage));
             Assert.Null(errorMessage);
@@ -82,14 +128,14 @@ public sealed class SampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task SampleConfigurationMapsHostDialogRoutingOnlyWhenOptedIn()
+    public async Task DebugHostConfigurationMapsHostDialogRoutingOnlyWhenOptedIn()
     {
         using var workspace = TemporaryDirectory.Create();
         using var storage = TemporaryDirectory.Create();
 
         await _session.Dispatch(() =>
         {
-            var window = new MainWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
+            var window = new MainWindow(new DebugHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
 
             Assert.False(window.HostDialogRoutingEnabled);
             Assert.True(window.TryConfigureControlForStart(out var errorMessage));
@@ -110,7 +156,7 @@ public sealed class SampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task SampleHostAppendsVisibleContextWithoutSubmittingPromptOrEditingComposer()
+    public async Task DebugHostAppendsVisibleContextWithoutSubmittingPromptOrEditingComposer()
     {
         using var workspace = TemporaryDirectory.Create();
         using var storage = TemporaryDirectory.Create();
@@ -118,7 +164,7 @@ public sealed class SampleHostTests : IDisposable
         await _session.Dispatch(async () =>
         {
             var visibleSession = new VisibleContextTestSession();
-            var window = new VisibleContextTestWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false }, visibleSession);
+            var window = new VisibleContextTestWindow(new DebugHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false }, visibleSession);
             window.Show();
             await Task.Delay(50);
             Assert.True(window.TryConfigureControlForStart(out var errorMessage));
@@ -139,9 +185,9 @@ public sealed class SampleHostTests : IDisposable
             Assert.False(submitted);
             Assert.Equal("ses-visible-context-test", window.ControlSurface.ActiveSessionId);
             Assert.NotNull(visibleSession.LastVisibleContext);
-            Assert.Contains("sample-host generated ASCII context payload", visibleSession.LastVisibleContext!.Text, StringComparison.Ordinal);
+            Assert.Contains("debug-host generated ASCII context payload", visibleSession.LastVisibleContext!.Text, StringComparison.Ordinal);
             Assert.Equal(2_048, visibleSession.LastVisibleContext.Text.Length);
-            Assert.Contains("Sample host generated context", visibleSession.LastVisibleContext.Label, StringComparison.Ordinal);
+            Assert.Contains("Debug host generated context", visibleSession.LastVisibleContext.Label, StringComparison.Ordinal);
             var composer = window.ControlSurface.GetVisualDescendants().OfType<TextBox>().Single(textBox => textBox.Name == "ComposerTextBox");
             Assert.True(string.IsNullOrEmpty(composer.Text));
             Assert.Contains(window.DebugLogEntries, entry => entry.Contains("visible context appended: bytes=2048; no assistant run started", StringComparison.Ordinal));
@@ -152,7 +198,7 @@ public sealed class SampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task SampleHostReportsUnsupportedVisibleContextWithoutSubmittingPrompt()
+    public async Task DebugHostReportsUnsupportedVisibleContextWithoutSubmittingPrompt()
     {
         using var workspace = TemporaryDirectory.Create();
         using var storage = TemporaryDirectory.Create();
@@ -160,7 +206,7 @@ public sealed class SampleHostTests : IDisposable
         await _session.Dispatch(async () =>
         {
             var visibleSession = new VisibleContextTestSession(throwUnsupportedOnAppend: true);
-            var window = new VisibleContextTestWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false }, visibleSession);
+            var window = new VisibleContextTestWindow(new DebugHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false }, visibleSession);
             window.Show();
             await Task.Delay(50);
             Assert.True(window.TryConfigureControlForStart(out var errorMessage));
@@ -189,7 +235,7 @@ public sealed class SampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task SampleHostVisibleContextDoesNotRestartFromStartedStateAfterAppendFailure()
+    public async Task DebugHostVisibleContextDoesNotRestartFromStartedStateAfterAppendFailure()
     {
         using var workspace = TemporaryDirectory.Create();
         using var storage = TemporaryDirectory.Create();
@@ -197,7 +243,7 @@ public sealed class SampleHostTests : IDisposable
         await _session.Dispatch(async () =>
         {
             var visibleSession = new VisibleContextTestSession(throwInvalidNoActiveOnAppend: true);
-            var window = new VisibleContextTestWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false }, visibleSession);
+            var window = new VisibleContextTestWindow(new DebugHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false }, visibleSession);
             window.Show();
             await Task.Delay(50);
             window.ContextByteCount = 1_024;
@@ -222,7 +268,7 @@ public sealed class SampleHostTests : IDisposable
     {
         var log = new List<string>();
         OpenCodeExternalOpenRequest? opened = null;
-        var bridge = new SampleHostBridge(
+        var bridge = new DebugHostBridge(
             () => null,
             log.Add,
             (request, _) =>
@@ -248,11 +294,11 @@ public sealed class SampleHostTests : IDisposable
     [Fact]
     public async Task BridgeStructuredExternalOpenLogRedactsTargetAndDisplayContextForDiagnostics()
     {
-        var structuredLog = new List<SampleHostDebugLogEntry>();
+        var structuredLog = new List<DebugHostDebugLogEntry>();
         OpenCodeExternalOpenRequest? opened = null;
         const string targetPath = "C:\\Users\\operator\\source\\repos\\chat\\docs\\guide.md";
         const string displayContextPath = "C:\\Users\\operator\\source\\repos\\chat\\docs\\guide.md:12";
-        var bridge = new SampleHostBridge(
+        var bridge = new DebugHostBridge(
             () => null,
             _ => { },
             structuredLog.Add,
@@ -289,7 +335,7 @@ public sealed class SampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task SampleHostAutoStartsAndRestartAppliesPendingTopConfiguration()
+    public async Task DebugHostAutoStartsAndRestartAppliesPendingConfiguration()
     {
         using var initialWorkspace = TemporaryDirectory.Create();
         using var restartedWorkspace = TemporaryDirectory.Create();
@@ -297,7 +343,7 @@ public sealed class SampleHostTests : IDisposable
 
         await _session.Dispatch(async () =>
         {
-            var window = new StartupTestWindow(new SampleHostSettings(initialWorkspace.Path, storage.Path, AutosaveEnabled: false));
+            var window = new StartupTestWindow(new DebugHostSettings(initialWorkspace.Path, storage.Path, AutosaveEnabled: false));
             window.Show();
 
             await WaitUntilAsync(() => window.StartCount == 1, TimeSpan.FromSeconds(2));
@@ -335,7 +381,7 @@ public sealed class SampleHostTests : IDisposable
 
         await _session.Dispatch(async () =>
         {
-            var window = new NavigationTestWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
+            var window = new NavigationTestWindow(new DebugHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
             window.Show();
             await Task.Delay(50);
             SetNonPublicField(window, "_activeSessionId", "ses-parent");
@@ -379,7 +425,7 @@ public sealed class SampleHostTests : IDisposable
 
         await _session.Dispatch(async () =>
         {
-            var window = new ShutdownTestWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
+            var window = new ShutdownTestWindow(new DebugHostSettings(workspace.Path, storage.Path, AutosaveEnabled: false) { AutoStartEnabled = false });
             window.Show();
             await Task.Delay(50);
 
@@ -395,7 +441,7 @@ public sealed class SampleHostTests : IDisposable
     [Fact]
     public void SettingsParserAcceptsWorkspaceStorageAndAutosaveFlags()
     {
-        var settings = SampleHostSettings.FromArgs(new[]
+        var settings = DebugHostSettings.FromArgs(new[]
         {
             "--workspace",
             "C:\\repo",
@@ -410,7 +456,7 @@ public sealed class SampleHostTests : IDisposable
         Assert.True(settings.AutosaveEnabled);
         Assert.True(settings.AutoStartEnabled);
 
-        var positional = SampleHostSettings.FromArgs(["C:\\positional-repo"]);
+        var positional = DebugHostSettings.FromArgs(["C:\\positional-repo"]);
         Assert.Equal("C:\\positional-repo", positional.WorkspacePath);
         Assert.True(positional.AutoStartEnabled);
     }
@@ -418,12 +464,12 @@ public sealed class SampleHostTests : IDisposable
     [Fact]
     public void DiagnosticsSettingsAreDisabledByDefaultAndParseHttpFlags()
     {
-        var defaults = SampleHostSettings.CreateDefault();
+        var defaults = DebugHostSettings.CreateDefault();
         Assert.False(defaults.Diagnostics.HttpEnabled);
         Assert.Equal(0, defaults.Diagnostics.Port);
         Assert.Null(defaults.Diagnostics.Token);
 
-        var settings = SampleHostSettings.FromArgs(new[]
+        var settings = DebugHostSettings.FromArgs(new[]
         {
             "--diagnostics-http",
             "true",
@@ -441,8 +487,8 @@ public sealed class SampleHostTests : IDisposable
     [Fact]
     public async Task DiagnosticsServerRequiresBearerTokenAndRejectsMutatingMethods()
     {
-        await using var server = new SampleHostDiagnosticsServer(
-            new SampleHostDiagnosticsSettings(true, 0, "test-token"),
+        await using var server = new DebugHostDiagnosticsServer(
+            new DebugHostDiagnosticsSettings(true, 0, "test-token"),
             (request, _) => Task.FromResult(CreateDiagnosticSnapshot(request)),
             _ => { });
         await server.StartAsync();
@@ -462,7 +508,7 @@ public sealed class SampleHostTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
         using var body = JsonDocument.Parse(await ok.Content.ReadAsStringAsync());
         Assert.True(body.RootElement.GetProperty("readOnly").GetBoolean());
-        Assert.Equal("OpenCodeAvalonia.SampleHost.Diagnostics", body.RootElement.GetProperty("service").GetString());
+        Assert.Equal("OpenCodeAvalonia.DebugHost.Diagnostics", body.RootElement.GetProperty("service").GetString());
     }
 
     [Fact]
@@ -474,14 +520,14 @@ public sealed class SampleHostTests : IDisposable
         await _session.Dispatch(async () =>
         {
             var diagnosticSession = new DiagnosticTestSession();
-            var window = new DiagnosticTestWindow(new SampleHostSettings(workspace.Path, storage.Path, AutosaveEnabled: true) { AutoStartEnabled = false }, diagnosticSession);
+            var window = new DiagnosticTestWindow(new DebugHostSettings(workspace.Path, storage.Path, AutosaveEnabled: true) { AutoStartEnabled = false }, diagnosticSession);
             window.Show();
             await Task.Delay(50);
             Assert.True(window.TryConfigureControlForStart(out var errorMessage));
             Assert.Null(errorMessage);
             await window.StartControlForDiagnosticsAsync();
 
-            var snapshot = await window.CaptureDiagnosticsAsync(new SampleHostDiagnosticsRequest(
+            var snapshot = await window.CaptureDiagnosticsAsync(new DebugHostDiagnosticsRequest(
                 "/debug/diagnostic-snapshot",
                 IncludeText: false,
                 MaxTextChars: 240,
@@ -491,16 +537,16 @@ public sealed class SampleHostTests : IDisposable
                 HistoryLimit: 200,
                 DebugLogLimit: 100), CancellationToken.None);
 
-            Assert.Null(snapshot.SampleHost.WorkspacePath);
-            Assert.True(snapshot.SampleHost.WorkspacePathRedacted);
-            Assert.Null(snapshot.SampleHost.StorageRoot);
+            Assert.Null(snapshot.DebugHost.WorkspacePath);
+            Assert.True(snapshot.DebugHost.WorkspacePathRedacted);
+            Assert.Null(snapshot.DebugHost.StorageRoot);
             Assert.Null(snapshot.Control.Messages[0].Parts[0].Text!.Preview);
             Assert.Null(snapshot.Control.Messages[0].Parts[1].FileTarget);
             Assert.Equal("tool-call", snapshot.Control.Messages[1].Parts[0].ToolCallId);
             Assert.True(snapshot.Control.Messages[1].Parts[0].HasToolInput);
             Assert.Null(snapshot.Control.Messages[1].Parts[0].ToolInput);
 
-            var pathSnapshot = await window.CaptureDiagnosticsAsync(new SampleHostDiagnosticsRequest(
+            var pathSnapshot = await window.CaptureDiagnosticsAsync(new DebugHostDiagnosticsRequest(
                 "/debug/diagnostic-snapshot",
                 IncludeText: false,
                 MaxTextChars: 240,
@@ -510,9 +556,9 @@ public sealed class SampleHostTests : IDisposable
                 HistoryLimit: 200,
                 DebugLogLimit: 100), CancellationToken.None);
 
-            Assert.Equal(workspace.Path, pathSnapshot.SampleHost.WorkspacePath);
-            Assert.False(pathSnapshot.SampleHost.WorkspacePathRedacted);
-            Assert.Equal(storage.Path, pathSnapshot.SampleHost.StorageRoot);
+            Assert.Equal(workspace.Path, pathSnapshot.DebugHost.WorkspacePath);
+            Assert.False(pathSnapshot.DebugHost.WorkspacePathRedacted);
+            Assert.Equal(storage.Path, pathSnapshot.DebugHost.StorageRoot);
             Assert.Equal("C:\\repo\\secret.txt", pathSnapshot.Control.Messages[0].Parts[1].FileTarget);
             Assert.Null(pathSnapshot.Control.Messages[0].Parts[0].Text!.Preview);
 
@@ -548,9 +594,9 @@ public sealed class SampleHostTests : IDisposable
 
         var entries = MainWindow.RedactDiagnosticLogEntries(
         [
-            SampleHostDebugLogEntry.CreatePathEntry($"start initializing control for workspace '{workspacePath}' with model 'openai/gpt-5.5 (low)'", workspacePath),
-            SampleHostDebugLogEntry.Create($"diagnostics storage root: {storagePath}; bearer token: secret-token"),
-            SampleHostDebugLogEntry.CreateExternalOpenEntry(
+            DebugHostDebugLogEntry.CreatePathEntry($"start initializing control for workspace '{workspacePath}' with model 'openai/gpt-5.5 (low)'", workspacePath),
+            DebugHostDebugLogEntry.Create($"diagnostics storage root: {storagePath}; bearer token: secret-token"),
+            DebugHostDebugLogEntry.CreateExternalOpenEntry(
                 "external open requested",
                 new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.File, externalPath)
                 {
@@ -559,7 +605,7 @@ public sealed class SampleHostTests : IDisposable
                     DisplayContext = externalDisplayContext,
                 },
                 "; hostBridge=False"),
-            SampleHostDebugLogEntry.CreateExternalOpenEntry(
+            DebugHostDebugLogEntry.CreateExternalOpenEntry(
                 "bridge external open",
                 new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.File, bridgeExternalPath)
                 {
@@ -599,9 +645,9 @@ public sealed class SampleHostTests : IDisposable
 
         var entries = MainWindow.RedactDiagnosticLogEntries(
         [
-            SampleHostDebugLogEntry.CreatePathEntry($"start initializing control for workspace '{workspacePath}' with model 'openai/gpt-5.5 (low)'", workspacePath),
-            SampleHostDebugLogEntry.Create($"diagnostics storage root: {storagePath}; bearer token: secret-token"),
-            SampleHostDebugLogEntry.CreateExternalOpenEntry(
+            DebugHostDebugLogEntry.CreatePathEntry($"start initializing control for workspace '{workspacePath}' with model 'openai/gpt-5.5 (low)'", workspacePath),
+            DebugHostDebugLogEntry.Create($"diagnostics storage root: {storagePath}; bearer token: secret-token"),
+            DebugHostDebugLogEntry.CreateExternalOpenEntry(
                 "external open requested",
                 new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.File, externalPath)
                 {
@@ -631,7 +677,7 @@ public sealed class SampleHostTests : IDisposable
     [Fact]
     public void DefaultSettingsDoNotAutoStartWithoutWorkspace()
     {
-        var settings = SampleHostSettings.CreateDefault();
+        var settings = DebugHostSettings.CreateDefault();
 
         Assert.Equal(string.Empty, settings.WorkspacePath);
         Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), settings.PreferredModel);
@@ -650,7 +696,7 @@ public sealed class SampleHostTests : IDisposable
 
         public static TemporaryDirectory Create()
         {
-            return new TemporaryDirectory(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "OpenCodeAvalonia.SampleHost.Tests", Guid.NewGuid().ToString("N")));
+            return new TemporaryDirectory(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "OpenCodeAvalonia.DebugHost.Tests", Guid.NewGuid().ToString("N")));
         }
 
         public void Dispose()
@@ -664,7 +710,7 @@ public sealed class SampleHostTests : IDisposable
 
     private sealed class NavigationTestWindow : MainWindow
     {
-        public NavigationTestWindow(SampleHostSettings settings)
+        public NavigationTestWindow(DebugHostSettings settings)
             : base(settings)
         {
         }
@@ -688,7 +734,7 @@ public sealed class SampleHostTests : IDisposable
 
     private sealed class StartupTestWindow : MainWindow
     {
-        public StartupTestWindow(SampleHostSettings settings)
+        public StartupTestWindow(DebugHostSettings settings)
             : base(settings)
         {
         }
@@ -712,7 +758,7 @@ public sealed class SampleHostTests : IDisposable
 
     private sealed class ShutdownTestWindow : MainWindow
     {
-        public ShutdownTestWindow(SampleHostSettings settings)
+        public ShutdownTestWindow(DebugHostSettings settings)
             : base(settings)
         {
         }
@@ -730,7 +776,7 @@ public sealed class SampleHostTests : IDisposable
     {
         private readonly VisibleContextTestSession _session;
 
-        public VisibleContextTestWindow(SampleHostSettings settings, VisibleContextTestSession session)
+        public VisibleContextTestWindow(DebugHostSettings settings, VisibleContextTestSession session)
             : base(settings)
         {
             _session = session;
@@ -830,7 +876,7 @@ public sealed class SampleHostTests : IDisposable
     {
         private readonly DiagnosticTestSession _session;
 
-        public DiagnosticTestWindow(SampleHostSettings settings, DiagnosticTestSession session)
+        public DiagnosticTestWindow(DebugHostSettings settings, DiagnosticTestSession session)
             : base(settings)
         {
             _session = session;
@@ -913,9 +959,9 @@ public sealed class SampleHostTests : IDisposable
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private static SampleHostDiagnosticSnapshot CreateDiagnosticSnapshot(SampleHostDiagnosticsRequest request)
+    private static DebugHostDiagnosticSnapshot CreateDiagnosticSnapshot(DebugHostDiagnosticsRequest request)
     {
-        var redaction = new SampleHostDiagnosticsRedaction(request.IncludeText, request.MaxTextChars, request.IncludeToolInputs, request.IncludePaths, request.IncludeRawPayload);
+        var redaction = new DebugHostDiagnosticsRedaction(request.IncludeText, request.MaxTextChars, request.IncludeToolInputs, request.IncludePaths, request.IncludeRawPayload);
         var control = new OpenCodeControlDiagnosticSnapshot(
             DateTimeOffset.UtcNow,
             new OpenCodeSessionDiagnosticSummary("ses-test", null, OpenCodeSessionState.Ready, "Ready", false, false, null, 0, 0, 0, false, false, false, false, null, null, null, null, null),
@@ -923,10 +969,10 @@ public sealed class SampleHostTests : IDisposable
             Array.Empty<OpenCodeWorkBoundaryDiagnosticView>(),
             OpenCodeProjectionDiagnosticSnapshot.Empty,
             OpenCodeRuntimeDiagnosticView.Empty);
-        return new SampleHostDiagnosticSnapshot(
-            new SampleHostDiagnosticsHealth("OpenCodeAvalonia.SampleHost.Diagnostics", "test", DateTimeOffset.UtcNow, "ses-test", Environment.ProcessId, true),
-            new SampleHostDiagnosticsConfig(true, "127.0.0.1", 0, "provided", ["/debug/health"], redaction),
-            new SampleHostDiagnosticsState("ses-test", "ses-test", null, true, null, true, false, false, 0, 0, "Ready", "Navigation", Array.Empty<string>()),
+        return new DebugHostDiagnosticSnapshot(
+            new DebugHostDiagnosticsHealth("OpenCodeAvalonia.DebugHost.Diagnostics", "test", DateTimeOffset.UtcNow, "ses-test", Environment.ProcessId, true),
+            new DebugHostDiagnosticsConfig(true, "127.0.0.1", 0, "provided", ["/debug/health"], redaction),
+            new DebugHostDiagnosticsState("ses-test", "ses-test", null, true, null, true, false, false, 0, 0, "Ready", "Navigation", Array.Empty<string>()),
             control,
             redaction);
     }

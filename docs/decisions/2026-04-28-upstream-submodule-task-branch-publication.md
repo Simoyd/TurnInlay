@@ -199,7 +199,7 @@ For the local/dev implementation path, current-RID app-local custom sidecar proo
 Use the repo-supported one-step dev workflow or its script:
 
 ```powershell
-dotnet run --project samples/OpenCodeAvalonia.SampleHost
+dotnet run --project samples/OpenCodeAvalonia.DebugHost
 ```
 
 or, when a non-interactive validation path is needed and supported by the current repo state:

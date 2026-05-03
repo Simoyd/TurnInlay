@@ -60,7 +60,7 @@ Use the Diataxis split as the default organization guide:
 ## Current RC Guardrails
 - First RC is single/current-RID only for runtime sidecar support.
 - First RC does not publish, download, bundle, validate, or claim a complete multi-RID custom sidecar matrix.
-- The landed `SampleHost` is currently the one-control debug/proof host; the accepted direction is to keep that debug role separate and make the richer public sample host a Zellij-parity shell around the reusable control.
+- The landed `DebugHost` is the one-control debug/proof host; the accepted direction is to keep that debug role separate and make the richer public sample host a Zellij-parity shell around the reusable control later.
 - Obvious accessibility improvements should be included when UI is touched, but formal accessibility validation is post-RC unless a later plan opts in.
 - Historical plans are evidence, not current authority, unless the current-state doc or `plans/README.md` routes to them.
 

@@ -45,7 +45,7 @@ internal sealed class OpenCodeServerProcess : IAsyncDisposable
         catch (Exception ex)
         {
             throw new InvalidOperationException(
-                "Failed to resolve a supported custom OpenCodeAvalonia sidecar. Official anomalyco/opencode sidecars, old runtime caches, and ambient PATH executables are not supported fallbacks. Run the Debug sample-host build to produce the repo-recorded custom sidecar, or set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to a validated custom fork artifact.",
+                "Failed to resolve a supported custom OpenCodeAvalonia sidecar. Official anomalyco/opencode sidecars, old runtime caches, and ambient PATH executables are not supported fallbacks. Run the DebugHost build to produce the repo-recorded custom sidecar, or set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to a validated custom fork artifact.",
                 ex);
         }
 

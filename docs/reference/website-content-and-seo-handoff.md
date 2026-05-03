@@ -410,9 +410,9 @@ Purpose:
 - explain the starter story without misrepresenting current availability
 
 Must include:
-- what the landed `SampleHost` debug-container starter is for
+- what the landed `DebugHost` debug-container starter is for
 - why it is intentionally non-authoritative
-- current status: `SampleHost` landed as the one-control debug/proof host, the accepted richer sample-host direction is Zellij parity, and `SampleOrchestration` is rejected
+- current status: `DebugHost` landed as the one-control debug/proof host, the accepted richer sample-host direction is Zellij parity, and `SampleOrchestration` is rejected
 
 ### FAQ
 Purpose:
@@ -491,7 +491,7 @@ These are strong additions once the underlying truth exists. They should not be 
 
 - real embedding code snippets based on stable public contracts
 - screenshots or short demos once a representative host exists
-- starter-path walkthrough once a public walkthrough is written from the landed `SampleHost`
+- starter-path walkthrough once a public walkthrough is written from the landed `DebugHost`
 - compatibility/versioning page
 - release/changelog page
 - observability/audit/policy pages if those surfaces are productized later

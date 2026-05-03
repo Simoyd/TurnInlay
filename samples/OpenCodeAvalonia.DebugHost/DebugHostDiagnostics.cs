@@ -6,25 +6,25 @@ using System.Text;
 using System.Text.Json;
 using OpenCodeAvalonia.Controls;
 
-namespace OpenCodeAvalonia.SampleHost;
+namespace OpenCodeAvalonia.DebugHost;
 
-internal sealed class SampleHostDiagnosticsServer : IAsyncDisposable
+internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
     };
 
-    private readonly SampleHostDiagnosticsSettings _settings;
-    private readonly Func<SampleHostDiagnosticsRequest, CancellationToken, Task<SampleHostDiagnosticSnapshot>> _captureAsync;
+    private readonly DebugHostDiagnosticsSettings _settings;
+    private readonly Func<DebugHostDiagnosticsRequest, CancellationToken, Task<DebugHostDiagnosticSnapshot>> _captureAsync;
     private readonly Action<string> _log;
     private readonly CancellationTokenSource _disposeCts = new();
     private HttpListener? _listener;
     private Task? _listenerTask;
 
-    public SampleHostDiagnosticsServer(
-        SampleHostDiagnosticsSettings settings,
-        Func<SampleHostDiagnosticsRequest, CancellationToken, Task<SampleHostDiagnosticSnapshot>> captureAsync,
+    public DebugHostDiagnosticsServer(
+        DebugHostDiagnosticsSettings settings,
+        Func<DebugHostDiagnosticsRequest, CancellationToken, Task<DebugHostDiagnosticSnapshot>> captureAsync,
         Action<string> log)
     {
         _settings = settings;
@@ -142,7 +142,7 @@ internal sealed class SampleHostDiagnosticsServer : IAsyncDisposable
                 return;
             }
 
-            var request = SampleHostDiagnosticsRequest.From(context.Request);
+            var request = DebugHostDiagnosticsRequest.From(context.Request);
             var snapshot = await _captureAsync(request, cancellationToken).ConfigureAwait(false);
             var payload = SelectPayload(request.Path, snapshot);
             if (payload is null)
@@ -177,13 +177,13 @@ internal sealed class SampleHostDiagnosticsServer : IAsyncDisposable
                && string.Equals(authorization["Bearer ".Length..].Trim(), Token, StringComparison.Ordinal);
     }
 
-    private object? SelectPayload(string path, SampleHostDiagnosticSnapshot snapshot)
+    private object? SelectPayload(string path, DebugHostDiagnosticSnapshot snapshot)
     {
         return path switch
         {
             "/debug/health" => snapshot.Health,
             "/debug/config" => snapshot.Config,
-            "/debug/sample-host" => snapshot.SampleHost,
+            "/debug/host" => snapshot.DebugHost,
             "/debug/session" => snapshot.Control.Session,
             "/debug/messages" => snapshot.Control.Messages,
             "/debug/work-boundaries" => new { snapshot.Control.Session.SupportsAuthoritativeWorkBoundaries, Boundaries = snapshot.Control.WorkBoundaries },
@@ -216,7 +216,7 @@ internal sealed class SampleHostDiagnosticsServer : IAsyncDisposable
     }
 }
 
-internal sealed record SampleHostDiagnosticsRequest(
+internal sealed record DebugHostDiagnosticsRequest(
     string Path,
     bool IncludeText,
     int MaxTextChars,
@@ -238,9 +238,9 @@ internal sealed record SampleHostDiagnosticsRequest(
             MaxPayloadChars: 1000);
     }
 
-    public static SampleHostDiagnosticsRequest From(HttpListenerRequest request)
+    public static DebugHostDiagnosticsRequest From(HttpListenerRequest request)
     {
-        return new SampleHostDiagnosticsRequest(
+        return new DebugHostDiagnosticsRequest(
             request.Url?.AbsolutePath ?? string.Empty,
             GetBool(request, "includeText", defaultValue: false),
             Math.Clamp(GetInt(request, "maxTextChars", 240), 0, 4000),
@@ -264,14 +264,14 @@ internal sealed record SampleHostDiagnosticsRequest(
     }
 }
 
-internal sealed record SampleHostDiagnosticSnapshot(
-    SampleHostDiagnosticsHealth Health,
-    SampleHostDiagnosticsConfig Config,
-    SampleHostDiagnosticsState SampleHost,
+internal sealed record DebugHostDiagnosticSnapshot(
+    DebugHostDiagnosticsHealth Health,
+    DebugHostDiagnosticsConfig Config,
+    DebugHostDiagnosticsState DebugHost,
     OpenCodeControlDiagnosticSnapshot Control,
-    SampleHostDiagnosticsRedaction Redaction);
+    DebugHostDiagnosticsRedaction Redaction);
 
-internal sealed record SampleHostDiagnosticsHealth(
+internal sealed record DebugHostDiagnosticsHealth(
     string Service,
     string Version,
     DateTimeOffset StartedAtUtc,
@@ -279,15 +279,15 @@ internal sealed record SampleHostDiagnosticsHealth(
     int ProcessId,
     bool ReadOnly);
 
-internal sealed record SampleHostDiagnosticsConfig(
+internal sealed record DebugHostDiagnosticsConfig(
     bool Enabled,
     string BindHost,
     int Port,
     string TokenMode,
     IReadOnlyList<string> Endpoints,
-    SampleHostDiagnosticsRedaction Redaction);
+    DebugHostDiagnosticsRedaction Redaction);
 
-internal sealed record SampleHostDiagnosticsState(
+internal sealed record DebugHostDiagnosticsState(
     string? ActiveSessionId,
     string? ControlActiveSessionId,
     string? WorkspacePath,
@@ -298,11 +298,11 @@ internal sealed record SampleHostDiagnosticsState(
     bool HostDialogRoutingEnabled,
     long ContextByteCount,
     int NavigationBackStackCount,
-    string? SampleStatusText,
+    string? DebugHostStatusText,
     string? NavigationStatusText,
     IReadOnlyList<string> DebugLogEntries);
 
-internal sealed record SampleHostDiagnosticsRedaction(
+internal sealed record DebugHostDiagnosticsRedaction(
     bool IncludeText,
     int MaxTextChars,
     bool IncludeToolInputs,

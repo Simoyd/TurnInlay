@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-05-02
+Last updated: 2026-05-03
 
 This note is the shortest durable answer to "what is true right now?" Use it as a live agent dashboard, not as a changelog. Historical implementation detail belongs in dated plans under `plans/`.
 
@@ -23,7 +23,7 @@ When docs disagree, use this order:
 - Product code lives under `src/`: normalized contracts in `OpenCodeAvalonia.Core`, the reusable Avalonia control in `OpenCodeAvalonia.Controls`, and the OpenCode-backed adapter/runtime in `OpenCodeAvalonia.Runtime`.
 - The repo does not ship one finished canonical ADE shell, editor, browser, file viewer, or workflow doctrine.
 - Host apps own shell composition, workspace identity, storage policy, auth/secrets, approval policy, surrounding tools, and cross-session navigation.
-- The sample path is secondary. The accepted direction is to preserve a separate one-control debug host for smoke/debug/dev-sidecar proof and make the richer public sample host the Zellij-parity host shell; the currently landed `samples/OpenCodeAvalonia.SampleHost` still contains the one-control debug/proof implementation until a later split/rename plan lands.
+- The sample path is secondary. The landed one-control debug/proof implementation now lives at `samples/OpenCodeAvalonia.DebugHost`; the richer public sample host remains future Zellij-parity host-shell work.
 - `samples/OpenCodeAvalonia.SampleOrchestration` is rejected and must not be created. Common DebugHost/SampleHost runtime, session, control, lifecycle, diagnostics, persistence, or contract code belongs under `src/`; sample-shell/demo convenience stays inside sample-host projects.
 - OpenCode upstream code is treated as a black-box runtime behind normalized contracts. Fork seams should be additive, generic, and merge-friendly.
 
@@ -34,7 +34,7 @@ See `docs/architecture/product-boundary.md` for the normative product/sample spl
 - The built-in runtime path is custom-sidecar-only. Official `anomalyco/opencode` binaries, old official caches, and ambient `PATH` executables are unsupported fallbacks.
 - Accepted built-in sidecars must report a custom `1.14.24-avalonia.*` version and pass provenance checks when an app-local dev stamp is present.
 - First RC is single/current-RID only: it supports a validated custom `1.14.24-avalonia.*` sidecar supplied through the app-local or override path for the host's current RID, preserves RID-aware resolver/provenance seams for future multi-RID packaging, and does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Local `Risk=RuntimeSidecar` proof uses that app-local or override custom sidecar path and now fails when `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is missing or invalid instead of treating the missing artifact as a pass.
-- `dotnet run --project samples/OpenCodeAvalonia.SampleHost` is the one-step development smoke loop. In Debug builds it can initialize/verify `upstream/opencode`, build or refresh the current-RID dev sidecar, cache it under ignored `artifacts/opencode-sidecars/dev/`, copy it into `runtimes/<rid>/native`, and write provenance stamps.
+- `dotnet run --project samples/OpenCodeAvalonia.DebugHost` is the one-step development smoke loop. In Debug builds it can initialize/verify `upstream/opencode`, build or refresh the current-RID dev sidecar, cache it under ignored `artifacts/opencode-sidecars/dev/`, copy it into `runtimes/<rid>/native`, and write provenance stamps.
 - Upstream source changes that product runtime code depends on still require runnable custom-sidecar proof or fail-closed capability gating. A submodule gitlink alone is not runtime availability proof.
 - The parent repo currently records `upstream/opencode` on the additive `/turns` route lineage, including the generic `GET /session/{sessionID}/turns` route and the overflow replay classification correction needed for deterministic compaction-collapse facts.
 
@@ -59,7 +59,7 @@ Primary decisions: `docs/decisions/README.md`, `docs/decisions/2026-04-27-custom
 - Transcript projection uses one normalized message as one compact plain-rail group with dense tool rows, optional descriptor-backed tool display hints, bounded render caches, stable scroll anchoring, bottom-follow behavior, and route-backed work-span/compaction projection only when authoritative facts are available. Detailed rendering and compaction rules live in `docs/reference/transcript-projection.md`.
 - Visible generated context uses `AppendVisibleContextAsync` and the OpenCode message route with `noReply = true`; it appends real visible history, leaves the composer alone, does not submit a prompt, and does not fabricate diagnostics or compaction facts. The built-in runtime starts with visible-context support unknown/hidden and latches route support only from actual success or `404` unsupported responses.
 - Provider-only `StageContextAsync`, host-provided `Session`, base/optional session interfaces, and direct `OpenCodeRuntimeSession` construction remain advanced `EditorBrowsable(Advanced)` escape hatches, not the normal sample/debug context path.
-- The landed sample host currently demonstrates one embedded control, host-owned workspace/storage/configuration, delegated external opens, optional approval/question bridge routing, host-owned child-session navigation proof, current-RID dev-sidecar smoke startup, and an opt-in debug-only local HTTP diagnostics surface for live transcript/runtime/control inspection. That behavior is the future debug-host role; the richer Zellij-parity sample-host role is a promoted direction, not an implemented project split yet.
+- The landed DebugHost demonstrates one embedded control, host-owned workspace/storage/configuration, delegated external opens, optional approval/question bridge routing, host-owned child-session navigation proof, current-RID dev-sidecar smoke startup, and an opt-in debug-only local HTTP diagnostics surface for live transcript/runtime/control inspection.
 
 Contract detail lives in `docs/reference/control-contract.md`; transcript projection detail lives in `docs/reference/transcript-projection.md`.
 
@@ -73,7 +73,7 @@ Contract detail lives in `docs/reference/control-contract.md`; transcript projec
 - Provider-overflow proof is deferred as later user/manual live compaction proof and is not required for current route-backed compaction snapshot tests.
 - Accessibility remains a repo value: obvious accessibility improvements should be included when adjacent to touched UI, but formal Windows accessibility validation and evidence are deferred until after first RC.
 - First-pass public API placeholder trimming and classification are now in place for the current cleanup scope: unbacked command-source, keybinding, text-range, model tool-call, staged-context mode, public collection helper, optional agent/command/child-session list placeholders, and public XAML helper/converter exposure have been removed or internalized before stable package claims. Broader API minimization remains future readiness work.
-- The one-control debug host and richer Zellij-parity sample host are now separate roles. The physical project split is future implementation work; until then, `samples/OpenCodeAvalonia.SampleHost` remains the landed debug/proof host and must not be mistaken for the final richer sample shell.
+- The one-control DebugHost and richer Zellij-parity sample host are now separate roles. The DebugHost physical rename has landed at `samples/OpenCodeAvalonia.DebugHost`; the richer sample host remains future work and must not be inferred from the debug host.
 - MCP diagnostics are future adapter work only; the current implemented live diagnostics transport is HTTP/copy JSON over the sample-owned provider.
 - Historical-plan supersession cleanup for the six-wave cleanup/readiness lockdown scope is closed; still use `plans/README.md` before relying on old dated plans.
 
@@ -82,7 +82,7 @@ The current post-route gap ledger is `plans/2026-04-28-post-route-boundary-gap-c
 ## Validation State
 
 - Standard validation remains `dotnet build OpenCodeAvalonia.sln` plus `dotnet test OpenCodeAvalonia.sln`, with the gated test-selection workflow in `docs/playbooks/test-selection.md` for fast and risk-targeted slow suites.
-- `Risk=RuntimeSidecar` is local current-RID live artifact proof. Build the Debug SampleHost ensure path first, point `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` at the resulting app-local native sidecar directory or executable, and keep dev-source launch disabled for the test run.
+- `Risk=RuntimeSidecar` is local current-RID live artifact proof. Build the DebugHost ensure path first, point `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` at the resulting app-local native sidecar directory or executable, and keep dev-source launch disabled for the test run.
 - The route-first `/turns` slice has recorded current-RID live custom-sidecar proof in `plans/2026-04-28-route-first-turn-boundary-seam-plan.md`.
 - Product packaging/CI scaffolding exists, but GitHub CI is currently manual-only through `workflow_dispatch` and does not run on push or pull request events. Release evidence and formal accessibility evidence are not part of the current post-route plan. Current validation closure should focus on local Windows/current-RID engineering risk groups and sidecar provenance for the seams being changed.
 - Docs-only cleanup should at minimum run whitespace/link/stale-wording checks. Product build/tests are not required for wording-only changes unless commands, validation policy, or contract claims change.

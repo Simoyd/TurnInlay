@@ -1,0 +1,162 @@
+<Window
+    x:Class="OpenCodeAvalonia.DebugHost.MainWindow"
+    x:CompileBindings="False"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="clr-namespace:OpenCodeAvalonia.Controls;assembly=OpenCodeAvalonia.Controls"
+    Title="OpenCodeAvalonia Debug Host"
+    Width="1500"
+    Height="900"
+    MinWidth="1120"
+    MinHeight="720">
+  <Window.Resources>
+    <SolidColorBrush x:Key="DebugHostWindowBrush" Color="#090D14" />
+    <SolidColorBrush x:Key="DebugHostPanelBrush" Color="#101722" />
+    <SolidColorBrush x:Key="DebugHostCardBrush" Color="#161F2B" />
+    <SolidColorBrush x:Key="DebugHostBorderBrush" Color="#2A3442" />
+    <SolidColorBrush x:Key="DebugHostMutedBrush" Color="#A8B3C1" />
+    <SolidColorBrush x:Key="DebugHostAccentBrush" Color="#70A7FF" />
+  </Window.Resources>
+
+  <Window.Styles>
+    <Style Selector="Border.section-card">
+      <Setter Property="Background" Value="{StaticResource DebugHostCardBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource DebugHostBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="12" />
+    </Style>
+    <Style Selector="TextBlock.section-title">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="14" />
+    </Style>
+    <Style Selector="TextBlock.helper-copy">
+      <Setter Property="Foreground" Value="{StaticResource DebugHostMutedBrush}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="LineHeight" Value="17" />
+    </Style>
+    <Style Selector="TextBox.debug-input">
+      <Setter Property="MinHeight" Value="32" />
+    </Style>
+    <Style Selector="Button.debug-action">
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+  </Window.Styles>
+
+  <Grid Background="{StaticResource DebugHostWindowBrush}" ColumnDefinitions="*,440" ColumnSpacing="14" Margin="14">
+    <Border Grid.Column="0" Background="#05080D" CornerRadius="14" ClipToBounds="True">
+      <controls:OpenCodeControl
+          x:Name="OpenCodeSurface"
+          AutomationProperties.Name="Embedded OpenCode control" />
+    </Border>
+
+    <Border Grid.Column="1" Background="{StaticResource DebugHostPanelBrush}" BorderBrush="{StaticResource DebugHostBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="14">
+      <Grid RowDefinitions="Auto,*" RowSpacing="12">
+        <StackPanel Grid.Row="0" Spacing="4">
+          <TextBlock FontSize="21" FontWeight="SemiBold" Text="Debug host" />
+          <TextBlock Classes="helper-copy" Text="One reusable OpenCodeControl on the left. This panel owns only host setup, smoke helpers, diagnostics, and debug log output." />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+          <StackPanel Spacing="12">
+            <Border Classes="section-card">
+              <StackPanel Spacing="8">
+                <TextBlock Classes="section-title" Text="Startup" />
+                <TextBlock Classes="helper-copy" Text="Choose an existing workspace and optional debug-host storage root, then start or restart the embedded control." />
+                <TextBlock Text="Workspace" />
+                <TextBox
+                    x:Name="WorkspacePathBox"
+                    Classes="debug-input"
+                    AutomationProperties.Name="Workspace path"
+                    PlaceholderText="Path to workspace"
+                    ToolTip.Tip="Existing workspace directory used by the built-in OpenCode runtime." />
+                <TextBlock Text="Storage root" />
+                <TextBox
+                    x:Name="StorageRootBox"
+                    Classes="debug-input"
+                    AutomationProperties.Name="Debug host storage root"
+                    PlaceholderText="Debug-host storage root"
+                    ToolTip.Tip="Optional debug-host-owned root for autosave snapshot files." />
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                  <CheckBox
+                      x:Name="AutosaveCheckBox"
+                      Grid.Column="0"
+                      VerticalAlignment="Center"
+                      AutomationProperties.Name="Enable autosave"
+                      Content="Autosave"
+                      ToolTip.Tip="Enable runtime-owned autosave under the storage root." />
+                  <CheckBox
+                      x:Name="HostDialogRoutingCheckBox"
+                      Grid.Column="1"
+                      VerticalAlignment="Center"
+                      AutomationProperties.Name="Route approvals and questions to host dialogs"
+                      Content="Host dialogs"
+                      ToolTip.Tip="When enabled, approval and question requests are routed to sample-owned host dialogs instead of staying in the control composer." />
+                </Grid>
+                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+                  <Button x:Name="StartButton" Grid.Row="0" Grid.Column="0" Classes="debug-action" Click="OnRestartClick" Content="Start / Restart" AutomationProperties.Name="Start or restart control" ToolTip.Tip="Reset and start the embedded control with the current debug-host settings." />
+                  <Button x:Name="ResetButton" Grid.Row="0" Grid.Column="1" Classes="debug-action" Click="OnResetClick" Content="Reset" AutomationProperties.Name="Reset control" ToolTip.Tip="Reset the embedded control and return to the idle debug-host state." />
+                  <Button x:Name="BackButton" Grid.Row="1" Grid.Column="0" Classes="debug-action" Click="OnBackClick" Content="Back" AutomationProperties.Name="Navigate back to previous host-owned session" ToolTip.Tip="Return to the previous host-owned session when child-session navigation has pushed one." />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <Border Classes="section-card">
+              <StackPanel Spacing="8">
+                <TextBlock Classes="section-title" Text="Status" />
+                <TextBlock x:Name="SampleStatusText" Text="Idle" TextWrapping="Wrap" AutomationProperties.Name="Debug host status" />
+                <TextBlock x:Name="NavigationStatusText" Foreground="{StaticResource DebugHostMutedBrush}" Text="Host-owned navigation: root session" TextWrapping="Wrap" AutomationProperties.Name="Host-owned navigation status" />
+              </StackPanel>
+            </Border>
+
+            <Border Classes="section-card">
+              <StackPanel Spacing="8">
+                <TextBlock Classes="section-title" Text="Visible Context Smoke" />
+                <TextBlock Classes="helper-copy" Text="Appends generated ASCII context as visible conversation history. It does not edit the composer, submit an assistant prompt, compact anything, or fabricate transcript facts." />
+                <Grid ColumnDefinitions="150,*" ColumnSpacing="8">
+                  <TextBox
+                      x:Name="ContextBytesBox"
+                      Grid.Column="0"
+                      Classes="debug-input"
+                      AutomationProperties.Name="Visible context byte count"
+                      PlaceholderText="Byte count"
+                      ToolTip.Tip="Number of generated ASCII bytes to append as visible conversation history." />
+                  <Button
+                      x:Name="AppendVisibleContextButton"
+                      Grid.Column="1"
+                      Classes="debug-action"
+                      Click="OnAppendVisibleContextClick"
+                      Content="Append visible context"
+                      AutomationProperties.Name="Append visible context"
+                      ToolTip.Tip="Append generated visible history without starting an assistant run." />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <Border Classes="section-card" MinHeight="270">
+              <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+                <DockPanel Grid.Row="0" LastChildFill="False">
+                  <TextBlock DockPanel.Dock="Left" Classes="section-title" Text="Debug Log" />
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                    <Button x:Name="CopyDiagnosticsButton" Click="OnCopyDiagnosticsClick" Content="Copy JSON" AutomationProperties.Name="Copy redacted diagnostic JSON" ToolTip.Tip="Copy a bounded, redacted diagnostic snapshot to the clipboard." />
+                    <Button x:Name="ClearLogButton" Click="OnClearLogClick" Content="Clear" AutomationProperties.Name="Clear debug log" ToolTip.Tip="Clear the debug log entries in this host window." />
+                  </StackPanel>
+                </DockPanel>
+                <TextBlock Grid.Row="1" Classes="helper-copy" Text="Notifications only. Paths, tool inputs, raw payloads, and bearer tokens are excluded by default from diagnostic exports." />
+                <ListBox x:Name="DebugLogList" Grid.Row="2" AutomationProperties.Name="Debug log entries">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="12" LineHeight="17" Margin="0,3" />
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </Grid>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

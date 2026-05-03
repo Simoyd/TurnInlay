@@ -1,15 +1,15 @@
 using Avalonia;
 
-namespace OpenCodeAvalonia.SampleHost;
+namespace OpenCodeAvalonia.DebugHost;
 
 internal static class Program
 {
-    public static SampleHostSettings StartupSettings { get; private set; } = SampleHostSettings.CreateDefault();
+    public static DebugHostSettings StartupSettings { get; private set; } = DebugHostSettings.CreateDefault();
 
     [STAThread]
     public static void Main(string[] args)
     {
-        StartupSettings = SampleHostSettings.FromArgs(args);
+        StartupSettings = DebugHostSettings.FromArgs(args);
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
