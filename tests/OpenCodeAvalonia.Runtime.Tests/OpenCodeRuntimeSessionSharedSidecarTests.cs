@@ -250,6 +250,83 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task GlobalSessionEventsInvalidateWorkspaceCatalogWithoutReplayCursorClaim()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.GetTempPath();
+        await using var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+        await using var second = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+        var firstInvalidations = new List<OpenCodeSessionCatalogInvalidatedEventArgs>();
+        var secondInvalidations = new List<OpenCodeSessionCatalogInvalidatedEventArgs>();
+        ((IOpenCodeSessionCatalogSession)first).SessionCatalogInvalidated += (_, args) => firstInvalidations.Add(args);
+        ((IOpenCodeSessionCatalogSession)second).SessionCatalogInvalidated += (_, args) => secondInvalidations.Add(args);
+
+        await first.InitializeAsync();
+        await second.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEvent(workspace, "session.created", new { sessionID = "ses-created" });
+        await WaitUntilAsync(
+            () => firstInvalidations.Any(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.SessionsChanged && item.SessionId == "ses-created")
+                && secondInvalidations.Any(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.SessionsChanged && item.SessionId == "ses-created"),
+            TimeSpan.FromSeconds(3));
+        var firstCount = firstInvalidations.Count;
+
+        server.PushGlobalEvent(Path.Combine(workspace, "other"), "session.updated", new { sessionID = "ses-other-directory" });
+        await Task.Delay(300);
+        Assert.Equal(firstCount, firstInvalidations.Count);
+
+        server.PushGlobalServerConnected();
+        await WaitUntilAsync(
+            () => firstInvalidations.Any(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.ServerConnected)
+                && secondInvalidations.Any(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.ServerConnected),
+            TimeSpan.FromSeconds(3));
+        Assert.Equal(0, server.LastEventIdRequestCount);
+    }
+
+    [Fact]
+    public async Task StartNewConversationClearsActiveSessionWithoutRestartingSharedSidecar()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.GetTempPath(),
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+        var originalSessionId = session.SessionId;
+        Assert.Equal(1, leaseProvider.AcquireCount);
+        Assert.Equal(1, server.CreateSessionRequestCount);
+
+        await session.StartNewConversationAsync();
+
+        Assert.Equal(string.Empty, session.SessionId);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        Assert.Equal(1, leaseProvider.AcquireCount);
+        Assert.Equal(1, leaseProvider.ActiveLeaseCount);
+        Assert.Equal(1, server.CreateSessionRequestCount);
+
+        await session.SubmitAsync("start replacement session");
+
+        Assert.NotEqual(string.Empty, session.SessionId);
+        Assert.NotEqual(originalSessionId, session.SessionId);
+        Assert.Equal(1, leaseProvider.AcquireCount);
+        Assert.Equal(2, server.CreateSessionRequestCount);
+        Assert.Contains(session.SessionId, server.PromptSessionIds);
+    }
+
+    [Fact]
     public async Task GlobalMalformedEnvelopeDoesNotFallbackToPerSessionEventStream()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -484,6 +561,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         private int _providerRequestCount;
         private int _agentRequestCount;
         private int _commandRequestCount;
+        private int _createSessionRequestCount;
 
         public MultiSessionOpenCodeServer(Uri? endpoint = null)
         {
@@ -505,6 +583,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         public int AgentRequestCount => Volatile.Read(ref _agentRequestCount);
 
         public int CommandRequestCount => Volatile.Read(ref _commandRequestCount);
+
+        public int CreateSessionRequestCount => Volatile.Read(ref _createSessionRequestCount);
 
         public IReadOnlyList<string> EventRequestPaths
         {
@@ -709,6 +789,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
             if (request.Method == HttpMethod.Post && path == "/session")
             {
+                Interlocked.Increment(ref _createSessionRequestCount);
                 var createdSessionId = $"ses_{Interlocked.Increment(ref _sessionCounter)}";
                 lock (_sync)
                 {

@@ -23,6 +23,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     IOpenCodeShellCommandSession,
     IOpenCodeFileMentionSession,
     IOpenCodeConversationLifecycleSession,
+    IOpenCodeSessionCatalogSession,
     IOpenCodeCompactionRecallSession,
     IOpenCodeRuntimeActionSession,
     IOpenCodeTaskProgressSession,
@@ -202,6 +203,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed;
 
+    public event EventHandler<OpenCodeSessionCatalogInvalidatedEventArgs>? SessionCatalogInvalidated;
+
     internal OpenCodeRuntimeDiagnosticSnapshot ExportDiagnosticSnapshot(
         int historyLimit = 200,
         bool includeRawPayload = false,
@@ -269,7 +272,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 var sessionInfo = await AttachSessionAsync(_configuration.ExistingSessionId!, cancellationToken).ConfigureAwait(false);
                 ApplySessionInfo(sessionInfo);
                 await StartEventLoopIfNeededAsync(cancellationToken).ConfigureAwait(false);
-                await RestoreLatestAutosaveIfEnabledAsync(cancellationToken).ConfigureAwait(false);
                 await RefreshAllAsync(OpenCodeSessionChangeKind.Transcript, cancellationToken).ConfigureAwait(false);
                 return;
             }
@@ -978,9 +980,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         try
         {
+            var forkParentSessionId = action == OpenCodeRuntimeActionKind.Fork ? SessionId : null;
+            var forkSourceMessageId = action == OpenCodeRuntimeActionKind.Fork ? GetLastVisibleUserMessageIdOrNull() : null;
             using var document = await SendAndReadDocumentAsync(request.Item1, request.Item2, request.Item3, cancellationToken).ConfigureAwait(false);
             QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Capabilities);
-            return ParseRuntimeActionResult(action, document.RootElement);
+            return ParseRuntimeActionResult(action, document.RootElement, forkParentSessionId, forkSourceMessageId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -992,6 +996,88 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
+    public async Task<IReadOnlyList<OpenCodeSessionCatalogItem>> ListSessionsAsync(
+        OpenCodeSessionCatalogQuery? query = null,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        EnsureRuntimeInitialized();
+
+        if (IsRouteUnsupported(_routeSupport.SessionCatalog))
+        {
+            throw new NotSupportedException("The active OpenCode runtime does not expose session catalog listing.");
+        }
+
+        using var document = await SendAndReadOptionalDocumentAsync(HttpMethod.Get, "/session", null, cancellationToken).ConfigureAwait(false);
+        if (document is null)
+        {
+            MarkSessionCatalogRouteUnsupported();
+            throw new NotSupportedException("The active OpenCode runtime does not expose session catalog listing.");
+        }
+
+        MarkSessionCatalogRouteSupported();
+        var items = ParseSessionCatalogItems(document.RootElement);
+        if (query is null)
+        {
+            return items;
+        }
+
+        var filtered = items.AsEnumerable();
+        if (!string.IsNullOrWhiteSpace(query.SearchText))
+        {
+            var search = query.SearchText.Trim();
+            filtered = filtered.Where(item =>
+                item.Reference.SessionId.Contains(search, StringComparison.OrdinalIgnoreCase)
+                || (item.Reference.Title?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (item.Reference.Description?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false));
+        }
+
+        if (query.Limit is > 0)
+        {
+            filtered = filtered.Take(query.Limit.Value);
+        }
+
+        return filtered.ToReadOnly();
+    }
+
+    public async Task<OpenCodeSessionCatalogItem?> GetSessionAsync(string sessionId, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        EnsureRuntimeInitialized();
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            throw new ArgumentException("Session id is required.", nameof(sessionId));
+        }
+
+        using var document = await SendAndReadOptionalDocumentAsync(HttpMethod.Get, $"/session/{Uri.EscapeDataString(sessionId.Trim())}", null, cancellationToken).ConfigureAwait(false);
+        if (document is null)
+        {
+            return null;
+        }
+
+        MarkSessionCatalogRouteSupported();
+        return ParseSessionCatalogItem(document.RootElement, null, null, null);
+    }
+
+    public async Task<IReadOnlyList<OpenCodeSessionReference>> ListChildSessionsAsync(string sessionId, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        EnsureRuntimeInitialized();
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            throw new ArgumentException("Session id is required.", nameof(sessionId));
+        }
+
+        var normalizedSessionId = sessionId.Trim();
+        var routeChildren = await LoadChildSessionReferencesAsync(normalizedSessionId, cancellationToken).ConfigureAwait(false);
+        if (HasActiveSession && string.Equals(normalizedSessionId, SessionId, StringComparison.Ordinal))
+        {
+            return MergeChildSessionReferences(routeChildren, ExtractChildSessionReferences(Messages, normalizedSessionId));
+        }
+
+        return routeChildren;
+    }
+
     private string GetLastVisibleUserMessageId()
     {
         var message = GetVisibleUserMessages(Messages).LastOrDefault();
@@ -1001,6 +1087,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         return message.Id;
+    }
+
+    private string? GetLastVisibleUserMessageIdOrNull()
+    {
+        return GetVisibleUserMessages(Messages).LastOrDefault()?.Id;
     }
 
     private OpenCodeModelSelection? GetRuntimeActionModel()
@@ -1814,7 +1905,42 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return;
         }
 
+        NotifySessionCatalogInvalidatedFromGlobalEvent(delivery.PayloadJson);
         await HandleServerSentEventAsync(delivery.PayloadJson, eventLoopSessionId, generation, cancellationToken).ConfigureAwait(false);
+    }
+
+    private void NotifySessionCatalogInvalidatedFromGlobalEvent(string payloadJson)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(payloadJson);
+            var root = document.RootElement;
+            var type = GetOptionalString(root, "type");
+            if (string.IsNullOrWhiteSpace(type))
+            {
+                return;
+            }
+
+            OpenCodeSessionCatalogInvalidationKind? kind = type switch
+            {
+                "server.connected" => OpenCodeSessionCatalogInvalidationKind.ServerConnected,
+                "session.created" or "session.updated" or "session.deleted" => OpenCodeSessionCatalogInvalidationKind.SessionsChanged,
+                _ => null,
+            };
+            if (kind is null)
+            {
+                return;
+            }
+
+            var sessionId = root.TryGetProperty("properties", out var properties) && properties.ValueKind == JsonValueKind.Object
+                ? GetOptionalString(properties, "sessionID") ?? GetOptionalString(properties, "sessionId")
+                : null;
+            SessionCatalogInvalidated?.Invoke(this, new OpenCodeSessionCatalogInvalidatedEventArgs(kind.Value, sessionId));
+            NotifyChanged(OpenCodeSessionChangeKind.SessionCatalog);
+        }
+        catch (JsonException)
+        {
+        }
     }
 
     private bool IsCurrentSessionEvent(JsonElement properties)
@@ -1936,7 +2062,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
 
             var message = _liveMessages[messageIndex];
-            if (!TryParseMessagePart(partElement, GetDefaultTextFormat(message.Role), out var part))
+            if (!TryParseMessagePart(partElement, GetDefaultTextFormat(message.Role), messageId, out var part))
             {
                 return false;
             }
@@ -2647,8 +2773,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             var approvalTask = LoadPendingApprovalAsync(cancellationToken);
             var questionTask = LoadPendingQuestionAsync(cancellationToken);
             var todoTask = LoadTodoItemsAsync(cancellationToken);
+            var childrenTask = LoadChildSessionReferencesAsync(SessionId, cancellationToken);
 
-            await Task.WhenAll(sessionInfoTask, messagesTask, statusTask, approvalTask, questionTask, todoTask).ConfigureAwait(false);
+            await Task.WhenAll(sessionInfoTask, messagesTask, statusTask, approvalTask, questionTask, todoTask, childrenTask).ConfigureAwait(false);
 
             var changedKind = kind
                 | OpenCodeSessionChangeKind.State
@@ -2670,6 +2797,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             _livePendingQuestion = questionTask.Result;
             TodoItems = todoTask.Result;
             RebuildCombinedState();
+            Capabilities = Capabilities with
+            {
+                ChildSessions = MergeChildSessionReferences(childrenTask.Result, ExtractChildSessionReferences(Messages, SessionId)),
+            };
             ApplyStatus(statusTask.Result);
             var priorWorkBoundaries = WorkBoundaries;
             var loadedWorkBoundaries = await LoadAuthoritativeWorkBoundariesAsync(cancellationToken).ConfigureAwait(false);
@@ -3283,6 +3414,32 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return items;
     }
 
+    private async Task<IReadOnlyList<OpenCodeSessionReference>> LoadChildSessionReferencesAsync(string sessionId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            return Array.Empty<OpenCodeSessionReference>();
+        }
+
+        if (IsRouteUnsupported(_routeSupport.SessionCatalog))
+        {
+            return Array.Empty<OpenCodeSessionReference>();
+        }
+
+        using var document = await SendAndReadOptionalDocumentAsync(
+            HttpMethod.Get,
+            $"/session/{Uri.EscapeDataString(sessionId.Trim())}/children",
+            null,
+            cancellationToken).ConfigureAwait(false);
+        if (document is null)
+        {
+            return Array.Empty<OpenCodeSessionReference>();
+        }
+
+        MarkSessionCatalogRouteSupported();
+        return ParseSessionReferences(document.RootElement, sessionId.Trim(), null, null);
+    }
+
     private async Task<IReadOnlyList<OpenCodeTranscriptWorkBoundary>?> LoadAuthoritativeWorkBoundariesAsync(CancellationToken cancellationToken)
     {
         if (IsRouteUnsupported(_routeSupport.AuthoritativeWorkBoundary))
@@ -3831,11 +3988,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsTaskProgress = HasActiveSession && IsRouteSupported(_routeSupport.TaskProgress),
             SupportsStagedContext = HasActiveSession && IsRouteSupported(_routeSupport.StagedContext),
             SupportsVisibleContextHistory = HasActiveSession && IsRouteSupported(_routeSupport.VisibleContextHistory),
+            SupportsSessionCatalog = HasActiveSession && IsRouteSupported(_routeSupport.SessionCatalog),
             TaskProgressRouteState = _routeSupport.TaskProgress,
             StagedContextRouteState = _routeSupport.StagedContext,
             VisibleContextHistoryRouteState = _routeSupport.VisibleContextHistory,
             CompactionRecallRouteState = _routeSupport.CompactionRecall,
             AuthoritativeWorkBoundariesRouteState = _routeSupport.AuthoritativeWorkBoundary,
+            SessionCatalogRouteState = _routeSupport.SessionCatalog,
             AvailableModels = new ReadOnlyCollection<OpenCodeModelOption>(models.ToList()),
             CurrentModel = currentSelection,
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
@@ -4074,12 +4233,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 SupportsTaskProgress = false,
                 SupportsStagedContext = false,
                 SupportsVisibleContextHistory = false,
+                SupportsSessionCatalog = IsRouteSupported(_routeSupport.SessionCatalog),
                 TodoItems = Array.Empty<OpenCodeTodoItem>(),
                 TaskProgressRouteState = _routeSupport.TaskProgress,
                 StagedContextRouteState = _routeSupport.StagedContext,
                 VisibleContextHistoryRouteState = _routeSupport.VisibleContextHistory,
                 CompactionRecallRouteState = _routeSupport.CompactionRecall,
                 AuthoritativeWorkBoundariesRouteState = _routeSupport.AuthoritativeWorkBoundary,
+                SessionCatalogRouteState = _routeSupport.SessionCatalog,
             };
         }
 
@@ -4093,11 +4254,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsTaskProgress = IsRouteSupported(_routeSupport.TaskProgress),
             SupportsStagedContext = IsRouteSupported(_routeSupport.StagedContext),
             SupportsVisibleContextHistory = IsRouteSupported(_routeSupport.VisibleContextHistory),
+            SupportsSessionCatalog = IsRouteSupported(_routeSupport.SessionCatalog),
             TaskProgressRouteState = _routeSupport.TaskProgress,
             StagedContextRouteState = _routeSupport.StagedContext,
             VisibleContextHistoryRouteState = _routeSupport.VisibleContextHistory,
             CompactionRecallRouteState = _routeSupport.CompactionRecall,
             AuthoritativeWorkBoundariesRouteState = _routeSupport.AuthoritativeWorkBoundary,
+            SessionCatalogRouteState = _routeSupport.SessionCatalog,
             TodoItems = TodoItems,
         };
     }
@@ -4176,6 +4339,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         SetRouteState(RuntimeRoute.TaskProgress, OpenCodeRuntimeRouteSupport.Unsupported);
     }
 
+    private void MarkSessionCatalogRouteSupported()
+    {
+        SetRouteState(RuntimeRoute.SessionCatalog, OpenCodeRuntimeRouteSupport.Supported);
+    }
+
+    private void MarkSessionCatalogRouteUnsupported()
+    {
+        SetRouteState(RuntimeRoute.SessionCatalog, OpenCodeRuntimeRouteSupport.Unsupported);
+    }
+
     private void MarkCommandListRouteSupported()
     {
         SetRouteState(RuntimeRoute.CommandList, OpenCodeRuntimeRouteSupport.Supported);
@@ -4217,6 +4390,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         AuthoritativeWorkBoundary,
         TaskProgress,
         CommandList,
+        SessionCatalog,
     }
 
     private sealed class RuntimeRouteSupportEnvelope
@@ -4237,6 +4411,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         public OpenCodeRuntimeRouteSupport CommandList { get; private set; } = OpenCodeRuntimeRouteSupport.Unknown;
 
+        public OpenCodeRuntimeRouteSupport SessionCatalog { get; private set; } = OpenCodeRuntimeRouteSupport.Unknown;
+
         public bool Set(RuntimeRoute route, OpenCodeRuntimeRouteSupport state)
         {
             var current = route switch
@@ -4249,6 +4425,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 RuntimeRoute.AuthoritativeWorkBoundary => AuthoritativeWorkBoundary,
                 RuntimeRoute.TaskProgress => TaskProgress,
                 RuntimeRoute.CommandList => CommandList,
+                RuntimeRoute.SessionCatalog => SessionCatalog,
                 _ => OpenCodeRuntimeRouteSupport.Unknown,
             };
             if (current == state)
@@ -4281,6 +4458,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     break;
                 case RuntimeRoute.CommandList:
                     CommandList = state;
+                    break;
+                case RuntimeRoute.SessionCatalog:
+                    SessionCatalog = state;
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(route), route, null);
@@ -4404,10 +4584,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         public static CommandBootstrapResult Unknown { get; } = new(OpenCodeRuntimeRouteSupport.Unknown, Array.Empty<OpenCodeCommandOption>());
     }
 
-    private static IReadOnlyList<OpenCodeSessionReference> ExtractChildSessionReferences(IEnumerable<OpenCodeMessage> messages)
+    private static IReadOnlyList<OpenCodeSessionReference> ExtractChildSessionReferences(IEnumerable<OpenCodeMessage> messages, string? parentSessionId = null)
     {
         return messages
             .SelectMany(message => message.Parts.OfType<OpenCodeChildSessionMessagePart>().Select(part => part.Reference))
+            .Select(reference => string.IsNullOrWhiteSpace(reference.ParentSessionId) && !string.IsNullOrWhiteSpace(parentSessionId)
+                ? reference with { ParentSessionId = parentSessionId }
+                : reference)
             .ToReadOnly();
     }
 
@@ -4487,7 +4670,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             SupportsReasoning = messages.Any(message => message.HasReasoning) || Capabilities.AvailableModels.Any(option => option.SupportsReasoning),
             SupportsCompactionMarkers = messages.Any(message => message.HasCompactionMarker) || Capabilities.SupportsCompactionMarkers,
             SupportsChildSessions = HasActiveSession && (messages.Any(message => message.Parts.OfType<OpenCodeChildSessionMessagePart>().Any()) || Capabilities.SupportsChildSessions),
-            ChildSessions = HasActiveSession ? MergeChildSessionReferences(Capabilities.ChildSessions, ExtractChildSessionReferences(messages)) : Array.Empty<OpenCodeSessionReference>(),
+            ChildSessions = HasActiveSession ? MergeChildSessionReferences(Capabilities.ChildSessions, ExtractChildSessionReferences(messages, SessionId)) : Array.Empty<OpenCodeSessionReference>(),
             CurrentModel = currentModel,
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
             CurrentVariant = currentModel?.Variant,
@@ -4501,6 +4684,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             VisibleContextHistoryRouteState = _routeSupport.VisibleContextHistory,
             CompactionRecallRouteState = _routeSupport.CompactionRecall,
             AuthoritativeWorkBoundariesRouteState = _routeSupport.AuthoritativeWorkBoundary,
+            SessionCatalogRouteState = _routeSupport.SessionCatalog,
             SupportsStagedContext = Capabilities.SupportsStagedContext,
             TodoItems = HasActiveSession ? TodoItems : Array.Empty<OpenCodeTodoItem>(),
         };

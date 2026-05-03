@@ -294,6 +294,11 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 return OpenCodeGlobalEventDelivery.ForAll(payload.GetRawText(), diagnosticOnly: false);
             }
 
+            if (IsCatalogInvalidationEvent(type))
+            {
+                return OpenCodeGlobalEventDelivery.ForAll(payload.GetRawText(), diagnosticOnly: false);
+            }
+
             var sessionId = TryGetSessionId(payload);
             if (!string.IsNullOrWhiteSpace(sessionId))
             {
@@ -355,6 +360,13 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     {
         return string.Equals(type, "server.connected", StringComparison.Ordinal)
                || string.Equals(type, "server.heartbeat", StringComparison.Ordinal);
+    }
+
+    private static bool IsCatalogInvalidationEvent(string type)
+    {
+        return string.Equals(type, "session.created", StringComparison.Ordinal)
+               || string.Equals(type, "session.updated", StringComparison.Ordinal)
+               || string.Equals(type, "session.deleted", StringComparison.Ordinal);
     }
 
     private static string? TryGetSessionId(JsonElement payload)

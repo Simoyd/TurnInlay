@@ -153,14 +153,14 @@ Touched areas:
 - Debug host only as host-owned proof when needed.
 
 Upstream source of truth:
-- Session create/attach/get routes.
-- Session list/resume route or upstream CLI source after audit.
-- Child/fork session route/event data.
+- Session create/attach/get routes: `POST /session`, `GET /session/{id}`, and host-owned `ExistingSessionId` attach.
+- Workspace catalog routes: `GET /session` and `GET /session/{id}/children`; no upstream resume route is invented.
+- Child/fork session route/event data, plus same-directory `/global/event` session-created/updated/deleted invalidation.
 
 Product contract to land:
-- Production session catalog/resume contract separated from control-owned routing.
+- Production session catalog and host-owned attach/resume-by-id contract separated from control-owned routing.
 - `OpenCodeControl` keeps one active session and emits host-owned `SessionNavigationRequested` for child/fork navigation.
-- `/new` clears the active conversation while preserving initialized runtime/server.
+- `/new` clears the active conversation while preserving initialized runtime/server and does not restore latest autosaves.
 
 Validation gate:
 - Runtime route tests for create/attach/list/resume/new/fork/children.
@@ -395,13 +395,18 @@ Done when:
 | Add Work Unit 4 focused tests | Complete | Runtime tests cover provider/agent/command supported, 404 unsupported, malformed, and transient failure states; shared-manager tests prove two managed sessions share bootstrap facts while runtime-action overlays stay isolated; snapshot tests prove stale rows and imported runtime actions are not promoted and imported unavailable model/variant/agent selections downgrade to current facts. |
 | Update Work Unit 4 durable docs | Complete | Updated `AGENTS.md`, `README.md`, current-state, control-contract, desktop-parity seams, compatibility/versioning, release-readiness, plan index, and this plan to distinguish implemented coherent bootstrap/capability state from still-pending session lifecycle/catalog, safety, tool/action visibility/descriptor, snapshot truth, provider/account, composer reproof, and live closeout work. |
 | Validate Work Unit 4 | Complete | Validation section records focused runtime tests, runtime session/shared-manager suite, solution build, fast suite, `Risk=RuntimePolling`, and live current-RID `Risk=RuntimeSidecar` proof against the app-local dev sidecar produced by the build. |
+| Implement Work Unit 5 session lifecycle/catalog/navigation facts | Complete | `OpenCodeRuntimeSession` now implements `IOpenCodeSessionCatalogSession` with `GET /session`, `GET /session/{id}`, and `GET /session/{id}/children`; `ExistingSessionId` attaches without latest-autosave restore; `/new` clears active conversation state while preserving the initialized runtime/lease; fork and child references carry parent/source metadata where available. |
+| Preserve Work Unit 5 control/host boundary | Complete | `OpenCodeControl` remains one active session and emits existing `SessionNavigationRequested` requests for child/fork navigation; no router, tab manager, catalog UI, sample orchestration, autosave-backed fake catalog, new upstream route, dynamic sidecar negotiation, or `/global/capabilities` behavior was added. |
+| Add Work Unit 5 focused tests | Complete | Runtime/core/control tests cover catalog list/get/filter/route-state, unsupported list fail-closed behavior, existing-session-over-autosave startup, route/transcript child merge, fork source metadata, same-directory global catalog invalidation without replay cursor claims, `/new` shared-lease preservation and next-submit session creation, and control child/fork navigation metadata. |
+| Update Work Unit 5 durable docs | Complete | Updated `AGENTS.md`, `README.md`, current-state, product-boundary, repo-map, control-contract, desktop-parity seams, compatibility/versioning, release-readiness, transcript projection, plan index, and this plan to distinguish implemented route-backed session lifecycle/catalog/navigation facts from remaining safety/tool/snapshot/provider/composer/live-closeout work. |
+| Validate Work Unit 5 | Complete | Validation section records focused contract/runtime/control tests, runtime session/shared-manager suite, solution build, fast suite, `Risk=RuntimePolling`, and live current-RID `Risk=RuntimeSidecar` proof against the app-local dev sidecar produced by the build. |
 | Commit task-branch handoff | Pending | Required after final validation. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| None for Work Units 1-4 | None | None | None | None | Not needed | Clear | Continue |
+| None for Work Units 1-5 | None | None | None | None | Not needed | Clear | Continue |
 
 ## Validation
 
@@ -450,3 +455,16 @@ Work Unit 4 validation:
 - Fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed: Core 15, Runtime 145, DebugHost 20, Controls 170; 350 total passed, 0 failed.
 - Runtime polling risk group: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling"` passed: Runtime 2 passed, 0 failed; other projects reported no matching tests.
 - Live current-RID sidecar proof: with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set to `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net8.0/runtimes/win-x64/native`, `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` passed: Runtime 13 passed, 0 failed; other projects reported no matching tests. This exercises the repo-selected current-RID custom sidecar path after managed sessions share bootstrap facts in addition to shared leasing and `/global/event` fanout.
+
+Work Unit 5 validation:
+
+- Initial solution build: `dotnet build OpenCodeAvalonia.sln` failed only because `samples/OpenCodeAvalonia.DebugHost/obj/Debug/net8.0/OpenCodeAvalonia.DebugHost.dll` was locked by another process; product/runtime/control/test assemblies compiled before the locked DebugHost write failed. This remains a validation environment blocker until the lock is cleared or the build is rerun successfully.
+- Focused core contract tests: `dotnet test tests/OpenCodeAvalonia.Core.Tests/OpenCodeAvalonia.Core.Tests.csproj --filter "OpenCodeContractsTests"` passed: 15 passed, 0 failed.
+- Focused runtime lifecycle/catalog tests: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "ExistingSessionIdWinsOverLatestAutosaveRecovery|RuntimeListsAndGetsWorkspaceSessionCatalogThroughRoutes|RuntimeSessionCatalogFailsClosedWhenListRouteIsMissing|RuntimeMergesRouteChildrenWithTranscriptChildReferences|RuntimeRecallsCompactedRangeAndExecutesActionsThroughRoutes|GlobalSessionEventsInvalidateWorkspaceCatalogWithoutReplayCursorClaim|StartNewConversationClearsActiveSessionWithoutRestartingSharedSidecar"` passed after fixing test-server routing and transcript child source metadata: 7 passed, 0 failed.
+- Focused control navigation tests: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "ChildSessionAffordancesRaiseHostNavigationRequests|RuntimeForkSlashCommandFeedsHostOwnedNavigationPath"` passed: 2 passed, 0 failed.
+- Runtime session and shared-manager suite command: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeRuntimeSessionTests|FullyQualifiedName~OpenCodeRuntimeSessionSharedSidecarTests|FullyQualifiedName~OpenCodeSharedSidecarLeaseManagerTests"` passed: 147 passed, 0 failed.
+- Serial solution build after the initial parallel contention: `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 warnings and 0 errors and confirmed the app-local dev sidecar was current.
+- Fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 151, Controls 170, DebugHost 20; 356 total passed, 0 failed.
+- Live current-RID sidecar proof: with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set to `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net8.0/runtimes/win-x64/native`, `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` passed: Runtime 13 passed, 0 failed; other projects reported no matching tests. This exercises the repo-selected current-RID custom sidecar path after Work Unit 5's route-backed session lifecycle/catalog/navigation changes.
+- Runtime polling risk group: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling" -m:1` passed: Runtime 2 passed, 0 failed; other projects reported no matching tests.
+- Final standard solution build rerun: `dotnet build OpenCodeAvalonia.sln` passed with 0 warnings and 0 errors; the earlier DebugHost DLL lock did not recur.

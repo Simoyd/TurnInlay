@@ -66,7 +66,7 @@ Think of it as a reusable AI operator surface plus runtime/session infrastructur
   The embeddable `OpenCodeControl` UI component for one active OpenCode session, with transcript UI, status, cancellation, approvals, and message actions inside host software.
 
 - `src/OpenCodeAvalonia.Runtime`
-  Built-in OpenCode-backed runtime adapter with startup, custom app-local sidecar support, automatic same-workspace shared sidecar leasing, manager-owned global event fanout, coherent provider/agent/command bootstrap facts, HTTP plus SSE transport, snapshots, autosave, and stable-resume mechanics. Official OpenCode sidecars, old official caches, and ambient `PATH` executables are unsupported fallbacks.
+  Built-in OpenCode-backed runtime adapter with startup, custom app-local sidecar support, automatic same-workspace shared sidecar leasing, manager-owned global event fanout, coherent provider/agent/command bootstrap facts, route-backed session catalog/navigation facts, HTTP plus SSE transport, snapshots, autosave, and stable-resume mechanics. Official OpenCode sidecars, old official caches, and ambient `PATH` executables are unsupported fallbacks.
 
 - `src/OpenCodeAvalonia.Core`
   Durable host-facing contracts, normalized session models, approvals, questions, capabilities, and external-open requests.

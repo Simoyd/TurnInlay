@@ -343,11 +343,13 @@ public sealed partial class OpenCodeRuntimeSession
                || capabilities.SupportsTaskProgress
                || capabilities.SupportsStagedContext
                || capabilities.SupportsVisibleContextHistory
+               || capabilities.SupportsSessionCatalog
                || capabilities.VisibleContextHistoryRouteState != OpenCodeRuntimeRouteSupport.Unknown
                || capabilities.StagedContextRouteState != OpenCodeRuntimeRouteSupport.Unknown
                || capabilities.CompactionRecallRouteState != OpenCodeRuntimeRouteSupport.Unknown
                || capabilities.AuthoritativeWorkBoundariesRouteState != OpenCodeRuntimeRouteSupport.Unknown
                || capabilities.TaskProgressRouteState != OpenCodeRuntimeRouteSupport.Unknown
+               || capabilities.SessionCatalogRouteState != OpenCodeRuntimeRouteSupport.Unknown
                || capabilities.AvailableModels.Count > 0
                || capabilities.CurrentModel is not null
                || capabilities.AvailableVariants.Count > 0
@@ -374,11 +376,13 @@ public sealed partial class OpenCodeRuntimeSession
             SupportsCompactionRecall = false,
             SupportsAuthoritativeWorkBoundaries = false,
             SupportsTaskProgress = false,
+            SupportsSessionCatalog = false,
             VisibleContextHistoryRouteState = OpenCodeRuntimeRouteSupport.Unknown,
             StagedContextRouteState = OpenCodeRuntimeRouteSupport.Unknown,
             CompactionRecallRouteState = OpenCodeRuntimeRouteSupport.Unknown,
             AuthoritativeWorkBoundariesRouteState = OpenCodeRuntimeRouteSupport.Unknown,
             TaskProgressRouteState = OpenCodeRuntimeRouteSupport.Unknown,
+            SessionCatalogRouteState = OpenCodeRuntimeRouteSupport.Unknown,
             AvailableCommands = currentCommands,
             TodoItems = Array.Empty<OpenCodeTodoItem>(),
         };

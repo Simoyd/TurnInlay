@@ -2966,6 +2966,112 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ExistingSessionIdWinsOverLatestAutosaveRecovery()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+
+        try
+        {
+            using (var autosaveServer = new FakeOpenCodeServer())
+            {
+                await using var autosaveSession = await autosaveServer.CreateSessionAsync(
+                    storageRoot: storageRoot,
+                    persistenceOptions: CreateEnabledPersistenceOptions(4));
+
+                autosaveServer.SetMessages(autosaveSession.SessionId, [autosaveServer.CreateAssistantMessage("msg_other", "OTHER AUTOSAVE")]);
+                autosaveServer.PushEvent("message.updated", new { sessionID = autosaveSession.SessionId });
+
+                await WaitUntilAsync(
+                    () => autosaveSession.Messages.Any(message =>
+                        message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "OTHER AUTOSAVE")),
+                    TimeSpan.FromSeconds(3));
+                await WaitUntilAsync(() => GetSnapshotFiles(storageRoot).Length > 0, TimeSpan.FromSeconds(3));
+            }
+
+            using var attachServer = new FakeOpenCodeServer();
+            var targetSessionId = attachServer.SessionId;
+            await using var attached = await attachServer.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: CreateEnabledPersistenceOptions(4),
+                existingSessionId: targetSessionId);
+
+            Assert.Equal(targetSessionId, attached.SessionId);
+            Assert.Equal(0, attachServer.CreateSessionRequestCount);
+            Assert.DoesNotContain(attached.Messages, message =>
+                message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "OTHER AUTOSAVE"));
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RuntimeListsAndGetsWorkspaceSessionCatalogThroughRoutes()
+    {
+        using var server = new FakeOpenCodeServer();
+        var created = DateTimeOffset.Parse("2026-05-03T12:00:00Z");
+        var updated = DateTimeOffset.Parse("2026-05-03T12:05:00Z");
+        server.SetSessionCatalogPayload(new object[]
+        {
+            new
+            {
+                id = "ses-alpha",
+                title = "Alpha task",
+                description = "Inspect routing",
+                agent = "build",
+                directory = "C:/repo",
+                created = created.ToUnixTimeMilliseconds(),
+                updated = updated.ToString("O"),
+                share = new { url = "https://share.example/ses-alpha" },
+            },
+            new
+            {
+                id = "ses-beta",
+                title = "Beta task",
+                description = "Different work",
+                agent = "plan",
+            },
+        });
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+
+        var catalog = (IOpenCodeSessionCatalogSession)session;
+        var all = await catalog.ListSessionsAsync();
+        var filtered = await catalog.ListSessionsAsync(new OpenCodeSessionCatalogQuery("alpha", 1));
+        var alpha = await catalog.GetSessionAsync("ses-alpha");
+
+        Assert.Equal(2, all.Count);
+        Assert.Single(filtered);
+        Assert.Equal("ses-alpha", filtered[0].Reference.SessionId);
+        Assert.NotNull(alpha);
+        Assert.Equal("Alpha task", alpha!.Reference.Title);
+        Assert.Equal("Inspect routing", alpha.Reference.Description);
+        Assert.Equal("build", alpha.Reference.Agent);
+        Assert.Equal(created, alpha.CreatedAt);
+        Assert.Equal(updated, alpha.UpdatedAt);
+        Assert.True(alpha.IsShared);
+        Assert.Equal(new Uri("https://share.example/ses-alpha"), alpha.ShareUri);
+        Assert.Equal("C:/repo", alpha.WorkspacePath);
+        Assert.True(session.Capabilities.SupportsSessionCatalog);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.SessionCatalogRouteState);
+    }
+
+    [Fact]
+    public async Task RuntimeSessionCatalogFailsClosedWhenListRouteIsMissing()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.DisableSessionCatalogRoute();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+
+        var error = await Assert.ThrowsAsync<NotSupportedException>(() =>
+            ((IOpenCodeSessionCatalogSession)session).ListSessionsAsync());
+
+        Assert.Contains("session catalog", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(session.Capabilities.SupportsSessionCatalog);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, session.Capabilities.SessionCatalogRouteState);
+    }
+
+    [Fact]
     public async Task RuntimeDiscoversChildSessionsFromSubtaskParts()
     {
         using var server = new FakeOpenCodeServer();
@@ -2988,6 +3094,43 @@ public sealed class OpenCodeRuntimeSessionTests
         var child = Assert.Single(session.Capabilities.ChildSessions);
         Assert.Equal("ses-from-part", child.SessionId);
         Assert.Equal("Part child", child.Title);
+    }
+
+    [Fact]
+    public async Task RuntimeMergesRouteChildrenWithTranscriptChildReferences()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetChildrenPayload(new object[]
+        {
+            new { id = "ses-route-child", title = "Route child", description = "From /children", agent = "explore" },
+        });
+        await using var session = await server.CreateSessionAsync();
+
+        server.SetMessages(session.SessionId,
+        [
+            new
+            {
+                info = new { id = "msg-child", role = "assistant", agent = "assistant", time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } },
+                parts = new object[] { new { type = "subtask", id = "ses-part-child", title = "Part child", description = "From part", callID = "call-child" } },
+            },
+        ]);
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => session.Capabilities.ChildSessions.Any(child => child.SessionId == "ses-route-child")
+                && session.Capabilities.ChildSessions.Any(child => child.SessionId == "ses-part-child"),
+            TimeSpan.FromSeconds(3));
+
+        var routeChild = session.Capabilities.ChildSessions.Single(child => child.SessionId == "ses-route-child");
+        var partChild = session.Capabilities.ChildSessions.Single(child => child.SessionId == "ses-part-child");
+        Assert.Equal(session.SessionId, routeChild.ParentSessionId);
+        Assert.Equal("Route child", routeChild.Title);
+        Assert.Equal(session.SessionId, partChild.ParentSessionId);
+        Assert.Equal("msg-child", partChild.SourceMessageId);
+
+        var listed = await ((IOpenCodeSessionCatalogSession)session).ListChildSessionsAsync(session.SessionId);
+        Assert.Contains(listed, child => child.SessionId == "ses-route-child");
+        Assert.Contains(listed, child => child.SessionId == "ses-part-child");
     }
 
     [Fact]
@@ -3039,6 +3182,8 @@ public sealed class OpenCodeRuntimeSessionTests
 
         var fork = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Fork);
         Assert.Equal("ses-fork", fork.SessionReference?.SessionId);
+        Assert.Equal(session.SessionId, fork.SessionReference?.ParentSessionId);
+        Assert.Equal("msg-user", fork.SessionReference?.SourceMessageId);
         Assert.Equal($"/session/{session.SessionId}/fork", server.LastRuntimeActionPath);
 
         await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact);
@@ -4401,6 +4546,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private string? _providerRawJson;
         private string? _agentsRawJson;
         private string? _commandsRawJson;
+        private JsonElement _sessionCatalogPayload;
         private JsonElement _childrenPayload;
         private JsonElement _compactedRangePayload;
         private string _sessionTitle = "New session - 2026-04-24T18:30:00.000Z";
@@ -4423,6 +4569,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private bool _visibleContextHistoryRouteSupported = true;
         private bool _compactionRecallRouteSupported = true;
         private bool _commandListRouteSupported = true;
+        private bool _sessionCatalogRouteSupported = true;
         private bool _rejectFilteredEventStreams;
         private int _failNextProviderRoute;
         private int _failNextAgentRoute;
@@ -4451,6 +4598,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 new { name = "init", description = "guided setup", source = "command", hints = Array.Empty<string>() },
                 new { name = "review", description = "review changes", source = "command", subtask = true, hints = new[] { "$ARGUMENTS" } },
             });
+            SetSessionCatalogPayload(Array.Empty<object>());
             SetChildrenPayload(Array.Empty<object>());
             SetCompactedRangePayload(new { messages = Array.Empty<object>() });
         }
@@ -5167,6 +5315,22 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        public void DisableSessionCatalogRoute()
+        {
+            lock (_sync)
+            {
+                _sessionCatalogRouteSupported = false;
+            }
+        }
+
+        public void SetSessionCatalogPayload(object payload)
+        {
+            lock (_sync)
+            {
+                _sessionCatalogPayload = SerializeToElement(payload);
+            }
+        }
+
         public void SetChildrenPayload(object payload)
         {
             lock (_sync)
@@ -5502,9 +5666,70 @@ public sealed class OpenCodeRuntimeSessionTests
                 return JsonResponse(GetSessionInfo());
             }
 
-            if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}")
+            if (request.Method == HttpMethod.Get && path == "/session")
             {
-                return JsonResponse(GetSessionInfo());
+                lock (_sync)
+                {
+                    if (!_sessionCatalogRouteSupported)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.NotFound)
+                        {
+                            Content = new StringContent(path),
+                        };
+                    }
+
+                    return JsonResponse(_sessionCatalogPayload.Clone());
+                }
+            }
+
+            if (request.Method == HttpMethod.Get && path.StartsWith("/session/", StringComparison.Ordinal)
+                && path != "/session/status"
+                && !path.Contains("/message", StringComparison.Ordinal)
+                && !path.Contains("/todo", StringComparison.Ordinal)
+                && !path.Contains("/turns", StringComparison.Ordinal)
+                && !path.Contains("/children", StringComparison.Ordinal)
+                && !path.Contains("/compacted_range", StringComparison.Ordinal)
+                && !path.Contains("/prompt_async", StringComparison.Ordinal)
+                && !path.Contains("/context/", StringComparison.Ordinal)
+                && !path.Contains("/command", StringComparison.Ordinal)
+                && !path.Contains("/shell", StringComparison.Ordinal)
+                && !path.Contains("/abort", StringComparison.Ordinal)
+                && !path.Contains("/summarize", StringComparison.Ordinal)
+                && !path.Contains("/revert", StringComparison.Ordinal)
+                && !path.Contains("/unrevert", StringComparison.Ordinal)
+                && !path.Contains("/fork", StringComparison.Ordinal)
+                && !path.Contains("/share", StringComparison.Ordinal))
+            {
+                var requestedSessionId = Uri.UnescapeDataString(path["/session/".Length..]);
+                if (string.Equals(requestedSessionId, SessionId, StringComparison.Ordinal))
+                {
+                    return JsonResponse(GetSessionInfo());
+                }
+
+                lock (_sync)
+                {
+                    if (!_sessionCatalogRouteSupported)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.NotFound)
+                        {
+                            Content = new StringContent(path),
+                        };
+                    }
+
+                    foreach (var item in EnumerateCatalogItems(_sessionCatalogPayload))
+                    {
+                        if (TryGetCatalogItemId(item, out var itemId)
+                            && string.Equals(itemId, requestedSessionId, StringComparison.Ordinal))
+                        {
+                            return JsonResponse(item.Clone());
+                        }
+                    }
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.NotFound)
+                {
+                    Content = new StringContent(path),
+                };
             }
 
             if (request.Method == HttpMethod.Get && path == "/event")
@@ -5599,6 +5824,14 @@ public sealed class OpenCodeRuntimeSessionTests
             {
                 lock (_sync)
                 {
+                    if (!_sessionCatalogRouteSupported)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.NotFound)
+                        {
+                            Content = new StringContent(path),
+                        };
+                    }
+
                     return JsonResponse(_childrenPayload.Clone());
                 }
             }
@@ -5918,6 +6151,36 @@ public sealed class OpenCodeRuntimeSessionTests
             {
                 Content = new StringContent(path),
             };
+        }
+
+        private static IEnumerable<JsonElement> EnumerateCatalogItems(JsonElement payload)
+        {
+            var items = payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("sessions", out var sessions)
+                ? sessions
+                : payload;
+            return items.ValueKind == JsonValueKind.Array
+                ? items.EnumerateArray().Select(item => item.Clone()).ToArray()
+                : Array.Empty<JsonElement>();
+        }
+
+        private static bool TryGetCatalogItemId(JsonElement item, out string? sessionId)
+        {
+            sessionId = null;
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            foreach (var propertyName in new[] { "id", "sessionID", "sessionId" })
+            {
+                if (item.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.String)
+                {
+                    sessionId = value.GetString();
+                    return !string.IsNullOrWhiteSpace(sessionId);
+                }
+            }
+
+            return false;
         }
 
         private static HttpResponseMessage JsonResponse(object payload)
