@@ -37,21 +37,46 @@ First release should target an honest reusable OpenCode operator framework, not 
 | Capability/fail-closed truth | Required | Imported snapshots and stale capability rows must not advertise unsupported routes, commands, actions, or sidecar features. |
 | Windows/current-RID validation for touched runtime/control seams | Required | First release is current-RID only, so local proof should be strong on that path instead of broad but unproven. |
 
-## Advanced, Deferred, Or Rejected Scope
+## Locked Out Of The Reusable Product
 
-| Area | Classification | Rule |
+These items are not just deferred first-release work. They are locked out of the reusable OpenCodeAvalonia product/control boundary unless a future durable decision explicitly changes that boundary.
+
+| Area | Lockout rule | Why |
 | --- | --- | --- |
-| Full OpenCode Desktop shell parity | Rejected for product boundary | This repo ships an embeddable framework/control, not a canonical Desktop shell. |
-| Tauri/Electron native IPC bridge | Rejected mechanism | Avalonia/.NET is already native; missing callbacks/routes are blockers, not reasons to port IPC. |
-| PTY terminal/WebSocket terminal UI | Rejected inside reusable control | `!` remains one-shot runtime shell execution; interactive terminals are host/sample shell surfaces. |
-| Embedded editor, browser, and file viewer panes | Rejected inside reusable control | The control raises external-open requests; hosts own surrounding surfaces. |
-| Updater, window controls, app preferences, workspace chrome, tabs/panes/routes | Host-owned shell | These are not reusable control/runtime responsibilities. |
-| Credential storage, auth policy, provider settings ownership | Rejected | Provider/account behavior may be pass-through only; hosts/OpenCode own policy and credentials. |
-| Host slash command provider/executor | Design-only | Do not add until a separate host command contract is explicitly promoted. |
+| Full OpenCode Desktop shell parity as a product target | Do not build an Avalonia clone of OpenCode Desktop or one canonical ADE shell. | This repo ships an embeddable framework/control, not a final shell. |
+| Tauri/Electron native IPC bridge as a mechanism | Do not port the native IPC mechanism. | Avalonia/.NET is already native; missing callbacks/routes are blockers to raise, not reasons to recreate web-renderer IPC. |
+| PTY terminal/WebSocket terminal UI inside `OpenCodeControl` | Do not embed an interactive terminal/console in the reusable control. | `!` remains one-shot runtime shell execution rendered as session/tool output. |
+| Embedded editor, browser, or general file-viewer panes inside `OpenCodeControl` | Do not embed these surfaces in the reusable control. | The control raises external-open/navigation requests; surrounding surfaces belong outside the control. |
+| OpenCodeAvalonia-owned credential storage, auth policy, provider policy, or provider settings ownership | Do not make OpenCodeAvalonia the credential store or auth/policy authority. | Provider/account behavior may be pass-through only; hosts/OpenCode own policy and credentials. |
+| `SampleOrchestration` or an equivalent sample orchestration engine | Do not create it. | Duplicated integration code belongs under `src/`, not a sample architecture layer. |
+| Speculative separate sidecar pools | Do not use pools as an implementation escape hatch without firm user confirmation. | The locked target is one compatible app/process sidecar; compatibility gaps are blockers to resolve or raise. |
+| Porting Desktop TypeScript/Solid composer internals into product code | Do not copy app UI internals into Avalonia product code. | Desktop/app code is a semantic reference; reusable semantics should live in normalized contracts or generic upstream/runtime seams. |
+
+## Host-Owned Scope
+
+These are valid concerns for downstream hosts or sample shells, but they are not OpenCodeAvalonia reusable product obligations.
+
+| Area | Owner | OpenCodeAvalonia posture |
+| --- | --- | --- |
+| App routes, tabs, panes, docking, navigation stack, workspace chrome, and window layout | Host app | Expose normalized session/navigation requests; do not own the shell. |
+| Updater UI, window controls, app preferences, native settings, and workspace identity | Host app | Provide runtime/control mechanics only where reusable; do not own app policy. |
+| Storage location, retention policy, autosave enablement policy, and app-shell persistence | Host app | Provide snapshot/import/export/autosave mechanics inside host-approved storage roots. |
+| Surrounding editor, browser, file viewer, and terminal surfaces | Host app or future sample shell | Raise external-open requests or one-shot runtime shell output; do not embed the surfaces. |
+| Approval policy and optional approval/question dialogs | Host app | Surface pending decisions and route to `HostBridge` only when enabled. |
+| Provider/account UX and credential handling | Host app and OpenCode runtime | OpenCodeAvalonia may provide optional replaceable pass-through/status UI only. |
+| Command/MCP/skill/custom-tool configuration UI and organization policy | Host app and OpenCode runtime | Runtime command discovery/execution stays pass-through; OpenCodeAvalonia does not own config policy. |
+
+## Advanced Or Deferred OpenCodeAvalonia Work
+
+These may become OpenCodeAvalonia work later, but they are not first-release parity blockers and require explicit promotion before implementation.
+
+| Area | Deferred classification | Rule |
+| --- | --- | --- |
+| Host slash command provider/executor contract | Design-only | Add only after a separate host command contract is promoted. |
 | Host tool override/control mediation | Advanced/deferred | Current parity pass is visibility-only; OpenCode keeps built-in tool execution. |
-| Rich Desktop compose semantics such as file ranges, comments, synthetic notes, comment metadata, comment mentions, optimistic part projection | Deferred until explicitly promoted | If promoted, prefer a generic upstream/runtime compose-resolution seam instead of porting Desktop TypeScript/Solid internals. |
+| Rich Desktop compose semantics such as file ranges, comments, synthetic notes, comment metadata, comment mentions, optimistic part projection | Deferred until explicitly promoted | If promoted, prefer a generic upstream/runtime compose-resolution seam. |
 | Deeper command preview/template expansion/side-effect preview | Polish/deferred | Runtime command discovery/execution is the parity path for first release. |
-| Zellij-parity public sample host | Future sample-host work | It is useful starter material, not reusable-control release scope. |
+| Zellij-parity public sample host | Future sample-host work | Useful starter material, but not reusable-control release scope. |
 | Multi-RID sidecar distribution, package acquisition, signing/checksum policy, CI/release evidence | Future release-readiness work | First RC remains current-RID only. |
 | Formal accessibility validation | Post-RC | Obvious accessibility fixes remain expected when UI is touched. |
 | Stable API minimization beyond already-landed cleanup | Future readiness | Do not block this parity pass unless a touched API would create a false first-release promise. |
@@ -86,7 +111,7 @@ The next implementation plan should be dependency-ordered and validation-heavy:
 | --- | --- | --- |
 | Dispatch three xhigh review lanes | Complete | Task ids recorded above. |
 | Classify first-release parity scope | Complete | First-release scope table in this plan and `docs/reference/desktop-parity-seams.md`. |
-| Classify deferred/advanced/rejected scope | Complete | Deferred scope table in this plan and `docs/reference/desktop-parity-seams.md`. |
+| Split locked-out, host-owned, and deferred scope | Complete | Separate sections in this plan and `docs/reference/desktop-parity-seams.md`. |
 | Lock next implementation sequence | Complete | Recommended next parity plan in this plan. |
 | Update durable routing docs | Complete | `plans/README.md`, `docs/architecture/current-state.md`, `docs/README.md`, `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md`, and `docs/reference/desktop-parity-seams.md`. |
 | Validate docs-only changes | Complete | Validation section records whitespace, conflict-marker, stale-wording, and diff review evidence. |
@@ -104,7 +129,8 @@ Docs-only validation for this work unit:
 
 - `git diff --check`: passed with normal LF-to-CRLF working-tree warnings only.
 - Conflict-marker search over Markdown docs/plans: passed with no matches.
-- Stale contradiction search for Desktop shell/native IPC/PTY/host-tool/multi-RID/formal-accessibility items promoted as first-release requirements: passed with no matches.
-- Tracked diff review: completed; the remaining staged check after adding the new plan should include the untracked plan file before commit.
+- Stale contradiction search for Desktop shell/native IPC/PTY/host-tool/multi-RID/formal-accessibility items promoted as first-release requirements: passed with no matches after the locked-out/host-owned/deferred split.
+- Old combined-bucket wording search: passed with no matches for stale `advanced/deferred/rejected/host-owned` bucket labels in current parity docs.
+- Tracked diff review: completed after the split.
 
 Product build/test and live sidecar proof are not required because this work only changes documentation and planning scope. They are required for future implementation claims.

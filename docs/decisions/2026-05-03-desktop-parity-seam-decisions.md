@@ -68,17 +68,36 @@ First-release parity scope:
 - snapshot/autosave/import/export truth under shared topology;
 - current-RID Windows validation and fail-closed capability tests for changed runtime/control seams.
 
-Advanced, deferred, rejected, or host-owned unless separately promoted:
+Locked out of the reusable product/control boundary unless a future durable decision explicitly changes that boundary:
 
-- full Desktop shell parity, app routing, tabs, panes, updater UI, window controls, workspace chrome, and app preferences;
+- full OpenCode Desktop shell parity as a product target;
 - Tauri/Electron native IPC as a mechanism;
-- embedded PTY terminal/WebSocket terminal UI, editors, browsers, and file viewers;
-- credential storage, auth policy, provider settings ownership, command/MCP/skill/custom-tool configuration UI, and storage/retention policy ownership;
-- host slash command provider/executor contracts and host tool override/control mediation;
+- embedded PTY terminal/WebSocket terminal UI inside `OpenCodeControl`;
+- embedded editor, browser, or general file-viewer panes inside `OpenCodeControl`;
+- OpenCodeAvalonia-owned credential storage, auth policy, provider policy, or provider settings ownership;
+- `SampleOrchestration` or an equivalent sample orchestration engine;
+- speculative separate sidecar pools without firm user confirmation;
+- porting Desktop TypeScript/Solid composer internals into Avalonia product code.
+
+Host-owned rather than reusable-product scope:
+
+- app routes, tabs, panes, docking, navigation stack, workspace chrome, window layout, updater UI, window controls, app preferences, native settings, and workspace identity;
+- storage location, retention policy, autosave enablement policy, and app-shell persistence;
+- surrounding editor, browser, file viewer, and terminal surfaces;
+- approval policy and optional approval/question dialogs;
+- provider/account UX and credential handling, except optional replaceable pass-through/status UI;
+- command/MCP/skill/custom-tool configuration UI and organization policy.
+
+Advanced or deferred OpenCodeAvalonia work unless separately promoted:
+
+- host slash command provider/executor contracts;
+- host tool override/control mediation;
 - richer Desktop compose semantics such as selected file ranges, comments, synthetic notes, comment metadata, comment mentions, and optimistic message-part projection;
 - command template/side-effect previews beyond runtime discovery/execution;
 - Zellij-parity public sample host work;
-- multi-RID sidecar distribution, package acquisition, signing/checksum policy, release CI evidence, non-Windows validation, formal accessibility validation, and broader stable API minimization.
+- multi-RID sidecar distribution, package acquisition, signing/checksum policy, release CI evidence, non-Windows validation, and package release readiness;
+- formal accessibility validation;
+- broader stable API minimization.
 
 ## Rationale
 

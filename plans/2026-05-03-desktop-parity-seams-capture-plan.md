@@ -19,7 +19,7 @@ This is a documentation/decision capture only. It does not implement the shared 
 | Preserve shared sidecar direction | Complete | Reference routes shared-manager event fanout to runtime and points back to the shared sidecar topology decision. |
 | Track interactive user walkthrough decisions | Complete | `docs/reference/desktop-parity-seams.md` now records decisions 1-12 as locked/partially locked, including the follow-up lock for decision 6 composer command parity. |
 | Run three xhigh parity scope review lanes | Complete | Recorded in `plans/2026-05-03-first-release-desktop-parity-scope-plan.md`. |
-| Classify first-release versus advanced/deferred parity scope | Complete | `docs/reference/desktop-parity-seams.md`, `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md`, and `plans/2026-05-03-first-release-desktop-parity-scope-plan.md`. |
+| Classify first-release, locked-out, host-owned, and deferred parity scope | Complete | `docs/reference/desktop-parity-seams.md`, `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md`, and `plans/2026-05-03-first-release-desktop-parity-scope-plan.md`. |
 
 ## Interactive Decision Walkthrough Ledger
 
@@ -56,7 +56,7 @@ The follow-up review used three read-only `gpt-5.5`/`xhigh` lanes:
 
 The synthesis is now locked in `plans/2026-05-03-first-release-desktop-parity-scope-plan.md`. First-release parity is limited to the reusable operator control/runtime foundation: custom current-RID sidecar truth, shared sidecar readiness when multi-control support is claimed, manager-owned event fanout, one-active-session lifecycle, session/subagent navigation facts, approvals/questions/permissions, tool/action visibility, current composer affordances, provider/account pass-through audit, snapshot truth, and fail-closed validation.
 
-Advanced/deferred or rejected scope includes full Desktop shell parity, native IPC, PTY/editor/browser/viewer surfaces, credential/auth/settings/storage policy ownership, host command and host tool-control contracts, richer Desktop compose semantics, command preview polish, Zellij sample-host work, multi-RID release readiness, formal accessibility validation, and broader stable API minimization unless a later user decision explicitly promotes one item.
+The non-first-release scope is split into three buckets. Locked-out product/control features include full OpenCode Desktop shell parity as a product target, Tauri/Electron IPC as a mechanism, embedded PTY/editor/browser/viewer surfaces inside `OpenCodeControl`, OpenCodeAvalonia-owned credential/auth/provider policy, `SampleOrchestration`, speculative sidecar pools, and porting Desktop TypeScript/Solid composer internals. Host-owned scope includes routes/tabs/panes/workspace chrome, app preferences, storage policy, surrounding editor/browser/viewer/terminal surfaces, approval policy, provider/account UX/credentials, and command/MCP/skill/custom-tool configuration policy. Deferred OpenCodeAvalonia work includes host command and host tool-control contracts, richer compose semantics via future seams, command preview polish, Zellij sample-host work, multi-RID release readiness, formal accessibility validation, and broader stable API minimization unless a later user decision explicitly promotes one item.
 
 ## Validation
 
@@ -68,6 +68,7 @@ Docs-only validation for this work unit:
 - Interactive decision ledger review: decisions 1-12 are marked locked/partially locked; decision 6 is now locked after follow-up review.
 - Follow-up decision-6 lock validation: `git diff --check` passed with normal LF-to-CRLF warnings only, anchored edited-file conflict-marker search passed with no matches, and stale-deferred search found no remaining `Composer command parity` deferred claim in current docs.
 - First-release/deferred scope validation: three xhigh review lanes completed, `git diff --check` passed with normal LF-to-CRLF warnings only, Markdown conflict-marker search passed with no matches, and stale contradiction search found no Desktop shell/native IPC/PTY/host-tool/multi-RID/formal-accessibility promotion to first-release requirements.
+- Non-first-release bucket split validation: `git diff --check` passed with normal LF-to-CRLF warnings only, Markdown conflict-marker search passed with no matches, stale combined-bucket wording search passed with no matches, and stale contradiction search found no Desktop shell/native IPC/PTY/host-tool/multi-RID/formal-accessibility promotion to first-release requirements.
 
 ## Composer Decision Notes
 

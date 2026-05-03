@@ -77,20 +77,43 @@ Do now for first release:
 - keep snapshot/autosave/import/export truthful under shared topology without persisting raw sidecar/process internals;
 - validate changed runtime/control seams with current-RID Windows proof and capability/fail-closed tests.
 
-## Advanced, Deferred, Or Rejected Scope
+## Locked Out Of The Reusable Product
 
-Advanced/deferred scope is not a completion blocker unless explicitly promoted through the future-consideration gate:
+These are not first-release omissions. They are locked out of the reusable product/control boundary unless a future durable decision explicitly changes that boundary:
 
-- full Desktop shell parity, app routes, tabs, panes, updater UI, window controls, workspace chrome, and app preferences;
+- full OpenCode Desktop shell parity as a product target;
 - Tauri/Electron native IPC as a mechanism;
-- embedded PTY terminal/WebSocket terminal UI, editors, browsers, and file viewers;
-- credential storage, auth policy, provider settings ownership, command/MCP/skill/custom-tool configuration UI, and storage/retention policy ownership;
+- embedded PTY terminal/WebSocket terminal UI inside `OpenCodeControl`;
+- embedded editor, browser, or general file-viewer panes inside `OpenCodeControl`;
+- OpenCodeAvalonia-owned credential storage, auth policy, provider policy, or provider settings ownership;
+- `SampleOrchestration` or an equivalent sample orchestration engine;
+- speculative separate sidecar pools without firm user confirmation;
+- porting Desktop TypeScript/Solid composer internals into Avalonia product code.
+
+## Host-Owned Scope
+
+These may exist in downstream hosts or future sample shells, but they are not OpenCodeAvalonia reusable product obligations:
+
+- app routes, tabs, panes, docking, navigation stack, workspace chrome, and window layout;
+- updater UI, window controls, app preferences, native settings, and workspace identity;
+- storage location, retention policy, autosave enablement policy, and app-shell persistence;
+- surrounding editor, browser, file viewer, and terminal surfaces;
+- approval policy and optional approval/question dialogs;
+- provider/account UX and credential handling, except optional replaceable pass-through/status UI;
+- command/MCP/skill/custom-tool configuration UI and organization policy.
+
+## Advanced Or Deferred OpenCodeAvalonia Work
+
+These are possible future OpenCodeAvalonia work items, but they are not first-release parity blockers and require explicit promotion before implementation:
+
 - host slash command provider/executor contracts;
 - host tool override/control mediation;
 - richer Desktop compose semantics such as selected file ranges, comments, synthetic notes, comment metadata, mentions inside comments, and optimistic message-part projection;
 - deeper command preview/template expansion/side-effect previews;
 - Zellij-parity public sample host work;
-- multi-RID sidecar distribution, package acquisition, signing/checksum policy, release CI evidence, non-Windows validation, formal accessibility validation, and broader stable API minimization.
+- multi-RID sidecar distribution, package acquisition, signing/checksum policy, release CI evidence, non-Windows validation, and package release readiness;
+- formal accessibility validation;
+- broader stable API minimization.
 
 ## Next Parity Plan Shape
 
