@@ -78,11 +78,6 @@ public sealed partial class OpenCodeRuntimeSession
         UpdateTitle(snapshot.Title);
         LastError = snapshot.LastError;
 
-        if (HasSnapshotCapabilities(snapshot.Capabilities))
-        {
-            Capabilities = NormalizeImportedRouteCapabilities(snapshot.Capabilities);
-        }
-
         RebuildCombinedState();
         UpdateCapabilitiesFromMessages(Messages);
         SetState(snapshot.RestoredState, snapshot.StatusText);

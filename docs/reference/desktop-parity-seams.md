@@ -117,7 +117,7 @@ These are possible future OpenCodeAvalonia work items, but they are not first-re
 
 ## Next Parity Plan Shape
 
-The current first-release implementation route is `plans/2026-05-03-first-release-parity-implementation-plan.md`. Work should proceed sequentially: sidecar truth, shared sidecar leasing, `/global/event` fanout, coherent bootstrap/capability state, session lifecycle/catalog/navigation, safety semantics, tool/action visibility, snapshot truth, provider/account pass-through audit, composer reproof under the shared manager, and Windows/current-RID live validation.
+The current first-release implementation route is `plans/2026-05-03-first-release-parity-implementation-plan.md`. Work Units 1-4 are implemented: sidecar truth, shared sidecar leasing, `/global/event` fanout, and coherent bootstrap/capability state. Remaining sequential work is session lifecycle/catalog/navigation, safety semantics, tool/action visibility, snapshot truth, provider/account pass-through audit, composer reproof under the shared manager, and Windows/current-RID live validation.
 
 Each runtime-seam implementation must name the upstream route/event/source of truth, the normalized OpenCodeAvalonia contract, the repo-selected sidecar identity/proof, and the validation that proves delegation rather than app/TUI code porting. Do not introduce temporary product interfaces, placeholder managers, fake capability rows, fake product behavior, or dynamic sidecar negotiation for arbitrary versions; test doubles can prove parser/control behavior but cannot substitute for supported runtime artifact proof.
 
@@ -138,7 +138,7 @@ Shared sidecar direction:
 
 - current same-workspace process leasing and manager-owned event fanout are in place for the built-in managed path;
 - controls receive normalized session-scoped changes, not raw desktop app event envelopes;
-- broader shared-topology safety, coherent bootstrap, lifecycle/catalog, tool/action, snapshot, provider/account, composer reproof, and live Windows/current-RID validation remain later work units;
+- broader shared-topology safety, lifecycle/catalog, tool/action visibility, snapshot truth, provider/account, composer reproof, and live Windows/current-RID validation remain later work units;
 - do not add another layer of silent event fallbacks for shared topology. The selected custom sidecar must support the required stream shape, or shared topology must fail closed until a plan explicitly accepts a narrower degraded mode.
 
 ## Native Bridge Posture

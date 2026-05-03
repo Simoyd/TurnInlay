@@ -43,16 +43,23 @@ internal sealed class OpenCodeSidecarLease : IAsyncDisposable
     private readonly Func<ValueTask> _release;
     private int _released;
 
-    internal OpenCodeSidecarLease(Uri endpoint, Func<ValueTask> release, OpenCodeGlobalEventHub? globalEventHub = null)
+    internal OpenCodeSidecarLease(
+        Uri endpoint,
+        Func<ValueTask> release,
+        OpenCodeGlobalEventHub? globalEventHub = null,
+        OpenCodeRuntimeBootstrapCache? bootstrapCache = null)
     {
         Endpoint = endpoint;
         _release = release;
         GlobalEventHub = globalEventHub;
+        BootstrapCache = bootstrapCache;
     }
 
     public Uri Endpoint { get; }
 
     internal OpenCodeGlobalEventHub? GlobalEventHub { get; }
+
+    internal OpenCodeRuntimeBootstrapCache? BootstrapCache { get; }
 
     public async ValueTask DisposeAsync()
     {
@@ -133,7 +140,7 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
         }
 
         var globalEventHub = entry.GetOrCreateGlobalEventHub(process.Endpoint);
-        return new OpenCodeSidecarLease(process.Endpoint, () => ReleaseAsync(entry), globalEventHub);
+        return new OpenCodeSidecarLease(process.Endpoint, () => ReleaseAsync(entry), globalEventHub, entry.BootstrapCache);
     }
 
     private async Task<IOpenCodeServerProcess> StartAndTrackAsync(OpenCodeSidecarLaunch launch, CancellationToken cancellationToken)
@@ -224,6 +231,8 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
         public int RefCount { get; set; }
 
         public OpenCodeGlobalEventHub? GlobalEventHub { get; set; }
+
+        public OpenCodeRuntimeBootstrapCache BootstrapCache { get; } = new();
 
         public OpenCodeGlobalEventHub GetOrCreateGlobalEventHub(Uri endpoint)
         {

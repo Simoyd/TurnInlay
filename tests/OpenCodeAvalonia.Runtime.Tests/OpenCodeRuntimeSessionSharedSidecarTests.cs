@@ -88,6 +88,77 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task SharedManagedSessionsShareBootstrapFactsAndKeepSessionOverlaysIsolated()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        server.SetProviderPayload(new
+        {
+            connected = new[] { "openai" },
+            @default = new Dictionary<string, string> { ["openai"] = "gpt-shared" },
+            all = new object[]
+            {
+                new
+                {
+                    id = "openai",
+                    name = "OpenAI",
+                    models = new Dictionary<string, object>
+                    {
+                        ["gpt-shared"] = new { id = "gpt-shared", providerID = "openai", name = "GPT Shared" },
+                    },
+                },
+            },
+        });
+        server.SetAgentsPayload(new object[] { new { name = "build", description = "Build", mode = "primary", native = true } });
+        server.SetCommandsPayload(new object[] { new { name = "fresh", description = "Fresh command", source = "command", hints = Array.Empty<string>() } });
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.GetTempPath();
+        await using var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+        await using var second = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+
+        await first.InitializeAsync();
+        server.SetProviderPayload(new { all = Array.Empty<object>() });
+        server.SetAgentsPayload(Array.Empty<object>());
+        server.SetCommandsPayload(Array.Empty<object>());
+        await second.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        Assert.Equal(1, server.ProviderRequestCount);
+        Assert.Equal(1, server.AgentRequestCount);
+        Assert.Equal(1, server.CommandRequestCount);
+        Assert.Equal(new OpenCodeModelSelection("openai", "gpt-shared"), first.Capabilities.CurrentModel);
+        Assert.Equal(new OpenCodeModelSelection("openai", "gpt-shared"), second.Capabilities.CurrentModel);
+        Assert.Equal("build", first.Capabilities.CurrentAgent);
+        Assert.Equal("build", second.Capabilities.CurrentAgent);
+        Assert.Equal("fresh", Assert.Single(first.Capabilities.AvailableCommands).Name);
+        Assert.Equal("fresh", Assert.Single(second.Capabilities.AvailableCommands).Name);
+
+        server.SetMessages(second.SessionId, [new
+        {
+            info = new
+            {
+                id = "msg-second-user",
+                role = "user",
+                time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() },
+            },
+            parts = new object[] { new { type = "text", text = "second prompt" } },
+        }]);
+        server.PushGlobalEvent(workspace, "message.updated", new { sessionID = second.SessionId });
+
+        await WaitUntilAsync(
+            () => second.Capabilities.RuntimeActions.Any(action => action.Kind == OpenCodeRuntimeActionKind.Compact && !action.IsDisabled),
+            TimeSpan.FromSeconds(3));
+        Assert.Contains(first.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Compact && action.IsDisabled);
+    }
+
+    [Fact]
     public async Task GlobalEventFanoutRoutesOnlySameDirectoryMatchingSessionEvents()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -331,6 +402,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         private int _activeLeaseCount;
         private readonly Dictionary<string, OpenCodeGlobalEventHub> _globalEventHubs = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, OpenCodeRuntimeBootstrapCache> _bootstrapCaches = new(StringComparer.OrdinalIgnoreCase);
 
         public bool ThrowOnAcquire { get; init; }
 
@@ -362,12 +434,19 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             var normalizedWorkspace = Path.GetFullPath(request.NormalizedWorkspacePath)
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             OpenCodeGlobalEventHub hub;
+            OpenCodeRuntimeBootstrapCache bootstrapCache;
             lock (_globalEventHubs)
             {
                 if (!_globalEventHubs.TryGetValue(normalizedWorkspace, out hub!))
                 {
                     hub = new OpenCodeGlobalEventHub(endpoint, normalizedWorkspace, httpClientFactory);
                     _globalEventHubs[normalizedWorkspace] = hub;
+                }
+
+                if (!_bootstrapCaches.TryGetValue(normalizedWorkspace, out bootstrapCache!))
+                {
+                    bootstrapCache = new OpenCodeRuntimeBootstrapCache();
+                    _bootstrapCaches[normalizedWorkspace] = bootstrapCache;
                 }
             }
 
@@ -379,11 +458,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     lock (_globalEventHubs)
                     {
                         _globalEventHubs.Remove(normalizedWorkspace);
+                        _bootstrapCaches.Remove(normalizedWorkspace);
                     }
 
                     await hub.DisposeAsync().ConfigureAwait(false);
                 }
-            }, hub));
+            }, hub, bootstrapCache));
         }
     }
 
@@ -396,8 +476,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         private readonly List<SseStream> _globalEventStreams = [];
         private readonly HashSet<string> _sessionIds = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _messagesBySession = new(StringComparer.Ordinal);
+        private string _providerPayloadJson = JsonSerializer.Serialize(new { all = Array.Empty<object>() });
+        private string _agentsPayloadJson = JsonSerializer.Serialize(Array.Empty<object>());
+        private string _commandsPayloadJson = JsonSerializer.Serialize(Array.Empty<object>());
         private int _sessionCounter;
         private int _lastEventIdRequestCount;
+        private int _providerRequestCount;
+        private int _agentRequestCount;
+        private int _commandRequestCount;
 
         public MultiSessionOpenCodeServer(Uri? endpoint = null)
         {
@@ -413,6 +499,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         public bool RejectFilteredEventStreams { get; set; }
 
         public int LastEventIdRequestCount => Volatile.Read(ref _lastEventIdRequestCount);
+
+        public int ProviderRequestCount => Volatile.Read(ref _providerRequestCount);
+
+        public int AgentRequestCount => Volatile.Read(ref _agentRequestCount);
+
+        public int CommandRequestCount => Volatile.Read(ref _commandRequestCount);
 
         public IReadOnlyList<string> EventRequestPaths
         {
@@ -485,6 +577,30 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             lock (_sync)
             {
                 _messagesBySession[sessionId] = JsonSerializer.Serialize(messages);
+            }
+        }
+
+        public void SetProviderPayload(object payload)
+        {
+            lock (_sync)
+            {
+                _providerPayloadJson = JsonSerializer.Serialize(payload);
+            }
+        }
+
+        public void SetAgentsPayload(object payload)
+        {
+            lock (_sync)
+            {
+                _agentsPayloadJson = JsonSerializer.Serialize(payload);
+            }
+        }
+
+        public void SetCommandsPayload(object payload)
+        {
+            lock (_sync)
+            {
+                _commandsPayloadJson = JsonSerializer.Serialize(payload);
             }
         }
 
@@ -566,17 +682,29 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
             if (request.Method == HttpMethod.Get && path == "/provider")
             {
-                return JsonResponse(new { all = Array.Empty<object>() });
+                Interlocked.Increment(ref _providerRequestCount);
+                lock (_sync)
+                {
+                    return RawJsonResponse(_providerPayloadJson);
+                }
             }
 
             if (request.Method == HttpMethod.Get && path == "/agent")
             {
-                return JsonResponse(Array.Empty<object>());
+                Interlocked.Increment(ref _agentRequestCount);
+                lock (_sync)
+                {
+                    return RawJsonResponse(_agentsPayloadJson);
+                }
             }
 
             if (request.Method == HttpMethod.Get && path == "/command")
             {
-                return JsonResponse(Array.Empty<object>());
+                Interlocked.Increment(ref _commandRequestCount);
+                lock (_sync)
+                {
+                    return RawJsonResponse(_commandsPayloadJson);
+                }
             }
 
             if (request.Method == HttpMethod.Post && path == "/session")

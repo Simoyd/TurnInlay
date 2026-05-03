@@ -2793,6 +2793,89 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task BootstrapRoutesPublishSupportedProviderAgentAndCommandFactsCoherently()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetProviderPayload(new
+        {
+            connected = new[] { "openai" },
+            @default = new Dictionary<string, string> { ["openai"] = "gpt-5.5" },
+            all = new object[]
+            {
+                new
+                {
+                    id = "openai",
+                    name = "OpenAI",
+                    models = new Dictionary<string, object>
+                    {
+                        ["gpt-5.5"] = new
+                        {
+                            id = "gpt-5.5",
+                            providerID = "openai",
+                            name = "GPT-5.5",
+                            capabilities = new { reasoning = true },
+                            variants = new Dictionary<string, object> { ["low"] = new { } },
+                        },
+                    },
+                },
+            },
+        });
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.RuntimeBootstrapFacts.ProviderRouteState);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.RuntimeBootstrapFacts.AgentRouteState);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.RuntimeBootstrapFacts.CommandRouteState);
+        Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5"), session.Capabilities.CurrentModel);
+        Assert.Equal(["low"], session.Capabilities.AvailableVariants);
+        Assert.True(session.Capabilities.SupportsAgentSelection);
+        Assert.True(session.Capabilities.SupportsSlashCommands);
+    }
+
+    [Fact]
+    public async Task BootstrapRoute404ResponsesHideUnavailableProviderAgentAndCommandRows()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.DisableProviderRoute();
+        server.DisableAgentRoute();
+        server.DisableCommandListRoute();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, session.RuntimeBootstrapFacts.ProviderRouteState);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, session.RuntimeBootstrapFacts.AgentRouteState);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, session.RuntimeBootstrapFacts.CommandRouteState);
+        Assert.False(session.Capabilities.SupportsModelSelection);
+        Assert.False(session.Capabilities.SupportsAgentSelection);
+        Assert.False(session.Capabilities.SupportsAgentMentions);
+        Assert.False(session.Capabilities.SupportsSlashCommands);
+        Assert.Empty(session.Capabilities.AvailableModels);
+        Assert.Empty(session.Capabilities.AvailableAgents);
+        Assert.Empty(session.Capabilities.AvailableCommands);
+    }
+
+    [Fact]
+    public async Task BootstrapMalformedAndTransientRouteFailuresRemainUnknownAndHidden()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetProviderRawJson("{");
+        server.SetAgentsRawJson("{}");
+        server.FailNextCommandRoute();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.RuntimeBootstrapFacts.ProviderRouteState);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.RuntimeBootstrapFacts.AgentRouteState);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.RuntimeBootstrapFacts.CommandRouteState);
+        Assert.False(session.Capabilities.SupportsModelSelection);
+        Assert.False(session.Capabilities.SupportsAgentSelection);
+        Assert.False(session.Capabilities.SupportsSlashCommands);
+        Assert.Empty(session.Capabilities.AvailableModels);
+        Assert.Empty(session.Capabilities.AvailableAgents);
+        Assert.Empty(session.Capabilities.AvailableCommands);
+        Assert.Contains(session.ExportDiagnosticSnapshot(includeRawPayload: true).Events, entry => entry.Kind == "bootstrap" && entry.EventType == "provider" && entry.Action == "unknown");
+        Assert.Contains(session.ExportDiagnosticSnapshot(includeRawPayload: true).Events, entry => entry.Kind == "bootstrap" && entry.EventType == "agent" && entry.Action == "unknown");
+        Assert.Contains(session.ExportDiagnosticSnapshot(includeRawPayload: true).Events, entry => entry.Kind == "bootstrap" && entry.EventType == "command" && entry.Action == "unknown");
+    }
+
+    [Fact]
     public async Task RuntimeCommandExecutionRejectsUnknownAndDisabledCommandsBeforePosting()
     {
         using var server = new FakeOpenCodeServer();
@@ -3149,6 +3232,22 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeActionExecutionErrorsFailClosedAndRefreshCurrentState()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-001", "compact this")]);
+        await using var session = await server.CreateSessionAsync();
+        server.FailNextRuntimeAction();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Undo));
+
+        Assert.Contains("runtime action failed", session.LastError, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(OpenCodeSessionState.Running, session.State);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Compact && !action.IsDisabled);
+    }
+
+    [Fact]
     public async Task ImportedSnapshotMessagesParticipateInRuntimeActionVisibilityAndUndoTargeting()
     {
         using var server = new FakeOpenCodeServer();
@@ -3346,6 +3445,98 @@ public sealed class OpenCodeRuntimeSessionTests
         await Assert.ThrowsAsync<NotSupportedException>(() =>
             ((IOpenCodeCommandSession)session).ExecuteCommandAsync(new OpenCodeCommandInvocation("stale", "args")));
         Assert.Null(server.LastCommandBodyJson);
+    }
+
+    [Fact]
+    public async Task ImportSnapshotDoesNotPromoteStaleCapabilityRowsOverCurrentBootstrapFacts()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetProviderPayload(new
+        {
+            connected = new[] { "openai" },
+            @default = new Dictionary<string, string> { ["openai"] = "gpt-current" },
+            all = new object[]
+            {
+                new
+                {
+                    id = "openai",
+                    name = "OpenAI",
+                    models = new Dictionary<string, object>
+                    {
+                        ["gpt-current"] = new { id = "gpt-current", providerID = "openai", name = "GPT Current" },
+                    },
+                },
+            },
+        });
+        server.SetAgentsPayload(new object[]
+        {
+            new { name = "build", description = "Build", mode = "primary", native = true },
+        });
+        server.SetCommandsPayload(new object[]
+        {
+            new { name = "fresh", description = "Current command", source = "command", hints = Array.Empty<string>() },
+        });
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var snapshot = new OpenCodeSessionSnapshot(
+            OpenCodeSessionSnapshot.CurrentSchemaVersion,
+            "snapshot-session",
+            DateTimeOffset.UtcNow,
+            Path.GetTempPath(),
+            OpenCodeSessionState.Ready,
+            OpenCodeSessionState.Ready,
+            "Ready",
+            null,
+            [
+                new OpenCodeMessage(
+                    "msg-imported-user",
+                    OpenCodeMessageRole.User,
+                    DateTimeOffset.UtcNow,
+                    [new OpenCodeTextMessagePart("restored prompt")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ],
+            Array.Empty<OpenCodeToolActivity>(),
+            OpenCodeSessionCapabilities.Empty with
+            {
+                SupportsModelSelection = true,
+                AvailableModels = [new OpenCodeModelOption("stale-provider", "stale-model", "Stale model", Array.Empty<string>(), false)],
+                CurrentModel = new OpenCodeModelSelection("stale-provider", "stale-model", "stale-variant"),
+                AvailableVariants = ["stale-variant"],
+                CurrentVariant = "stale-variant",
+                SupportsAgentSelection = true,
+                AvailableAgents = [new OpenCodeAgentOption("stale-agent", "Stale", OpenCodeAgentMode.Primary, false, false)],
+                CurrentAgent = "stale-agent",
+                SupportsSlashCommands = true,
+                AvailableCommands = [new OpenCodeCommandOption("stale", "Snapshot-only command", OpenCodeCommandSource.RuntimeCommand)],
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Unshare, "Stale imported unshare")],
+                SupportsTaskProgress = true,
+                TaskProgressRouteState = OpenCodeRuntimeRouteSupport.Supported,
+                TodoItems = [new OpenCodeTodoItem("stale todo", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)],
+                SupportsChildSessions = true,
+                ChildSessions = [new OpenCodeSessionReference("stale-child", null, "Stale child", null, null, null, null, null)],
+            },
+            new OpenCodeModelSelection("stale-provider", "stale-model", "stale-variant"),
+            "stale-variant",
+            "stale-agent",
+            null,
+            null,
+            Array.Empty<OpenCodeSnapshotCheckpointReference>(),
+            Array.Empty<OpenCodeSnapshotNotice>());
+
+        await ((IOpenCodeSnapshotSession)session).ImportSnapshotAsync(snapshot);
+
+        Assert.Equal(new OpenCodeModelSelection("openai", "gpt-current"), session.Capabilities.CurrentModel);
+        Assert.Null(session.Capabilities.CurrentVariant);
+        Assert.DoesNotContain(session.Capabilities.AvailableModels, model => model.ProviderId == "stale-provider");
+        Assert.Equal("build", session.Capabilities.CurrentAgent);
+        Assert.DoesNotContain(session.Capabilities.AvailableAgents, agent => agent.Name == "stale-agent");
+        Assert.Equal("fresh", Assert.Single(session.Capabilities.AvailableCommands).Name);
+        Assert.Empty(session.Capabilities.TodoItems);
+        Assert.Empty(session.Capabilities.ChildSessions);
+        Assert.DoesNotContain(session.Capabilities.RuntimeActions, action => action.DisplayName == "Stale imported unshare");
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Compact && !action.IsDisabled);
     }
 
     [Fact]
@@ -4207,6 +4398,9 @@ public sealed class OpenCodeRuntimeSessionTests
         private JsonElement _providerPayload;
         private JsonElement _agentsPayload;
         private JsonElement _commandsPayload;
+        private string? _providerRawJson;
+        private string? _agentsRawJson;
+        private string? _commandsRawJson;
         private JsonElement _childrenPayload;
         private JsonElement _compactedRangePayload;
         private string _sessionTitle = "New session - 2026-04-24T18:30:00.000Z";
@@ -4218,15 +4412,21 @@ public sealed class OpenCodeRuntimeSessionTests
         private int _questionReplyCount;
         private int _failNextPrompt;
         private int _failNextPermissionReply;
+        private int _failNextRuntimeAction;
         private int _failNextVisibleContextAppend;
         private int _returnMalformedVisibleContextAppendResponse;
         private bool _todoRouteSupported = true;
         private bool _turnsRouteSupported = true;
+        private bool _providerRouteSupported = true;
+        private bool _agentRouteSupported = true;
         private bool _stagedContextRouteSupported = true;
         private bool _visibleContextHistoryRouteSupported = true;
         private bool _compactionRecallRouteSupported = true;
         private bool _commandListRouteSupported = true;
         private bool _rejectFilteredEventStreams;
+        private int _failNextProviderRoute;
+        private int _failNextAgentRoute;
+        private int _failNextCommandRoute;
         private string _sessionId = $"ses_{Guid.NewGuid():N}";
         private string? _nextSessionId;
 
@@ -4329,6 +4529,11 @@ public sealed class OpenCodeRuntimeSessionTests
         public void FailNextPermissionReply()
         {
             Interlocked.Exchange(ref _failNextPermissionReply, 1);
+        }
+
+        public void FailNextRuntimeAction()
+        {
+            Interlocked.Exchange(ref _failNextRuntimeAction, 1);
         }
 
         public void FailNextVisibleContextAppend()
@@ -4876,6 +5081,7 @@ public sealed class OpenCodeRuntimeSessionTests
         {
             lock (_sync)
             {
+                _providerRawJson = null;
                 _providerPayload = SerializeToElement(payload);
             }
         }
@@ -4884,6 +5090,7 @@ public sealed class OpenCodeRuntimeSessionTests
         {
             lock (_sync)
             {
+                _agentsRawJson = null;
                 _agentsPayload = SerializeToElement(payload);
             }
         }
@@ -4892,8 +5099,64 @@ public sealed class OpenCodeRuntimeSessionTests
         {
             lock (_sync)
             {
+                _commandsRawJson = null;
                 _commandsPayload = SerializeToElement(payload);
             }
+        }
+
+        public void SetProviderRawJson(string json)
+        {
+            lock (_sync)
+            {
+                _providerRawJson = json;
+            }
+        }
+
+        public void SetAgentsRawJson(string json)
+        {
+            lock (_sync)
+            {
+                _agentsRawJson = json;
+            }
+        }
+
+        public void SetCommandsRawJson(string json)
+        {
+            lock (_sync)
+            {
+                _commandsRawJson = json;
+            }
+        }
+
+        public void DisableProviderRoute()
+        {
+            lock (_sync)
+            {
+                _providerRouteSupported = false;
+            }
+        }
+
+        public void DisableAgentRoute()
+        {
+            lock (_sync)
+            {
+                _agentRouteSupported = false;
+            }
+        }
+
+        public void FailNextProviderRoute()
+        {
+            Interlocked.Exchange(ref _failNextProviderRoute, 1);
+        }
+
+        public void FailNextAgentRoute()
+        {
+            Interlocked.Exchange(ref _failNextAgentRoute, 1);
+        }
+
+        public void FailNextCommandRoute()
+        {
+            Interlocked.Exchange(ref _failNextCommandRoute, 1);
         }
 
         public void DisableCommandListRoute()
@@ -5114,22 +5377,78 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Get && path == "/provider")
             {
+                if (Interlocked.Exchange(ref _failNextProviderRoute, 0) == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                    {
+                        Content = new StringContent("provider transient failure"),
+                    };
+                }
+
                 lock (_sync)
                 {
+                    if (!_providerRouteSupported)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.NotFound)
+                        {
+                            Content = new StringContent(path),
+                        };
+                    }
+
+                    if (_providerRawJson is not null)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent(_providerRawJson, Encoding.UTF8, "application/json"),
+                        };
+                    }
+
                     return JsonResponse(_providerPayload.Clone());
                 }
             }
 
             if (request.Method == HttpMethod.Get && path == "/agent")
             {
+                if (Interlocked.Exchange(ref _failNextAgentRoute, 0) == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                    {
+                        Content = new StringContent("agent transient failure"),
+                    };
+                }
+
                 lock (_sync)
                 {
+                    if (!_agentRouteSupported)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.NotFound)
+                        {
+                            Content = new StringContent(path),
+                        };
+                    }
+
+                    if (_agentsRawJson is not null)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent(_agentsRawJson, Encoding.UTF8, "application/json"),
+                        };
+                    }
+
                     return JsonResponse(_agentsPayload.Clone());
                 }
             }
 
             if (request.Method == HttpMethod.Get && path == "/command")
             {
+                if (Interlocked.Exchange(ref _failNextCommandRoute, 0) == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                    {
+                        Content = new StringContent("command transient failure"),
+                    };
+                }
+
                 lock (_sync)
                 {
                     if (!_commandListRouteSupported)
@@ -5137,6 +5456,14 @@ public sealed class OpenCodeRuntimeSessionTests
                         return new HttpResponseMessage(HttpStatusCode.NotFound)
                         {
                             Content = new StringContent(path),
+                        };
+                    }
+
+                    if (_commandsRawJson is not null)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent(_commandsRawJson, Encoding.UTF8, "application/json"),
                         };
                     }
 
@@ -5469,6 +5796,14 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/summarize")
             {
+                if (Interlocked.Exchange(ref _failNextRuntimeAction, 0) == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                    {
+                        Content = new StringContent("runtime action failed"),
+                    };
+                }
+
                 LastRuntimeActionPath = path;
                 LastRuntimeActionMethod = request.Method.Method;
                 LastRuntimeActionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
@@ -5477,6 +5812,14 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/revert")
             {
+                if (Interlocked.Exchange(ref _failNextRuntimeAction, 0) == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                    {
+                        Content = new StringContent("runtime action failed"),
+                    };
+                }
+
                 LastRuntimeActionPath = path;
                 LastRuntimeActionMethod = request.Method.Method;
                 LastRuntimeActionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
@@ -5485,6 +5828,14 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/unrevert")
             {
+                if (Interlocked.Exchange(ref _failNextRuntimeAction, 0) == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                    {
+                        Content = new StringContent("runtime action failed"),
+                    };
+                }
+
                 LastRuntimeActionPath = path;
                 LastRuntimeActionMethod = request.Method.Method;
                 LastRuntimeActionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
@@ -5493,6 +5844,14 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/fork")
             {
+                if (Interlocked.Exchange(ref _failNextRuntimeAction, 0) == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                    {
+                        Content = new StringContent("runtime action failed"),
+                    };
+                }
+
                 LastRuntimeActionPath = path;
                 LastRuntimeActionMethod = request.Method.Method;
                 LastRuntimeActionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
@@ -5501,6 +5860,14 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/share")
             {
+                if (Interlocked.Exchange(ref _failNextRuntimeAction, 0) == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                    {
+                        Content = new StringContent("runtime action failed"),
+                    };
+                }
+
                 LastRuntimeActionPath = path;
                 LastRuntimeActionMethod = request.Method.Method;
                 LastRuntimeActionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
@@ -5509,6 +5876,14 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Delete && path == $"/session/{SessionId}/share")
             {
+                if (Interlocked.Exchange(ref _failNextRuntimeAction, 0) == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                    {
+                        Content = new StringContent("runtime action failed"),
+                    };
+                }
+
                 LastRuntimeActionPath = path;
                 LastRuntimeActionMethod = request.Method.Method;
                 LastRuntimeActionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
