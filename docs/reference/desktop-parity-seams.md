@@ -38,7 +38,7 @@ OpenCode Desktop and OpenCodeAvalonia both talk to OpenCode runtime state throug
 | One-shot `!` shell command | Yes | This is runtime-owned session behavior through `/session/{sessionID}/shell`, not a terminal emulator. |
 | Desktop app command palette implementation | No | OpenCodeAvalonia may provide control-local actions, but should delegate runtime commands/actions through normalized contracts rather than porting app shell code. |
 | External open behavior | Same split, different mechanism | Desktop uses `Platform.openLink/openPath`; OpenCodeAvalonia raises contextual open requests to the host. |
-| Provider/auth/config UI | No as core control | Host/app policy owns auth and organization settings; runtime can expose capabilities/status only when needed. |
+| Provider/auth/config UI | Split | Desktop-shell settings UI is not core control parity, but any upstream CLI provider/account/config behavior is a CLI-parity requirement to audit and route through normalized runtime/host contracts where applicable. |
 | Full desktop shell parity | No | This repo ships a reusable control-first ADE framework foundation, not OpenCode Desktop in Avalonia. |
 
 ## Interactive Decision Ledger
@@ -50,9 +50,12 @@ This ledger tracks the current user walkthrough state. Rows marked `Locked` are 
 | 1 | Sidecar topology | Locked | Future built-in multi-control support targets one runtime-owned shared validated custom sidecar per app/process, with per-control session leases and no host-owned singleton endpoint plumbing in the normal path. |
 | 2 | Event stream model | Locked target with blocker escalation | `/global/event` is the target shared-sidecar event source for a future runtime-owned fanout manager. If implementation exposes event shape, ordering, lifecycle, session correlation, replay, or artifact-support gaps, those gaps are blockers to raise to the user rather than silently hiding behind fallback behavior. |
 | 3 | PTY/WebSocket terminal boundary | Locked | Interactive PTY terminal/WebSocket UI is outside `OpenCodeControl`; one-shot `!` command parity remains in scope as normalized runtime/session output. |
-| 4 | Native IPC/Tauri/Electron bridge | Pending | Recommended lock: do not port Desktop native IPC; use Avalonia/.NET in-process host callbacks as the equivalent shell seam. |
-| 5 | Desktop shell surfaces | Pending | Recommended lock: editor panes, browser panes, file viewers, updater UI, window controls, provider/account settings, and terminal panes remain host/sample-shell concerns. |
-| 6 | Composer command parity | Pending | Recommended lock: implement `@`, `/`, and `!` parity through normalized runtime contracts, not by copying upstream Desktop/TUI shell code. |
+| 4 | Native IPC/Tauri/Electron bridge | Locked with parity blocker | Do not port Desktop native IPC as a mechanism while Avalonia/.NET has equivalent native capability. If parity requires a missing Avalonia/.NET host callback or runtime seam, raise that gap to the user as a blocker. |
+| 5 | Desktop shell surfaces | Partially locked with CLI audit | Editor panes, browser panes, file viewers, updater UI, window controls, and terminal panes are not reusable-control requirements. Provider/account/config behavior must be audited against OpenCode CLI/runtime parity before exclusion; CLI-parity gaps are blockers. |
+| 6 | Composer command parity | Deferred | Revisit after the user reviews the whole seam set; do not broaden or change current composer scope from this walkthrough yet. |
+| 7 | Provider/account/config CLI parity | Pending | Candidate lock: CLI-equivalent provider/account/config capability, status, and action flows are required where upstream exposes them, but credential storage and organization policy remain host-owned. |
+| 8 | Session lifecycle/navigation parity | Pending | Candidate lock: keep one active session per control while exposing CLI-equivalent new/resume/session-list/child-session facts through normalized contracts and host navigation requests. |
+| 9 | Approval/question/permission parity | Pending | Candidate lock: match upstream CLI runtime approval/question/permission semantics while keeping final policy and optional dialogs host-mediated. |
 
 ## Event Stream Posture
 
@@ -82,6 +85,8 @@ OpenCodeAvalonia does not need an equivalent IPC layer because Avalonia/.NET is 
 - `HostBridge` and `ExternalOpenRequested` for host-owned decisions;
 - host app services for shell-specific windows, tabs, update flows, native settings, editors, browsers, file viewers, and terminals.
 
+If a Desktop native-bridge operation corresponds to a missing Avalonia/.NET host callback or runtime route that is needed for OpenCode CLI parity, that missing seam is a planning blocker rather than a reason to port Tauri/Electron IPC.
+
 ## PTY Terminal Posture
 
 PTY means pseudo-terminal: a live interactive console with stdin/stdout, cursor/control sequences, long-running commands, and interactive programs. It is separate from the LLM chat/session connection.
@@ -102,3 +107,4 @@ Use these to grill future context after compaction:
 6. Can multiple controls use one sidecar without the host passing endpoints or managing lifecycle?
 7. Is there live current-RID custom-sidecar proof before claiming support?
 8. Is this a shipped behavior, promoted direction, future consideration, or rejected shell concern?
+9. Is the behavior actually OpenCode CLI/runtime parity hidden inside a Desktop settings surface?

@@ -24,7 +24,7 @@ The reusable product should keep the same kind of runtime communication as OpenC
 | PTY terminal WebSocket UI | External terminal surface | Do not implement inside the reusable control. Host/sample shells may own terminal panes later if explicitly planned. |
 | One-shot `!` shell command | Runtime session behavior | Keep through `/session/{sessionID}/shell`; it is not an embedded terminal. |
 | Desktop app command palette/session router | Shell UI | Do not port. Control-local palette may expose current-control actions only. |
-| Provider/auth/updater/window/storage settings | Host/app policy | Do not make core control contract surface unless a narrow normalized runtime status is proven necessary. |
+| Provider/auth/updater/window/storage settings | Split shell vs CLI parity | Updater/window/storage settings stay host/app policy. Provider/account/config behavior must be audited against OpenCode CLI/runtime parity before exclusion; route CLI-equivalent behavior through normalized runtime/host contracts where applicable. |
 
 ## User Walkthrough Locks
 
@@ -36,12 +36,18 @@ The user confirmed these locks during the planning/design walkthrough:
 | 2 | `/global/event` is the target shared-sidecar event source for a future runtime-owned fanout manager. | Explicitly accepted as target direction. |
 | 2a | If shared-event implementation exposes gaps in event shape, ordering, lifecycle, session correlation, replay, or sidecar artifact support, those gaps are blockers to raise to the user rather than silently hiding with fallback behavior. | Explicitly accepted as implementation escalation rule. |
 | 3 | Interactive PTY terminal/WebSocket UI is outside the reusable `OpenCodeControl`; one-shot `!` shell command parity remains a normalized runtime/session behavior. | Explicitly accepted. |
+| 4 | Desktop native IPC should not be ported as a mechanism while Avalonia/.NET provides equivalent native capability. Missing Avalonia parity or runtime seams needed for parity are blockers to raise to the user. | Explicitly accepted with parity-blocker condition. |
+| 5a | Editor panes, browser panes, file viewers, updater UI, window controls, and terminal panes are not reusable-control requirements. | Explicitly accepted for listed non-CLI shell surfaces. |
+| 5b | Provider/account/config behavior must not be dismissed as desktop shell-only until audited against OpenCode CLI/runtime parity; CLI-parity gaps are blockers. | Explicitly accepted as audit/blocker rule. |
+| 6 | Composer command parity remains deferred for later review. | Explicitly deferred. |
 
-The next pending walkthrough batch is native IPC/Tauri/Electron bridge posture, desktop shell-surface boundary, and composer command parity through normalized runtime contracts.
+The next pending walkthrough batch is provider/account/config CLI parity, session lifecycle/navigation parity, and approval/question/permission parity.
 
 ## Rationale
 
 Desktop IPC exists because the upstream UI is a web renderer that cannot directly own native process, OS, picker, updater, and window operations. OpenCodeAvalonia is native .NET/Avalonia code, so adding a Tauri/Electron-like IPC bridge would duplicate indirection without improving runtime parity.
+
+This is a mechanism decision, not permission to ignore missing parity. If a parity behavior cannot be expressed through current Avalonia/.NET host callbacks, runtime routes, or normalized contracts, the missing seam must be raised as a blocker.
 
 PTY terminal support is an interactive console surface, not the LLM/session transport. It belongs in the same ownership bucket as external editors, browsers, and file viewers. The reusable `OpenCodeControl` should continue to expose one-shot runtime shell execution as transcript/tool output without becoming a terminal emulator.
 

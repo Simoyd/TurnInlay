@@ -115,7 +115,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - The control should request external opens instead of embedding browsers, editors, or general viewers.
 - External-open context is correlation metadata only. It does not move editor, browser, viewer, routing, or policy ownership from hosts into the reusable control.
 - Shell command execution remains runtime-owned and is surfaced as user-executed shell/tool output. The control should not become an embedded terminal emulator or a host-side shell executor.
-- Slash command discovery can include runtime commands, MCP prompts, skills, future host commands, and control-local built-ins, but host command execution remains design-only in the current phase and command-file management, MCP/skill/custom-tool configuration, provider auth, and organization policy stay outside the control boundary.
+- Slash command discovery can include runtime commands, MCP prompts, skills, future host commands, and control-local built-ins, but host command execution remains design-only in the current phase and command-file management, MCP/skill/custom-tool configuration, organization policy, and provider/account configuration UI stay outside the control boundary unless a specific behavior is proven to be OpenCode CLI/runtime parity and routed through normalized runtime/host contracts.
 - Subagent and child-session metadata may be displayed or exposed as host navigation requests, but the control should not own multi-session tabs, child-session routing doctrine, or app-level navigation.
 - The sample host may demonstrate real child-session navigation around the reusable single-session control, but that navigation remains host-owned sample shell behavior and must use explicit control lifecycle boundaries rather than turning the control into a tab or router owner.
 - The control should be able to survive explicit reset, unload, and rebind without host-side surgery.
@@ -145,7 +145,7 @@ See `docs/reference/control-contract.md` for the contract direction.
 - turning OpenCode power-user composer parity into a full upstream TUI/app shell clone
 - copying upstream CLI/TUI/app feature logic into product code when a server/runtime seam or a small generic upstream seam can own the behavior instead
 - embedding an interactive terminal for `!` shell commands or upstream PTY WebSocket routes
-- owning command, MCP, skill, custom tool, provider, or share-policy configuration UI
+- owning command, MCP, skill, custom tool, provider, account, or share-policy configuration UI as shell policy; CLI-equivalent provider/account/config behavior still needs a parity audit before exclusion
 - exposing raw runtime bundle paths, Bun or Node layout details, or CLI launch assumptions as part of the public control contract
 - turning upstream todo/task visibility into a project-management or task-editing product surface
 - forcing a storage model, auth model, or workspace model on host apps
