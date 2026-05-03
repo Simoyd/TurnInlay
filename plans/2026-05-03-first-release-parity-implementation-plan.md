@@ -6,13 +6,15 @@ Date: 2026-05-03
 
 Define the sequential implementation plan for the first-release Desktop/CLI parity scope locked in `plans/2026-05-03-first-release-desktop-parity-scope-plan.md`.
 
-This plan is intentionally production-seam oriented. It rejects temporary product interfaces, placeholder runtime managers, sample-only orchestration, fake capability rows, and fake product behavior. Fake servers and test doubles are allowed only as supplemental validation tools for parser/control/lifecycle behavior; runtime availability claims require the supported current-RID custom sidecar path or explicit fail-closed capability gating.
+This plan is intentionally production-seam oriented. It rejects temporary product interfaces, placeholder runtime managers, sample-only orchestration, fake capability rows, fake product behavior, and dynamic sidecar-version negotiation. Fake servers and test doubles are allowed only as supplemental validation tools for parser/control/lifecycle behavior; runtime availability claims require proof against the repo-selected current-RID custom sidecar path or explicit fail-closed behavior for a not-yet-landed repo sidecar seam.
 
 ## Review Input
 
 | Lane | Task id | Scope | Result used |
 | --- | --- | --- | --- |
 | xhigh implementation planning | `session-id-1158` | Read-only first-release implementation sequencing | Recommended eleven dependency-ordered work units from sidecar truth through live current-RID validation, plus no-temporary/fake seam guardrails. |
+| xhigh sidecar policy review | `session-id-1157` | Read-only 1:1 custom sidecar policy lock | Recommended explicit repo-sidecar version lock decision and warned that `/global/capabilities` should not be used for arbitrary sidecar negotiation. |
+| xhigh corrected item 1 planning | `session-id-1156` | Read-only Work Unit 1 replan under 1:1 sidecar policy | Confirmed no product knot remains; Work Unit 1 should avoid `/global/capabilities` and use repo-pinned sidecar identity plus existing route fail-closed guards. |
 
 ## Product Guardrails
 
@@ -20,6 +22,7 @@ This plan is intentionally production-seam oriented. It rejects temporary produc
 - Do not claim shared-sidecar readiness while the default built-in path still starts one sidecar process per control.
 - Do not hide missing `/global/event` support behind silent fallback behavior in the shared topology.
 - Do not trust snapshots, fixtures, cached capabilities, or local guesses as current route/artifact truth.
+- Do not treat sidecar truth as runtime negotiation for arbitrary versions. One repo version supports one repo-selected custom sidecar identity; sidecar-version changes must reevaluate the affected source/artifact truth in that task.
 - Do not introduce sample orchestration, sample-only runtime managers, Desktop native IPC, embedded PTY/editor/browser/viewer surfaces, or Desktop TypeScript/Solid composer ports.
 - Do not add OpenCodeAvalonia credential storage, auth policy, provider policy, settings ownership, or host tool-control mediation in this first-release parity pass.
 - Do not persist process endpoints, PIDs, raw sidecar internals, or fake session lists built from autosave files.
@@ -29,7 +32,7 @@ This plan is intentionally production-seam oriented. It rejects temporary produc
 
 ### 1. Sidecar Truth And Capability Baseline
 
-Goal: preserve custom current-RID sidecar-only startup and make selected-artifact capability truth explicit before shared topology builds on it.
+Goal: preserve custom current-RID sidecar-only startup and make repo-pinned selected-artifact truth explicit before shared topology builds on it.
 
 Touched areas:
 - `src/OpenCodeAvalonia.Runtime` resolver, provenance, route-support, and capability loading code.
@@ -37,23 +40,24 @@ Touched areas:
 - `docs/reference/control-contract.md`, `docs/reference/compatibility-versioning.md`, and current plan validation notes when behavior changes.
 
 Upstream source of truth:
-- `opencode --version` custom `1.14.24-avalonia.*` identity.
+- `opencode --version` for the repo-selected custom sidecar identity.
 - App-local dev provenance stamp when present.
 - Selected sidecar route probes such as health/status and current route-support checks.
 
 Product contract to land:
-- A production internal selected-artifact/capability state consumed by built-in runtime sessions and the future manager.
-- Unknown/unsupported state must hide or reject unsupported behavior rather than fabricate capabilities.
+- A production internal selected-artifact state consumed by built-in runtime sessions and the future manager.
+- Operational unknown/unsupported route state must hide or reject unsupported behavior rather than fabricate capabilities.
 - No public raw binary/path/process contract.
+- No new `/global/capabilities` route or dynamic sidecar capability negotiation unless a later plan separately justifies it for the repo-selected sidecar contract rather than arbitrary sidecar support.
 
 Validation gate:
-- Resolver positive/negative tests for official, PATH, old-cache, missing, and stale artifact cases.
-- Capability fail-closed tests for unsupported routes.
-- `Risk=RuntimeSidecar` live proof against the current-RID custom artifact before stronger support claims.
+- Resolver positive/negative tests for official, PATH, old-cache, missing, stale, and arbitrary custom-suffix artifact cases.
+- Fail-closed tests for unsupported operational route responses.
+- `Risk=RuntimeSidecar` live proof against the repo-selected current-RID custom artifact before stronger support claims.
 
 Done when:
-- Unsupported artifacts fail closed.
-- Missing routes produce unknown/unsupported capability state.
+- Unsupported artifacts and arbitrary non-selected custom suffixes fail closed.
+- Missing routes produce unknown/unsupported operational route state.
 - Later work units can depend on one selected artifact truth source.
 
 ### 2. Automatic Shared Sidecar Leasing
@@ -367,6 +371,9 @@ Done when:
 | Capture dependencies and blockers | Complete | Hard dependencies plus known risks/blockers sections. |
 | Update routing docs | Complete | `plans/README.md`, `docs/architecture/current-state.md`, `docs/reference/desktop-parity-seams.md`, `plans/2026-05-03-first-release-desktop-parity-scope-plan.md`, and `AGENTS.md`. |
 | Validate docs-only plan changes | Complete | Validation section records whitespace, conflict-marker, stale allowance, and diff review evidence. |
+| Lock 1:1 repo sidecar version policy | Complete | Added `docs/decisions/2026-05-03-repo-sidecar-version-lock-policy.md` and aligned sidecar/runtime/compatibility docs. |
+| Re-plan Work Unit 1 under version lock | Complete | Corrected planning lane `session-id-1156`; no `/global/capabilities` route for arbitrary sidecar negotiation. |
+| Validate docs-only sidecar policy changes | Complete | Validation section records whitespace, conflict-marker, policy-wording search, and diff review evidence. |
 | Commit task-branch handoff | Pending | Required after validation. |
 
 ## Manual Blocker And Bypass Ledger
@@ -379,9 +386,7 @@ Done when:
 
 Docs-only validation required for this planning work:
 
-- `git diff --check`: passed with normal LF-to-CRLF working-tree warnings only.
-- Markdown conflict-marker search: passed with no matches.
-- Stale wording search for temporary/fake product seam allowance: found only the intended guardrail lines that allow test fakes as supplemental validation tools, not product seams or runtime proof.
-- Reviewed diff/stat: complete; new plan file is untracked until staged, so staged review must include it before commit.
+- Initial plan validation before commit `96e65c6`: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only; Markdown conflict-marker search passed with no matches; stale wording search found only intended guardrail lines; diff/stat reviewed.
+- Sidecar version-lock policy validation: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only; Markdown conflict-marker search passed with no matches; policy-wording search found the intended repo-selected sidecar, dynamic-negotiation, and `/global/capabilities` guardrail lines; diff/stat reviewed.
 
 Product build/test/live sidecar proof is not required for this plan-only change. It is required for the implementation work units before support claims are made.

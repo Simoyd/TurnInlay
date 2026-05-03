@@ -75,7 +75,7 @@ Do now for first release:
 - preserve file search, `@` mentions, prompt attachments, runtime `/` commands, private runtime-action aliases, `/new`, and one-shot `!` within the current C# composer resolver;
 - audit provider/account/config CLI parity and add pass-through/status plumbing only where OpenCode runtime owns the behavior;
 - keep snapshot/autosave/import/export truthful under shared topology without persisting raw sidecar/process internals;
-- validate changed runtime/control seams with current-RID Windows proof and capability/fail-closed tests.
+- validate changed runtime/control seams with current-RID Windows proof against the repo-selected custom sidecar and fail-closed tests for operational route failures.
 
 ## Locked Out Of The Reusable Product
 
@@ -119,7 +119,7 @@ These are possible future OpenCodeAvalonia work items, but they are not first-re
 
 The current first-release implementation route is `plans/2026-05-03-first-release-parity-implementation-plan.md`. Work should proceed sequentially: sidecar truth, shared sidecar leasing, `/global/event` fanout, coherent bootstrap/capability state, session lifecycle/catalog/navigation, safety semantics, tool/action visibility, snapshot truth, provider/account pass-through audit, composer reproof under the shared manager, and Windows/current-RID live validation.
 
-Each runtime-seam implementation must name the upstream route/event/source of truth, the normalized OpenCodeAvalonia contract, the unsupported-artifact behavior, and the validation that proves delegation rather than app/TUI code porting. Do not introduce temporary product interfaces, placeholder managers, fake capability rows, or fake product behavior; test doubles can prove parser/control behavior but cannot substitute for supported runtime artifact proof.
+Each runtime-seam implementation must name the upstream route/event/source of truth, the normalized OpenCodeAvalonia contract, the repo-selected sidecar identity/proof, and the validation that proves delegation rather than app/TUI code porting. Do not introduce temporary product interfaces, placeholder managers, fake capability rows, fake product behavior, or dynamic sidecar negotiation for arbitrary versions; test doubles can prove parser/control behavior but cannot substitute for supported runtime artifact proof.
 
 ## Event Stream Posture
 

@@ -27,7 +27,7 @@ This index routes agents to current durable decisions. Decision records are hist
 | Rich control capabilities and host overrides | `docs/decisions/2026-04-22-rich-control-capabilities-and-host-overrides.md` |
 | Upstream minimal-refactor fork strategy | `docs/decisions/2026-04-22-upstream-minimal-refactor-fork-strategy.md` |
 | Upstream OpenCode workspace policy | `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md` |
-| Custom sidecar only runtime policy | `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md` |
+| Custom sidecar only runtime policy | `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md`, narrowed by `docs/decisions/2026-05-03-repo-sidecar-version-lock-policy.md` |
 | Shared app/process sidecar topology | `docs/decisions/2026-05-03-shared-app-process-sidecar-topology.md` |
 | Desktop parity seam posture | `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md` |
 | One-step dev sidecar workflow | `docs/decisions/2026-04-27-one-step-dev-sidecar-workflow.md` |

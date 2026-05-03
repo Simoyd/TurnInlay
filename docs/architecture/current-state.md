@@ -32,11 +32,11 @@ See `docs/architecture/product-boundary.md` for the normative product/sample spl
 ## Runtime And Sidecar Truth
 
 - The built-in runtime path is custom-sidecar-only. Official `anomalyco/opencode` binaries, old official caches, and ambient `PATH` executables are unsupported fallbacks.
-- Accepted built-in sidecars must report a custom `1.14.24-avalonia.*` version and pass provenance checks when an app-local dev stamp is present.
-- First RC is single/current-RID only: it supports a validated custom `1.14.24-avalonia.*` sidecar supplied through the app-local or override path for the host's current RID, preserves RID-aware resolver/provenance seams for future multi-RID packaging, and does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Local `Risk=RuntimeSidecar` proof uses that app-local or override custom sidecar path and now fails when `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is missing or invalid instead of treating the missing artifact as a pass.
+- Built-in sidecar support is 1:1 version-locked to this repo's selected custom sidecar identity. `1.14.24-avalonia.*` is a custom family marker, not dynamic support for arbitrary custom sidecar suffixes or standalone OpenCode versions.
+- First RC is single/current-RID only: it supports the repo-selected custom sidecar supplied through the app-local or override path for the host's current RID, preserves RID-aware resolver/provenance seams for future multi-RID packaging, and does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Local `Risk=RuntimeSidecar` proof uses that app-local or override custom sidecar path and now fails when `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is missing or invalid instead of treating the missing artifact as a pass.
 - Shared app/process sidecar topology is now the promoted runtime direction for multi-control hosts: multiple compatible built-in controls should eventually acquire automatic leases from one runtime-owned custom sidecar manager instead of starting one process per control. This is not implemented yet; current built-in controls still own their own `OpenCodeRuntimeSession` and sidecar process unless an advanced external `ServerEndpoint` is supplied manually.
 - `dotnet run --project samples/OpenCodeAvalonia.SampleHost` is the one-step development smoke loop. In Debug builds it can initialize/verify `upstream/opencode`, build or refresh the current-RID dev sidecar, cache it under ignored `artifacts/opencode-sidecars/dev/`, copy it into `runtimes/<rid>/native`, and write provenance stamps.
-- Upstream source changes that product runtime code depends on still require runnable custom-sidecar proof or fail-closed capability gating. A submodule gitlink alone is not runtime availability proof.
+- Upstream source changes that product runtime code depends on still require runnable proof against the repo-selected custom sidecar. A submodule gitlink alone is not runtime availability proof, but proof is not a dynamic sidecar-version negotiation problem: changing the sidecar version/gitlink/source lineage requires reevaluating affected route/event truth as part of that change.
 - The parent repo currently records `upstream/opencode` on the additive `/turns` route lineage, including the generic `GET /session/{sessionID}/turns` route and the overflow replay classification correction needed for deterministic compaction-collapse facts.
 
 ## Agent Workflow Truth
@@ -48,7 +48,7 @@ See `docs/architecture/product-boundary.md` for the normative product/sample spl
 - User shorthand such as `xhigh agent` or `xhigh review lane` means a read-only `investigate` subagent by default, with the requested `gpt-5.5`/`xhigh` intent included in the prompt when the tool does not expose explicit model/reasoning selectors.
 - DayTrading, BurnWindow, and PnL-Drive are historical source inspirations already incorporated into current docs; they do not override OpenCodeAvalonia's current authority stack.
 
-Primary decisions: `docs/decisions/README.md`, `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md`, `docs/decisions/2026-04-27-one-step-dev-sidecar-workflow.md`, `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`, `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md`, `docs/decisions/2026-05-03-shared-app-process-sidecar-topology.md`, `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md`, `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md`, `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md`, `docs/decisions/2026-04-28-agent-workflow-scripts.md`, `docs/decisions/2026-04-30-agent-baseline-policy-tweaks.md`, and `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md`.
+Primary decisions: `docs/decisions/README.md`, `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md`, `docs/decisions/2026-05-03-repo-sidecar-version-lock-policy.md`, `docs/decisions/2026-04-27-one-step-dev-sidecar-workflow.md`, `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`, `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md`, `docs/decisions/2026-05-03-shared-app-process-sidecar-topology.md`, `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md`, `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md`, `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md`, `docs/decisions/2026-04-28-agent-workflow-scripts.md`, `docs/decisions/2026-04-30-agent-baseline-policy-tweaks.md`, and `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md`.
 
 ## Implemented Capabilities
 
@@ -96,7 +96,7 @@ The current post-route gap ledger is `plans/2026-04-28-post-route-boundary-gap-c
 | --- | --- |
 | Docs-only routing or wording | `git diff --check`, conflict-marker/stale-wording search, and reviewed diff |
 | Product code behavior | `dotnet build OpenCodeAvalonia.sln`, fast tests, and risk-targeted slow tests for touched areas |
-| Runtime route/event availability | Product tests plus live current-RID custom-sidecar proof or explicit fail-closed capability gating |
+| Runtime route/event availability | Product tests plus live proof against the repo-selected current-RID custom sidecar, or explicit fail-closed behavior for a not-yet-landed repo sidecar seam |
 | Release packaging | Release build/pack evidence, package inspection, and release notes tying package/sidecar versions to unsupported behavior |
 | Manual/provider/accessibility claims | Explicit manual QA acceptance checkpoint with covered and uncovered scope |
 
