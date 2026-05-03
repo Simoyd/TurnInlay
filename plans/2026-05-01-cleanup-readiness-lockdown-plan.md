@@ -980,6 +980,52 @@ Event cursor replay cleanup Manual Blocker And Bypass Ledger:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | None | None | None | None | None | Not needed | Clear | Continue |
 
+## Wave 2-5 Gap-Analysis Closure Before Wave 6E
+
+Date: 2026-05-02
+
+Scope: final pre-Wave 6E readiness sweep for Wave 2-5 gap-analysis closure only. This section does not perform or complete Wave 6E, does not change plan routing/current authority, and does not promote any new Wave 6E audit findings. The validation commands below passed, so the branch is ready to start Wave 6E; Wave 6E itself remains not started and not complete.
+
+Commit evidence present locally:
+
+| Wave | Gap-analysis follow-up commit | Subject |
+| --- | --- | --- |
+| Wave 2 | `3c696a6` | `Prove compaction recall route initial state` |
+| Wave 3 | `4ebbba1` | `Clarify stale docs routing` |
+| Wave 4 | `b5305ee` | `Repair Wave 4 evidence provenance` |
+| Wave 5 | `68454ea` | `Harden snapshot slash command import` |
+
+Pre-6E closure checklist:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Wave 2 gap fixes recorded and validated | Complete | Wave 2 route-state/snapshot import and compaction-recall follow-up evidence is recorded above; local commit evidence includes `3c696a6`; final readiness validation passed below. | None. |
+| Wave 3 gap fixes recorded and validated | Complete | Wave 3 stale routed-docs cleanup evidence is recorded above; local commit evidence includes `4ebbba1`; final readiness validation passed below. | None. |
+| Wave 4 gap fixes recorded and validated | Complete | Wave 4 provenance/handoff evidence repair is recorded above; local commit evidence includes `b5305ee`; final readiness validation passed below. | None. |
+| Wave 5 gap fixes recorded and validated | Complete | Wave 5 snapshot slash-command fail-closed evidence is recorded above; local commit evidence includes `68454ea`; final readiness validation passed below. | None. |
+| Docs/current-routing state | Complete | `plans/README.md` was reviewed and left unchanged because readiness routing/current authority did not change; stale-wording greps found no active stale claims. | None. |
+| Validation state | Complete | Required validation commands passed as recorded below. | None. |
+| Handoff state | Complete after local handoff commit | This readiness sweep changed only this plan section and commits locally on `ai/cleanup-readiness-plan`; final response records the commit hash. | None after local commit. |
+| Manual blocker ledger state | Clear | Existing Wave 2-5 follow-up ledgers are clear, and this sweep needs no provider credential, live sidecar proof, upstream publication, external mutation, manual QA, release credential, or product decision. | None. |
+
+Pre-6E readiness validation evidence:
+
+- `git status --short`: showed one scoped edit to this active plan before final commit.
+- Build with dev-sidecar enforcement disabled and serial MSBuild: passed, 0 warnings, 0 errors.
+- Fast solution test suite with dev-sidecar enforcement disabled and serial MSBuild: passed Core 15, Runtime 120, Controls 170, SampleHost 19.
+- Focused Runtime readiness test filter covering snapshot import, compaction recall, and command-list fail-closed behavior: passed, 6 tests.
+- `git diff --check`: passed with LF-to-CRLF normalization warnings only; no whitespace errors.
+- Exact stale route-state hydration wording grep: first run matched only the pending-command checklist row in this new section; after replacing literal pending commands with result wording, no active stale docs claim remains.
+- Removed list-method stale wording grep: first run matched only the pending-command checklist row in this new section; after replacing literal pending commands with result wording, no active stale docs claim remains.
+- `SampleOrchestration` stale-routing grep: remaining matches are allowed rejection, negative-guard, or historical/supersession text in `AGENTS.md`, `README.md`, current authority docs, the 2026-05-02 decisions, historical plans, and this active-plan evidence. No active deferred `SampleOrchestration` routing remains.
+- Conflict-marker grep across the worktree excluding submodule dependencies and build outputs: passed, no matches.
+
+Pre-6E readiness Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
+
 ### Wave 6: Final Refactors And Release Readiness Checks
 
 | Package | Scope | Required validation | Dependencies |
