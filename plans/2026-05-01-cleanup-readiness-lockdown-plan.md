@@ -245,6 +245,36 @@ Local current-RID sidecar proof Manual Blocker And Bypass Ledger:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Real LLM/provider quality proof | Real provider behavior, model quality, quota, auth, and live LLM output quality | Later manual live LLM testing by the user | This scoped lane is explicitly local current-RID sidecar proof only and must not require provider credentials | Fake OpenAI-compatible provider proves artifact startup, resolver identity, route behavior, request injection, streaming, and cancellation only | User-approved scope says no real LLM/provider requirement; user will test manually later | Out of scope for this lane; no open blocker | Do not add provider credentials; report fake-provider proof boundary |
 
+## Final Local Plan Closeout
+
+Date: 2026-05-02
+
+Scope: local closeout of this six-wave cleanup/readiness lockdown plan before the requested merge-to-`origin/dev` handoff. This closeout records that Waves 1-6, Wave 6E, Wave 2-5 gap closure, final deep-dive audit follow-up, and local current-RID sidecar proof hardening are complete on the task branch. It does not claim release-grade sidecar distribution, CI coverage, multi-RID support, real LLM/provider quality, formal accessibility validation, stable `1.0`, transcript virtualization, merge/push/root sync, or worktree cleanup until those workflows actually occur.
+
+Final closeout evidence:
+
+| Evidence | Result |
+| --- | --- |
+| Final read-only deep-dive audit | `session-id-1165` found no unresolved six-wave plan gaps and answered that the plan can be closed locally. |
+| Local sidecar proof follow-up | Commit `4db3f14` hardened strict current-RID sidecar tests and recorded app-local `win-x64` proof with fake provider, not real LLM/provider proof. |
+| Plan index/current-state routing | `plans/README.md` now labels this plan as a closed local implementation record, and `docs/architecture/current-state.md` says the six-wave supersession cleanup scope is closed while retaining `plans/README.md` as the route for old dated plans. |
+
+Final local closeout done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Confirm six-wave scope closure | Complete | Final xhigh deep-dive audit found no unresolved gaps after the sidecar proof hardening follow-up. | None for local closeout. |
+| Preserve future-scope boundaries | Complete | This plan keeps transcript virtualization, real LLM/manual QA, release-grade sidecar distribution, CI, multi-RID, stable API, formal accessibility, debug/sample host split implementation, and Zellij host implementation out of completed scope. | Reopen only through future explicit plans/user promotion. |
+| Update repo docs for closeout | Complete | This final closeout section, `plans/README.md`, and `docs/architecture/current-state.md` record the closed-local status. | None after local closeout commit. |
+| Validate docs-only closeout | Complete after validation | `git diff --check` and conflict-marker search are required for this final docs-only closeout. | None after validation. |
+| Commit local closeout handoff | Complete after local commit | Final response records the commit hash and any merge-to-`origin/dev` result. | None after commit. |
+
+Final local closeout Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue to requested merge-to-`origin/dev` workflow |
+
 ## Done Ledger
 
 | Item | Status | Evidence | Remaining action |

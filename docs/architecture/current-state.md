@@ -75,7 +75,7 @@ Contract detail lives in `docs/reference/control-contract.md`; transcript projec
 - First-pass public API placeholder trimming and classification are now in place for the current cleanup scope: unbacked command-source, keybinding, text-range, model tool-call, staged-context mode, public collection helper, optional agent/command/child-session list placeholders, and public XAML helper/converter exposure have been removed or internalized before stable package claims. Broader API minimization remains future readiness work.
 - The one-control debug host and richer Zellij-parity sample host are now separate roles. The physical project split is future implementation work; until then, `samples/OpenCodeAvalonia.SampleHost` remains the landed debug/proof host and must not be mistaken for the final richer sample shell.
 - MCP diagnostics are future adapter work only; the current implemented live diagnostics transport is HTTP/copy JSON over the sample-owned provider.
-- Historical-plan supersession cleanup is ongoing; use `plans/README.md` before relying on old dated plans.
+- Historical-plan supersession cleanup for the six-wave cleanup/readiness lockdown scope is closed; still use `plans/README.md` before relying on old dated plans.
 
 The current post-route gap ledger is `plans/2026-04-28-post-route-boundary-gap-check-plan.md`. The branch-specific virtualized compaction recall gap analysis is `plans/2026-04-28-virtualized-compaction-recall-gap-analysis-plan.md`.
 

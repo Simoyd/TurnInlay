@@ -29,7 +29,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Philosophy and workflow hardening | `plans/2026-05-01-philosophy-workflow-hardening-plan.md` and `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md` |
 | Future-consideration promotion gate | `docs/decisions/2026-05-02-future-consideration-promotion-gate.md`, `docs/playbooks/future-consideration-promotion-gate.md`, and `plans/2026-05-01-cleanup-readiness-lockdown-plan.md` |
 | Temporary GitHub CI disablement | `plans/2026-05-01-disable-ci-plan.md` |
-| Cleanup/readiness lockdown program | `plans/2026-05-01-cleanup-readiness-lockdown-plan.md` |
+| Cleanup/readiness lockdown program | `plans/2026-05-01-cleanup-readiness-lockdown-plan.md` (closed local implementation record) |
 | Sidecar gitlink guard/fix | `plans/2026-04-28-sidecar-gitlink-guard-test-plan.md` |
 | Windows worktree/submodule cleanup policy | `plans/2026-04-28-windows-submodule-worktree-cleanup-policy-plan.md` |
 | Accessibility validation posture | `docs/decisions/2026-04-28-accessibility-post-rc-validation-policy.md` |
