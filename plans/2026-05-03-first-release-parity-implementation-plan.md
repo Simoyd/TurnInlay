@@ -1,0 +1,387 @@
+# First Release Parity Implementation Plan
+
+Date: 2026-05-03
+
+## Scope
+
+Define the sequential implementation plan for the first-release Desktop/CLI parity scope locked in `plans/2026-05-03-first-release-desktop-parity-scope-plan.md`.
+
+This plan is intentionally production-seam oriented. It rejects temporary product interfaces, placeholder runtime managers, sample-only orchestration, fake capability rows, and fake product behavior. Fake servers and test doubles are allowed only as supplemental validation tools for parser/control/lifecycle behavior; runtime availability claims require the supported current-RID custom sidecar path or explicit fail-closed capability gating.
+
+## Review Input
+
+| Lane | Task id | Scope | Result used |
+| --- | --- | --- | --- |
+| xhigh implementation planning | `session-id-1158` | Read-only first-release implementation sequencing | Recommended eleven dependency-ordered work units from sidecar truth through live current-RID validation, plus no-temporary/fake seam guardrails. |
+
+## Product Guardrails
+
+- Normal multi-control support must be automatic and runtime-owned; do not make hosts pass a shared `ServerEndpoint` or manage a sidecar singleton for the supported path.
+- Do not claim shared-sidecar readiness while the default built-in path still starts one sidecar process per control.
+- Do not hide missing `/global/event` support behind silent fallback behavior in the shared topology.
+- Do not trust snapshots, fixtures, cached capabilities, or local guesses as current route/artifact truth.
+- Do not introduce sample orchestration, sample-only runtime managers, Desktop native IPC, embedded PTY/editor/browser/viewer surfaces, or Desktop TypeScript/Solid composer ports.
+- Do not add OpenCodeAvalonia credential storage, auth policy, provider policy, settings ownership, or host tool-control mediation in this first-release parity pass.
+- Do not persist process endpoints, PIDs, raw sidecar internals, or fake session lists built from autosave files.
+- If an upstream source seam is required, follow the upstream submodule workflow and prove the runnable sidecar artifact or capability-gate/fail closed.
+
+## Sequential Work Units
+
+### 1. Sidecar Truth And Capability Baseline
+
+Goal: preserve custom current-RID sidecar-only startup and make selected-artifact capability truth explicit before shared topology builds on it.
+
+Touched areas:
+- `src/OpenCodeAvalonia.Runtime` resolver, provenance, route-support, and capability loading code.
+- Runtime tests for resolver/capability fail-closed behavior.
+- `docs/reference/control-contract.md`, `docs/reference/compatibility-versioning.md`, and current plan validation notes when behavior changes.
+
+Upstream source of truth:
+- `opencode --version` custom `1.14.24-avalonia.*` identity.
+- App-local dev provenance stamp when present.
+- Selected sidecar route probes such as health/status and current route-support checks.
+
+Product contract to land:
+- A production internal selected-artifact/capability state consumed by built-in runtime sessions and the future manager.
+- Unknown/unsupported state must hide or reject unsupported behavior rather than fabricate capabilities.
+- No public raw binary/path/process contract.
+
+Validation gate:
+- Resolver positive/negative tests for official, PATH, old-cache, missing, and stale artifact cases.
+- Capability fail-closed tests for unsupported routes.
+- `Risk=RuntimeSidecar` live proof against the current-RID custom artifact before stronger support claims.
+
+Done when:
+- Unsupported artifacts fail closed.
+- Missing routes produce unknown/unsupported capability state.
+- Later work units can depend on one selected artifact truth source.
+
+### 2. Automatic Shared Sidecar Leasing
+
+Goal: replace per-control default process ownership with an automatic runtime-owned app/process lease manager.
+
+Touched areas:
+- `OpenCodeAvalonia.Runtime` process startup and ownership types, including `OpenCodeRuntimeSession` and `OpenCodeServerProcess` call paths.
+- Runtime lifecycle tests.
+- Control/runtime contract docs for the default built-in path.
+
+Upstream source of truth:
+- OpenCode Desktop one-server-many-session topology.
+- Existing custom sidecar launch path accepted by this repo.
+
+Product contract to land:
+- Internal shared lease manager keyed by compatible custom artifact and launch options.
+- Per-control active session state remains isolated.
+- Host-provided `ServerEndpoint` remains advanced only and is not the normal sharing mechanism.
+
+Validation gate:
+- Lifecycle tests with process factories proving startup coalescing, reference counting, and disposal behavior.
+- Two controls/two sessions/one sidecar-process proof with the supported current-RID custom sidecar.
+
+Done when:
+- Concurrent built-in controls coalesce onto one validated custom sidecar.
+- `ResetAsync()`/`ShutdownAsync()` releases only the current control lease unless it is the last compatible consumer.
+- No host endpoint boilerplate is needed for normal sharing.
+
+### 3. Manager-Owned `/global/event` Demux And Fanout
+
+Goal: move shared-topology event ownership into the runtime manager and feed sessions normalized session-scoped changes.
+
+Touched areas:
+- Runtime SSE loop/event parser/fanout code.
+- Runtime diagnostics for event source state.
+- Runtime tests for global event envelopes and isolation.
+
+Upstream source of truth:
+- `/global/event` SSE stream with wrapped `{ directory, payload }` event shape.
+- Current raw `/event` payload parser as reusable inner payload parser, not as the shared-manager stream.
+
+Product contract to land:
+- Manager unwraps by `payload`, demuxes by `directory`, and routes by `payload.properties.sessionID` where present.
+- Controls and sessions receive normalized session-scoped events only.
+- Shared topology fails closed or blocks if the selected custom sidecar lacks the required global stream behavior.
+
+Validation gate:
+- Fake SSE envelope tests for wrapped global events, unmatched sessions, reconnect, disposal, and malformed payloads.
+- Live current-RID sidecar proof for `/global/event`, or a documented blocker/capability gate if unavailable.
+
+Done when:
+- Two sessions receive only their own events from one manager stream.
+- No silent fallback hides `/global/event` shape or artifact gaps in shared topology.
+
+### 4. Coherent Bootstrap And Capability Snapshot
+
+Goal: load provider/model/agent/command/action/session route state coherently under the shared manager so UI affordances reflect current artifact truth.
+
+Touched areas:
+- Runtime capability loading and refresh code.
+- `OpenCodeSessionCapabilities` mapping.
+- Snapshot import downgrade/scrubbing tests.
+- Control capability-driven UI tests where affordances depend on capability state.
+
+Upstream source of truth:
+- Provider/model routes.
+- Agent discovery.
+- `GET /command`.
+- Session/status/action route responses and events.
+
+Product contract to land:
+- One effective runtime capability snapshot with explicit unknown/supported/unsupported route states plus per-session overlays.
+- Snapshot import cannot promote stale command/action/session capability rows into current truth.
+
+Validation gate:
+- Route matrix tests for providers, agents, commands, actions, sessions, permissions, questions, and unsupported responses.
+- Snapshot import downgrade tests.
+- Fast control/runtime tests for hidden/disabled affordances.
+
+Done when:
+- UI never advertises stale imported or unproven capabilities.
+- Later lifecycle, safety, composer, and tool work can consume one capability truth source.
+
+### 5. Session Lifecycle, Catalog, Resume, And Navigation Facts
+
+Goal: close one-control/one-active-session lifecycle plus CLI-equivalent list/resume/new/fork/child/subagent facts without moving routing into the control.
+
+Touched areas:
+- Core session/navigation contracts.
+- Runtime session creation/attach/catalog/resume/fork/child mapping.
+- `OpenCodeControl` navigation event behavior and tests.
+- Debug host only as host-owned proof when needed.
+
+Upstream source of truth:
+- Session create/attach/get routes.
+- Session list/resume route or upstream CLI source after audit.
+- Child/fork session route/event data.
+
+Product contract to land:
+- Production session catalog/resume contract separated from control-owned routing.
+- `OpenCodeControl` keeps one active session and emits host-owned `SessionNavigationRequested` for child/fork navigation.
+- `/new` clears the active conversation while preserving initialized runtime/server.
+
+Validation gate:
+- Runtime route tests for create/attach/list/resume/new/fork/children.
+- Control tests for navigation events and one-active-session behavior.
+- Live current-RID sidecar proof for session list/resume if claiming support.
+
+Done when:
+- Hosts can list/resume through normalized data where upstream supports it.
+- Fork/child navigation emits host-owned requests.
+- Missing session-list/resume support is capability-gated or recorded as an upstream/artifact blocker, not faked from autosaves.
+
+### 6. Safety Semantics Under Shared Topology
+
+Goal: prove approvals/questions/permissions/cancellation remain session-scoped under shared leasing and event fanout.
+
+Touched areas:
+- Runtime permission/question/cancel route handling.
+- HostBridge routing and control UI tests.
+- Session state and pending request reconciliation.
+
+Upstream source of truth:
+- Permission/question list and response routes.
+- `session.abort` or current cancellation route.
+- Permission/question/session events from the selected event stream.
+
+Product contract to land:
+- Existing approval/question/cancel contracts hardened for shared topology.
+- Pending decisions are correlated to the correct active session/control.
+
+Validation gate:
+- Two-session tests for simultaneous approvals/questions and cancellation.
+- HostBridge routing tests for handled/unhandled decisions.
+- Polling/event reconciliation tests after reply/reject/cancel.
+
+Done when:
+- Simultaneous decisions do not leak across controls.
+- Cancellation affects only the active session.
+- Host-mediated policy remains optional and explicit.
+
+### 7. Tool And Runtime Action Visibility
+
+Goal: recheck OpenCode-owned tool/action activity through shared event/bootstrap state without adding host tool mediation.
+
+Touched areas:
+- Runtime protocol parsing for message/tool parts and tool activities.
+- Runtime actions for compact/summarize/undo/redo/fork/share/unshare.
+- Transcript/control rich-surface tests.
+
+Upstream source of truth:
+- Message and tool part events/payloads.
+- Runtime action routes for summarize/revert/unrevert/fork/share/unshare and related status.
+
+Product contract to land:
+- Display-only tool/action contract remains runtime-owned.
+- `OpenCodeRuntimeActionOption` stays capability-gated and fail-closed.
+- No host tool override/control seam in this parity pass.
+
+Validation gate:
+- Fake protocol tests for tool/action event mapping and disabled/unsupported actions.
+- Control rich-surface tests for per-session rendering.
+- Live sidecar smoke for representative action behavior where feasible.
+
+Done when:
+- Tool activity/results/actions render per session.
+- Unsupported or disabled actions fail closed.
+- No product API suggests host-side tool mediation.
+
+### 8. Snapshot, Autosave, Import, And Export Truth Under Shared Topology
+
+Goal: make stable resume truthful when sessions are backed by shared sidecar leases.
+
+Touched areas:
+- Runtime snapshot export/import code.
+- Autosave retention and restore tests.
+- Control-contract docs for snapshot semantics.
+
+Upstream source of truth:
+- Normalized runtime snapshot contract.
+- Current session route truth after restore/attach.
+
+Product contract to land:
+- Snapshots persist normalized transcript/operator/session state only.
+- Snapshots never persist process endpoint, PID, lease id, raw sidecar internals, or host-owned policy.
+- Pending approvals/questions restore only when self-contained and current-route-compatible; otherwise downgrade visibly.
+
+Validation gate:
+- Snapshot roundtrip tests with two leased sessions.
+- Autosave retention tests.
+- Import downgrade tests for stale sidecar/capability/session state.
+
+Done when:
+- Import/export/autosave work under shared topology without process leakage or cross-session overwrite.
+- Missing or stale runtime facts fail closed to visible safe state.
+
+### 9. Provider, Account, And Config CLI Pass-Through Audit
+
+Goal: audit upstream CLI/runtime provider/account/config behavior and land only minimum pass-through/status plumbing that does not transfer credential or policy ownership.
+
+Touched areas:
+- Runtime provider/account/config route parsing or upstream seam plan.
+- Optional replaceable pass-through UI only if the runtime contract exists and stays policy-neutral.
+- Docs/decision updates for any discovered CLI parity blocker.
+
+Upstream source of truth:
+- OpenCode CLI/runtime provider/account/config routes, commands, or source behavior.
+- Not Desktop settings UI by itself.
+
+Product contract to land:
+- Replaceable pass-through/status contract only.
+- No credential storage, auth policy, organization policy, app settings, or provider settings ownership in OpenCodeAvalonia.
+
+Validation gate:
+- Route/source audit notes.
+- Parser/transport tests for provider/account status when routes exist.
+- Explicit manual QA acceptance checkpoint before claiming real OAuth/account behavior.
+- Upstream source plus runnable sidecar artifact proof if a new route is required.
+
+Done when:
+- CLI-equivalent behavior is passed through, explicitly unsupported/fail-closed, or blocked with named upstream/artifact work.
+- No OpenCodeAvalonia credential or auth responsibility is introduced.
+
+### 10. Composer Affordance Reproof Under Shared Manager
+
+Goal: prove current C# composer resolver and runtime-backed affordances still work through the final shared manager topology.
+
+Touched areas:
+- `OpenCodeControl` composer behavior.
+- Runtime command/shell/file mention/session lifecycle adapters.
+- Control composer tests and runtime route tests.
+
+Upstream source of truth:
+- Agent discovery.
+- File search.
+- `GET /command` and `/session/{id}/command`.
+- Prompt submit route.
+- `/session/{id}/shell`.
+- Runtime action routes.
+
+Product contract to land:
+- Existing structured prompt, `@`, attachments, runtime `/`, private runtime-action aliases, `/new`, and one-shot `!` contracts remain the production path.
+- Rich Desktop file-range/comment/context compose semantics stay deferred unless explicitly promoted.
+
+Validation gate:
+- Control composer tests for draft transaction preservation, lazy session creation, and affordance visibility.
+- Runtime route tests for command/shell/prompt/file search/action dispatch.
+- Live sidecar command/shell smoke where feasible.
+
+Done when:
+- Drafts clear only after accepted operations.
+- Failures preserve operator draft/attachments.
+- Command/shell/action execution and fail-closed behavior survive shared topology.
+
+### 11. Windows Current-RID Live Validation Closeout
+
+Goal: prove the integrated first-release parity path on the supported Windows/current-RID custom sidecar path.
+
+Touched areas:
+- Active implementation plan validation section.
+- `docs/architecture/current-state.md` and release/compatibility references only after proof exists.
+
+Upstream source of truth:
+- Supported app-local or override custom sidecar only.
+- Current recorded `upstream/opencode` gitlink and sidecar provenance.
+
+Product contract to land:
+- No new API contract; this is the evidence gate before stronger first-release support claims.
+
+Validation gate:
+- `dotnet build OpenCodeAvalonia.sln`.
+- Fast test suite per `docs/playbooks/test-selection.md`.
+- Risk-targeted slow groups for changed runtime/control areas.
+- `Risk=RuntimeSidecar` with strict `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` pointing to the validated custom current-RID artifact.
+- Manual QA checkpoint only for real provider/account/OAuth claims.
+
+Done when:
+- First-release parity claims are backed by local live custom-sidecar proof, not fake-server-only tests.
+- Any unavailable artifact/provider/manual proof is recorded in the active plan ledger and final status.
+
+## Hard Dependencies
+
+1. Sidecar truth must land before every route/event support claim.
+2. Shared leasing must land before shared `/global/event` fanout.
+3. `/global/event` fanout must land before multi-session safety, tool, and cancellation isolation can be claimed.
+4. Coherent bootstrap/capability state must land before lifecycle, safety, composer, and tool affordances are considered release-ready.
+5. Session catalog/navigation should land before snapshot truth and provider polish because restore/import and host navigation need stable session identity facts.
+6. Provider/account/config pass-through should wait until the shared runtime foundation is stable; real provider/OAuth proof requires explicit manual QA acceptance.
+7. Composer and tool polish should run after shared topology so the final supported path, not the old per-control process path, is what gets proven.
+
+## Known Risks And Blockers
+
+| Item | Requirement at risk | Action |
+| --- | --- | --- |
+| Missing or stale custom current-RID sidecar artifact | Runtime availability proof | Block implementation claim until artifact is built/selected/proven, or capability-gate/fail closed. |
+| `/global/event` route absent or incompatible | Shared manager event fanout | Stop and raise the route/artifact gap; do not silently fallback while claiming shared topology. |
+| Session list/resume route missing | CLI session parity | Audit upstream CLI/runtime source; add upstream generic seam plus artifact proof or record unsupported/fail-closed behavior. |
+| Cross-workspace isolation unclear | One sidecar across different workspaces/AGENTS contexts | Prove request/session-scoped directory isolation or raise a compatibility blocker; do not invent sidecar pools without firm confirmation. |
+| Duplicate controls attached to one upstream session | State and decision leakage | Require an explicit policy before claiming supported duplicate attach behavior. |
+| Provider/account/OAuth proof unavailable | Provider pass-through claims | Use parser/transport tests only for route shape; real provider claims need manual QA acceptance. |
+| Upstream source route needed | Runtime artifact availability | Follow submodule publication and sidecar artifact intake gate before product code depends on the route. |
+
+## Done Ledger
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Dispatch one xhigh implementation planning lane | Complete | `session-id-1158`. |
+| Define sequential work units | Complete | Work units 1-11 in this plan. |
+| Capture no temporary/fake product seam guardrails | Complete | Product guardrails section. |
+| Capture dependencies and blockers | Complete | Hard dependencies plus known risks/blockers sections. |
+| Update routing docs | Complete | `plans/README.md`, `docs/architecture/current-state.md`, `docs/reference/desktop-parity-seams.md`, `plans/2026-05-03-first-release-desktop-parity-scope-plan.md`, and `AGENTS.md`. |
+| Validate docs-only plan changes | Complete | Validation section records whitespace, conflict-marker, stale allowance, and diff review evidence. |
+| Commit task-branch handoff | Pending | Required after validation. |
+
+## Manual Blocker And Bypass Ledger
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None for planning | None | None | None | None | Not needed | Clear | Continue |
+
+## Validation
+
+Docs-only validation required for this planning work:
+
+- `git diff --check`: passed with normal LF-to-CRLF working-tree warnings only.
+- Markdown conflict-marker search: passed with no matches.
+- Stale wording search for temporary/fake product seam allowance: found only the intended guardrail lines that allow test fakes as supplemental validation tools, not product seams or runtime proof.
+- Reviewed diff/stat: complete; new plan file is untracked until staged, so staged review must include it before commit.
+
+Product build/test/live sidecar proof is not required for this plan-only change. It is required for the implementation work units before support claims are made.

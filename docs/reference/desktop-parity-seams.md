@@ -117,9 +117,9 @@ These are possible future OpenCodeAvalonia work items, but they are not first-re
 
 ## Next Parity Plan Shape
 
-The next implementation plan should proceed in this order: shared sidecar leasing, `/global/event` demux/fanout, coherent bootstrap/capability state, safety and lifecycle parity, snapshot truth under shared topology, provider/account pass-through audit, composer recheck under the shared manager, then tool display descriptors.
+The current first-release implementation route is `plans/2026-05-03-first-release-parity-implementation-plan.md`. Work should proceed sequentially: sidecar truth, shared sidecar leasing, `/global/event` fanout, coherent bootstrap/capability state, session lifecycle/catalog/navigation, safety semantics, tool/action visibility, snapshot truth, provider/account pass-through audit, composer reproof under the shared manager, and Windows/current-RID live validation.
 
-Each runtime-seam implementation must name the upstream route/event/source of truth, the normalized OpenCodeAvalonia contract, the unsupported-artifact behavior, and the validation that proves delegation rather than app/TUI code porting.
+Each runtime-seam implementation must name the upstream route/event/source of truth, the normalized OpenCodeAvalonia contract, the unsupported-artifact behavior, and the validation that proves delegation rather than app/TUI code porting. Do not introduce temporary product interfaces, placeholder managers, fake capability rows, or fake product behavior; test doubles can prove parser/control behavior but cannot substitute for supported runtime artifact proof.
 
 ## Event Stream Posture
 

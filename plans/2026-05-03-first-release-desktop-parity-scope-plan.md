@@ -83,7 +83,7 @@ These may become OpenCodeAvalonia work later, but they are not first-release par
 
 ## Recommended Next Parity Plan
 
-The next implementation plan should be dependency-ordered and validation-heavy:
+The detailed implementation route now lives in `plans/2026-05-03-first-release-parity-implementation-plan.md`. It is dependency-ordered and validation-heavy:
 
 1. Implement runtime-owned shared custom sidecar leasing in `OpenCodeAvalonia.Runtime` with startup coalescing, reference counting, per-control session isolation, and no normal host endpoint boilerplate.
 2. Implement manager-owned `/global/event` evaluation and demux/fanout, or stop with a blocker if the selected current-RID custom sidecar lacks the required event shape, ordering, lifecycle, or session-correlation support.
