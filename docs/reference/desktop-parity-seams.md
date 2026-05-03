@@ -52,7 +52,7 @@ This ledger tracks the current user walkthrough state. Rows marked `Locked` are 
 | 3 | PTY/WebSocket terminal boundary | Locked | Interactive PTY terminal/WebSocket UI is outside `OpenCodeControl`; one-shot `!` command parity remains in scope as normalized runtime/session output. |
 | 4 | Native IPC/Tauri/Electron bridge | Locked with parity blocker | Do not port Desktop native IPC as a mechanism while Avalonia/.NET has equivalent native capability. If parity requires a missing Avalonia/.NET host callback or runtime seam, raise that gap to the user as a blocker. |
 | 5 | Desktop shell surfaces | Partially locked with CLI audit | Editor panes, browser panes, file viewers, updater UI, window controls, and terminal panes are not reusable-control requirements. Provider/account/config behavior must be audited against OpenCode CLI/runtime parity before exclusion; CLI-parity gaps are blockers. |
-| 6 | Composer command parity | Deferred | Revisit after the user reviews the whole seam set; do not broaden or change current composer scope from this walkthrough yet. |
+| 6 | Composer command parity | Locked | Keep CLI/runtime composer parity in scope through normalized prompt parts, `@` mentions, runtime `/` commands, private control-local runtime-action aliases, `/new`, and one-shot `!` shell commands. Keep the current C# composer resolver as the supported implementation, use Desktop/app behavior as a semantic reference, and promote an upstream generic compose-resolution seam only if richer file-range/comment/context semantics become current scope. Command preview/resolution is polish, not a current Desktop parity blocker. |
 | 7 | Provider/account/config CLI parity | Locked pass-through only | Pass provider/account/config behavior through OpenCode CLI/runtime however upstream owns it. OpenCodeAvalonia must not add credential storage, auth policy, or extra security responsibility; missing pass-through parity is a blocker. |
 | 8 | Session lifecycle/navigation parity | Locked with CLI-gap escalation | Keep one active session per control while exposing CLI-equivalent new/resume/session-list/child-session facts through normalized contracts and host navigation requests. Subagent/child-session navigation parity is required; any CLI-supported session list/resume flow not exposed by the control/runtime is a parity blocker, not a shell-only dismissal. |
 | 9 | Approval/question/permission parity | Locked | Match upstream CLI runtime approval/question/permission semantics while keeping final policy and optional dialogs host-mediated. |
@@ -105,6 +105,23 @@ PTY means pseudo-terminal: a live interactive console with stdin/stdout, cursor/
 OpenCodeAvalonia's reusable control must not embed PTY terminal UI. The accepted shell bucket is the same as editors, browsers, and file viewers: host or sample shell can own it later, but the core control should not become an embedded terminal emulator.
 
 The supported core control shell command path remains one-shot runtime-owned `!` execution through `/session/{sessionID}/shell`, with results rendered as session/tool output.
+
+## Composer Command Posture
+
+Composer parity is a CLI/runtime parity concern, not a Desktop app-shell clone. OpenCodeAvalonia should keep supporting the runtime-backed power-user composer surface that belongs inside one active session:
+
+- structured prompt submissions with text, file/image attachments, file parts, and agent mention parts;
+- `@` file and agent/subagent mention suggestions when capability metadata exposes them;
+- runtime `/` command discovery through `GET /command` and execution through `/session/{sessionID}/command`;
+- private control-local slash aliases such as `/compact`, `/summarize`, `/undo`, `/redo`, `/fork`, `/share`, and `/unshare` that execute through normalized runtime-action contracts rather than pretending every slash affordance is an upstream command;
+- `/new` as control-local conversation lifecycle behavior that preserves the initialized runtime/server;
+- one-shot `!` shell submission through `/session/{sessionID}/shell` without embedding PTY terminal UI.
+
+The accepted implementation posture is to keep the current C# composer resolver and review Desktop/app behavior as the semantic reference. The duplicated part is narrow draft-to-prompt-part resolution, not runtime command or prompt execution. Current parity does not require Desktop's richer review-app compose behavior such as selected file ranges, file comments, synthetic comment notes, comment-origin metadata, mentions inside comments, or optimistic message-part projection.
+
+If those richer file-range/comment/context semantics become current product scope, prefer a generic upstream/runtime compose-resolution seam so multiple clients can share semantics. Do not port Desktop's TypeScript/Solid composer internals into Avalonia product code, and do not treat host slash commands or Desktop app-wide command-palette actions as runtime commands. Host command discovery/execution remains design-only until a separate host command contract is explicitly promoted.
+
+Command preview/resolution is not a current parity blocker. Desktop/app currently exposes command names, descriptions, keybinds, command source badges, and runtime-provided hints, while command template expansion, MCP/skill/custom command semantics, subtask behavior, agent/model overrides, and execution remain runtime-owned. OpenCodeAvalonia's existing fail-closed discovery and runtime execution path is the required parity path; deeper previews of expanded templates or side effects are future polish unless separately promoted.
 
 ## Review Questions
 

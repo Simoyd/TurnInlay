@@ -39,7 +39,7 @@ The user confirmed these locks during the planning/design walkthrough:
 | 4 | Desktop native IPC should not be ported as a mechanism while Avalonia/.NET provides equivalent native capability. Missing Avalonia parity or runtime seams needed for parity are blockers to raise to the user. | Explicitly accepted with parity-blocker condition. |
 | 5a | Editor panes, browser panes, file viewers, updater UI, window controls, and terminal panes are not reusable-control requirements. | Explicitly accepted for listed non-CLI shell surfaces. |
 | 5b | Provider/account/config behavior must not be dismissed as desktop shell-only until audited against OpenCode CLI/runtime parity; CLI-parity gaps are blockers. | Explicitly accepted as audit/blocker rule. |
-| 6 | Composer command parity remains deferred for later review. | Explicitly deferred. |
+| 6 | Composer command parity is locked as CLI/runtime composer parity, not Desktop app-shell cloning: keep structured prompt parts, `@` mentions, runtime `/` commands, private control-local runtime-action aliases, `/new`, and one-shot `!`; keep the C# resolver while using Desktop/app as semantic reference; treat richer file-range/comment/context compose behavior and command previews as future route-first polish unless explicitly promoted. | Explicitly accepted after follow-up review. |
 | 7 | Provider/account/config CLI parity should pass through OpenCode CLI/runtime-owned mechanisms only; OpenCodeAvalonia must not add credential storage, auth policy, or extra security responsibility. | Explicitly accepted. |
 | 8 | Session lifecycle/navigation parity should keep one active session per control while exposing CLI-equivalent new/resume/session-list/child-session facts through normalized contracts and host navigation requests; subagent/child-session navigation parity is required, and any CLI-supported session list/resume flow not exposed by the control/runtime is a blocker. | Explicitly accepted with CLI-gap escalation. |
 | 9 | Approval/question/permission parity should match upstream CLI runtime semantics while keeping final policy and optional dialogs host-mediated. | Explicitly accepted. |
@@ -49,7 +49,7 @@ The user confirmed these locks during the planning/design walkthrough:
 | 12b | Different working directories and repo-local `AGENTS.md` files should share the same sidecar when runtime-compatible. Separate sidecar pools are explicitly out of scope unless the user gives firm confirmation later. | Explicitly accepted; no separate pools without firm confirmation. |
 | 12c | Host app preferences/settings, storage location, retention policy, workspace identity, app-shell persistence, and native storage mechanisms are host-owned. Provider/account UI may exist as an optional OpenCodeAvalonia pass-through user control over OpenCode CLI/runtime behavior, but OpenCodeAvalonia must not own credential storage, auth policy, or app preferences. | Explicitly accepted. |
 
-Composer command parity remains deferred until the user circles back.
+Composer command parity is now locked after follow-up review.
 
 ## Rationale
 
@@ -67,9 +67,14 @@ Shared sidecar coordination is runtime-owned and should default automatically. C
 
 PTY terminal support is an interactive console surface, not the LLM/session transport. It belongs in the same ownership bucket as external editors, browsers, and file viewers. The reusable `OpenCodeControl` should continue to expose one-shot runtime shell execution as transcript/tool output without becoming a terminal emulator.
 
+Composer command parity follows the runtime-route-first boundary. The current C# composer resolver may duplicate a narrow amount of Desktop/app draft-to-prompt-part logic because the Desktop implementation is TypeScript/Solid UI code rather than a reusable runtime seam. That duplication is acceptable while the supported scope is text, attachments, file/agent mentions, runtime commands, control-local runtime-action aliases, `/new`, and one-shot shell commands. Desktop's richer review-app compose features such as selected file ranges, file comments, synthetic comment notes, comment metadata, mentions inside comments, and optimistic message-part projection are not current reusable-control parity requirements. If those semantics become current scope, prefer a generic upstream/runtime compose-resolution seam instead of porting Desktop internals into Avalonia.
+
+Command preview/resolution is not a current parity blocker. Runtime command discovery and execution are already the parity path; deeper previews of expanded templates, command side effects, MCP/skill rendering, or subtask details are future polish unless separately promoted.
+
 ## Consequences
 
 - Future parity work should start by naming the upstream route/event/source of truth and the normalized OpenCodeAvalonia contract.
 - If a desktop behavior is only app shell code, do not port it unless there is a generic runtime seam or a host-facing control event that preserves product boundaries.
 - Shared sidecar event fanout should be solved in `OpenCodeAvalonia.Runtime`, not by making hosts wire `/global/event` themselves.
 - Release and compatibility docs must not claim PTY terminal, desktop shell, or native IPC parity for the reusable control.
+- Future composer work should keep host slash commands source-separated from runtime commands, MCP/skill commands, and private control-local built-ins until a separate host command provider/executor contract is explicitly promoted.
