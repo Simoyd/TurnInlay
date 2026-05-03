@@ -14,6 +14,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - This repo should not try to freeze one canonical ADE architecture, window model, or workflow doctrine.
 - The supported boundary is a reusable operator component plus reusable runtime/contracts and a debug/proof starter path, with a primary black-box path for normal hosts and a retained advanced escape hatch for power users.
 - The framework should own common ADE fundamentals that are broadly reusable and not worth rebuilding in every host: startup/connect, streaming session state, approvals/questions, tool visibility, restore mechanics, and host-handled external-open seams.
+- Multi-control hosts should not have to build their own sidecar singleton for the normal black-box path. Shared custom sidecar lifecycle for compatible controls is a reusable runtime concern under `src/OpenCodeAvalonia.Runtime`, while tabs, panes, navigation, workspace chrome, and business workflow remain host-owned shell concerns.
 - The framework owns reusable mechanisms and contracts; host apps own business policy, shell composition, storage policy, approval policy, auth/secrets, and surrounding tools.
 - CLI clients, individual agents, and orchestration loops should be treated as black-box backends from the control's point of view.
 - The fork strategy should preserve upstream mergeability by favoring additive seams over broad rewrites.
@@ -25,6 +26,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - The supported boundary should expose small hookup APIs such as methods, callbacks, commands, and event subscriptions rather than opinionated shell infrastructure.
 - The control can be rich and full-featured, but built-in surfaces should be optional and host-overridable instead of becoming shell doctrine.
 - Editors, browsers, and viewers belong to the host app or the operating system, not to the supported control boundary.
+- Interactive PTY terminals and console panes belong to the host app or a future sample shell, not to the supported control boundary. The built-in `!` path remains one-shot runtime-owned shell execution rendered as session/tool output.
 - The sample/reference starter path is part of the framework story, but it must stay replaceable and must not harden into the authoritative architecture.
 
 ## Framework Foundation
@@ -52,6 +54,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | --- | --- | --- | --- |
 | ADE workflow composition | yes | no | sample can illustrate only |
 | Editor, browser, and viewer surfaces | yes | no | sample may delegate to OS only |
+| PTY terminal or console panes | yes | no | sample may demonstrate a host-owned terminal only if a future plan explicitly opts in |
 | Shell UI | windowing, docking, navigation, branding, workspace chrome | no | no |
 | Session identity | yes | no | can consume host-provided identity |
 | Persistence policy | chooses enablement, storage root, autosave timing, and retention policy | may expose convenience import or export hooks and restore methods | owns versioned stable-resume envelope/schema, autosave files, checkpoint-ref handling, and restore mechanics inside host-approved storage roots |
@@ -67,6 +70,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | Transcript virtualization and bounded render caches | no | yes | provides compacted or normalized transcript data |
 | Draft input and focus state | no | yes | no |
 | Runtime startup and asset resolution | may provide overrides only | initiates built-in startup in black-box mode | owns process bootstrap, transport, and interim bundled assets |
+| Shared sidecar lifecycle | chooses host process and shell layout; may opt into advanced external endpoint only | acquires/releases built-in runtime leases automatically | owns compatible custom sidecar manager, startup coalescing, provenance, and reference-counted process lifetime |
 | Run loop | host initiates through control methods and callbacks | surfaces state only | yes |
 | Built-in tool execution and activity | no host override in the supported v1 path | renders tool activity and tool results | executes built-in OpenCode tools in black-box mode |
 | Host tool override/control | deferred in v1 | no | deferred |
@@ -76,6 +80,8 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 
 ## Control Boundary
 - The control should present one active session at a time.
+- The normal built-in path should eventually acquire a shared app/process-level custom sidecar lease automatically when multiple compatible controls exist in one host process. This must stay encapsulated in the runtime/control path and must not require hosts to pass endpoints or manage a sidecar singleton.
+- Shared sidecar topology must not change the one-active-session-per-control contract: each control owns one operator surface, while any tabs, panes, session lists, and cross-session navigation remain host-owned shell behavior.
 - The control should render transcript, status, progress, approvals, errors, and prompt input.
 - The control should not assume a top-level `Window`, navigation shell, or DI container.
 - The control should expose a primary black-box API so normal hosts do not need to manage a visible session adapter directly.
@@ -109,7 +115,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - The control should request external opens instead of embedding browsers, editors, or general viewers.
 - External-open context is correlation metadata only. It does not move editor, browser, viewer, routing, or policy ownership from hosts into the reusable control.
 - Shell command execution remains runtime-owned and is surfaced as user-executed shell/tool output. The control should not become an embedded terminal emulator or a host-side shell executor.
-- Slash command discovery can include runtime commands, MCP prompts, skills, future host commands, and control-local built-ins, but host command execution remains design-only in the current phase and command-file management, MCP/skill/custom-tool configuration, provider auth, and organization policy stay outside the control boundary.
+- Slash command discovery can include runtime commands, MCP prompts, skills, future host commands, and control-local built-ins, but host command execution remains design-only in the current phase and command-file management, MCP/skill/custom-tool configuration, organization policy, and provider/account configuration UI stay outside the control boundary unless a specific behavior is proven to be OpenCode CLI/runtime parity and routed through normalized runtime/host contracts.
 - Subagent and child-session metadata may be displayed or exposed as host navigation requests, but the control should not own multi-session tabs, child-session routing doctrine, or app-level navigation.
 - The sample host may demonstrate real child-session navigation around the reusable single-session control, but that navigation remains host-owned sample shell behavior and must use explicit control lifecycle boundaries rather than turning the control into a tab or router owner.
 - The control should be able to survive explicit reset, unload, and rebind without host-side surgery.
@@ -134,16 +140,16 @@ See `docs/reference/control-contract.md` for the contract direction.
 - competing with OpenCode's own ADE direction
 - making a sample orchestration layer or starter host the authoritative framework
 - freezing one company-specific workflow into the public API
-- embedding a code editor, browser, or general file viewer into the supported component
+- embedding a code editor, browser, general file viewer, PTY terminal, or console pane into the supported component
 - exposing every internal OpenCode concept through the first public control surface
 - turning OpenCode power-user composer parity into a full upstream TUI/app shell clone
 - copying upstream CLI/TUI/app feature logic into product code when a server/runtime seam or a small generic upstream seam can own the behavior instead
-- embedding an interactive terminal for `!` shell commands
-- owning command, MCP, skill, custom tool, provider, or share-policy configuration UI
+- embedding an interactive terminal for `!` shell commands or upstream PTY WebSocket routes
+- owning command, MCP, skill, custom tool, provider, account, or share-policy configuration UI as shell policy; CLI-equivalent provider/account/config behavior still needs a parity audit before exclusion
 - exposing raw runtime bundle paths, Bun or Node layout details, or CLI launch assumptions as part of the public control contract
 - turning upstream todo/task visibility into a project-management or task-editing product surface
 - forcing a storage model, auth model, or workspace model on host apps
 - coupling the control to one provider, one runtime transport, or one host shell
 
 ## Current Implementation Slice
-The product slice is landed through the reusable control, runtime, normalized contracts, and stable-resume behavior. The secondary starter slice currently lands as the one-control `DebugHost` debug/proof host; the accepted next sample direction is a separate richer Zellij-parity sample host. First RC is single/current-RID only for sidecar support: existing RID-aware resolver/provenance seams stay in place for future packaging, but first RC does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Current engineering gaps remain route-first/runtime seams and scoped Windows/current-RID validation for changed behavior. Release readiness, compatibility/accessibility execution, stable API minimization, and richer sample-host implementation are future-plan scope unless a later plan explicitly opts in; new upstream/runtime seams still require live custom-sidecar proof or fail-closed capability gating. `SampleOrchestration` is rejected and not future-plan scope.
+The product slice is landed through the reusable control, runtime, normalized contracts, and stable-resume behavior. The secondary starter slice currently lands as the one-control `DebugHost` debug/proof host; the accepted next sample direction is a separate richer Zellij-parity sample host. First RC is single/current-RID only for sidecar support: existing RID-aware resolver/provenance seams stay in place for future packaging, but first RC does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Shared app/process sidecar topology is promoted as the runtime direction for multi-control hosts, but the manager and proof are not implemented yet. Current engineering gaps remain route-first/runtime seams, shared sidecar topology implementation, and scoped Windows/current-RID validation for changed behavior. Release readiness, compatibility/accessibility execution, stable API minimization, and richer sample-host implementation are future-plan scope unless a later plan explicitly opts in; new upstream/runtime seams still require live custom-sidecar proof or fail-closed capability gating. `SampleOrchestration` is rejected and not future-plan scope.

@@ -16,12 +16,14 @@ This note records the current compatibility posture for OpenCodeAvalonia consume
 | Recommended/default | black-box `OpenCodeControl` startup with `RuntimeConfiguration`, `StorageRoot`, `PersistenceOptions`, `HostBridge`, lifecycle methods, and current events | pre-release but intended as the normal host path |
 | Advanced preview | host-provided `Session`, `StageContextAsync`, base/optional session interfaces, staged-context models, session-changed event args/kind, and direct `OpenCodeRuntimeSession` construction | retained for power users and marked `EditorBrowsable(Advanced)`, but not a hardened third-party adapter framework |
 | Capability-gated | visible context, compaction recall, runtime actions, task progress, authoritative work boundaries, slash/shell/file/agent affordances | show or call only when coherent capabilities and interfaces are present; route-backed optional seams use explicit unknown/supported/unsupported state and unsupported paths fail closed |
-| Design-only/deferred | host slash command execution, host tool mediation/override, stable third-party session adapter suite, release-grade multi-RID sidecar acquisition | do not claim as shipped API |
+| Design-only/deferred | host slash command execution, host tool mediation/override, stable third-party session adapter suite, release-grade multi-RID sidecar acquisition, host-owned PTY terminal panes | do not claim as shipped API |
+| Promoted but unimplemented | automatic shared app/process custom sidecar manager for multiple compatible built-in controls | current architecture direction, but not a compatibility claim until implementation and live current-RID proof land |
 
 ## Optional Session Interfaces
 - Optional interfaces advertise capability only when paired with coherent `OpenCodeSessionCapabilities` data.
 - Unsupported optional behavior should be absent or fail closed, not partially advertised.
 - For route-backed optional seams, `OpenCodeSessionCapabilities` route-state properties distinguish unknown support from known unsupported artifacts; `Supports*` booleans are effective affordance flags, not the durable artifact-support ledger by themselves. Runtime slash command discovery currently keeps its route-support truth internal: successful `GET /command` populates `AvailableCommands`, while `404` leaves slash command affordances unavailable and direct runtime command execution fails closed.
+- On the built-in runtime path, route-state properties are operational fail-closed guards for the repo-selected custom sidecar. They are not a dynamic compatibility contract for arbitrary sidecar versions.
 - Minimal session-filtered SSE connection is an internal runtime transport optimization only: it falls back to plain `/event` on filtered connection rejection/early failure and does not add public capability flags, route-support snapshot state, cursor replay compatibility, or sidecar support promises.
 - Host-provided sessions are host-owned for lifetime and must survive explicit reset/rebind rules documented in `docs/reference/control-contract.md`.
 
@@ -35,16 +37,19 @@ This note records the current compatibility posture for OpenCodeAvalonia consume
 ## Runtime Sidecars
 - The built-in resolver supports only custom `1.14.24-avalonia.*` sidecars.
 - Official `anomalyco/opencode` sidecars, old official runtime caches, and ambient `PATH` executables are unsupported fallbacks.
+- Built-in runtime support is 1:1 version-locked: one OpenCodeAvalonia repo version supports one repo-selected custom sidecar identity. A custom version prefix alone does not make an arbitrary sidecar suffix supported.
 - App-local dev sidecars use provenance stamps when present; release-grade multi-RID custom artifacts, checksum/signature policy, and cache/download identity remain incomplete.
-- For the first RC, compatibility is scoped to a validated custom sidecar for the host's current RID, selected through the existing app-local or override resolver path.
+- For the first RC, compatibility is scoped to the repo-selected custom sidecar for the host's current RID, selected through the existing app-local or override resolver path.
+- Shared app/process sidecar topology, once implemented, must remain inside the built-in custom sidecar path and should be transparent to normal hosts. Until then, consumers should not rely on multiple built-in controls automatically sharing one process.
 - RID-specific probing and provenance fields are preserved as compatibility seams for future multi-RID packaging, but RC consumers should not expect package-managed sidecar acquisition or a published multi-RID artifact matrix.
-- Fork-only or future route seams must be capability-gated and fail closed unless the selected custom sidecar artifact is proven to expose them through the supported launch path; command/action resolver parity beyond the current local command-list and action capability guards remains blocked until a real upstream/current-sidecar resolver route is proven. Session-scoped event cursor replay is not a retained OpenCodeAvalonia compatibility promise; if upstream later ships stable replay, evaluate it then as a new external capability.
+- Fork-only or future route seams must be proven against the repo-selected custom sidecar through the supported launch path, or fail closed until the repo sidecar/source alignment task lands. Command/action resolver parity beyond the current local command-list and action capability guards remains blocked until the repo-selected sidecar exposes a real upstream/current-sidecar resolver route. Session-scoped event cursor replay is not a retained OpenCodeAvalonia compatibility promise; if upstream later ships stable replay, evaluate it then as a new external capability.
 - Local current-RID sidecar proof may use a fake OpenAI-compatible provider to validate artifact startup, resolver identity, route behavior, staged/visible context injection, authoritative turn projection, streaming, and cancellation without real provider credentials. That proof validates the selected artifact/runtime route behavior, not real LLM quality, provider account behavior, quota, latency, or model-specific output quality.
 
 ## Packages
 - Product assemblies currently use pre-release package metadata.
 - NuGet packages do not bundle a runnable OpenCode sidecar for the first RC; host/sample workflows must provide a validated app-local or override custom sidecar for the current RID.
-- Package versioning and sidecar versioning are related but distinct: a package can expose a contract that remains unavailable until a compatible custom sidecar is selected and validated.
+- Package versioning and sidecar versioning remain mechanically distinct, but support claims are pinned together: a package/repo version must name the selected custom sidecar identity it supports, and unavailable sidecar seams fail closed until that repo-owned sidecar alignment lands.
+- Desktop parity does not imply Tauri/Electron IPC, PTY terminal, updater, window-control, editor, browser, or file-viewer compatibility for the reusable control.
 
 ## Current Status
 - Compatibility guidance is now documented, but stable-package compatibility is not claimed.
