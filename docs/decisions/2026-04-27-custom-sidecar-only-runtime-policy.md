@@ -19,9 +19,12 @@ Official `anomalyco/opencode` sidecars are no longer a supported fallback, compa
 - The explicit source-launch lane behind `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=1` is development-only and must validate that the source checkout contains the custom fork seams; it is not an official runtime fallback.
 - `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is an override for a custom fork artifact, not a generic escape hatch to run arbitrary or official `opencode` binaries.
 - Host-supplied `OpenCodeRuntimeConfiguration.ServerEndpoint` is an advanced external-server mode outside the built-in sidecar resolver. The sample/default path must not use it to bypass custom sidecar enforcement.
+- The promoted shared app/process sidecar manager must apply the same barriers. It may share one validated custom sidecar across compatible built-in controls, but it must not share, discover, or attach to official sidecars, old caches, ambient `PATH` executables, or arbitrary external endpoints as the normal path.
 
 ## Consequences
 
 Until a published multi-RID custom release exists, the clean built-in runtime path is app-local or override custom sidecar resolution. Missing custom artifacts are blockers, not reasons to download official OpenCode.
 
 Historical plans and tests that proved official packaged-sidecar behavior remain useful execution records, but they no longer define current runtime policy.
+
+The shared sidecar topology decision in `docs/decisions/2026-05-03-shared-app-process-sidecar-topology.md` changes process ownership direction for multi-control hosts; it does not change the custom-only artifact boundary.

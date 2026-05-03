@@ -14,6 +14,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - This repo should not try to freeze one canonical ADE architecture, window model, or workflow doctrine.
 - The supported boundary is a reusable operator component plus reusable runtime/contracts and a debug/proof starter path, with a primary black-box path for normal hosts and a retained advanced escape hatch for power users.
 - The framework should own common ADE fundamentals that are broadly reusable and not worth rebuilding in every host: startup/connect, streaming session state, approvals/questions, tool visibility, restore mechanics, and host-handled external-open seams.
+- Multi-control hosts should not have to build their own sidecar singleton for the normal black-box path. Shared custom sidecar lifecycle for compatible controls is a reusable runtime concern under `src/OpenCodeAvalonia.Runtime`, while tabs, panes, navigation, workspace chrome, and business workflow remain host-owned shell concerns.
 - The framework owns reusable mechanisms and contracts; host apps own business policy, shell composition, storage policy, approval policy, auth/secrets, and surrounding tools.
 - CLI clients, individual agents, and orchestration loops should be treated as black-box backends from the control's point of view.
 - The fork strategy should preserve upstream mergeability by favoring additive seams over broad rewrites.
@@ -67,6 +68,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | Transcript virtualization and bounded render caches | no | yes | provides compacted or normalized transcript data |
 | Draft input and focus state | no | yes | no |
 | Runtime startup and asset resolution | may provide overrides only | initiates built-in startup in black-box mode | owns process bootstrap, transport, and interim bundled assets |
+| Shared sidecar lifecycle | chooses host process and shell layout; may opt into advanced external endpoint only | acquires/releases built-in runtime leases automatically | owns compatible custom sidecar manager, startup coalescing, provenance, and reference-counted process lifetime |
 | Run loop | host initiates through control methods and callbacks | surfaces state only | yes |
 | Built-in tool execution and activity | no host override in the supported v1 path | renders tool activity and tool results | executes built-in OpenCode tools in black-box mode |
 | Host tool override/control | deferred in v1 | no | deferred |
@@ -76,6 +78,8 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 
 ## Control Boundary
 - The control should present one active session at a time.
+- The normal built-in path should eventually acquire a shared app/process-level custom sidecar lease automatically when multiple compatible controls exist in one host process. This must stay encapsulated in the runtime/control path and must not require hosts to pass endpoints or manage a sidecar singleton.
+- Shared sidecar topology must not change the one-active-session-per-control contract: each control owns one operator surface, while any tabs, panes, session lists, and cross-session navigation remain host-owned shell behavior.
 - The control should render transcript, status, progress, approvals, errors, and prompt input.
 - The control should not assume a top-level `Window`, navigation shell, or DI container.
 - The control should expose a primary black-box API so normal hosts do not need to manage a visible session adapter directly.
@@ -146,4 +150,4 @@ See `docs/reference/control-contract.md` for the contract direction.
 - coupling the control to one provider, one runtime transport, or one host shell
 
 ## Current Implementation Slice
-The product slice is landed through the reusable control, runtime, normalized contracts, and stable-resume behavior. The secondary starter slice currently lands as the one-control `SampleHost` debug/proof host; the accepted next sample direction is to split that debug role from a richer Zellij-parity sample host. First RC is single/current-RID only for sidecar support: existing RID-aware resolver/provenance seams stay in place for future packaging, but first RC does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Current engineering gaps remain route-first/runtime seams and scoped Windows/current-RID validation for changed behavior. Release readiness, compatibility/accessibility execution, stable API minimization, and the physical debug/sample host split are future-plan scope unless a later plan explicitly opts in; new upstream/runtime seams still require live custom-sidecar proof or fail-closed capability gating. `SampleOrchestration` is rejected and not future-plan scope.
+The product slice is landed through the reusable control, runtime, normalized contracts, and stable-resume behavior. The secondary starter slice currently lands as the one-control `SampleHost` debug/proof host; the accepted next sample direction is to split that debug role from a richer Zellij-parity sample host. First RC is single/current-RID only for sidecar support: existing RID-aware resolver/provenance seams stay in place for future packaging, but first RC does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Shared app/process sidecar topology is promoted as the runtime direction for multi-control hosts, but the manager and proof are not implemented yet. Current engineering gaps remain route-first/runtime seams, shared sidecar topology implementation, and scoped Windows/current-RID validation for changed behavior. Release readiness, compatibility/accessibility execution, stable API minimization, and the physical debug/sample host split are future-plan scope unless a later plan explicitly opts in; new upstream/runtime seams still require live custom-sidecar proof or fail-closed capability gating. `SampleOrchestration` is rejected and not future-plan scope.
