@@ -43,8 +43,9 @@ The user confirmed these locks during the planning/design walkthrough:
 | 7 | Provider/account/config CLI parity should pass through OpenCode CLI/runtime-owned mechanisms only; OpenCodeAvalonia must not add credential storage, auth policy, or extra security responsibility. | Explicitly accepted. |
 | 8 | Session lifecycle/navigation parity should keep one active session per control while exposing CLI-equivalent new/resume/session-list/child-session facts through normalized contracts and host navigation requests. | Explicitly accepted. |
 | 9 | Approval/question/permission parity should match upstream CLI runtime semantics while keeping final policy and optional dialogs host-mediated. | Explicitly accepted. |
+| 10 | Tool/action visibility parity is in scope for this parity pass; host tool override/control is locked as a later advanced option, not current parity scope. | Explicitly accepted. |
 
-The next pending walkthrough batch is tool/action visibility parity, file/mention/attachment parity, and persistence/resume/import-export boundaries.
+The next pending walkthrough batch is file/mention/attachment parity, persistence/resume/import-export boundaries, and composer command parity when the user circles back.
 
 ## Rationale
 
@@ -53,6 +54,8 @@ Desktop IPC exists because the upstream UI is a web renderer that cannot directl
 This is a mechanism decision, not permission to ignore missing parity. If a parity behavior cannot be expressed through current Avalonia/.NET host callbacks, runtime routes, or normalized contracts, the missing seam must be raised as a blocker.
 
 Provider/account/config parity must not transfer credential or auth responsibility into OpenCodeAvalonia. The product should pass through OpenCode-owned CLI/runtime behavior and fail or block honestly when that pass-through is unavailable.
+
+Tool/action parity for this pass is visibility parity: OpenCode owns execution, while the control surfaces activity and results. Host tool override/control remains an advanced future option and must not be slipped into the current parity pass without a separate explicit promotion.
 
 PTY terminal support is an interactive console surface, not the LLM/session transport. It belongs in the same ownership bucket as external editors, browsers, and file viewers. The reusable `OpenCodeControl` should continue to expose one-shot runtime shell execution as transcript/tool output without becoming a terminal emulator.
 
