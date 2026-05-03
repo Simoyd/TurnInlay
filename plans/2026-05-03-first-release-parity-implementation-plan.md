@@ -374,13 +374,18 @@ Done when:
 | Lock 1:1 repo sidecar version policy | Complete | Added `docs/decisions/2026-05-03-repo-sidecar-version-lock-policy.md` and aligned sidecar/runtime/compatibility docs. |
 | Re-plan Work Unit 1 under version lock | Complete | Corrected planning lane `session-id-1156`; no `/global/capabilities` route for arbitrary sidecar negotiation. |
 | Validate docs-only sidecar policy changes | Complete | Validation section records whitespace, conflict-marker, policy-wording search, and diff review evidence. |
+| Resolve Work Unit 1 dependency merge conflicts | Complete | Local merge commit `041a8c0` integrates `ai/shared-sidecar-topology` while preserving newer DebugHost/Zellij/sample-orchestration boundary wording and locked sidecar policy wording. |
+| Implement Work Unit 1 sidecar truth baseline | Complete | `OpenCodeRuntimeSidecarResolver` now exposes an internal selected sidecar identity, accepts only release `1.14.24-avalonia.20260427.1` or stamped dev `1.14.24-avalonia.dev`, rejects arbitrary custom suffixes, requires dev provenance stamps, and carries identity on resolved sidecars for future manager work. |
+| Add Work Unit 1 resolver/provenance tests | Complete | Runtime tests cover explicit selected identity, official-version rejection, arbitrary custom-suffix rejection, release without dev stamp, dev missing/stale provenance failure, dev matching provenance success, missing custom artifact failure, source-gitlink guard, and existing operational route fail-closed cases. |
+| Update Work Unit 1 durable docs | Complete | Updated `AGENTS.md`, `README.md`, current-state, sidecar policy, version-lock policy, compatibility, control-contract, release-readiness, and this plan to reflect exact selected release/dev sidecar identities. |
+| Validate Work Unit 1 | Complete | Validation section records targeted tests, build, fast suite, and live `Risk=RuntimeSidecar` proof against the task-worktree app-local dev sidecar. |
 | Commit task-branch handoff | Pending | Required after validation. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| None for planning | None | None | None | None | Not needed | Clear | Continue |
+| None for Work Unit 1 | None | None | None | None | Not needed | Clear | Continue |
 
 ## Validation
 
@@ -390,3 +395,13 @@ Docs-only validation required for this planning work:
 - Sidecar version-lock policy validation: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only; Markdown conflict-marker search passed with no matches; policy-wording search found the intended repo-selected sidecar, dynamic-negotiation, and `/global/capabilities` guardrail lines; diff/stat reviewed.
 
 Product build/test/live sidecar proof is not required for this plan-only change. It is required for the implementation work units before support claims are made.
+
+Work Unit 1 validation:
+
+- Dependency merge conflict validation: `git diff --check` passed; anchored Markdown conflict-marker search across `AGENTS.md`, `docs`, and `plans` passed before merge commit `041a8c0`.
+- Initial broad targeted smoke command `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeRuntimeSmokeTests"` failed because it intentionally included live `Risk=RuntimeSidecar` tests while `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` was not set. This was an environment selection issue, not a code failure; the live proof was rerun after the solution build produced the app-local sidecar.
+- Targeted resolver/non-slow smoke tests: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeRuntimeSmokeTests&Speed!=Slow"` passed: 6 passed, 0 failed.
+- Operational route fail-closed tests: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~FailsClosed|FullyQualifiedName~Route404"` passed: 11 passed, 0 failed.
+- Solution build: `dotnet build OpenCodeAvalonia.sln` passed with 0 warnings and 0 errors; the DebugHost build target produced the repo-local app-local dev sidecar at `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net8.0/runtimes/win-x64/native` with version `1.14.24-avalonia.dev`.
+- Fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed: Core 15, Runtime 123, DebugHost 20, Controls 170; 328 total passed, 0 failed.
+- Live current-RID sidecar proof: with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set to `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net8.0/runtimes/win-x64/native`, `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Risk=RuntimeSidecar"` passed: 12 passed, 0 failed.

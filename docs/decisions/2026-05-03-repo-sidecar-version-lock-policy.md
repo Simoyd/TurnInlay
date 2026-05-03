@@ -10,7 +10,7 @@ Accepted.
 
 OpenCodeAvalonia first-release runtime support is 1:1 with this repository's custom OpenCode sidecar.
 
-One OpenCodeAvalonia repo version supports one repo-pinned custom sidecar identity: the recorded `upstream/opencode` gitlink/source lineage plus the selected custom sidecar version/provenance for that repo version. The built-in runtime is not a dynamic compatibility client for arbitrary OpenCode sidecar versions.
+One OpenCodeAvalonia repo version supports one repo-pinned custom sidecar identity: the recorded `upstream/opencode` gitlink/source lineage plus the selected custom sidecar version/provenance for that repo version. For this repo state, the selected accepted runtime identities are release `1.14.24-avalonia.20260427.1` and stamped dev `1.14.24-avalonia.dev`. The built-in runtime is not a dynamic compatibility client for arbitrary OpenCode sidecar versions.
 
 Runtime proof happens at research and development time:
 

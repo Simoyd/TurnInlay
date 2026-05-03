@@ -35,10 +35,10 @@ This note records the current compatibility posture for OpenCodeAvalonia consume
 - Additive message-part presentation metadata such as `OpenCodeToolMessagePart.DisplayDescriptor` is snapshot-safe display state. Consumers should treat it as optional and display-only, with raw tool input/details and existing parser fallbacks remaining the compatibility path when descriptors are absent.
 
 ## Runtime Sidecars
-- The built-in resolver supports only custom `1.14.24-avalonia.*` sidecars.
+- The built-in resolver supports only the repo-selected custom sidecar identities for this repo version: release `1.14.24-avalonia.20260427.1` or stamped dev `1.14.24-avalonia.dev`.
 - Official `anomalyco/opencode` sidecars, old official runtime caches, and ambient `PATH` executables are unsupported fallbacks.
 - Built-in runtime support is 1:1 version-locked: one OpenCodeAvalonia repo version supports one repo-selected custom sidecar identity. A custom version prefix alone does not make an arbitrary sidecar suffix supported.
-- App-local dev sidecars use provenance stamps when present; release-grade multi-RID custom artifacts, checksum/signature policy, and cache/download identity remain incomplete.
+- Selected dev sidecars require matching provenance stamps for RID, version, parent gitlink, upstream commit, and executable hash; release-grade multi-RID custom artifacts, checksum/signature policy, and cache/download identity remain incomplete.
 - For the first RC, compatibility is scoped to the repo-selected custom sidecar for the host's current RID, selected through the existing app-local or override resolver path.
 - Shared app/process sidecar topology, once implemented, must remain inside the built-in custom sidecar path and should be transparent to normal hosts. Until then, consumers should not rely on multiple built-in controls automatically sharing one process.
 - RID-specific probing and provenance fields are preserved as compatibility seams for future multi-RID packaging, but RC consumers should not expect package-managed sidecar acquisition or a published multi-RID artifact matrix.
