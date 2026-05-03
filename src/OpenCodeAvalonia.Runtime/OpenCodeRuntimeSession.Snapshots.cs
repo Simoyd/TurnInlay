@@ -365,10 +365,15 @@ public sealed partial class OpenCodeRuntimeSession
                || capabilities.TodoItems.Count > 0;
     }
 
-    private static OpenCodeSessionCapabilities NormalizeImportedRouteCapabilities(OpenCodeSessionCapabilities capabilities)
+    private OpenCodeSessionCapabilities NormalizeImportedRouteCapabilities(OpenCodeSessionCapabilities capabilities)
     {
+        var currentCommands = IsRouteSupported(_routeSupport.CommandList)
+            ? Capabilities.AvailableCommands
+            : Array.Empty<OpenCodeCommandOption>();
+
         return capabilities with
         {
+            SupportsSlashCommands = currentCommands.Count > 0,
             SupportsVisibleContextHistory = false,
             SupportsStagedContext = false,
             SupportsCompactionRecall = false,
@@ -379,6 +384,7 @@ public sealed partial class OpenCodeRuntimeSession
             CompactionRecallRouteState = OpenCodeRuntimeRouteSupport.Unknown,
             AuthoritativeWorkBoundariesRouteState = OpenCodeRuntimeRouteSupport.Unknown,
             TaskProgressRouteState = OpenCodeRuntimeRouteSupport.Unknown,
+            AvailableCommands = currentCommands,
             TodoItems = Array.Empty<OpenCodeTodoItem>(),
         };
     }

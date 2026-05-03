@@ -3288,6 +3288,61 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ImportSnapshotDropsStaleSlashCommandsWhenCommandListRouteUnsupported()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.DisableCommandListRoute();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var snapshot = CreateReadySnapshot(OpenCodeSessionCapabilities.Empty with
+        {
+            SupportsSlashCommands = true,
+            AvailableCommands =
+            [
+                new OpenCodeCommandOption("stale", "Snapshot-only command", OpenCodeCommandSource.RuntimeCommand),
+            ],
+        });
+
+        await ((IOpenCodeSnapshotSession)session).ImportSnapshotAsync(snapshot);
+
+        Assert.False(session.Capabilities.SupportsSlashCommands);
+        Assert.Empty(session.Capabilities.AvailableCommands);
+        var error = await Assert.ThrowsAsync<NotSupportedException>(() =>
+            ((IOpenCodeCommandSession)session).ExecuteCommandAsync(new OpenCodeCommandInvocation("stale", "args")));
+        Assert.Contains("does not expose slash command discovery", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(server.LastCommandBodyJson);
+    }
+
+    [Fact]
+    public async Task ImportSnapshotUsesCurrentSlashCommandsWhenCommandListRouteSupported()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetCommandsPayload(new object[]
+        {
+            new { name = "fresh", description = "Current command", source = "command", hints = Array.Empty<string>() },
+        });
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var snapshot = CreateReadySnapshot(OpenCodeSessionCapabilities.Empty with
+        {
+            SupportsSlashCommands = true,
+            AvailableCommands =
+            [
+                new OpenCodeCommandOption("stale", "Snapshot-only command", OpenCodeCommandSource.RuntimeCommand),
+            ],
+        });
+
+        await ((IOpenCodeSnapshotSession)session).ImportSnapshotAsync(snapshot);
+
+        Assert.True(session.Capabilities.SupportsSlashCommands);
+        var command = Assert.Single(session.Capabilities.AvailableCommands);
+        Assert.Equal("fresh", command.Name);
+        Assert.DoesNotContain(session.Capabilities.AvailableCommands, item => item.Name == "stale");
+
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            ((IOpenCodeCommandSession)session).ExecuteCommandAsync(new OpenCodeCommandInvocation("stale", "args")));
+        Assert.Null(server.LastCommandBodyJson);
+    }
+
+    [Fact]
     public async Task ImportSnapshotDropsInvalidWorkBoundariesAndRestoresRawTranscriptWithNotice()
     {
         using var server = new FakeOpenCodeServer();
@@ -4087,6 +4142,29 @@ public sealed class OpenCodeRuntimeSessionTests
         return Directory.Exists(storageRoot)
             ? Directory.GetFiles(storageRoot, "snapshot-*.json", SearchOption.AllDirectories)
             : Array.Empty<string>();
+    }
+
+    private static OpenCodeSessionSnapshot CreateReadySnapshot(OpenCodeSessionCapabilities capabilities)
+    {
+        return new OpenCodeSessionSnapshot(
+            OpenCodeSessionSnapshot.CurrentSchemaVersion,
+            "snapshot-session",
+            DateTimeOffset.UtcNow,
+            Path.GetTempPath(),
+            OpenCodeSessionState.Ready,
+            OpenCodeSessionState.Ready,
+            "Ready",
+            null,
+            Array.Empty<OpenCodeMessage>(),
+            Array.Empty<OpenCodeToolActivity>(),
+            capabilities,
+            null,
+            null,
+            null,
+            null,
+            null,
+            Array.Empty<OpenCodeSnapshotCheckpointReference>(),
+            Array.Empty<OpenCodeSnapshotNotice>());
     }
 
     private static OpenCodePersistenceOptions CreateEnabledPersistenceOptions(int maxSnapshots)

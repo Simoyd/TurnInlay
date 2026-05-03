@@ -840,6 +840,41 @@ Wave 5D Manual Blocker And Bypass Ledger:
 
 Wave 5 gate: every new runtime route/event/display seam is either live-proven through the supported custom sidecar path or capability-gated/fail-closed.
 
+Wave 5 snapshot slash-command fail-closed follow-up evidence, 2026-05-02:
+
+- Scope completed: snapshot import no longer trusts historical `SupportsSlashCommands` or `AvailableCommands` as current selected-artifact truth.
+- Runtime behavior: imported command affordances now use current runtime `GET /command` discovery when the internal command-list route latch is supported; when that route is unsupported or unknown, imported command support is forced false/empty.
+- Proof added: Runtime tests cover stale snapshot commands imported against an unsupported `/command` route, command execution failing closed before posting, and stale snapshot command names being replaced by current runtime discovery rows when `/command` is supported.
+- Scope kept out: no upstream route changes, sidecar behavior changes, public API changes, Controls UI rewrites, host slash command execution, or product-policy changes.
+
+Wave 5 snapshot slash-command fail-closed done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Verify assigned worktree and branch | Complete | `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short` showed the assigned worktree, branch `ai/cleanup-readiness-plan`, and clean initial status. | None. |
+| Inspect snapshot and command capability behavior | Complete | Reviewed `OpenCodeRuntimeSession.Snapshots.cs`, command route latches/execution guards, Runtime tests, and command/snapshot docs. | None. |
+| Fail closed stale imported slash-command facts | Complete | `NormalizeImportedRouteCapabilities(...)` now projects `SupportsSlashCommands` and `AvailableCommands` from current command-list route discovery only, otherwise false/empty. | None. |
+| Preserve other snapshot scrubbing | Complete | Existing visible context, staged context, compaction recall, authoritative work-boundary route-state, task progress, and todo scrubbing remains in the same normalization block. | None. |
+| Update focused tests | Complete | Added unsupported-route stale snapshot and supported-route current-discovery Runtime tests. | None. |
+| Update durable docs | Complete | Updated current-state, control-contract, compatibility/versioning, and this active plan. | None. |
+| Validate and commit | Complete after local handoff commit | Build, focused Runtime tests, fast suite, whitespace check, and conflict-marker grep are recorded below; final response records the commit hash. | None after local commit. |
+
+Wave 5 snapshot slash-command fail-closed validation evidence:
+
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build "OpenCodeAvalonia.sln" -m:1`: passed, 0 warnings, 0 errors.
+- First focused Runtime command `dotnet test "tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj" --filter "FullyQualifiedName~ImportSnapshot|FullyQualifiedName~CommandListRoute404DisablesSlashCommandsAndCommandExecutionFailsClosed|FullyQualifiedName~RuntimeCommandExecutionRejectsUnknownAndDisabledCommandsBeforePosting" -m:1` failed existing `ImportSnapshotPreservesLocalWorkBoundariesWithoutPromotingRouteSupport` with an empty work-boundary assertion, matching prior plan-recorded intermittent snapshot timing behavior.
+- Exact rerun `dotnet test "tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj" --filter "FullyQualifiedName~ImportSnapshotPreservesLocalWorkBoundariesWithoutPromotingRouteSupport" -m:1`: passed, 1 test.
+- Rerun focused Runtime command `dotnet test "tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj" --filter "FullyQualifiedName~ImportSnapshot|FullyQualifiedName~CommandListRoute404DisablesSlashCommandsAndCommandExecutionFailsClosed|FullyQualifiedName~RuntimeCommandExecutionRejectsUnknownAndDisabledCommandsBeforePosting" -m:1`: passed, 6 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test "OpenCodeAvalonia.sln" --filter "Speed!=Slow" -m:1`: passed Core 15, Runtime 120, Controls 170, SampleHost 19.
+- `git diff --check`: passed with LF-to-CRLF normalization warnings only.
+- `git grep -n -E '^(<<<<<<<|=======$|>>>>>>>)' -- . ':!upstream/opencode/node_modules' ':!**/bin/**' ':!**/obj/**'`: passed, no matches.
+
+Wave 5 snapshot slash-command fail-closed Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
+
 Event cursor replay roadmap removal evidence, 2026-05-02:
 
 - User decision applied: full session-scoped event cursor replay is removed as an OpenCodeAvalonia roadmap, current gap, deferred item, and maybe-someday obligation because it is an upstream/server transport feature and not known to be required by OpenCode desktop/app normal recovery.
