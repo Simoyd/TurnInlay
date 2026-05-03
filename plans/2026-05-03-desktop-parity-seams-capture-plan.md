@@ -17,7 +17,7 @@ This is a documentation/decision capture only. It does not implement the shared 
 | Lock native IPC as not needed | Complete | Desktop parity decision records Avalonia/.NET as native layer and rejects Tauri/Electron IPC porting. |
 | Lock PTY terminal outside reusable control | Complete | Desktop parity decision and product boundary classify PTY terminal UI with external editor/browser/viewer surfaces. |
 | Preserve shared sidecar direction | Complete | Reference routes shared-manager event fanout to runtime and points back to the shared sidecar topology decision. |
-| Track interactive user walkthrough decisions | Complete | `docs/reference/desktop-parity-seams.md` now records decisions 1-5 as locked/partially locked, decision 6 as deferred, and decisions 7-9 as pending. |
+| Track interactive user walkthrough decisions | Complete | `docs/reference/desktop-parity-seams.md` now records decisions 1-5 and 7-9 as locked/partially locked, decision 6 as deferred, and decisions 10-12 as pending. |
 
 ## Interactive Decision Walkthrough Ledger
 
@@ -29,9 +29,12 @@ This is a documentation/decision capture only. It does not implement the shared 
 | 4 | Native IPC/Tauri/Electron bridge | Locked with parity blocker | User accepted no native IPC port as long as Avalonia has parity. | Raise missing Avalonia callback/runtime seam parity as blocker instead of porting Tauri/Electron IPC. |
 | 5 | Desktop shell surfaces | Partially locked with CLI audit | User rejected listed desktop shell surfaces but called out account/provider settings as likely CLI parity. | Audit provider/account/config and other listed shell-like surfaces for hidden CLI parity before excluding. |
 | 6 | Composer command parity | Deferred | User asked to circle back after reviewing the whole thing. | Do not change composer direction in this walkthrough until revisited. |
-| 7 | Provider/account/config CLI parity | Pending | Derived from user's #5 correction and existing CLI parity route-first docs. | Ask user to lock, change, or reject. |
-| 8 | Session lifecycle/navigation parity | Pending | Current docs already separate one active control session from host-owned navigation. | Ask user to lock, change, or reject. |
-| 9 | Approval/question/permission parity | Pending | Current docs already route approval/question semantics through runtime/control/host seams. | Ask user to lock, change, or reject. |
+| 7 | Provider/account/config CLI parity | Locked pass-through only | User wants pass-through to OpenCode CLI/runtime and no OpenCodeAvalonia credential storage or security responsibility. | Treat missing pass-through support as blocker; do not add credential storage/auth policy. |
+| 8 | Session lifecycle/navigation parity | Locked | User accepted proposed boundary. | Keep one active session per control and route navigation through normalized contracts/host requests. |
+| 9 | Approval/question/permission parity | Locked | User accepted proposed boundary. | Match upstream CLI runtime semantics while preserving host-mediated policy/dialog options. |
+| 10 | Tool/action visibility parity | Pending | Derived from CLI/runtime parity surface and existing runtime-owned tool execution boundary. | Ask user to lock, change, or reject. |
+| 11 | File/mention/attachment parity | Pending | Derived from CLI composer behavior and existing prompt-part/file-search capabilities. | Ask user to lock, change, or reject. |
+| 12 | Persistence/resume/import-export boundary | Pending | Derived from session lifecycle parity plus existing host-owned storage boundary. | Ask user to lock, change, or reject. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -46,6 +49,6 @@ Docs-only validation for this work unit:
 - `git diff --check`: passed with normal LF-to-CRLF working-tree warnings only.
 - Edited-file conflict-marker search: passed with no matches.
 - Stale-claim review: PTY/native IPC remain classified outside the reusable control, `/global/event` is a shared-manager candidate rather than implemented behavior, and shared sidecar topology remains marked as promoted but unimplemented.
-- Interactive decision ledger review: decisions 1-5 are marked locked/partially locked, decision 6 is deferred, and decisions 7-9 remain pending until explicit user acceptance.
+- Interactive decision ledger review: decisions 1-5 and 7-9 are marked locked/partially locked, decision 6 is deferred, and decisions 10-12 remain pending until explicit user acceptance.
 
 Product build/test and live sidecar proof are not required for this docs capture, but they remain required for future implementation claims.

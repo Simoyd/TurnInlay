@@ -40,14 +40,19 @@ The user confirmed these locks during the planning/design walkthrough:
 | 5a | Editor panes, browser panes, file viewers, updater UI, window controls, and terminal panes are not reusable-control requirements. | Explicitly accepted for listed non-CLI shell surfaces. |
 | 5b | Provider/account/config behavior must not be dismissed as desktop shell-only until audited against OpenCode CLI/runtime parity; CLI-parity gaps are blockers. | Explicitly accepted as audit/blocker rule. |
 | 6 | Composer command parity remains deferred for later review. | Explicitly deferred. |
+| 7 | Provider/account/config CLI parity should pass through OpenCode CLI/runtime-owned mechanisms only; OpenCodeAvalonia must not add credential storage, auth policy, or extra security responsibility. | Explicitly accepted. |
+| 8 | Session lifecycle/navigation parity should keep one active session per control while exposing CLI-equivalent new/resume/session-list/child-session facts through normalized contracts and host navigation requests. | Explicitly accepted. |
+| 9 | Approval/question/permission parity should match upstream CLI runtime semantics while keeping final policy and optional dialogs host-mediated. | Explicitly accepted. |
 
-The next pending walkthrough batch is provider/account/config CLI parity, session lifecycle/navigation parity, and approval/question/permission parity.
+The next pending walkthrough batch is tool/action visibility parity, file/mention/attachment parity, and persistence/resume/import-export boundaries.
 
 ## Rationale
 
 Desktop IPC exists because the upstream UI is a web renderer that cannot directly own native process, OS, picker, updater, and window operations. OpenCodeAvalonia is native .NET/Avalonia code, so adding a Tauri/Electron-like IPC bridge would duplicate indirection without improving runtime parity.
 
 This is a mechanism decision, not permission to ignore missing parity. If a parity behavior cannot be expressed through current Avalonia/.NET host callbacks, runtime routes, or normalized contracts, the missing seam must be raised as a blocker.
+
+Provider/account/config parity must not transfer credential or auth responsibility into OpenCodeAvalonia. The product should pass through OpenCode-owned CLI/runtime behavior and fail or block honestly when that pass-through is unavailable.
 
 PTY terminal support is an interactive console surface, not the LLM/session transport. It belongs in the same ownership bucket as external editors, browsers, and file viewers. The reusable `OpenCodeControl` should continue to expose one-shot runtime shell execution as transcript/tool output without becoming a terminal emulator.
 
