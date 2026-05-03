@@ -2945,6 +2945,9 @@ public sealed class OpenCodeRuntimeSessionTests
         server.SetShareUri(new Uri("https://example.com/share/existing"));
         await using var session = await server.CreateSessionAsync();
 
+        Assert.False(session.Capabilities.SupportsCompactionRecall);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.CompactionRecallRouteState);
+
         var range = await ((IOpenCodeCompactionRecallSession)session).RecallCompactedRangeAsync(new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact"));
         Assert.Equal("Loaded archive", range.Notice);
         Assert.Contains(range.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "archived turn"));
@@ -2984,6 +2987,9 @@ public sealed class OpenCodeRuntimeSessionTests
         using var server = new FakeOpenCodeServer();
         server.DisableCompactionRecallRoute();
         await using var session = await server.CreateSessionAsync();
+
+        Assert.False(session.Capabilities.SupportsCompactionRecall);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.CompactionRecallRouteState);
 
         var error = await Assert.ThrowsAsync<NotSupportedException>(() =>
             ((IOpenCodeCompactionRecallSession)session).RecallCompactedRangeAsync(new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact")));
