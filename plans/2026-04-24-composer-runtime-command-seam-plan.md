@@ -32,7 +32,7 @@ Prepare the runtime and public control contract for OpenCode expert composer par
 
 ## Implementation Notes
 - The seam is intentionally capability-driven and optional. Advanced sessions can implement only the pieces they support.
-- The built-in runtime caches discovered agents and commands in `OpenCodeSessionCapabilities` and exposes refreshable list methods.
+- The built-in runtime caches discovered agents and commands in `OpenCodeSessionCapabilities`; capability-based discovery flows through `OpenCodeSessionCapabilities.AvailableAgents` and `AvailableCommands` rather than removed public list-refresh APIs.
 - Slash command lists split runtime commands from future control/host built-ins; the control should not assume upstream `/command` covers every UI slash action.
 - Shell command execution is a runtime request to `/session/{id}/shell` and should render as user-executed shell/tool output, not assistant prose.
 

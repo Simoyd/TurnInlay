@@ -5,7 +5,7 @@ Completed; final closure pass landed in `plans/2026-04-24-reference-integration-
 
 Supersession note, 2026-05-01: this plan remains historical execution evidence for the first debug-container sample.
 
-Promotion note, 2026-05-02: the debug-host/Zellij-sample-host split decision promotes Zellij parity as the future richer sample-host direction while preserving a separate one-control debug host. This historical plan still does not authorize creating `samples/OpenCodeAvalonia.SampleOrchestration`; that optional helper remains deferred unless a later current plan proves repeated sample glue needs it.
+Promotion note, 2026-05-02: the debug-host/Zellij-sample-host split decision promotes Zellij parity as the richer sample-host direction while preserving a separate one-control debug host. `samples/OpenCodeAvalonia.SampleOrchestration` is now rejected by `docs/decisions/2026-05-02-sample-orchestration-rejected.md`; this historical plan must not be used to create that project, layer, namespace, package, or equivalent shared sample orchestration engine.
 
 ## First-Pass Cut
 This pass intentionally narrows the reference integration slice to a barebones sample host debug container. The goal is to run the existing control in a host, smoke major control functionality, and expose integration issues quickly, not to polish a starter ADE.
@@ -16,7 +16,7 @@ The six-agent planning pass for this turn converged on this minimum:
 - attach a crude sample `HostBridge` for external opens plus explicit default-off approval/question dialog routing
 - add a simple host debug log for control events and bridge calls
 - add deterministic sample-host composition/configuration tests that do not require provider credentials or a live runtime
-- defer `samples/OpenCodeAvalonia.SampleOrchestration` until repeated sample glue proves a tiny helper is needed
+- reject `samples/OpenCodeAvalonia.SampleOrchestration`; repeated product-worthy integration glue belongs under `src/`, while sample-shell/demo convenience stays inside sample host projects
 
 ## Assumptions And Unknowns
 Assumptions:
@@ -30,7 +30,7 @@ Assumptions:
 Unknowns:
 - whether the local machine has provider credentials and runtime-sidecar access for a full manual prompt smoke
 - whether the first debug host will expose enough issue detail without a later side panel for snapshots/model/runtime metadata
-- whether sample orchestration will become useful after the first host repeats enough glue to justify extraction
+- whether repeated sample-host glue indicates a product seam under `src/` or only local sample-shell/demo convenience inside sample host projects
 
 ## Why This Plan Exists
 The pre-host hardening pass closed the product-side gate needed before sample/reference host work starts. This plan defines the first sample/reference implementation slice so the sample code can demonstrate one integration path without becoming product authority.
@@ -56,11 +56,11 @@ The pre-host hardening pass closed the product-side gate needed before sample/re
 - External file and URL opens flow through `HostBridge.OpenExternalAsync(...)` and delegate to the operating system or host callback. The sample must not embed a browser, editor, or file viewer.
 - Tool activity is visible through the built-in control surface. The sample must not introduce host tool override/control mediation or imply that v1 supports it.
 - If the sample host includes dynamic panel layout, it should follow the accepted Zellij-style `swap_tiled_layout` subset: selectable layout modes over existing host-owned panels only, no startup panes, no app tabs, no command/plugin/editor execution, and tolerant diagnostics for ignored unsupported Zellij features.
-- The sample orchestration project, if used in this slice, stays thin starter glue and does not wrap the product runtime into a second authoritative run-loop abstraction.
+- Do not add a sample orchestration project in this slice; reusable integration belongs under `src/`, and sample-shell/demo convenience stays inside sample host projects.
 
 ## Implementation Scope
 - create `samples/OpenCodeAvalonia.SampleHost` as a runnable Avalonia app that embeds one `OpenCodeControl`
-- defer `samples/OpenCodeAvalonia.SampleOrchestration` unless a small shared sample helper materially reduces host code repetition
+- do not create `samples/OpenCodeAvalonia.SampleOrchestration`; route repeated integration needs to product code under `src/` and keep any sample-only convenience local to sample host projects
 - add sample projects to `OpenCodeAvalonia.sln`
 - wire black-box startup from selected workspace and optional sample storage root
 - implement a sample `IOpenCodeHostBridge` for external opens plus opt-in approval/question dialogs
@@ -93,7 +93,7 @@ The pre-host hardening pass closed the product-side gate needed before sample/re
 
 ## Work Board
 - [x] status: done | owner: root implementation agent | file scope: `samples/OpenCodeAvalonia.SampleHost`, solution file | deliverable: runnable black-box sample host debug container | verification: `dotnet build OpenCodeAvalonia.sln` | blocker: none | done-when: host embeds and starts one control instance without advanced session mode
-- [x] status: deferred | owner: root implementation agent | file scope: `samples/OpenCodeAvalonia.SampleOrchestration` if needed | deliverable: tiny optional starter helper only | verification: build/test | blocker: no repeated helper need in the barebones cut | done-when: deferral is explicit and the host stays non-authoritative
+- [x] status: superseded/rejected | owner: root implementation agent | file scope: `samples/OpenCodeAvalonia.SampleOrchestration` | deliverable: no sample orchestration layer; repeated integration belongs under `src/` | verification: docs supersession review | blocker: none | done-when: the historical helper wording cannot route future creation
 - [x] status: done | owner: root implementation agent | file scope: sample tests | deliverable: deterministic sample smoke coverage | verification: `dotnet test OpenCodeAvalonia.sln` | blocker: none | done-when: composition, bridge binding, and configuration mapping are covered without requiring a live runtime
 - [x] status: done | owner: root implementation agent | file scope: `README.md`, `docs/architecture/current-state.md`, `docs/architecture/repo-map.md`, this plan | deliverable: docs reflect the landed debug-container sample host and non-authoritative boundary | verification: docs reviewed against implemented sample behavior plus build/test output | blocker: none | done-when: README run instructions, repo map, current state, and plan status match the sample exactly
 
@@ -127,4 +127,4 @@ dotnet run --project samples/OpenCodeAvalonia.SampleHost/OpenCodeAvalonia.Sample
 - Approval/question dialogs are intentionally crude, default-off, and should be treated as a debug surface only.
 - The sample host does not yet include snapshot import/export buttons or a richer diagnostics side panel.
 - The Zellij-style layout subset remains deferred because this first debug container only needs one control plus one log panel.
-- If the sample host starts accumulating repeated startup or policy glue, revisit whether a tiny `OpenCodeAvalonia.SampleOrchestration` helper is justified.
+- If sample hosts start accumulating repeated startup or policy glue, route product-worthy integration back into `src/`; keep sample-shell/demo convenience local to the sample host projects.

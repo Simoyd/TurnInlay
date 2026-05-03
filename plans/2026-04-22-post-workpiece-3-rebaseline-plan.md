@@ -157,7 +157,7 @@ Outcome:
 - external opens stay delegated through `HostBridge`
 - approvals/questions stay composer-contained by default and route to host dialogs only when the sample's explicit startup toggle is enabled
 - sample-host tests prove both routing states without live runtime startup
-- `samples/OpenCodeAvalonia.SampleOrchestration` remains deferred because no repeated sample glue justified extraction
+- `samples/OpenCodeAvalonia.SampleOrchestration` is rejected by the 2026-05-02 decision; repeated product-worthy sample integration glue belongs under `src/`, while sample-shell/demo convenience stays inside sample host projects
 
 Closed gate items:
 - blocked-state submit behavior in both UI and method paths

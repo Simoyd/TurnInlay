@@ -32,7 +32,7 @@ Completed or materially improved:
 - Safe control cleanup removed dead converter/handler usage and replaced stringly block visibility binding.
 - Release, accessibility, and compatibility reference docs now exist.
 - Product package metadata and a first Windows CI workflow now exist.
-- Sample/reference docs mostly distinguish landed `SampleHost` from deferred `SampleOrchestration`.
+- Sample/reference docs mostly distinguish landed `SampleHost` from rejected `SampleOrchestration`.
 
 Not completed:
 - The highest-benefit route-first runtime/code-reduction seams remain unimplemented or artifact-unproven.
@@ -196,7 +196,7 @@ Evidence paths:
 - `README.md`
 
 Why it is not 100% complete:
-- Sample docs now mostly describe `SampleHost` as landed and `SampleOrchestration` as deferred, but the host still carries debug chrome, navigation stack behavior, visible-context payload controls, and local operator defaults.
+- Sample docs now mostly describe `SampleHost` as landed and `SampleOrchestration` as rejected, but the host still carries debug chrome, navigation stack behavior, visible-context payload controls, and local operator defaults.
 - The default workspace path remains machine-specific and the default preferred model remains local-operator-oriented.
 - Runtime/sample tests cover visible context, but direct control-level tests for `AppendVisibleContextAsync` are thinner than staged-context method coverage.
 

@@ -27,7 +27,7 @@ This plan reduces the remaining epic to one bounded closure pass instead of anot
 - The user has already been smoke-testing the control through the sample and feeding issues back into focused fixes.
 - Interactive save/restore/autosave smoke is intentionally not a blocker for this epic; runtime-owned persistence is already covered by runtime tests, and the user expects to revisit save/restore more seriously during later layout/Zellij work.
 - The concrete mismatch to close is the sample's approval/question story: current text and older plan language imply `HostBridge` handles approvals/questions by default, while the current product contract correctly makes composer-contained approvals/questions the default and `HostBridge` routing opt-in through `RoutePendingRequestsToHostBridge`.
-- `samples/OpenCodeAvalonia.SampleOrchestration` remains unjustified because the first sample host has not accumulated repeated sample glue that deserves extraction.
+- `samples/OpenCodeAvalonia.SampleOrchestration` is rejected by the 2026-05-02 decision; repeated product-worthy sample integration glue belongs under `src/`, while sample-shell/demo convenience stays inside sample host projects.
 
 ## Confidence Questions And Defaults
 These are the questions needed to bring the epic to 100% confidence. Unless the user explicitly changes one, use the default answer here.
@@ -37,7 +37,7 @@ These are the questions needed to bring the epic to 100% confidence. Unless the 
 | Should the sample route approvals/questions to host dialogs by default? | No. Keep composer-contained approvals/questions as the default. Add a visible sample opt-in toggle for host-bridge dialogs. |
 | Should external opens keep using `HostBridge`? | Yes. External opens are the real host-owned policy seam in the sample and should stay delegated through `HostBridge.OpenExternalAsync(...)`. |
 | Is interactive autosave/save/restore smoke required before this epic closes? | No. Keep autosave config mapping in the sample, rely on existing runtime persistence tests for this epic, and defer deeper save/restore UX validation to the later layout/Zellij phase. |
-| Should `OpenCodeAvalonia.SampleOrchestration` be created now? | No. Keep it deferred until repeated sample glue exists. Do not create an empty or speculative helper project. |
+| Should `OpenCodeAvalonia.SampleOrchestration` be created now? | No. It is rejected by the 2026-05-02 decision. Do not create an empty, speculative, or repeated-glue helper project. |
 | Should Zellij-style layout land in this epic? | No. Treat layout/Zellij as the next sample/reference evolution, not a condition for closing the current debug-container slice. |
 | Should snapshot import/export buttons or a richer diagnostics side panel be added now? | No, unless the implementation pass finds a concrete smoke/debug blocker. Do not add them just because they were once listed as possible follow-ups. |
 | Does the epic require more open-ended manual smoke? | No. Treat user-reported smoke issues to date as the interactive smoke input. The closure agent should run deterministic build/test validation and only ask for manual action if a new blocker appears. |

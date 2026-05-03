@@ -487,6 +487,32 @@ Wave 3 Manual Blocker And Bypass Ledger:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | None | None | None | None | None | Not needed | Clear | Continue |
 
+Wave 3 stale routed-docs cleanup follow-up, 2026-05-02:
+
+This follow-up closes residual stale routed/historical wording before Wave 6E. It is docs-only and limited to historical plan claims that could still route later work toward `SampleOrchestration` or removed composer list-refresh APIs.
+
+Wave 3 stale routed-docs cleanup done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Replace stale `SampleOrchestration` helper/superseded wording in reference integration plans | Complete | `plans/2026-04-23-reference-integration-slice-design-plan.md`, `plans/2026-04-24-reference-integration-epic-closure-plan.md`, and `plans/2026-04-22-post-workpiece-3-rebaseline-plan.md` now say `SampleOrchestration` is rejected and repeated product-worthy integration belongs under `src/`. | None. |
+| Strengthen old canonical layout supersession | Complete | `plans/2026-04-22-opencode-avalonia-control-first-plan.md` now says old layout blocks cannot create `SampleOrchestration` paths unless a later durable decision reverses the 2026-05-02 rejection. | None. |
+| Correct stale gap/deknot sample truth rows | Complete | `plans/2026-04-27-deknot-closure-implementation-plan.md`, `plans/2026-04-28-implementation-gap-check-plan.md`, and `plans/2026-04-27-locked-in-incomplete-work-plan.md` now describe `SampleOrchestration` as rejected rather than old sample/reference scope. | None. |
+| Correct composer command seam discovery wording | Complete | `plans/2026-04-24-composer-runtime-command-seam-plan.md` now routes agent/command discovery through `OpenCodeSessionCapabilities.AvailableAgents` and `AvailableCommands`, not removed public list-refresh APIs. | None. |
+| Validate and commit | Complete after local handoff commit | Validation evidence is recorded below; final response records the commit hash. | None after local commit. |
+
+Wave 3 stale routed-docs cleanup validation evidence:
+
+- `git diff --check` passed with LF-to-CRLF normalization warnings only.
+- The required stale-wording grep returned only explicit rejection, supersession, negative-guard, or unrelated Zellij/sample-layout supersession matches; no active deferred `SampleOrchestration` routing and no removed composer list-method support claim remained.
+- `git grep -n -E '^(<<<<<<<|=======$|>>>>>>>)' -- '*.md'` returned no conflict-marker matches.
+
+Wave 3 stale routed-docs cleanup Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
+
 ### Wave 4: Control Decomposition Without Behavior Change
 
 These are move-only or near-move-only packages. They should not be mixed with projection behavior changes unless the coordinator records why.

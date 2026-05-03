@@ -5,7 +5,7 @@ Date: 2026-04-27
 ## Supersession Note
 This plan remains the historical inventory of locked incomplete work, but later work partially supersedes several entries. Use `plans/2026-04-28-post-route-boundary-gap-check-plan.md` and `plans/README.md` for the current gap state.
 
-Known updates: visible context is the sample/debug path, `/turns` is landed for the current-RID dev slice, package metadata and first CI scaffolding exist, first RC is single/current-RID only, release-grade multi-RID sidecar publication is post-RC work, `SampleOrchestration` is not present/current, and the retained host-provided session/direct-runtime APIs are now classified as `EditorBrowsable(Advanced)` escape hatches.
+Known updates: visible context is the sample/debug path, `/turns` is landed for the current-RID dev slice, package metadata and first CI scaffolding exist, first RC is single/current-RID only, release-grade multi-RID sidecar publication is post-RC work, `SampleOrchestration` is rejected/not present, and the retained host-provided session/direct-runtime APIs are now classified as `EditorBrowsable(Advanced)` escape hatches.
 
 ## Purpose
 Record work that docs, plans, contracts, or source have locked in as intended or required, but that is not complete yet and is not primarily a code-reduction/deknot task. This is the companion to `plans/2026-04-27-code-reduction-deknot-options-plan.md` and includes the follow-up six-agent refresh after latest `origin/dev` landed visible conversation/history context.
@@ -137,7 +137,7 @@ Status: incomplete/stale docs.
 
 What is locked in:
 - The sample host is a secondary starter/debug path, not the architecture authority.
-- `SampleOrchestration` remains deferred until repeated glue justifies it.
+- `SampleOrchestration` is rejected; repeated product-worthy integration glue belongs under `src/`, while sample-shell/demo convenience stays inside sample host projects.
 - Host apps own workspace identity, persistence policy, approvals policy, shell UI, navigation, and business workflow.
 
 What is incomplete or stale:
@@ -158,7 +158,7 @@ Evidence paths:
 - `tests/OpenCodeAvalonia.SampleHost.Tests/*`
 
 Done when:
-- Docs consistently say `SampleHost` is landed as a debug-container starter and `SampleOrchestration` is deferred/future criteria.
+- Docs consistently say `SampleHost` is landed as a debug-container starter and `SampleOrchestration` is rejected, not future sample-host scope.
 - Public starter docs avoid machine-specific no-arg workspace/autostart defaults or clearly mark any local operator convenience as explicit opt-in.
 - Sample context docs consistently describe visible conversation/history append for the sample path, while provider-only staged context remains advanced/fork-artifact work.
 
@@ -299,8 +299,8 @@ Validation required:
 - Historical staged-context/context-byte plans should be marked superseded for the sample context-button path by `plans/2026-04-27-visible-context-history-remediation-plan.md`; provider-only staged context remains a separate advanced/fork-artifact record.
 - `plans/2026-04-27-context-byte-injection-real-implementation-plan.md` contains stale instructions such as not using a no-reply prompt; that is wrong for the current visible-context sample path but remains historical for the provider-only staged-context attempt.
 - `plans/2026-04-26-compaction-collapse-summary-ui-plan.md` should distinguish historical intended top-level prompt-first projection from current implemented `Compacted`-first projection for compaction-bearing collapse.
-- `docs/architecture/product-boundary.md` should reframe `SampleOrchestration` as deferred/future criteria, not a current planned component.
-- `docs/reference/website-content-and-seo-handoff.md` and `docs/architecture/cold-start-discovery-feature-considerations.md` should distinguish landed `SampleHost` from deferred `SampleOrchestration`.
+- `docs/architecture/product-boundary.md` should reframe `SampleOrchestration` as rejected, not a current planned component or future sample-host criterion.
+- `docs/reference/website-content-and-seo-handoff.md` and `docs/architecture/cold-start-discovery-feature-considerations.md` should distinguish landed `SampleHost` from rejected `SampleOrchestration`.
 - `docs/reference/control-contract.md` planned sections should be reconciled with implemented names such as `RecallCompactedRangeAsync` and should not leave obsolete planned signals looking active.
 - `docs/architecture/repo-map.md` should avoid describing the context-byte plan as the current staged-context button path; the current sample path is visible context.
 
@@ -316,7 +316,7 @@ Validation required:
 | pending | Create release-readiness implementation plan | release | package/CI/provenance/cross-platform/manual-smoke scope is explicit |
 | pending | Add package metadata and `dotnet pack` smoke | release | product assemblies can be packaged with correct metadata |
 | pending | Establish CI or explicitly document no-CI status | release | build/fast tests run durably or limitation is explicit |
-| pending | Reconcile sample/reference docs | docs | SampleHost landed and SampleOrchestration deferred are consistently stated |
+| pending | Reconcile sample/reference docs | docs | SampleHost landed and SampleOrchestration rejected are consistently stated |
 | pending | Rename or qualify remaining staged-context sample references | sample/runtime | default users and future agents see visible context as the sample path and provider-only staged context as advanced/fork-artifact work |
 | pending | Define advanced host-provided session compatibility posture | contracts | supported/preview/unsupported custom-session expectations are explicit |
 | superseded 2026-05-01 | Decide public `OpenCodeCommandSource.Host` posture | contracts | public placeholder was removed during Wave 1 cleanup; future host command work must define a real contract before reintroduction |
