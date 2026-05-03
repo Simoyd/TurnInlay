@@ -26,6 +26,19 @@ The reusable product should keep the same kind of runtime communication as OpenC
 | Desktop app command palette/session router | Shell UI | Do not port. Control-local palette may expose current-control actions only. |
 | Provider/auth/updater/window/storage settings | Host/app policy | Do not make core control contract surface unless a narrow normalized runtime status is proven necessary. |
 
+## User Walkthrough Locks
+
+The user confirmed these locks during the planning/design walkthrough:
+
+| # | Lock | Confirmation state |
+| --- | --- | --- |
+| 1 | One runtime-owned shared custom sidecar per app/process is the target topology for future built-in multi-control support. | Explicitly accepted. |
+| 2 | `/global/event` is the target shared-sidecar event source for a future runtime-owned fanout manager. | Explicitly accepted as target direction. |
+| 2a | If shared-event implementation exposes gaps in event shape, ordering, lifecycle, session correlation, replay, or sidecar artifact support, those gaps are blockers to raise to the user rather than silently hiding with fallback behavior. | Explicitly accepted as implementation escalation rule. |
+| 3 | Interactive PTY terminal/WebSocket UI is outside the reusable `OpenCodeControl`; one-shot `!` shell command parity remains a normalized runtime/session behavior. | Explicitly accepted. |
+
+The next pending walkthrough batch is native IPC/Tauri/Electron bridge posture, desktop shell-surface boundary, and composer command parity through normalized runtime contracts.
+
 ## Rationale
 
 Desktop IPC exists because the upstream UI is a web renderer that cannot directly own native process, OS, picker, updater, and window operations. OpenCodeAvalonia is native .NET/Avalonia code, so adding a Tauri/Electron-like IPC bridge would duplicate indirection without improving runtime parity.

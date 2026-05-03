@@ -41,6 +41,19 @@ OpenCode Desktop and OpenCodeAvalonia both talk to OpenCode runtime state throug
 | Provider/auth/config UI | No as core control | Host/app policy owns auth and organization settings; runtime can expose capabilities/status only when needed. |
 | Full desktop shell parity | No | This repo ships a reusable control-first ADE framework foundation, not OpenCode Desktop in Avalonia. |
 
+## Interactive Decision Ledger
+
+This ledger tracks the current user walkthrough state. Rows marked `Locked` are accepted product direction for future implementation planning. Rows marked `Pending` are the next decision candidates and must not be treated as accepted until the user explicitly locks them.
+
+| # | Decision | State | Current lock or pending question |
+| --- | --- | --- | --- |
+| 1 | Sidecar topology | Locked | Future built-in multi-control support targets one runtime-owned shared validated custom sidecar per app/process, with per-control session leases and no host-owned singleton endpoint plumbing in the normal path. |
+| 2 | Event stream model | Locked target with blocker escalation | `/global/event` is the target shared-sidecar event source for a future runtime-owned fanout manager. If implementation exposes event shape, ordering, lifecycle, session correlation, replay, or artifact-support gaps, those gaps are blockers to raise to the user rather than silently hiding behind fallback behavior. |
+| 3 | PTY/WebSocket terminal boundary | Locked | Interactive PTY terminal/WebSocket UI is outside `OpenCodeControl`; one-shot `!` command parity remains in scope as normalized runtime/session output. |
+| 4 | Native IPC/Tauri/Electron bridge | Pending | Recommended lock: do not port Desktop native IPC; use Avalonia/.NET in-process host callbacks as the equivalent shell seam. |
+| 5 | Desktop shell surfaces | Pending | Recommended lock: editor panes, browser panes, file viewers, updater UI, window controls, provider/account settings, and terminal panes remain host/sample-shell concerns. |
+| 6 | Composer command parity | Pending | Recommended lock: implement `@`, `/`, and `!` parity through normalized runtime contracts, not by copying upstream Desktop/TUI shell code. |
+
 ## Event Stream Posture
 
 Current built-in runtime behavior:

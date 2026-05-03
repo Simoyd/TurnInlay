@@ -17,6 +17,18 @@ This is a documentation/decision capture only. It does not implement the shared 
 | Lock native IPC as not needed | Complete | Desktop parity decision records Avalonia/.NET as native layer and rejects Tauri/Electron IPC porting. |
 | Lock PTY terminal outside reusable control | Complete | Desktop parity decision and product boundary classify PTY terminal UI with external editor/browser/viewer surfaces. |
 | Preserve shared sidecar direction | Complete | Reference routes shared-manager event fanout to runtime and points back to the shared sidecar topology decision. |
+| Track interactive user walkthrough decisions | Complete | `docs/reference/desktop-parity-seams.md` now records decisions 1-3 as locked and decisions 4-6 as pending. |
+
+## Interactive Decision Walkthrough Ledger
+
+| # | Topic | State | Evidence | Next honest action |
+| --- | --- | --- | --- | --- |
+| 1 | Sidecar topology | Locked | User accepted one runtime-owned shared custom sidecar per app/process. | Use as target topology for future implementation plans. |
+| 2 | Event stream model | Locked target | User accepted `/global/event` as future shared-manager target. | Raise event shape/order/lifecycle/session/replay/artifact gaps as blockers during implementation. |
+| 3 | PTY/WebSocket terminal boundary | Locked | User accepted PTY/WebSocket terminal UI outside `OpenCodeControl`. | Keep `!` one-shot shell command in normalized runtime/session scope only. |
+| 4 | Native IPC/Tauri/Electron bridge | Pending | Presented as next batch recommendation. | Ask user to lock, change, or reject. |
+| 5 | Desktop shell surfaces | Pending | Presented as next batch recommendation. | Ask user to lock, change, or reject. |
+| 6 | Composer command parity | Pending | Presented as next batch recommendation. | Ask user to lock, change, or reject. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -31,5 +43,6 @@ Docs-only validation for this work unit:
 - `git diff --check`: passed with normal LF-to-CRLF working-tree warnings only.
 - Edited-file conflict-marker search: passed with no matches.
 - Stale-claim review: PTY/native IPC remain classified outside the reusable control, `/global/event` is a shared-manager candidate rather than implemented behavior, and shared sidecar topology remains marked as promoted but unimplemented.
+- Interactive decision ledger review: decisions 1-3 are marked locked, decisions 4-6 remain pending until explicit user acceptance.
 
 Product build/test and live sidecar proof are not required for this docs capture, but they remain required for future implementation claims.
