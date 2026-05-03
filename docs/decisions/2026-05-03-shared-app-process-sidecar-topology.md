@@ -40,7 +40,7 @@ Before docs or release notes claim shared-sidecar support as implemented, valida
 - two controls can operate two different upstream sessions on that one process without transcript, status, approval, question, cancellation, or capability leakage;
 - resetting or shutting down one control does not terminate the process or break the other control;
 - fixed-port and random-port behavior does not race into duplicate processes;
-- event delivery remains correct when using filtered instance SSE, unfiltered fallback, or any future shared event fanout;
+- event delivery remains correct through the manager-owned `/global/event` fanout for same-workspace managed sessions;
 - local current-RID live custom-sidecar proof covers the multi-session behavior.
 
 ## Consequences

@@ -147,7 +147,7 @@ OpenCode Desktop's native bridge is for web-renderer limitations and app-shell f
 
 OpenCodeAvalonia does not need an equivalent IPC layer because Avalonia/.NET is already the native host layer. Product code should use:
 
-- `OpenCodeAvalonia.Runtime` for sidecar resolution, startup, HTTP/SSE, route parsing, snapshots, and future shared sidecar leasing;
+- `OpenCodeAvalonia.Runtime` for sidecar resolution, startup, same-workspace shared sidecar leasing, manager-owned event fanout, HTTP/SSE, route parsing, and snapshots;
 - `OpenCodeControl` methods/events for host-facing lifecycle and interaction;
 - `HostBridge` and `ExternalOpenRequested` for host-owned decisions;
 - host app services for shell-specific windows, tabs, update flows, native settings, editors, browsers, file viewers, and terminals.

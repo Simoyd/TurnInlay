@@ -40,6 +40,14 @@ Out of scope:
 | Validation run | Complete | Targeted catalog tests, serial solution build, fast suite, `Risk=RuntimePolling`, `Risk=RuntimeSidecar`, and `git diff --check` passed. |
 | Local task-branch handoff | Complete | This implementation, docs, plan, and validation evidence are ready for the required local task-branch commit; final response records the exact tip hash. |
 
+## Final Verification Docs-Only Follow-Up
+
+- Dependency commit `31c649b444618dfc21fdc6b28f57e5f4e2b4039c` from `ai/wu1-5-residual-gap-closure` was merged into task branch `ai/docs-residual-shared-topology` without conflicts.
+- Corrected the three final-verification shared-leasing/event-fanout stale references in the target docs so they state WU1-5 current truth: same-workspace shared leasing and manager-owned `/global/event` fanout are implemented for the managed built-in path, while cross-workspace sharing and later safety/tool/composer/release validation remain pending where applicable.
+- This follow-up is docs-only; build and test commands are not required because no command or code files were edited.
+- Validation evidence for this follow-up: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only; markdown conflict-marker search returned no files; requested stale-phrase search returned no files.
+- Manual blocker/bypass ledger remains clear.
+
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |

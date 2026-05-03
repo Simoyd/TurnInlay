@@ -20,7 +20,7 @@ First release should target an honest reusable OpenCode operator control/runtime
 | --- | --- | --- |
 | HTTP routes and SSE events | Runtime seam | Keep and normalize behind `OpenCodeAvalonia.Runtime` and `OpenCodeAvalonia.Core`. |
 | Shared one-server-many-session sidecar | Runtime topology | Implement through a runtime-owned shared custom sidecar manager; do not require host singleton management. |
-| `/global/event` | Desktop-compatible event fanout candidate | Prefer for future shared-manager evaluation, but do not swap directly into per-control session code without a parser/demux plan. |
+| `/global/event` | Managed runtime event fanout | Implemented for the same-workspace built-in shared manager with parser/demux and fail-closed handling; do not swap directly into unmanaged per-control session code. |
 | Tauri/Electron native IPC | Shell bridge | Do not port. Avalonia/.NET is already the native layer. |
 | `Platform.openLink/openPath` behavior | Host-owned shell action | Keep equivalent as `ExternalOpenRequested`/`HostBridge`, not embedded viewers. |
 | PTY terminal WebSocket UI | External terminal surface | Do not implement inside the reusable control. Host/sample shells may own terminal panes later if explicitly planned. |
