@@ -400,7 +400,7 @@ Done when:
 | Add Work Unit 5 focused tests | Complete | Runtime/core/control tests cover catalog list/get/filter/route-state, unsupported list fail-closed behavior, existing-session-over-autosave startup, route/transcript child merge, fork source metadata, same-directory global catalog invalidation without replay cursor claims, `/new` shared-lease preservation and next-submit session creation, and control child/fork navigation metadata. |
 | Update Work Unit 5 durable docs | Complete | Updated `AGENTS.md`, `README.md`, current-state, product-boundary, repo-map, control-contract, desktop-parity seams, compatibility/versioning, release-readiness, transcript projection, plan index, and this plan to distinguish implemented route-backed session lifecycle/catalog/navigation facts from remaining safety/tool/snapshot/provider/composer/live-closeout work. |
 | Validate Work Unit 5 | Complete | Validation section records focused contract/runtime/control tests, runtime session/shared-manager suite, solution build, fast suite, `Risk=RuntimePolling`, and live current-RID `Risk=RuntimeSidecar` proof against the app-local dev sidecar produced by the build. |
-| Commit task-branch handoff | Pending | Required after final validation. |
+| Commit task-branch handoff | Complete | Local task branch commit `2f5473e2090b` created for Work Unit 5 implementation and validation evidence; a follow-up docs-only handoff commit records this completed ledger row. |
 
 ## Manual Blocker And Bypass Ledger
 
