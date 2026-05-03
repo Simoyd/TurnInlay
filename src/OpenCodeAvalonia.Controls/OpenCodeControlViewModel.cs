@@ -1191,19 +1191,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             && string.Equals(message.Id, suppressMessageId, StringComparison.Ordinal);
     }
 
-    public OpenCodeProjectionDiagnosticSnapshot ExportProjectionDiagnostics(OpenCodeDiagnosticCaptureOptions options)
-    {
-        if (!options.IncludeText)
-        {
-            return _lastProjectionDiagnostics;
-        }
-
-        return _lastProjectionDiagnostics with
-        {
-            Rows = Messages.Select((message, index) => BuildProjectionRowDiagnostics(index, message, options)).ToArray(),
-        };
-    }
-
     private void ApplyExpansionOverridesToMessages()
     {
         foreach (var message in Messages)
