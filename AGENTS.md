@@ -58,6 +58,7 @@ The secondary artifacts are sample/debug starter paths that demonstrate integrat
 - The supported built-in sidecar path is custom-only. Official `anomalyco/opencode` sidecars, old official runtime caches, and ambient `PATH` executables are not supported fallbacks; startup must fail closed unless a sidecar reports a custom `1.14.24-avalonia.*` version and passes provenance checks when a stamp is present. The policy is locked by `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md`.
 - First RC is single/current-RID only for sidecar support. Existing RID-aware resolver/provenance seams remain for future packaging, but agents must not build, publish, validate, or claim a complete multi-RID sidecar matrix for first RC. This is locked by `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md`.
 - Shared app/process sidecar topology is now the promoted runtime direction for multi-control hosts and is locked by `docs/decisions/2026-05-03-shared-app-process-sidecar-topology.md`: future built-in multi-control support should use an automatic runtime-owned shared custom sidecar manager with compatible per-control session leases rather than one sidecar process per control. This is not implemented yet, and support must not be claimed until code, docs, tests, and local current-RID live custom-sidecar proof validate two controls/sessions on one process without state leakage or premature teardown.
+- Desktop parity seam posture is locked by `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md` and summarized in `docs/reference/desktop-parity-seams.md`: pursue parity at the HTTP/SSE runtime seam and shared sidecar topology, do not port Tauri/Electron native IPC, and keep PTY terminal/WebSocket UI outside the reusable control boundary with editors, browsers, and file viewers.
 - The context-byte feature direction is implemented through visible conversation/history context. The sample/debug button calls the normalized visible-context contract and uses the OpenCode message route with `PromptInput.noReply = true`; it does not edit the composer, stage hidden provider-only context, or start an assistant run. That route is now exercised through the custom sidecar path rather than as a reason to accept official sidecars.
 - The latest deduplication/deknot/code-reduction options plan lives in `plans/2026-04-27-code-reduction-deknot-options-plan.md`; the authoritative `/turns` turn/work-boundary seam is now landed for the current-RID dev slice, and remaining route-first upstream/runtime seam work should prioritize compose resolution, command/action resolution, capability snapshots, and tool display descriptors before low-impact cleanup when the goal is maximum code reduction. Session-scoped event cursor replay is no longer retained as an OpenCodeAvalonia-owned roadmap item; the implemented transport posture is best-effort session-filtered SSE plus local filtering, refresh/reconciliation, and polling fallback unless upstream independently ships a stable replay capability in the future.
 - The latest locked-in but incomplete non-reduction work plan lives in `plans/2026-04-27-locked-in-incomplete-work-plan.md`; it tracks provider-only staged-context sidecar artifact posture, real compaction/snapshot proof, release readiness, sample/reference truth, advanced host-session compatibility, host interface API minimization, host command/tool boundary posture, accessibility criteria, and compatibility/versioning guidance as historical/future routing. The current post-route/reduction plan hard-descopes CI/release, non-Windows, speech, and stable API minimization; provider-overflow proof is later user/manual live compaction proof, formal accessibility validation is post-RC, and sample starter polish is later.
@@ -287,9 +288,10 @@ Read these in order when getting oriented:
 3. `docs/architecture/current-state.md`
 4. `docs/architecture/product-boundary.md`
 5. `docs/reference/control-contract.md`
-6. `docs/architecture/repo-map.md`
-7. `docs/architecture/upstream-opencode-investigation.md`
-8. `plans/README.md`
+6. `docs/reference/desktop-parity-seams.md`
+7. `docs/architecture/repo-map.md`
+8. `docs/architecture/upstream-opencode-investigation.md`
+9. `plans/README.md`
 
 ## Product Boundary
 Treat these as locked until a durable decision record changes them:
@@ -319,7 +321,7 @@ See `docs/architecture/product-boundary.md` and `docs/reference/control-contract
 - Before designing new seams, investigate whether OpenCode's beta ADE client or a related upstream branch already exposes suitable hooks.
 - Prefer narrow integration APIs such as methods, callbacks, and event subscriptions over heavyweight shell abstractions.
 - Support rich control capabilities inside the component when useful, but keep them optional and host-overridable rather than mandatory shell doctrine.
-- Do not turn the supported product boundary into an embedded editor, browser, or file-viewer shell.
+- Do not turn the supported product boundary into an embedded editor, browser, file-viewer, PTY terminal, or console shell.
 - Treat the sample/reference starter path as downstream teaching and acceleration material that teams can evolve, including with agent-assisted customization later, without making it the canonical architecture.
 - Reject changes that turn the sample host or sample engine into the de facto product.
 
@@ -418,6 +420,7 @@ See `docs/playbooks/agent-dispatch-prompt-standard.md`.
 - The host should own workspace identity, persistence location, shell layout, auth, secrets, and cross-session management.
 - Multiple compatible built-in controls in one host process should eventually share one validated custom sidecar automatically through `OpenCodeAvalonia.Runtime`; each control still presents one active session and hosts still own tabs, panes, and navigation.
 - Do not embed code editors, browsers, or general file viewers into the supported control boundary.
+- Do not embed PTY terminal/WebSocket UI or a general console surface into the supported control boundary; `!` remains one-shot runtime-owned shell execution.
 - Transcript rendering must stay high-performance: prefer virtualization, bounded caches, and compaction-aware rendering so long sessions do not blow up memory.
 - Transcript visual density is a core guardrail: reason about spacing in lines of text, keep collapsed operational affordances as compact rows instead of container-like cards, minimize bubble padding and inter-block gaps where readability allows, and tighten horizontal spacing proportionally so the control remains beautiful and modern rather than lopsided or console-like.
 - Prefer styled properties, resource keys, and template hooks over host-side template forks for routine theming.

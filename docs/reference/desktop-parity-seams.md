@@ -1,0 +1,91 @@
+# Desktop Parity Seams
+
+This reference captures the current seam-level parity posture between OpenCode Desktop and OpenCodeAvalonia. It is intentionally concise and decision-oriented so future work can survive context compaction without re-litigating the same transport and shell boundaries.
+
+## Mental Model
+
+OpenCode Desktop and OpenCodeAvalonia both talk to OpenCode runtime state through HTTP/SSE server routes. The difference is not the core runtime transport; the difference is which layer owns native shell concerns.
+
+| Layer | OpenCode Desktop | OpenCodeAvalonia |
+| --- | --- | --- |
+| Native host layer | Tauri/Electron main process | Avalonia/.NET host process |
+| Native bridge | IPC between web renderer and native host | Not needed for product code; .NET already runs native/in-process |
+| Runtime transport | HTTP/SSE to OpenCode server/sidecar; WebSocket only for PTY terminal | HTTP/SSE to OpenCode server/sidecar |
+| Runtime ownership target | One app-level sidecar/server with many sessions | Promoted direction: one app/process-level validated custom sidecar with many per-control sessions |
+| UI shell | Desktop app owns routes, tabs/navigation, app settings, terminal/editor/browser-style surfaces | Host apps own shell composition; reusable control owns one active session surface |
+
+## Venn Summary
+
+| Common To Both | Desktop-Only Or Shell-Owned | OpenCodeAvalonia-Specific |
+| --- | --- | --- |
+| HTTP routes for sessions, prompts, messages, status, providers, agents, commands, shell, permissions, questions, actions, files, todos, and events | Native IPC for renderer-to-host operations | Custom-sidecar-only artifact validation |
+| SSE event stream for runtime/session state | Tauri/Electron updater, window controls, notifications, native storage, WSL/display settings | Normalized .NET contracts and `OpenCodeControl` events |
+| Runtime-owned tool execution | Native file/folder picker bridge | `HostBridge` for approval/question/external-open routing |
+| One sidecar/server can host many sessions | PTY terminal WebSocket UI | Local stable snapshots/autosave/import/export |
+| App/client filters events into current view state | Desktop app routing/session list/pane composition | Avalonia transcript projection, compaction archives, and control-local command palette |
+
+## Desktop Parity Decisions
+
+| Decision | Keep Same As Desktop? | Why |
+| --- | --- | --- |
+| Runtime communication is HTTP/SSE server routes | Yes | This is the real sidecar/runtime seam and keeps upstream mergeability. |
+| One sidecar/server can host many sessions | Yes | Desktop proves this topology; multi-control hosts should not start one sidecar per control. |
+| Shared event fanout should be manager-owned | Yes in direction, not yet implemented | Desktop uses app-wide event demux. OpenCodeAvalonia should centralize shared-sidecar events in runtime, not make every control invent orchestration. |
+| `/global/event` is a candidate shared-manager stream | Likely yes for shared manager, not as a direct per-control swap | Its wrapped `{ directory, payload }` shape fits one-server-many-session fanout, but current per-session code expects raw `/event` payloads. |
+| Native IPC bridge | No | Desktop needs IPC because the UI is a web renderer. Avalonia/.NET is already native code, so product code should call runtime/OS/host callbacks directly. |
+| Tauri/Electron updater/window/storage/WSL bridge | No | These are desktop shell concerns, not reusable control/runtime contracts. |
+| PTY terminal WebSocket UI | No for reusable control | PTY is an embedded interactive console/terminal pane, not LLM chat transport. It belongs with external editor/browser/viewer/terminal shell surfaces. |
+| One-shot `!` shell command | Yes | This is runtime-owned session behavior through `/session/{sessionID}/shell`, not a terminal emulator. |
+| Desktop app command palette implementation | No | OpenCodeAvalonia may provide control-local actions, but should delegate runtime commands/actions through normalized contracts rather than porting app shell code. |
+| External open behavior | Same split, different mechanism | Desktop uses `Platform.openLink/openPath`; OpenCodeAvalonia raises contextual open requests to the host. |
+| Provider/auth/config UI | No as core control | Host/app policy owns auth and organization settings; runtime can expose capabilities/status only when needed. |
+| Full desktop shell parity | No | This repo ships a reusable control-first ADE framework foundation, not OpenCode Desktop in Avalonia. |
+
+## Event Stream Posture
+
+Current built-in runtime behavior:
+
+- one `OpenCodeRuntimeSession` per control;
+- instance SSE starts at `/event?sessionID=<active session id>`;
+- local filtering remains active;
+- current fallback behavior can use plain `/event` for compatibility with the existing per-session implementation.
+
+Shared sidecar direction:
+
+- future shared sidecar manager should own event fanout centrally;
+- `/global/event` should be evaluated as the preferred shared-manager stream because it matches desktop's one-server-many-session topology;
+- the manager must unwrap by `payload`, demux by `directory`, and route by `payload.properties.sessionID` where present;
+- controls should receive normalized session-scoped changes, not raw desktop app event envelopes;
+- do not add another layer of silent event fallbacks for shared topology. The selected custom sidecar must support the required stream shape, or shared topology must fail closed until a plan explicitly accepts a narrower degraded mode.
+
+## Native Bridge Posture
+
+OpenCode Desktop's native bridge is for web-renderer limitations and app-shell features. It is not the LLM/session transport.
+
+OpenCodeAvalonia does not need an equivalent IPC layer because Avalonia/.NET is already the native host layer. Product code should use:
+
+- `OpenCodeAvalonia.Runtime` for sidecar resolution, startup, HTTP/SSE, route parsing, snapshots, and future shared sidecar leasing;
+- `OpenCodeControl` methods/events for host-facing lifecycle and interaction;
+- `HostBridge` and `ExternalOpenRequested` for host-owned decisions;
+- host app services for shell-specific windows, tabs, update flows, native settings, editors, browsers, file viewers, and terminals.
+
+## PTY Terminal Posture
+
+PTY means pseudo-terminal: a live interactive console with stdin/stdout, cursor/control sequences, long-running commands, and interactive programs. It is separate from the LLM chat/session connection.
+
+OpenCodeAvalonia's reusable control must not embed PTY terminal UI. The accepted shell bucket is the same as editors, browsers, and file viewers: host or sample shell can own it later, but the core control should not become an embedded terminal emulator.
+
+The supported core control shell command path remains one-shot runtime-owned `!` execution through `/session/{sessionID}/shell`, with results rendered as session/tool output.
+
+## Review Questions
+
+Use these to grill future context after compaction:
+
+1. Is the feature runtime/session data, or is it shell/native UI?
+2. If desktop uses IPC for it, is that only because its UI is a web renderer?
+3. Can this be represented as HTTP/SSE route data behind normalized contracts?
+4. Does the feature require an editor, browser, file viewer, terminal, updater, window manager, or provider-auth shell?
+5. Would putting it in `OpenCodeControl` force one ADE workflow or shell doctrine onto hosts?
+6. Can multiple controls use one sidecar without the host passing endpoints or managing lifecycle?
+7. Is there live current-RID custom-sidecar proof before claiming support?
+8. Is this a shipped behavior, promoted direction, future consideration, or rejected shell concern?

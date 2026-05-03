@@ -26,6 +26,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - The supported boundary should expose small hookup APIs such as methods, callbacks, commands, and event subscriptions rather than opinionated shell infrastructure.
 - The control can be rich and full-featured, but built-in surfaces should be optional and host-overridable instead of becoming shell doctrine.
 - Editors, browsers, and viewers belong to the host app or the operating system, not to the supported control boundary.
+- Interactive PTY terminals and console panes belong to the host app or a future sample shell, not to the supported control boundary. The built-in `!` path remains one-shot runtime-owned shell execution rendered as session/tool output.
 - The sample/reference starter path is part of the framework story, but it must stay replaceable and must not harden into the authoritative architecture.
 
 ## Framework Foundation
@@ -53,6 +54,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | --- | --- | --- | --- |
 | ADE workflow composition | yes | no | sample can illustrate only |
 | Editor, browser, and viewer surfaces | yes | no | sample may delegate to OS only |
+| PTY terminal or console panes | yes | no | sample may demonstrate a host-owned terminal only if a future plan explicitly opts in |
 | Shell UI | windowing, docking, navigation, branding, workspace chrome | no | no |
 | Session identity | yes | no | can consume host-provided identity |
 | Persistence policy | chooses enablement, storage root, autosave timing, and retention policy | may expose convenience import or export hooks and restore methods | owns versioned stable-resume envelope/schema, autosave files, checkpoint-ref handling, and restore mechanics inside host-approved storage roots |
@@ -138,11 +140,11 @@ See `docs/reference/control-contract.md` for the contract direction.
 - competing with OpenCode's own ADE direction
 - making a sample orchestration layer or starter host the authoritative framework
 - freezing one company-specific workflow into the public API
-- embedding a code editor, browser, or general file viewer into the supported component
+- embedding a code editor, browser, general file viewer, PTY terminal, or console pane into the supported component
 - exposing every internal OpenCode concept through the first public control surface
 - turning OpenCode power-user composer parity into a full upstream TUI/app shell clone
 - copying upstream CLI/TUI/app feature logic into product code when a server/runtime seam or a small generic upstream seam can own the behavior instead
-- embedding an interactive terminal for `!` shell commands
+- embedding an interactive terminal for `!` shell commands or upstream PTY WebSocket routes
 - owning command, MCP, skill, custom tool, provider, or share-policy configuration UI
 - exposing raw runtime bundle paths, Bun or Node layout details, or CLI launch assumptions as part of the public control contract
 - turning upstream todo/task visibility into a project-management or task-editing product surface

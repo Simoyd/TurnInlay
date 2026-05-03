@@ -10,6 +10,7 @@ This index is the agent-facing entry point for repo docs. It keeps current autho
 | Current repo truth | `docs/architecture/current-state.md` |
 | Product boundary | `docs/architecture/product-boundary.md` |
 | Public control/runtime contract | `docs/reference/control-contract.md` |
+| Desktop parity seam decisions | `docs/reference/desktop-parity-seams.md` |
 | Transcript and compaction projection rules | `docs/reference/transcript-projection.md` |
 | Repo layout and wayfinding | `docs/architecture/repo-map.md` |
 | Release/RC posture | `docs/reference/release-readiness.md` |
@@ -59,6 +60,7 @@ Use the Diataxis split as the default organization guide:
 
 ## Current RC Guardrails
 - First RC is single/current-RID only for runtime sidecar support.
+- Desktop parity is runtime-seam parity, not native IPC, PTY terminal, or full desktop shell parity.
 - First RC does not publish, download, bundle, validate, or claim a complete multi-RID custom sidecar matrix.
 - The landed `SampleHost` is currently the one-control debug/proof host; the accepted direction is to keep that debug role separate and make the richer public sample host a Zellij-parity shell around the reusable control.
 - Obvious accessibility improvements should be included when UI is touched, but formal accessibility validation is post-RC unless a later plan opts in.

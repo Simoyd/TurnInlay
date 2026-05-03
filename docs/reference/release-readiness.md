@@ -34,6 +34,7 @@ This note records the current pre-release packaging and validation stance.
 - Complete multi-RID sidecar publication or validation.
 - Release-grade sidecar checksum/signature policy.
 - Full accessibility validation across supported operating systems.
+- Desktop-native IPC, PTY terminal, editor, browser, file-viewer, updater, or window-control parity in the reusable control.
 
 ## Required Before Stronger Release Claims
 - Successful local `dotnet build OpenCodeAvalonia.sln`.

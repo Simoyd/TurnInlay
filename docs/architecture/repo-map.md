@@ -50,6 +50,7 @@ Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleOrchestration` and `
 | `docs/architecture/adapter-strategy-*.md` | Historical adapter-strategy rationale from 2026-04-22; not current runtime/sidecar authority |
 | `docs/architecture/*feature*.md` | Future-looking feature considerations, not shipped-feature promises |
 | `docs/reference/control-contract.md` | Current host-facing control/runtime contract, plus clearly labeled forward-looking notes where retained |
+| `docs/reference/desktop-parity-seams.md` | Desktop parity seam map, including what stays HTTP/SSE runtime parity, what remains host/native shell, and why PTY terminal UI is outside the reusable control |
 | `docs/reference/transcript-projection.md` | Current transcript rendering, work-boundary collapse, and compaction projection rules |
 | `docs/reference/release-readiness.md` | Current package, CI, sidecar, and release-claim posture |
 | `docs/reference/compatibility-versioning.md` | Pre-release API, optional-interface, snapshot, sidecar, and package compatibility posture |
@@ -79,7 +80,8 @@ Do not use this repo map as a dated-plan catalog. The plan archive is intentiona
 3. `docs/architecture/current-state.md`
 4. `docs/architecture/product-boundary.md`
 5. `docs/reference/control-contract.md`
-6. `docs/reference/transcript-projection.md`
-7. `docs/decisions/README.md`
-8. `docs/architecture/upstream-opencode-investigation.md`
-9. `plans/README.md`
+6. `docs/reference/desktop-parity-seams.md`
+7. `docs/reference/transcript-projection.md`
+8. `docs/decisions/README.md`
+9. `docs/architecture/upstream-opencode-investigation.md`
+10. `plans/README.md`

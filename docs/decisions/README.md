@@ -29,6 +29,7 @@ This index routes agents to current durable decisions. Decision records are hist
 | Upstream OpenCode workspace policy | `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md` |
 | Custom sidecar only runtime policy | `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md` |
 | Shared app/process sidecar topology | `docs/decisions/2026-05-03-shared-app-process-sidecar-topology.md` |
+| Desktop parity seam posture | `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md` |
 | One-step dev sidecar workflow | `docs/decisions/2026-04-27-one-step-dev-sidecar-workflow.md` |
 | Upstream runtime artifact intake gate | `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md` |
 | First-RC current-RID sidecar scope | `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md` |

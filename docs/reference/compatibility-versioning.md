@@ -16,7 +16,7 @@ This note records the current compatibility posture for OpenCodeAvalonia consume
 | Recommended/default | black-box `OpenCodeControl` startup with `RuntimeConfiguration`, `StorageRoot`, `PersistenceOptions`, `HostBridge`, lifecycle methods, and current events | pre-release but intended as the normal host path |
 | Advanced preview | host-provided `Session`, `StageContextAsync`, base/optional session interfaces, staged-context models, session-changed event args/kind, and direct `OpenCodeRuntimeSession` construction | retained for power users and marked `EditorBrowsable(Advanced)`, but not a hardened third-party adapter framework |
 | Capability-gated | visible context, compaction recall, runtime actions, task progress, authoritative work boundaries, slash/shell/file/agent affordances | show or call only when coherent capabilities and interfaces are present; route-backed optional seams use explicit unknown/supported/unsupported state and unsupported paths fail closed |
-| Design-only/deferred | host slash command execution, host tool mediation/override, stable third-party session adapter suite, release-grade multi-RID sidecar acquisition | do not claim as shipped API |
+| Design-only/deferred | host slash command execution, host tool mediation/override, stable third-party session adapter suite, release-grade multi-RID sidecar acquisition, host-owned PTY terminal panes | do not claim as shipped API |
 | Promoted but unimplemented | automatic shared app/process custom sidecar manager for multiple compatible built-in controls | current architecture direction, but not a compatibility claim until implementation and live current-RID proof land |
 
 ## Optional Session Interfaces
@@ -47,6 +47,7 @@ This note records the current compatibility posture for OpenCodeAvalonia consume
 - Product assemblies currently use pre-release package metadata.
 - NuGet packages do not bundle a runnable OpenCode sidecar for the first RC; host/sample workflows must provide a validated app-local or override custom sidecar for the current RID.
 - Package versioning and sidecar versioning are related but distinct: a package can expose a contract that remains unavailable until a compatible custom sidecar is selected and validated.
+- Desktop parity does not imply Tauri/Electron IPC, PTY terminal, updater, window-control, editor, browser, or file-viewer compatibility for the reusable control.
 
 ## Current Status
 - Compatibility guidance is now documented, but stable-package compatibility is not claimed.
