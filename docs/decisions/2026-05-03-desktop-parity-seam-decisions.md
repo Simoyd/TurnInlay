@@ -44,8 +44,9 @@ The user confirmed these locks during the planning/design walkthrough:
 | 8 | Session lifecycle/navigation parity should keep one active session per control while exposing CLI-equivalent new/resume/session-list/child-session facts through normalized contracts and host navigation requests. | Explicitly accepted. |
 | 9 | Approval/question/permission parity should match upstream CLI runtime semantics while keeping final policy and optional dialogs host-mediated. | Explicitly accepted. |
 | 10 | Tool/action visibility parity is in scope for this parity pass; host tool override/control is locked as a later advanced option, not current parity scope. | Explicitly accepted. |
+| 11 | File/mention/attachment parity should preserve CLI-equivalent file search, `@` mentions, and prompt attachments through upstream-compatible prompt parts or a future compose seam, without embedding a file browser/editor. | Explicitly accepted. |
 
-The next pending walkthrough batch is file/mention/attachment parity, persistence/resume/import-export boundaries, and composer command parity when the user circles back.
+The next pending walkthrough item is persistence/resume/import-export boundary; composer command parity remains deferred until the user circles back.
 
 ## Rationale
 

@@ -57,7 +57,7 @@ This ledger tracks the current user walkthrough state. Rows marked `Locked` are 
 | 8 | Session lifecycle/navigation parity | Locked | Keep one active session per control while exposing CLI-equivalent new/resume/session-list/child-session facts through normalized contracts and host navigation requests. |
 | 9 | Approval/question/permission parity | Locked | Match upstream CLI runtime approval/question/permission semantics while keeping final policy and optional dialogs host-mediated. |
 | 10 | Tool/action visibility parity | Locked for parity pass; advanced override deferred | CLI-equivalent tool/action activity and results are in scope for visibility. Host tool override/control is a later advanced option to keep in the roadmap, not part of this desktop/CLI parity pass. |
-| 11 | File/mention/attachment parity | Pending | Candidate lock: preserve CLI-equivalent file search, `@` mentions, and prompt attachments through upstream-compatible prompt parts or a future compose seam, without embedding a file browser/editor. |
+| 11 | File/mention/attachment parity | Locked | Preserve CLI-equivalent file search, `@` mentions, and prompt attachments through upstream-compatible prompt parts or a future compose seam, without embedding a file browser/editor. |
 | 12 | Persistence/resume/import-export boundary | Pending | Candidate lock: pass through OpenCode runtime/session persistence where available, keep control snapshots as UI/session restore helpers only, and leave durable storage policy to hosts. |
 
 ## Event Stream Posture

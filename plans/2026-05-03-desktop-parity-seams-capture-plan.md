@@ -17,7 +17,7 @@ This is a documentation/decision capture only. It does not implement the shared 
 | Lock native IPC as not needed | Complete | Desktop parity decision records Avalonia/.NET as native layer and rejects Tauri/Electron IPC porting. |
 | Lock PTY terminal outside reusable control | Complete | Desktop parity decision and product boundary classify PTY terminal UI with external editor/browser/viewer surfaces. |
 | Preserve shared sidecar direction | Complete | Reference routes shared-manager event fanout to runtime and points back to the shared sidecar topology decision. |
-| Track interactive user walkthrough decisions | Complete | `docs/reference/desktop-parity-seams.md` now records decisions 1-5 and 7-10 as locked/partially locked, decision 6 as deferred, and decisions 11-12 as pending. |
+| Track interactive user walkthrough decisions | Complete | `docs/reference/desktop-parity-seams.md` now records decisions 1-5 and 7-11 as locked/partially locked, decision 6 as deferred, and decision 12 as pending. |
 
 ## Interactive Decision Walkthrough Ledger
 
@@ -33,7 +33,7 @@ This is a documentation/decision capture only. It does not implement the shared 
 | 8 | Session lifecycle/navigation parity | Locked | User accepted proposed boundary. | Keep one active session per control and route navigation through normalized contracts/host requests. |
 | 9 | Approval/question/permission parity | Locked | User accepted proposed boundary. | Match upstream CLI runtime semantics while preserving host-mediated policy/dialog options. |
 | 10 | Tool/action visibility parity | Locked for parity pass; advanced override deferred | User accepted visibility parity in scope and host override/control as later advanced option. | Keep current pass visibility-only; require separate plan/contract promotion before host tool override/control. |
-| 11 | File/mention/attachment parity | Pending | Derived from CLI composer behavior and existing prompt-part/file-search capabilities. | Ask user to lock, change, or reject. |
+| 11 | File/mention/attachment parity | Locked | User accepted recommended boundary. | Preserve CLI-equivalent file search, `@` mentions, and prompt attachments without embedding a file browser/editor. |
 | 12 | Persistence/resume/import-export boundary | Pending | Derived from session lifecycle parity plus existing host-owned storage boundary. | Ask user to lock, change, or reject. |
 
 ## Manual Blocker And Bypass Ledger
@@ -49,6 +49,6 @@ Docs-only validation for this work unit:
 - `git diff --check`: passed with normal LF-to-CRLF working-tree warnings only.
 - Edited-file conflict-marker search: passed with no matches.
 - Stale-claim review: PTY/native IPC remain classified outside the reusable control, `/global/event` is a shared-manager candidate rather than implemented behavior, and shared sidecar topology remains marked as promoted but unimplemented.
-- Interactive decision ledger review: decisions 1-5 and 7-10 are marked locked/partially locked, decision 6 is deferred, and decisions 11-12 remain pending until explicit user acceptance.
+- Interactive decision ledger review: decisions 1-5 and 7-11 are marked locked/partially locked, decision 6 is deferred, and decision 12 remains pending until explicit user acceptance.
 
 Product build/test and live sidecar proof are not required for this docs capture, but they remain required for future implementation claims.
