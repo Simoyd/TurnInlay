@@ -75,7 +75,7 @@ Status: completed
 
 Outcome:
 - the supported runtime path moved into `OpenCodeAvalonia.Runtime`, but this historical `upstream-release sidecar` wording is superseded by the current custom-sidecar-only policy
-- the old cross-platform RID matrix claim is superseded; first RC supports only the host's current-RID custom `1.14.24-avalonia.*` sidecar through the app-local or override path, while multi-RID package acquisition remains future work
+- the old cross-platform RID matrix claim is superseded; first RC supports only this repo's selected current-RID custom sidecar identity, currently release `1.14.24-avalonia.20260427.1` or stamped dev `1.14.24-avalonia.dev`, through the app-local or override path, while arbitrary `1.14.24-avalonia.*` suffixes and multi-RID package acquisition remain unsupported current work
 - the supported path no longer depends on repo-local `upstream/opencode`, downstream Bun, or the Windows `openai` repair workaround
 - runtime-owned autosave discovery/restore, workspace-mismatch warning, and workspace-wide retention across session directories are now landed
 - no upstream source changes were needed
