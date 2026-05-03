@@ -1,0 +1,152 @@
+# RC Prioritization Plan
+
+Date: 2026-05-03
+
+## Scope
+
+Reprioritize the remaining work from after Work Units 1-5 through first RC, and separate pre-RC requirements from post-RC or advanced work.
+
+This plan starts from the WU1-5 closure baseline where same-workspace shared sidecar leasing, manager-owned `/global/event`, coherent bootstrap facts, route-backed session lifecycle/catalog/navigation facts, no-active-session catalog invalidation, child-route fail-closed behavior, and stale imported model scrubbing are implemented and gap-checked.
+
+## Review Input
+
+| Lane | Task id | Scope | Result used |
+| --- | --- | --- | --- |
+| RC prioritization lane A | `session-id-1155` | Reprioritize remaining work before/after RC | Recommended WU6-WU10, sidecar startup/connection security, DebugHost smoke, WU11, and RC packaging evidence as pre-RC; split advanced work after RC. |
+| RC blocker audit lane B | `session-id-1154` | Classify blockers versus nice-to-have/advanced work | Confirmed sidecar startup/connection security can wait until the host/debug shared path is mostly working, but must land before WU11/RC. |
+
+## Current Priority Order
+
+### Pre-RC Must Do
+
+1. WU6 Safety Semantics Under Shared Topology.
+   - Prove approvals, questions, permissions, cancellation, pending-request reconciliation, and `HostBridge` routing stay session-scoped with two same-workspace sessions sharing one sidecar and one manager-owned `/global/event` stream.
+   - This is the highest remaining runtime safety blocker because shared topology should not be release-claimed if operator decisions can leak across sessions.
+
+2. WU7 Tool And Runtime Action Visibility.
+   - Prove OpenCode-owned tool activity, results, and runtime actions render per session and fail closed when unsupported or disabled.
+   - Keep this visibility-only for the parity pass; do not add host tool override/control mediation.
+   - Tool display descriptors are useful only if they can be derived from existing payloads or a justified current-sidecar seam; they should not block RC if basic visibility and action fail-closed behavior are solid.
+
+3. WU8 Snapshot, Autosave, Import, And Export Truth Under Shared Topology.
+   - Prove snapshots and autosave/import/export remain normalized session/operator state only.
+   - Do not persist sidecar endpoint, PID, lease id, raw process internals, or host-owned policy.
+   - Recheck stale imported safety, action, catalog, and capability facts after WU6-WU7.
+
+4. WU9 Provider, Account, And Config CLI Pass-Through Audit.
+   - Audit upstream CLI/runtime provider, account, and config behavior after the shared runtime foundation is stable.
+   - Add only minimum pass-through/status/auth-handshake plumbing when OpenCode runtime owns the behavior.
+   - Do not add OpenCodeAvalonia credential storage, auth policy, provider policy, organization policy, app settings, or provider settings ownership.
+   - Real OAuth/provider/account claims require explicit manual QA acceptance; otherwise keep parser/transport proof and fail-closed or unsupported wording.
+
+5. WU10 Composer Affordance Reproof Under Shared Manager.
+   - Reprove the current C# composer resolver through the final shared manager path for text, attachments, `@`, runtime `/`, private runtime-action aliases, `/new`, and one-shot `!`.
+   - Preserve transactional draft/attachment behavior on success and failure.
+   - Do not promote richer Desktop compose semantics, host slash command execution, or command preview/template expansion into RC scope.
+
+6. Sidecar Startup And Connection Security Audit/Hardening.
+   - This is pre-RC release-readiness/security work, not provider/account auth and not advanced host functionality.
+   - It can wait until DebugHost and the shared built-in path are mostly working, because the audit should evaluate the real startup/connection shape.
+   - It must land before WU11 and before RC.
+   - Minimum audit topics: loopback-only built-in binding, validation of the sidecar-reported endpoint before creating `HttpClient`, fixed-port behavior, non-loopback `Hostname` treatment, whether the selected sidecar exposes any launch token/header mechanism, and clear separation of advanced `ServerEndpoint` as host-owned trust boundary.
+   - Treat `x-opencode-directory` as workspace scoping, not authentication.
+   - If the selected sidecar has no auth token/header mechanism, first RC may document the security posture as repo-selected sidecar identity plus local loopback-only binding, not authenticated remote-server support.
+
+7. DebugHost/Manual Host Smoke.
+   - Use DebugHost as a smoke/manual validation surface after WU6-WU10 and sidecar connection security are in shape.
+   - Cover one-control startup/reset/shutdown, visible context append, external open routing, optional approval/question bridge, child/fork navigation, diagnostics, same-workspace shared sidecar behavior when multiple controls are exercised, and current-RID dev-sidecar proof.
+   - DebugHost remains a proof/debug host, not architecture authority and not the future richer Zellij sample host.
+
+8. WU11 Windows Current-RID Live Validation Closeout.
+   - This is the final integrated evidence gate, not an implementation bucket.
+   - Run build, fast tests, relevant slow risk groups, strict `Risk=RuntimeSidecar` with absolute `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`, and docs/status reconciliation after WU6-WU10 plus sidecar connection security.
+   - Record unavailable provider/manual proof honestly.
+
+9. RC Packaging And Evidence Closeout.
+   - Run release build/pack smoke and package inspection before any RC claim.
+   - Tie package version, repo-selected sidecar identity, current-RID-only scope, and known unsupported behavior together in release docs/notes.
+   - Do not claim CI, signing, checksum, multi-RID, non-Windows, or package-managed sidecar acquisition unless a later plan explicitly implements and validates them.
+
+### Pre-RC Should Do If Cheap
+
+- Add direct live smoke for representative runtime actions and one-shot `!` shell where feasible.
+- Improve command metadata badges/hints only from existing `GET /command` data; do not block RC on template expansion or side-effect preview work.
+- Add small DebugHost usability or docs polish that helps manual smoke without creating sample architecture.
+- Include obvious accessibility improvements when adjacent to touched UI; formal accessibility validation remains post-RC.
+- Clean stale historical-plan wording when it risks reopening rejected or deferred work.
+
+### Post-RC Or Advanced
+
+- Zellij-parity public sample host.
+- Multi-RID sidecar publication, package-managed sidecar acquisition, checksums/signing, release CI evidence, and non-Windows validation.
+- Formal accessibility validation.
+- Stable `1.0` API minimization and hardened third-party host-provided session compatibility suite.
+- Host slash command provider/executor contracts.
+- Host tool override/control mediation.
+- Richer Desktop compose semantics such as file ranges, comments, synthetic notes, comment mentions, and optimistic part projection, preferably through a generic upstream/runtime compose seam.
+- Command template expansion, side-effect previews, MCP/skill/custom command preview polish.
+- Cross-workspace one-process sidecar sharing, only if explicitly promoted and request/session/workspace isolation is proven.
+- Duplicate-controls-attached-to-one-upstream-session policy.
+- Real provider/LLM quality, latency, quota, and provider-account behavior beyond explicit manual QA claims.
+
+## Explicitly Excluded From RC Scope
+
+- `SampleOrchestration` or equivalent sample orchestration engine.
+- Embedded PTY terminal, editor, browser, or file viewer inside `OpenCodeControl`.
+- Arbitrary dynamic sidecar-version support, arbitrary standalone sidecar compatibility, or `/global/capabilities` for unknown sidecars.
+- Full OpenCode Desktop shell clone.
+- Tauri/Electron IPC porting.
+- Host tool override/control in this parity pass.
+- Host slash command executor in this parity pass.
+- Cross-workspace sidecar sharing unless explicitly promoted.
+- Multi-RID release matrix for first RC.
+- Official sidecar, old cache, or ambient `PATH` fallback.
+- OpenCodeAvalonia-owned credential storage, auth policy, provider policy, app settings, or organization policy.
+- Fake catalog/capability/product behavior from autosaves, snapshots, or test fixtures.
+
+## Ordering Rationale
+
+- WU6 must precede broader shared-topology claims because it proves safety isolation for decisions and cancellation.
+- WU7 and WU8 should follow WU6 because tool/action visibility and persisted state depend on correct session scoping.
+- WU9 should wait until the shared runtime foundation is stable because provider/account/config audit can otherwise be confused with startup/security or shell policy.
+- WU10 should reproof composer behavior after runtime safety, action, snapshot, and provider/classification work has settled.
+- Sidecar startup/connection security should evaluate the mostly-working built-in/shared path, but it must land before WU11 because WU11 should validate final security posture rather than discover it.
+- DebugHost/manual smoke should confirm the product path after the product gates, not define the product architecture.
+- WU11 and RC packaging/evidence closeout happen last because they are claim/evidence gates.
+
+## Open Decisions And Manual Proof
+
+- Decide during sidecar connection security whether non-loopback built-in `Hostname` is rejected for first RC or allowed only as explicitly advanced/unsupported. Recommendation: keep built-in path loopback-only for RC.
+- Provider/account/OAuth claims need explicit manual QA acceptance with covered and uncovered scope.
+- If WU7, WU9, or WU10 require new upstream routes, follow the upstream source/artifact intake gate and prove the repo-selected runnable sidecar before product claims.
+- Duplicate attach policy remains unresolved and should not be advertised as supported before a future decision.
+- Actual RC publication needs package version, release-note wording, and any publishing credentials if release publication is requested.
+
+## Done Ledger
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Dispatch xhigh prioritization lanes | Complete | `session-id-1155` and `session-id-1154`. |
+| Split pre-RC and post-RC work | Complete | Priority sections above. |
+| Exclude confirmed not-doing work | Complete | Explicitly excluded section. |
+| Route sidecar startup/connection security | Complete | Pre-RC Must Do item 6; after functional shared path, before WU11/RC. |
+| Update plan routing/current docs | Complete | Updated `plans/README.md`, `docs/architecture/current-state.md`, and `AGENTS.md`. |
+| Validate docs-only plan changes | Complete | Validation section records whitespace, conflict-marker, rejected-scope stale wording, and diff review evidence. |
+| Commit task-branch handoff | Pending | Required after validation. |
+
+## Manual Blocker And Bypass Ledger
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None for planning | None | None | None | None | Not needed | Clear | Continue |
+
+## Validation
+
+Docs-only validation required for this planning work:
+
+- `git diff --check`: passed with normal LF-to-CRLF working-tree warnings only.
+- Markdown conflict-marker search: passed with no matches.
+- Stale/rejected-scope wording search for confirmed excluded items and sidecar security routing: passed with no matches.
+- Reviewed diff/stat: complete; new plan file is untracked until staged, so staged review must include it before commit.
+
+Product build/test/live sidecar proof is not required for this plan-only change.
