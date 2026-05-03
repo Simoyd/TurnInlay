@@ -5,11 +5,13 @@ Date: 2026-04-27
 ## Decision
 Upstream OpenCode source truth and OpenCodeAvalonia runtime artifact truth must not drift silently.
 
+This gate is scoped by `docs/decisions/2026-05-03-repo-sidecar-version-lock-policy.md`: artifact proof is for this repo's selected custom sidecar identity, not dynamic compatibility with arbitrary OpenCode sidecar versions.
+
 Any change that adds or modifies upstream OpenCode source and is consumed by `OpenCodeAvalonia.Runtime`, the reusable control, DebugHost, or a future sample host is incomplete until one of these is true:
 
 - the supported custom runnable sidecar artifact used by `OpenCodeRuntimeSidecarResolver` is updated to include the upstream commit and the task records the artifact provenance
 - an app-local or override custom sidecar path is intentionally documented as the supported artifact for that feature and validated as the running artifact
-- the feature is unavailable/fail-closed until a supported custom sidecar contains the upstream change
+- the feature is unavailable/fail-closed until the repo-selected custom sidecar for this repo version contains the upstream change
 
 The `upstream/opencode` submodule gitlink is necessary for source provenance, but it is not proof that the default product runtime uses that source.
 
@@ -35,7 +37,7 @@ Every plan or commit that introduces an upstream-runtime seam must record:
 ## Rules
 - Do not claim an upstream version bump is complete unless fork changes are rebased or ported onto that intended version, or the divergence is explicitly documented as non-runtime-affecting.
 - Do not hardcode `Supports* = true` for a feature added only in the upstream source checkout unless the selected supported sidecar artifact is proven to contain it.
-- If a runtime route or event can be absent from a supported custom sidecar, probe it, derive capability from a known-compatible artifact version, or fail closed with a clear operator-visible unsupported-runtime error.
+- If a runtime route or event can be absent from the repo-selected custom sidecar, fail closed with a clear operator-visible unsupported-runtime error and fix the repo sidecar/source alignment in the task that changes that seam. Do not add dynamic route negotiation solely to support unknown sidecar versions.
 - Do not treat a reachable upstream submodule commit as a runnable artifact. Reachability prevents unfetchable gitlinks; it does not prove runtime availability.
 - Do not mark product runtime features as fully implemented when they are only available through the explicit dev-source launch path. Document those as dev-source-only or keep the control/sample affordance disabled by capability.
 - New upstream runtime seams require validation against the same launch path the product uses by default, not only source tests or fake server tests.
