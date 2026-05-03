@@ -104,7 +104,8 @@ public enum OpenCodeSessionChangeKind
     Title = 128,
     Children = 256,
     TaskProgress = 512,
-    All = State | Transcript | Approval | Question | ToolActivity | Capabilities | Error | Title | Children | TaskProgress,
+    SessionCatalog = 1024,
+    All = State | Transcript | Approval | Question | ToolActivity | Capabilities | Error | Title | Children | TaskProgress | SessionCatalog,
 }
 
 public enum OpenCodeMessageRole
@@ -251,6 +252,40 @@ public sealed record OpenCodeSessionNavigationRequest(
     OpenCodeSessionReference Target,
     OpenCodeSessionNavigationDirection Direction,
     string? Source = null);
+
+public sealed record OpenCodeSessionCatalogQuery(string? SearchText = null, int? Limit = null);
+
+public sealed record OpenCodeSessionCatalogItem(
+    OpenCodeSessionReference Reference,
+    DateTimeOffset? CreatedAt,
+    DateTimeOffset? UpdatedAt)
+{
+    public bool IsShared { get; init; }
+
+    public Uri? ShareUri { get; init; }
+
+    public string? WorkspacePath { get; init; }
+}
+
+public enum OpenCodeSessionCatalogInvalidationKind
+{
+    Unknown,
+    SessionsChanged,
+    ServerConnected,
+}
+
+public sealed class OpenCodeSessionCatalogInvalidatedEventArgs : EventArgs
+{
+    public OpenCodeSessionCatalogInvalidatedEventArgs(OpenCodeSessionCatalogInvalidationKind kind, string? sessionId = null)
+    {
+        Kind = kind;
+        SessionId = sessionId;
+    }
+
+    public OpenCodeSessionCatalogInvalidationKind Kind { get; }
+
+    public string? SessionId { get; }
+}
 
 public sealed record OpenCodeCompactionRangeReference(
     string MarkerId,
@@ -508,6 +543,8 @@ public sealed record OpenCodeSessionCapabilities
 
     public bool SupportsVisibleContextHistory { get; init; }
 
+    public bool SupportsSessionCatalog { get; init; }
+
     public OpenCodeRuntimeRouteSupport VisibleContextHistoryRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
 
     public OpenCodeRuntimeRouteSupport StagedContextRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
@@ -517,6 +554,8 @@ public sealed record OpenCodeSessionCapabilities
     public OpenCodeRuntimeRouteSupport AuthoritativeWorkBoundariesRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
 
     public OpenCodeRuntimeRouteSupport TaskProgressRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
+
+    public OpenCodeRuntimeRouteSupport SessionCatalogRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
 
     public IReadOnlyList<OpenCodeModelOption> AvailableModels { get; init; } = Array.Empty<OpenCodeModelOption>();
 
@@ -877,6 +916,24 @@ public interface IOpenCodeFileMentionSession
 public interface IOpenCodeConversationLifecycleSession
 {
     Task StartNewConversationAsync(CancellationToken cancellationToken = default);
+}
+
+[EditorBrowsable(EditorBrowsableState.Advanced)]
+public interface IOpenCodeSessionCatalogSession
+{
+    event EventHandler<OpenCodeSessionCatalogInvalidatedEventArgs>? SessionCatalogInvalidated;
+
+    Task<IReadOnlyList<OpenCodeSessionCatalogItem>> ListSessionsAsync(
+        OpenCodeSessionCatalogQuery? query = null,
+        CancellationToken cancellationToken = default);
+
+    Task<OpenCodeSessionCatalogItem?> GetSessionAsync(
+        string sessionId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<OpenCodeSessionReference>> ListChildSessionsAsync(
+        string sessionId,
+        CancellationToken cancellationToken = default);
 }
 
 [EditorBrowsable(EditorBrowsableState.Advanced)]

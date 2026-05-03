@@ -8,8 +8,9 @@ namespace OpenCodeAvalonia.Runtime;
 
 internal static class OpenCodeRuntimeSidecarResolver
 {
-    private const string CustomSidecarVersionPrefix = "1.14.24-avalonia.";
+    private const string CustomSidecarVersionFamilyPrefix = "1.14.24-avalonia.";
     private const string CustomReleaseVersion = "1.14.24-avalonia.20260427.1";
+    private const string CustomDevVersion = "1.14.24-avalonia.dev";
     private const string CustomReleaseRepository = "Simoyd/opencode";
     private const string ExpectedForkCommit = "22e515ae8b2b64d766ae2fd198aa0b68eb50c71b";
     private const string DevSidecarStampFileName = "opencode-dev-sidecar.stamp.json";
@@ -25,11 +26,25 @@ internal static class OpenCodeRuntimeSidecarResolver
             new("osx-arm64", "opencode-darwin-arm64.zip", "opencode"),
         ]);
 
+    private static readonly OpenCodeSelectedRuntimeSidecarIdentity SelectedIdentity =
+        new(
+            CustomSidecarVersionFamilyPrefix,
+            CustomReleaseVersion,
+            CustomDevVersion,
+            CustomReleaseRepository,
+            ExpectedForkCommit);
+
     public static string ReleaseTag => $"v{CustomReleaseVersion}";
 
-    public static string ExpectedCustomVersionPrefix => CustomSidecarVersionPrefix;
+    public static string ExpectedCustomVersionPrefix => CustomSidecarVersionFamilyPrefix;
+
+    public static string ExpectedCustomReleaseVersion => CustomReleaseVersion;
+
+    public static string ExpectedCustomDevVersion => CustomDevVersion;
 
     public static string ExpectedForkSourceCommit => ExpectedForkCommit;
+
+    internal static OpenCodeSelectedRuntimeSidecarIdentity SelectedSidecarIdentity => SelectedIdentity;
 
     public static bool TryGetCurrentAsset(out OpenCodeRuntimeSidecarAsset asset)
     {
@@ -72,7 +87,7 @@ internal static class OpenCodeRuntimeSidecarResolver
         // the old official 1.14.24 cache. Agents must use the repo-recorded fork sidecar
         // produced by the DebugHost ensure script or an explicitly supplied custom artifact.
         throw new InvalidOperationException(
-            "No valid custom OpenCodeAvalonia sidecar was found. Official anomalyco/opencode sidecars are unsupported for this repo. Run the DebugHost build to create the app-local fork sidecar, or set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to a custom fork sidecar whose --version starts with '1.14.24-avalonia.'.");
+            $"No valid custom OpenCodeAvalonia sidecar was found. Official anomalyco/opencode sidecars are unsupported for this repo. Run the DebugHost build to create the app-local fork sidecar, or set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to the selected custom fork sidecar reporting '{CustomReleaseVersion}' or '{CustomDevVersion}'.");
     }
 
     private static async Task<OpenCodeResolvedRuntimeSidecar> ValidateResolvedSidecarAsync(
@@ -83,23 +98,48 @@ internal static class OpenCodeRuntimeSidecarResolver
     {
         EnsureExecutablePermissions(executablePath);
         var version = await ReadSidecarVersionAsync(executablePath, cancellationToken).ConfigureAwait(false);
-        if (!IsCustomSidecarVersion(version))
+        var identityKind = GetSelectedSidecarIdentityKind(version);
+        if (identityKind == OpenCodeRuntimeSidecarIdentityKind.Unsupported)
         {
             throw new InvalidOperationException(
-                $"Rejected OpenCode sidecar '{executablePath}' because it reported version '{version}'. This repo only supports custom fork sidecars whose version starts with '{CustomSidecarVersionPrefix}'; official anomalyco/opencode sidecars are not a fallback.");
+                $"Rejected OpenCode sidecar '{executablePath}' because it reported version '{version}'. This repo supports only the selected custom fork sidecar versions '{CustomReleaseVersion}' and '{CustomDevVersion}'; official sidecars and arbitrary '{CustomSidecarVersionFamilyPrefix}*' suffixes are not fallbacks.");
         }
 
-        ValidateDevStampIfPresent(asset, executablePath, version);
+        ValidateProvenance(asset, executablePath, version, identityKind);
         return new OpenCodeResolvedRuntimeSidecar(
             asset,
             executablePath,
             $"{sourceDescription} '{executablePath}' (version {version})",
-            version);
+            version,
+            identityKind,
+            SelectedIdentity);
     }
 
     internal static bool IsCustomSidecarVersion(string version)
     {
-        return version.Trim().StartsWith(CustomSidecarVersionPrefix, StringComparison.Ordinal);
+        return GetSelectedSidecarIdentityKind(version) != OpenCodeRuntimeSidecarIdentityKind.Unsupported;
+    }
+
+    internal static OpenCodeRuntimeSidecarIdentityKind GetSelectedSidecarIdentityKind(string version)
+    {
+        var normalizedVersion = version.Trim();
+        if (string.Equals(normalizedVersion, CustomReleaseVersion, StringComparison.Ordinal))
+        {
+            return OpenCodeRuntimeSidecarIdentityKind.Release;
+        }
+
+        return string.Equals(normalizedVersion, CustomDevVersion, StringComparison.Ordinal)
+            ? OpenCodeRuntimeSidecarIdentityKind.Dev
+            : OpenCodeRuntimeSidecarIdentityKind.Unsupported;
+    }
+
+    internal static void ValidateSelectedSidecarProvenance(
+        OpenCodeRuntimeSidecarAsset asset,
+        string executablePath,
+        string version,
+        OpenCodeRuntimeSidecarIdentityKind identityKind)
+    {
+        ValidateProvenance(asset, executablePath, version, identityKind);
     }
 
     private static async Task<string> ReadSidecarVersionAsync(string executablePath, CancellationToken cancellationToken)
@@ -151,11 +191,21 @@ internal static class OpenCodeRuntimeSidecarResolver
         return version.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[0];
     }
 
-    private static void ValidateDevStampIfPresent(OpenCodeRuntimeSidecarAsset asset, string executablePath, string version)
+    private static void ValidateProvenance(
+        OpenCodeRuntimeSidecarAsset asset,
+        string executablePath,
+        string version,
+        OpenCodeRuntimeSidecarIdentityKind identityKind)
     {
         var stampPath = Path.Combine(Path.GetDirectoryName(executablePath) ?? string.Empty, DevSidecarStampFileName);
         if (!File.Exists(stampPath))
         {
+            if (identityKind == OpenCodeRuntimeSidecarIdentityKind.Dev)
+            {
+                throw new InvalidOperationException(
+                    $"Rejected custom dev sidecar '{executablePath}' because required provenance stamp '{stampPath}' is missing. The selected dev sidecar identity must be produced by the repo DebugHost sidecar workflow.");
+            }
+
             return;
         }
 
@@ -332,11 +382,30 @@ internal static class OpenCodeRuntimeSidecarResolver
     }
 }
 
+internal enum OpenCodeRuntimeSidecarIdentityKind
+{
+    Unsupported,
+    Release,
+    Dev,
+}
+
 internal sealed record OpenCodeResolvedRuntimeSidecar(
     OpenCodeRuntimeSidecarAsset Asset,
     string ExecutablePath,
     string Description,
-    string Version);
+    string Version,
+    OpenCodeRuntimeSidecarIdentityKind IdentityKind,
+    OpenCodeSelectedRuntimeSidecarIdentity SelectedIdentity);
+
+internal sealed record OpenCodeSelectedRuntimeSidecarIdentity(
+    string VersionFamilyPrefix,
+    string ReleaseVersion,
+    string DevVersion,
+    string ReleaseRepository,
+    string ExpectedForkSourceCommit)
+{
+    public IReadOnlyCollection<string> AcceptedVersions { get; } = [ReleaseVersion, DevVersion];
+}
 
 internal sealed record OpenCodeRuntimeSidecarAsset(
     string RuntimeIdentifier,

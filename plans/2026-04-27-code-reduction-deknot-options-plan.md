@@ -30,7 +30,7 @@ Visible context is the exception only in the sense that it does not require the 
 
 ## Custom-Sidecar Refresh Corrections
 - Treat `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md` and `docs/decisions/2026-04-27-one-step-dev-sidecar-workflow.md` as the current sidecar authority for dedupe work.
-- Do not cite official packaged-sidecar validation as current product proof. Historical plans may record official behavior, but implementation acceptance now requires a custom `1.14.24-avalonia.*` sidecar or an explicit advanced external-server mode outside the built-in resolver.
+- Supersession note: do not cite official packaged-sidecar validation or arbitrary custom-family suffixes as current product proof. Implementation acceptance now requires this repo's selected release `1.14.24-avalonia.20260427.1` or stamped dev `1.14.24-avalonia.dev` sidecar for the built-in resolver, or an explicit advanced external-server mode outside that resolver.
 - The local implementation baseline is an app-local current-RID custom sidecar produced by the sample-host Debug build or `scripts/ensure-opencode-dev-sidecar.ps1`. That is enough to start route-first implementation work when the plan says local dev proof is acceptable.
 - Release-grade proof remains separate: remote custom release publication, multi-RID artifact availability, download/extraction/checksum policy, and release cache identity are still incomplete and must not be implied by local dev sidecar proof.
 - For every new route-first seam, update the source-vs-artifact matrix with upstream commit/base, parent gitlink, custom sidecar path or release tag, cache/install identity, capability gate, unsupported-artifact behavior, and live validation command.

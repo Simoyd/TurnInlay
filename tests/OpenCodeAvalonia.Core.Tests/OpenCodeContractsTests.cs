@@ -155,6 +155,7 @@ public sealed class OpenCodeContractsTests
             typeof(IOpenCodeShellCommandSession),
             typeof(IOpenCodeFileMentionSession),
             typeof(IOpenCodeConversationLifecycleSession),
+            typeof(IOpenCodeSessionCatalogSession),
             typeof(IOpenCodeCompactionRecallSession),
             typeof(IOpenCodeRuntimeActionSession),
             typeof(IOpenCodeTaskProgressSession),
@@ -198,8 +199,10 @@ public sealed class OpenCodeContractsTests
         var capabilities = new OpenCodeSessionCapabilities
         {
             SupportsTaskProgress = true,
+            SupportsSessionCatalog = true,
             SupportsAuthoritativeWorkBoundaries = true,
             TaskProgressRouteState = OpenCodeRuntimeRouteSupport.Supported,
+            SessionCatalogRouteState = OpenCodeRuntimeRouteSupport.Supported,
             AuthoritativeWorkBoundariesRouteState = OpenCodeRuntimeRouteSupport.Supported,
             VisibleContextHistoryRouteState = OpenCodeRuntimeRouteSupport.Unsupported,
             TodoItems = [todo],
@@ -210,8 +213,10 @@ public sealed class OpenCodeContractsTests
 
         Assert.NotNull(restored);
         Assert.True(restored!.SupportsTaskProgress);
+        Assert.True(restored.SupportsSessionCatalog);
         Assert.True(restored.SupportsAuthoritativeWorkBoundaries);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, restored.TaskProgressRouteState);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, restored.SessionCatalogRouteState);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, restored.AuthoritativeWorkBoundariesRouteState);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, restored.VisibleContextHistoryRouteState);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, restored.StagedContextRouteState);
