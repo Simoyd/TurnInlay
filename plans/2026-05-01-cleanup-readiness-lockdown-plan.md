@@ -6,7 +6,7 @@ Branch: `ai/cleanup-readiness-plan`
 
 Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-cleanup-readiness-plan`
 
-Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; Wave 4 retry commit `40b9907` is preserved as partial Wave 4 baseline progress, 4A is complete on commit `0c5f567faf0f95154c54f67ad364394150ea91d8`, 4B projection extraction is implemented on `ai/wave4-4b-projection`, 4D code-behind partial continuation is implemented on `ai/wave4-4d-codebehind`, 4C render/view-item splitting is implemented on `ai/wave4-4c-render-split`, Wave 5B route-support truth is implemented on the coordinator branch, Wave 5A minimal command/action fail-closed hardening is implemented on the coordinator branch without adding fake resolver routes, Wave 5C minimal fallback-only session-filtered SSE is implemented on the coordinator branch and full cursor replay is removed as an OpenCodeAvalonia-owned roadmap item, Wave 5D local descriptor rendering is implemented on the coordinator branch without runtime parser or sidecar support claims, Wave 6B diagnostics builder isolation is implemented on the coordinator branch without behavior/API/sample endpoint changes, the docs-only future-consideration promotion gate is implemented on the coordinator branch, the docs-only debug-host/Zellij-sample-host split decision is implemented on the coordinator branch, the docs-only sample common-code product-boundary decision is implemented on the coordinator branch, and the docs-only `SampleOrchestration` rejection is implemented on the coordinator branch.
+Status: Wave 1 closure packages W1E-W1G are implemented and validated, including the final residual bridge external-open redaction and historical-plan supersession fixes on branch `ai/wave1-final-gap-fix`; W1H structured diagnostics redaction hardening is implemented and validated on `ai/structured-diagnostics-redaction`; Wave 2 is implemented, validated, and locally committed on `ai/wave2-cleanup-readiness`; Wave 3 is implemented on `ai/wave3-cleanup-readiness`; Wave 4 retry commit `40b9907` is preserved as partial Wave 4 baseline progress, 4A is complete on commit `0c5f567faf0f95154c54f67ad364394150ea91d8`, 4B projection extraction is implemented on `ai/wave4-4b-projection`, 4D code-behind partial continuation is implemented on `ai/wave4-4d-codebehind`, 4C render/view-item splitting is implemented on `ai/wave4-4c-render-split`, Wave 5B route-support truth is implemented on the coordinator branch, Wave 5A minimal command/action fail-closed hardening is implemented on the coordinator branch without adding fake resolver routes, Wave 5C minimal fallback-only session-filtered SSE is implemented on the coordinator branch and full cursor replay is removed as an OpenCodeAvalonia-owned roadmap item, Wave 5D local descriptor rendering is implemented on the coordinator branch without runtime parser or sidecar support claims, Wave 6B diagnostics builder isolation is implemented on the coordinator branch without behavior/API/sample endpoint changes, Wave 6D XAML resource/style extraction is implemented on the coordinator branch without visual/behavior changes, the docs-only future-consideration promotion gate is implemented on the coordinator branch, the docs-only debug-host/Zellij-sample-host split decision is implemented on the coordinator branch, the docs-only sample common-code product-boundary decision is implemented on the coordinator branch, and the docs-only `SampleOrchestration` rejection is implemented on the coordinator branch.
 
 Host split update, 2026-05-02: the user promoted the host direction after Wave 5: keep a separate one-control debug host and make the richer public sample host the Zellij-parity shell. This docs-only update records the decision and routing without physically renaming or splitting projects and without creating `SampleOrchestration`; project renames are deferred until sample-host implementation work resumes. Follow-up user decision: `SampleOrchestration` is rejected, not deferred.
 
@@ -901,6 +901,38 @@ Wave 6B validation evidence:
 - `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test "OpenCodeAvalonia.sln" --no-build --filter "Speed!=Slow" -m:1`: passed, Core 15, Runtime 118, Controls 170, SampleHost 19 tests.
 
 Wave 6B Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
+
+Wave 6D XAML resource/style extraction, 2026-05-02:
+
+Scope: move-only Controls XAML extraction. This pass moves the exact current top-level `OpenCodeControl.axaml` resource entries into scoped `OpenCodeControl.Resources.axaml`, moves the exact current local style entries into scoped `OpenCodeControl.Styles.axaml`, and leaves `OpenCodeControl.axaml` with control-local `ResourceInclude`/`StyleInclude` references. It does not move `ScrollViewer.Resources`, `TranscriptMessageTemplate`, recursive template references, event handlers, named controls, automation names, bindings, resource key names, `ItemsRepeater`, `NonVirtualizingStackLayout`, public API, runtime behavior, SampleHost behavior, upstream OpenCode, or tests.
+
+Wave 6D done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Verify assigned worktree and branch | Complete | `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short` showed the assigned worktree, branch `ai/cleanup-readiness-plan`, and clean initial status. | None. |
+| Extract control resources | Complete | Added `src/OpenCodeAvalonia.Controls/OpenCodeControl.Resources.axaml` with the moved brush, thickness, and numeric resources from `OpenCodeControl.axaml` without key/value/type renames; build and representative resource tests passed. | None. |
+| Extract control styles | Complete | Added `src/OpenCodeAvalonia.Controls/OpenCodeControl.Styles.axaml` with the moved local styles without selector/setter/animation/resource-reference changes; build and Controls risk suites passed. | None. |
+| Keep includes scoped to the control | Complete | `OpenCodeControl.axaml` now contains only local `UserControl.Resources`/`UserControl.Styles` includes for the new files; no app/global resources or styles were introduced, and scoped resource/style resolution passed validation. | None. |
+| Preserve excluded scopes | Complete | The transcript template, scroll-viewer resources, event-heavy XAML body, runtime/public API/SampleHost behavior, virtualization, upstream OpenCode, and `.csproj` were not changed. | None unless validation exposes packaging fallout. |
+| Update durable docs | Complete | This plan records Wave 6D scope/done ledger/manual ledger, and `docs/architecture/repo-map.md` names the new Controls dictionaries. | None. |
+| Validate and commit | Complete after local handoff commit | Required Wave 6D validation commands passed as listed below; final response records the commit hash. | None after local commit. |
+
+Wave 6D validation evidence:
+
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build "OpenCodeAvalonia.sln" -m:1`: passed, 0 warnings, 0 errors.
+- `dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --no-build --filter "FullyQualifiedName~VerticalitySpacingResourcesAreAppliedToRepresentativeSurfaces|FullyQualifiedName~ControlRendersBaselineTranscriptApprovalAndToolState|FullyQualifiedName~TranscriptHostDoesNotExposeSelectableTopLevelChrome|FullyQualifiedName~TranscriptProjectsCompactionBoundaryWithExpandableArchiveFirst|FullyQualifiedName~ControlsPublicExportSurfaceMatchesAllowlist" -m:1`: passed, 5 tests.
+- `dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --no-build --filter "Risk=ControlRichSurface|Risk=TranscriptRendering|Risk=TranscriptScroll" -m:1`: passed, 24 tests.
+- `dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --no-build --filter "Speed!=Slow" -m:1`: passed, 170 tests.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test "OpenCodeAvalonia.sln" --no-build --filter "Speed!=Slow" -m:1`: passed, Core 15, Runtime 118, Controls 170, SampleHost 19 tests.
+- `git diff --check`: passed with LF-to-CRLF normalization warnings only.
+- `git grep -n -E '^(<<<<<<<|=======$|>>>>>>>)' -- . ':!upstream/opencode/node_modules' ':!**/bin/**' ':!**/obj/**'`: passed, no matches.
+
+Wave 6D Manual Blocker And Bypass Ledger:
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
