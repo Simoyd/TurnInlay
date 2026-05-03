@@ -532,7 +532,7 @@ Defer these until the basic boundary is proven:
 
 ## Acceptance Bar For V1
 - a host can embed the control without adopting a full OpenCode app shell
-- a host can wrap the control around its own subjective ADE workflow without adopting the sample engine
+- a host can wrap the control around its own subjective ADE workflow without adopting any sample/debug starter shell
 - a host can subscribe to control signals and drive inputs programmatically for later custom ADE hookup
 - URLs and file-open actions can be delegated outward instead of requiring embedded viewers
 - any upstream OpenCode runtime changes are narrow, additive, and generic enough to preserve mergeability and future non-Avalonia reuse

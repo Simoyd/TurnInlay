@@ -7,6 +7,8 @@ This plan records the gap state before the route-first turn-boundary seam landed
 
 The authoritative turn/work-boundary gap described below was later materially closed for the current-RID development path by `plans/2026-04-28-route-first-turn-boundary-seam-plan.md`. Session-scoped event cursor replay was later removed as an OpenCodeAvalonia-owned roadmap/gap item; current transport truth is best-effort session-filtered SSE plus local filtering, refresh/reconciliation, unfiltered fallback, and polling fallback. The remaining route-first gaps are compose resolution, command/action resolution, capability/session snapshot, tool display descriptors, and stronger validation/release proof.
 
+Wave 1-6 cleanup supersession, 2026-05-02: this plan predates the cleanup-readiness waves recorded in `plans/2026-05-01-cleanup-readiness-lockdown-plan.md`. Treat stale body entries about public host command/list APIs, optional list methods, no package metadata/CI/accessibility/compatibility docs, incomplete `/turns` state, and `SampleOrchestration` routing as historical audit inputs unless repeated in the current cleanup-readiness plan or current authority docs.
+
 ## Purpose
 Record the post-land implementation gap check for the work governed by:
 

@@ -1218,6 +1218,69 @@ Transcript virtualization scope-lock Manual Blocker And Bypass Ledger:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Future real-conversation performance evidence | Future virtualization acceptance criteria | Zellij-parity host usage across many conversations | The agent cannot create representative operator usage before the host exists and is exercised. | Remove from Wave 6 and reopen as a dedicated future workstream after usage evidence exists. | User directed deferral until after Zellij-parity host testing. | Deferred by scope | Continue Wave 6 without virtualization. |
 
+## Wave 6E Final Readiness Audit Closure
+
+Date: 2026-05-02
+
+Scope: docs/routing final readiness closure only. This pass fixes stale historical-plan and current-doc wording traps identified by read-only Wave 6E audit lanes, records final readiness evidence, runs the requested validation matrix, and commits the scoped 6E closure locally. It does not change code behavior, product/runtime APIs, sample behavior, sidecar behavior, release posture, project layout, `plans/README.md` routing, merge/push state, protected-root state, or worktree cleanup.
+
+Read-only audit lane evidence:
+
+| Lane | Evidence supplied | Result |
+| --- | --- | --- |
+| Docs/routing audit | User supplied final 6E audit findings for historical plan and current-doc stale traps. | Found medium stale traps in `plans/2026-04-27-locked-in-incomplete-work-plan.md`, `plans/2026-04-22-control-transcript-performance-baseline-lock-plan.md`, `plans/2026-04-28-implementation-gap-check-plan.md`, `docs/architecture/product-boundary.md`, and `docs/reference/control-contract.md`. |
+| Source/validation audit | User supplied source/validation audit result. | Found no blocking source findings and recommended the final validation commands below. |
+| Branch/ledger audit | User supplied branch/ledger audit result. | Found no blocking handoff findings, with the requirement that 6E be durably recorded and committed locally without claiming push, merge, root sync, or cleanup. |
+
+Findings fixed:
+
+- `plans/2026-04-27-locked-in-incomplete-work-plan.md` no longer reads as if `product-boundary.md` still plans `SampleOrchestration`; the sample/reference reconciliation ledger row is marked superseded for current docs while preserving historical/rejection context.
+- `plans/2026-04-22-control-transcript-performance-baseline-lock-plan.md` now has a Wave 6E historical correction that removes current claims of `ListBox`/`VirtualizingStackPanel` true virtualization and routes true transcript virtualization to future work.
+- `plans/2026-04-28-implementation-gap-check-plan.md` now has a broader Wave 1-6 cleanup supersession note for stale body entries about host command/list APIs, optional list methods, no package metadata/CI/accessibility/compatibility docs, incomplete `/turns` state, and `SampleOrchestration` routing.
+- `docs/architecture/product-boundary.md` replaces residual `sample engine` framing with `sample/debug starter` or rejected sample-orchestration-layer wording.
+- `docs/reference/control-contract.md` replaces the residual V1 acceptance reference to adopting the `sample engine` with adopting any sample/debug starter shell.
+
+Wave 6E done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Verify assigned worktree and branch | Complete | `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short` showed `C:/Users/operator/source/repos/worktrees/OpenCodeAvalonia-cleanup-readiness-plan`, branch `ai/cleanup-readiness-plan`, and clean initial status. | None. |
+| Fix docs/routing stale traps | Complete | The five audit-identified files above were patched with targeted supersession/correction wording. | None. |
+| Preserve scope boundaries | Complete | No code behavior, product/runtime APIs, sample behavior, sidecar behavior, release posture, project layout, or `plans/README.md` routing changed. | None. |
+| Record final readiness evidence | Complete | This section records read-only audit evidence, findings fixed, validation, residual risks, done ledger, and manual blocker/bypass state. | None. |
+| Validate Wave 6E closure | Complete | Requested validation commands passed as listed below. | None. |
+| Commit local 6E handoff | Complete after local handoff commit | Commit hash will be recorded in final response. | None after commit. |
+
+Wave 6E validation evidence:
+
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build "OpenCodeAvalonia.sln" -m:1`: passed, 0 warnings, 0 errors.
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test "OpenCodeAvalonia.sln" --filter "Speed!=Slow" -m:1`: passed; Core 15, Runtime 120, Controls 170, SampleHost 19 tests.
+- `dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --filter "Risk=TranscriptRendering|Risk=TranscriptScroll|Risk=ControlRichSurface" -m:1`: passed, 24 tests.
+- `dotnet test "OpenCodeAvalonia.sln" --filter "Risk=RuntimePolling" -m:1`: passed; Runtime 2 tests, with no matching tests in Core/Controls/SampleHost projects.
+- `dotnet test "OpenCodeAvalonia.sln" --filter "Risk=RuntimeSidecar" -m:1`: passed; Runtime 9 tests, with no matching tests in Core/Controls/SampleHost projects and no environment-gated skips reported.
+- `git diff --check`: passed with LF-to-CRLF normalization warnings only for touched Markdown files; no whitespace errors.
+- `git grep -n -E '^(<<<<<<<|=======$|>>>>>>>)' -- . ':!upstream/opencode/node_modules' ':!**/bin/**' ':!**/obj/**'`: passed, no matches.
+
+Wave 6E targeted stale-term grep evidence:
+
+- `SampleOrchestration` deferred/future grep returned only rejection, negative-guard, supersession, or historical-plan matches; no active route to create `SampleOrchestration` remained.
+- Virtualization-current grep returned the newly corrected historical baseline plan, other historical virtualization execution records, future virtualization routing, and current non-authority upstream/research references; no current authority doc now claims true transcript virtualization is implemented.
+- Removed list API/list method grep returned current capability-based control-contract wording, supersession/historical plan entries, Wave 2 completion evidence, and guard tests asserting `ListAgentsAsync`/`ListCommandsAsync` are absent.
+- Route-state import authority grep returned current capability/snapshot authority docs, current runtime/tests, and Wave 2/5 completion evidence; stale route-state hydration wording was not revived.
+- Official-sidecar, ambient `PATH`, multi-RID, stable `1.0`, formal accessibility, host tool override, and host command execution grep returned current rejection/deferral/scope-guard wording or historical plans; no current support claim for official sidecars, ambient PATH fallback, complete multi-RID first-RC support, stable `1.0`, formal accessibility validation, host tool override/control, or host command execution was found.
+
+Residual risks:
+
+- Historical plans may still contain old terms where they are explicitly historical, superseded, rejected, or future-only context; Wave 6E fixes the current-looking traps identified by the audit rather than rewriting historical records wholesale.
+- `Risk=RuntimeSidecar` can prove only the test path that runs in this environment; if environment gating skips it, 6E must report that as skipped/not applicable rather than live sidecar proof.
+- This closure does not claim release-grade sidecar distribution, multi-RID support, stable `1.0` API compatibility, formal accessibility validation, host tool override/control, host command execution, merge to `dev`, root sync, or worktree cleanup.
+
+Wave 6E Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
+
 ## Validation Matrix
 
 | Change class | Minimum validation | Stronger/risk validation |

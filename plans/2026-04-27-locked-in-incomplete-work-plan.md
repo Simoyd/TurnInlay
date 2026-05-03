@@ -141,7 +141,7 @@ What is locked in:
 - Host apps own workspace identity, persistence policy, approvals policy, shell UI, navigation, and business workflow.
 
 What is incomplete or stale:
-- `docs/architecture/product-boundary.md` still presents `OpenCodeAvalonia.SampleOrchestration` as a planned deliverable and has a sample orchestration boundary section for a component that does not exist.
+- Superseded 2026-05-02 Wave 6E: `docs/architecture/product-boundary.md` now rejects `OpenCodeAvalonia.SampleOrchestration` instead of presenting it as a planned deliverable.
 - Some website/cold-start docs still say the sample/reference path is planned or in progress when `SampleHost` is landed but `SampleOrchestration` is not.
 - Superseded 2026-05-01: the old no-arg SampleHost machine-specific workspace/autostart default was removed. The sample preferred model default remains a separate local starter convenience, not part of that stale no-arg default issue.
 - The sample context button now appends visible conversation/history context through the custom sidecar's no-reply message route. Remaining internal staged-context naming or stale docs are risky because they can make future agents revive provider-only staging for the sample path.
@@ -299,7 +299,7 @@ Validation required:
 - Historical staged-context/context-byte plans should be marked superseded for the sample context-button path by `plans/2026-04-27-visible-context-history-remediation-plan.md`; provider-only staged context remains a separate advanced/fork-artifact record.
 - `plans/2026-04-27-context-byte-injection-real-implementation-plan.md` contains stale instructions such as not using a no-reply prompt; that is wrong for the current visible-context sample path but remains historical for the provider-only staged-context attempt.
 - `plans/2026-04-26-compaction-collapse-summary-ui-plan.md` should distinguish historical intended top-level prompt-first projection from current implemented `Compacted`-first projection for compaction-bearing collapse.
-- `docs/architecture/product-boundary.md` should reframe `SampleOrchestration` as rejected, not a current planned component or future sample-host criterion.
+- Superseded 2026-05-02 Wave 6E: `docs/architecture/product-boundary.md` now frames `SampleOrchestration` as rejected, not a current planned component or future sample-host criterion.
 - `docs/reference/website-content-and-seo-handoff.md` and `docs/architecture/cold-start-discovery-feature-considerations.md` should distinguish landed `SampleHost` from rejected `SampleOrchestration`.
 - `docs/reference/control-contract.md` planned sections should be reconciled with implemented names such as `RecallCompactedRangeAsync` and should not leave obsolete planned signals looking active.
 - `docs/architecture/repo-map.md` should avoid describing the context-byte plan as the current staged-context button path; the current sample path is visible context.
@@ -316,7 +316,7 @@ Validation required:
 | pending | Create release-readiness implementation plan | release | package/CI/provenance/cross-platform/manual-smoke scope is explicit |
 | pending | Add package metadata and `dotnet pack` smoke | release | product assemblies can be packaged with correct metadata |
 | pending | Establish CI or explicitly document no-CI status | release | build/fast tests run durably or limitation is explicit |
-| pending | Reconcile sample/reference docs | docs | SampleHost landed and SampleOrchestration rejected are consistently stated |
+| superseded 2026-05-02 Wave 6E | Reconcile sample/reference docs | docs | SampleHost landed and SampleOrchestration rejected are consistently stated in current docs; remaining references are historical/rejection context |
 | pending | Rename or qualify remaining staged-context sample references | sample/runtime | default users and future agents see visible context as the sample path and provider-only staged context as advanced/fork-artifact work |
 | pending | Define advanced host-provided session compatibility posture | contracts | supported/preview/unsupported custom-session expectations are explicit |
 | superseded 2026-05-01 | Decide public `OpenCodeCommandSource.Host` posture | contracts | public placeholder was removed during Wave 1 cleanup; future host command work must define a real contract before reintroduction |

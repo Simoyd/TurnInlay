@@ -48,7 +48,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 
 ## Ownership Split
 
-| Concern | Host app owns | Control owns | Runtime or sample engine owns |
+| Concern | Host app owns | Control owns | Runtime or sample/debug starter owns |
 | --- | --- | --- | --- |
 | ADE workflow composition | yes | no | sample can illustrate only |
 | Editor, browser, and viewer surfaces | yes | no | sample may delegate to OS only |
@@ -132,7 +132,7 @@ See `docs/reference/control-contract.md` for the contract direction.
 - shipping one finished canonical ADE product from this repo
 - shipping a full desktop IDE shell as the primary artifact
 - competing with OpenCode's own ADE direction
-- making the sample orchestration engine the authoritative framework
+- making a sample orchestration layer or starter host the authoritative framework
 - freezing one company-specific workflow into the public API
 - embedding a code editor, browser, or general file viewer into the supported component
 - exposing every internal OpenCode concept through the first public control surface
