@@ -34,7 +34,7 @@ This is a documentation/decision capture only. It does not implement the shared 
 | 9 | Approval/question/permission parity | Locked | User accepted proposed boundary. | Match upstream CLI runtime semantics while preserving host-mediated policy/dialog options. |
 | 10 | Tool/action visibility parity | Locked for parity pass; advanced override deferred | User accepted visibility parity in scope and host override/control as later advanced option. | Keep current pass visibility-only; require separate plan/contract promotion before host tool override/control. |
 | 11 | File/mention/attachment parity | Locked | User accepted recommended boundary. | Preserve CLI-equivalent file search, `@` mentions, and prompt attachments without embedding a file browser/editor. |
-| 12 | Persistence/resume/import-export boundary | Pending | Derived from session lifecycle parity plus existing host-owned storage boundary. | Ask user to lock, change, or reject. |
+| 12 | Persistence/settings/auth/storage boundary | Locked | User accepted host-owned app preferences/settings, storage location, retention policy, workspace identity, app-shell persistence, and native storage mechanisms; provider/account UI may be optional OpenCode pass-through. | Keep OpenCodeAvalonia out of credential storage/auth policy/app settings while preserving reusable mechanics and optional pass-through UI. |
 | 12a | Shared coordinator defaulting | Locked | User accepted internal magic coordinator and default startup on first control. | Future implementation should avoid host boilerplate while allowing advanced settings/manual start only as conveniences. |
 | 12b | No sidecar pools | Locked | User explicitly rejected separate sidecar pools without firm confirmation. | Treat pool split as out of scope and raise compatibility conflicts to the user instead. |
 
@@ -51,6 +51,6 @@ Docs-only validation for this work unit:
 - `git diff --check`: passed with normal LF-to-CRLF working-tree warnings only.
 - Edited-file conflict-marker search: passed with no matches.
 - Stale-claim review: PTY/native IPC remain classified outside the reusable control, `/global/event` is a shared-manager candidate rather than implemented behavior, and shared sidecar topology remains marked as promoted but unimplemented.
-- Interactive decision ledger review: decisions 1-5, 7-11, 12a, and 12b are marked locked/partially locked, decision 6 is deferred, and decision 12 remains pending until explicit user acceptance.
+- Interactive decision ledger review: decisions 1-5 and 7-12 are marked locked/partially locked, with decision 6 deferred until explicit user acceptance.
 
 Product build/test and live sidecar proof are not required for this docs capture, but they remain required for future implementation claims.

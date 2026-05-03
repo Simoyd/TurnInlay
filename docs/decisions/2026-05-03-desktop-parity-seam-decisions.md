@@ -47,8 +47,9 @@ The user confirmed these locks during the planning/design walkthrough:
 | 11 | File/mention/attachment parity should preserve CLI-equivalent file search, `@` mentions, and prompt attachments through upstream-compatible prompt parts or a future compose seam, without embedding a file browser/editor. | Explicitly accepted. |
 | 12a | The shared sidecar coordinator must be magic/internal for the normal host path. If no coordinator is running when a control starts, runtime should start one with defaults. Optional settings/manual start are allowed as advanced conveniences only. | Explicitly accepted. |
 | 12b | Different working directories and repo-local `AGENTS.md` files should share the same sidecar when runtime-compatible. Separate sidecar pools are explicitly out of scope unless the user gives firm confirmation later. | Explicitly accepted; no separate pools without firm confirmation. |
+| 12c | Host app preferences/settings, storage location, retention policy, workspace identity, app-shell persistence, and native storage mechanisms are host-owned. Provider/account UI may exist as an optional OpenCodeAvalonia pass-through user control over OpenCode CLI/runtime behavior, but OpenCodeAvalonia must not own credential storage, auth policy, or app preferences. | Explicitly accepted. |
 
-The next pending walkthrough item is persistence/resume/import-export boundary; composer command parity remains deferred until the user circles back.
+Composer command parity remains deferred until the user circles back.
 
 ## Rationale
 
@@ -57,6 +58,8 @@ Desktop IPC exists because the upstream UI is a web renderer that cannot directl
 This is a mechanism decision, not permission to ignore missing parity. If a parity behavior cannot be expressed through current Avalonia/.NET host callbacks, runtime routes, or normalized contracts, the missing seam must be raised as a blocker.
 
 Provider/account/config parity must not transfer credential or auth responsibility into OpenCodeAvalonia. The product should pass through OpenCode-owned CLI/runtime behavior and fail or block honestly when that pass-through is unavailable.
+
+Host app settings and storage policy stay host-owned. OpenCodeAvalonia can provide reusable mechanics and optional OpenCode provider/account pass-through UI, but it must not become the app-preferences, credential-storage, auth-policy, retention-policy, workspace-identity, or app-shell persistence owner.
 
 Tool/action parity for this pass is visibility parity: OpenCode owns execution, while the control surfaces activity and results. Host tool override/control remains an advanced future option and must not be slipped into the current parity pass without a separate explicit promotion.
 

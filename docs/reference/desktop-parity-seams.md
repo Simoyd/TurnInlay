@@ -58,7 +58,7 @@ This ledger tracks the current user walkthrough state. Rows marked `Locked` are 
 | 9 | Approval/question/permission parity | Locked | Match upstream CLI runtime approval/question/permission semantics while keeping final policy and optional dialogs host-mediated. |
 | 10 | Tool/action visibility parity | Locked for parity pass; advanced override deferred | CLI-equivalent tool/action activity and results are in scope for visibility. Host tool override/control is a later advanced option to keep in the roadmap, not part of this desktop/CLI parity pass. |
 | 11 | File/mention/attachment parity | Locked | Preserve CLI-equivalent file search, `@` mentions, and prompt attachments through upstream-compatible prompt parts or a future compose seam, without embedding a file browser/editor. |
-| 12 | Persistence/resume/import-export boundary | Pending | Candidate lock: pass through OpenCode runtime/session persistence where available, keep control snapshots as UI/session restore helpers only, and leave durable storage policy to hosts. |
+| 12 | Persistence/settings/auth/storage boundary | Locked | Host app preferences/settings, storage location, retention policy, workspace identity, app-shell persistence, and native storage mechanisms are host-owned. OpenCodeAvalonia may provide optional provider/account pass-through UI over OpenCode CLI/runtime behavior, but must not own credential storage, auth policy, or app settings. |
 
 ## Event Stream Posture
 
@@ -91,6 +91,8 @@ OpenCodeAvalonia does not need an equivalent IPC layer because Avalonia/.NET is 
 If a Desktop native-bridge operation corresponds to a missing Avalonia/.NET host callback or runtime route that is needed for OpenCode CLI parity, that missing seam is a planning blocker rather than a reason to port Tauri/Electron IPC.
 
 Provider/account/config parity follows the same rule but with an additional security boundary: OpenCodeAvalonia should pass through the OpenCode-owned CLI/runtime mechanism and must not add credential storage, auth policy, or broader security responsibility of its own.
+
+An optional OpenCodeAvalonia provider/account user control is allowed only as pass-through UI over OpenCode CLI/runtime-owned behavior. It must be replaceable by hosts and must not become a credential store, auth policy engine, organization settings owner, or general app-preferences surface.
 
 Tool parity follows a visibility-first boundary for this pass. The control should show OpenCode-owned tool/action activity and results, but should not add host override/control, custom tool execution, or tool-policy ownership for this parity pass. Host tool override/control remains a later advanced option that requires a separate explicit plan and contract decision before implementation.
 
