@@ -48,6 +48,15 @@ Out of scope:
 - Validation evidence for this follow-up: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only; markdown conflict-marker search returned no files; requested stale-phrase search returned no files.
 - Manual blocker/bypass ledger remains clear.
 
+## Historical Plan Supersession Docs-Only Follow-Up
+
+- Dependency commit `776b45afe448c4c221216c05adcc30cc4a4c2289` from `ai/docs-residual-shared-topology` was merged into task branch `ai/docs-residual-plan-supersession` without conflicts.
+- Added current-status supersession notes to `plans/2026-05-03-shared-sidecar-topology-lock-plan.md` and `plans/2026-05-03-desktop-parity-seams-capture-plan.md` so both remain historical execution records while pointing to later WU1-5 same-workspace shared leasing and manager-owned `/global/event` implementation truth.
+- Narrowed the original docs-only/shared-target wording in those two current-routed historical plans without claiming cross-workspace sharing, public manager APIs, broader shared-topology safety/tool/snapshot/provider/composer support, or release closeout.
+- This follow-up is docs-only; build and test commands are not required because no code or command files were edited.
+- Validation evidence for this follow-up: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only; Markdown conflict-marker search returned no files; requested stale-wording searches returned no files in the two target historical plans.
+- Manual blocker/bypass ledger remains clear.
+
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |

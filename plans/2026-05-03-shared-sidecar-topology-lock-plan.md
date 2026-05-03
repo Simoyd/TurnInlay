@@ -2,11 +2,15 @@
 
 Date: 2026-05-03
 
+## Current Status Supersession
+
+This remains the historical docs/decision lock record. Later WU1-5 work implemented same-workspace managed built-in shared sidecar leasing, manager-owned `/global/event` demux/fanout, shared bootstrap facts, and route-backed session lifecycle/catalog/navigation facts. Cross-workspace sharing, public manager APIs, broader shared-topology safety/tool/snapshot/provider/composer claims, and release closeout remain pending unless a later plan explicitly closes them.
+
 ## Scope
 
 Lock the promoted requirement that OpenCodeAvalonia should target automatic app/process-level shared custom sidecar topology for multiple controls/sessions, after xhigh read-only investigation of OpenCode Desktop and current OpenCodeAvalonia runtime topology.
 
-This work unit is a documentation/decision lock only. It does not implement the shared runtime manager.
+This work unit was a documentation/decision lock only at execution time. Later WU1-5 work implemented the same-workspace managed built-in shared runtime manager path described in the supersession note above.
 
 ## Investigation Lanes
 
@@ -24,7 +28,7 @@ This work unit is a documentation/decision lock only. It does not implement the 
 | Audit current OpenCodeAvalonia topology | Complete | Read-only xhigh lane found current default launches one process per built-in control unless `ServerEndpoint` is manually supplied. |
 | Promote shared sidecar topology | Complete | `docs/decisions/2026-05-03-shared-app-process-sidecar-topology.md`. |
 | Keep control boundary intact | Complete | Product/control docs clarify each control remains one active session and hosts still own shell composition. |
-| Avoid false implementation claim | Complete | Current-state, compatibility, release-readiness, and plan routing mark implementation/proof as incomplete. |
+| Avoid false implementation claim | Complete | At execution time, current-state, compatibility, release-readiness, and plan routing marked implementation/proof as incomplete; the supersession note above records the later WU1-5 same-workspace implementation while preserving remaining pending scope. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -32,16 +36,16 @@ This work unit is a documentation/decision lock only. It does not implement the 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | None | None | None | None | None | Not needed | Clear | Continue |
 
-## Implementation Requirements For Future Work
+## Remaining Implementation Requirements After WU1-5
 
-- Add a runtime-owned shared sidecar manager under `src/OpenCodeAvalonia.Runtime`.
-- Key leases by compatible custom sidecar identity/provenance and launch options.
-- Coalesce concurrent startup.
-- Make runtime sessions hold leases instead of directly owning process lifetime.
+- Keep the runtime-owned shared sidecar manager under `src/OpenCodeAvalonia.Runtime` constrained to the proven same-workspace built-in managed path until broader proof lands.
+- Keep leases keyed by compatible custom sidecar identity/provenance and launch options.
+- Preserve coalesced concurrent startup behavior.
+- Keep runtime sessions on leases instead of direct process lifetime ownership for managed built-in sessions.
 - Keep one active upstream session per control instance.
 - Define duplicate same-session attachment policy before claiming it supported.
-- Start with same-workspace sharing unless cross-workspace isolation is proven.
-- Validate two controls/two sessions/one process with local current-RID custom-sidecar proof before completion claims.
+- Do not claim cross-workspace sharing until cross-workspace isolation is proven.
+- Treat WU1-5 same-workspace two-session/shared-process proof as landed; require separate proof for broader safety/tool/snapshot/provider/composer/release claims.
 
 ## Validation
 
@@ -49,6 +53,6 @@ Docs-only validation for this work unit:
 
 - `git diff --check`: passed with normal LF-to-CRLF working-tree warnings only.
 - `git grep -n -E '^(<<<<<<<|=======$|>>>>>>>)' -- <edited files>`: passed with no conflict markers in edited files.
-- Stale-claim review: edited authority docs consistently mark shared sidecar topology as promoted direction/current gap, not implemented support.
+- Stale-claim review: edited authority docs originally marked shared sidecar topology as promoted direction/current gap rather than support; the current-status supersession records later WU1-5 same-workspace implementation without expanding into cross-workspace or broader safety/tool/composer/release claims.
 
 Product build/test and live sidecar proof are not required for this documentation lock, but they are required for the future implementation claim.

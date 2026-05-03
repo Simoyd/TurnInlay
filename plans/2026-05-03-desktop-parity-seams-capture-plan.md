@@ -2,11 +2,15 @@
 
 Date: 2026-05-03
 
+## Current Status Supersession
+
+This remains the historical seam-capture record. Later WU1-5 work implemented same-workspace managed built-in shared sidecar leasing, manager-owned `/global/event` demux/fanout, shared bootstrap facts, and route-backed session lifecycle/catalog/navigation facts. Cross-workspace sharing, public manager APIs, broader shared-topology safety/tool/snapshot/provider/composer claims, and release closeout remain pending unless a later plan explicitly closes them.
+
 ## Scope
 
 Capture the seam research and user decisions from the shared-sidecar discussion so future contexts can continue without relying on transient chat memory.
 
-This is a documentation/decision capture only. It does not implement the shared sidecar manager, `/global/event` fanout, or any PTY/terminal feature.
+This was a documentation/decision capture only at execution time. Later WU1-5 work implemented same-workspace managed built-in shared leasing and manager-owned `/global/event` fanout; PTY/terminal UI remains outside the reusable control boundary.
 
 ## Done Ledger
 
@@ -26,7 +30,7 @@ This is a documentation/decision capture only. It does not implement the shared 
 | # | Topic | State | Evidence | Next honest action |
 | --- | --- | --- | --- | --- |
 | 1 | Sidecar topology | Locked | User accepted one runtime-owned shared custom sidecar per app/process. | Use as target topology for future implementation plans. |
-| 2 | Event stream model | Locked target | User accepted `/global/event` as future shared-manager target. | Raise event shape/order/lifecycle/session/replay/artifact gaps as blockers during implementation. |
+| 2 | Event stream model | Locked target, partially implemented later | User accepted `/global/event` as the shared-manager target; WU1-5 later implemented manager-owned `/global/event` demux/fanout for the same-workspace managed built-in path. | Keep cross-workspace sharing, replay, broader safety/tool/composer/release validation, and unsupported-artifact behavior as blockers until separately proven. |
 | 3 | PTY/WebSocket terminal boundary | Locked | User accepted PTY/WebSocket terminal UI outside `OpenCodeControl`. | Keep `!` one-shot shell command in normalized runtime/session scope only. |
 | 4 | Native IPC/Tauri/Electron bridge | Locked with parity blocker | User accepted no native IPC port as long as Avalonia has parity. | Raise missing Avalonia callback/runtime seam parity as blocker instead of porting Tauri/Electron IPC. |
 | 5 | Desktop shell surfaces | Partially locked with CLI audit | User rejected listed desktop shell surfaces but called out account/provider settings as likely CLI parity. | Audit provider/account/config and other listed shell-like surfaces for hidden CLI parity before excluding. |
@@ -64,7 +68,7 @@ Docs-only validation for this work unit:
 
 - `git diff --check`: passed with normal LF-to-CRLF working-tree warnings only.
 - Edited-file conflict-marker search: passed with no matches.
-- Stale-claim review: PTY/native IPC remain classified outside the reusable control, `/global/event` is a shared-manager candidate rather than implemented behavior, and shared sidecar topology remains marked as promoted but unimplemented.
+- Stale-claim review: PTY/native IPC remain classified outside the reusable control; later WU1-5 work implemented same-workspace shared leasing and manager-owned `/global/event` fanout for the managed built-in path while cross-workspace and broader safety/tool/composer/release work remain pending.
 - Interactive decision ledger review: decisions 1-12 are marked locked/partially locked; decision 6 is now locked after follow-up review.
 - Follow-up decision-6 lock validation: `git diff --check` passed with normal LF-to-CRLF warnings only, anchored edited-file conflict-marker search passed with no matches, and stale-deferred search found no remaining `Composer command parity` deferred claim in current docs.
 - First-release/deferred scope validation: three xhigh review lanes completed, `git diff --check` passed with normal LF-to-CRLF warnings only, Markdown conflict-marker search passed with no matches, and stale contradiction search found no Desktop shell/native IPC/PTY/host-tool/multi-RID/formal-accessibility promotion to first-release requirements.
