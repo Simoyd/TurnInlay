@@ -60,6 +60,44 @@ This ledger tracks the current user walkthrough state. Rows marked `Locked` are 
 | 11 | File/mention/attachment parity | Locked | Preserve CLI-equivalent file search, `@` mentions, and prompt attachments through upstream-compatible prompt parts or a future compose seam, without embedding a file browser/editor. |
 | 12 | Persistence/settings/auth/storage boundary | Locked | Host app preferences/settings, storage location, retention policy, workspace identity, app-shell persistence, and native storage mechanisms are host-owned. OpenCodeAvalonia may provide optional provider/account pass-through UI over OpenCode CLI/runtime behavior, but must not own credential storage, auth policy, or app settings. |
 
+## First-Release Parity Scope
+
+First release should target a reusable OpenCode operator control/runtime foundation, not an Avalonia clone of OpenCode Desktop. CLI/TUI/Desktop parity is current scope only when it strengthens the embedded single-session operator surface or the reusable runtime foundation behind it.
+
+Do now for first release:
+
+- preserve custom current-RID sidecar validation and fail-closed unsupported-artifact behavior;
+- implement automatic shared app/process custom sidecar leasing before claiming multi-control host readiness;
+- implement manager-owned `/global/event` demux/fanout if shared sidecar topology lands, or raise sidecar/event gaps as blockers;
+- keep one active session per control while exposing session list, resume, new conversation, fork, and child/subagent navigation facts through normalized contracts and host navigation requests;
+- match upstream runtime approval, question, permission, cancellation, and safety semantics while keeping policy/dialog ownership host-mediated;
+- surface OpenCode-owned tool/action activity and results without adding host tool mediation;
+- preserve file search, `@` mentions, prompt attachments, runtime `/` commands, private runtime-action aliases, `/new`, and one-shot `!` within the current C# composer resolver;
+- audit provider/account/config CLI parity and add pass-through/status plumbing only where OpenCode runtime owns the behavior;
+- keep snapshot/autosave/import/export truthful under shared topology without persisting raw sidecar/process internals;
+- validate changed runtime/control seams with current-RID Windows proof and capability/fail-closed tests.
+
+## Advanced, Deferred, Or Rejected Scope
+
+Advanced/deferred scope is not a completion blocker unless explicitly promoted through the future-consideration gate:
+
+- full Desktop shell parity, app routes, tabs, panes, updater UI, window controls, workspace chrome, and app preferences;
+- Tauri/Electron native IPC as a mechanism;
+- embedded PTY terminal/WebSocket terminal UI, editors, browsers, and file viewers;
+- credential storage, auth policy, provider settings ownership, command/MCP/skill/custom-tool configuration UI, and storage/retention policy ownership;
+- host slash command provider/executor contracts;
+- host tool override/control mediation;
+- richer Desktop compose semantics such as selected file ranges, comments, synthetic notes, comment metadata, mentions inside comments, and optimistic message-part projection;
+- deeper command preview/template expansion/side-effect previews;
+- Zellij-parity public sample host work;
+- multi-RID sidecar distribution, package acquisition, signing/checksum policy, release CI evidence, non-Windows validation, formal accessibility validation, and broader stable API minimization.
+
+## Next Parity Plan Shape
+
+The next implementation plan should proceed in this order: shared sidecar leasing, `/global/event` demux/fanout, coherent bootstrap/capability state, safety and lifecycle parity, snapshot truth under shared topology, provider/account pass-through audit, composer recheck under the shared manager, then tool display descriptors.
+
+Each runtime-seam implementation must name the upstream route/event/source of truth, the normalized OpenCodeAvalonia contract, the unsupported-artifact behavior, and the validation that proves delegation rather than app/TUI code porting.
+
 ## Event Stream Posture
 
 Current built-in runtime behavior:

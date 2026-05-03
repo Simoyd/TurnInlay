@@ -60,7 +60,7 @@ Use the Diataxis split as the default organization guide:
 
 ## Current RC Guardrails
 - First RC is single/current-RID only for runtime sidecar support.
-- Desktop parity is runtime-seam parity, not native IPC, PTY terminal, or full desktop shell parity.
+- Desktop parity is runtime-seam parity, not native IPC, PTY terminal, editor/browser/viewer panes, or full desktop shell parity. First-release parity scope is the reusable operator control/runtime foundation; advanced shell, host command/tool override, multi-RID release, and formal accessibility work remain deferred unless explicitly promoted.
 - First RC does not publish, download, bundle, validate, or claim a complete multi-RID custom sidecar matrix.
 - The landed `SampleHost` is currently the one-control debug/proof host; the accepted direction is to keep that debug role separate and make the richer public sample host a Zellij-parity shell around the reusable control.
 - Obvious accessibility improvements should be included when UI is touched, but formal accessibility validation is post-RC unless a later plan opts in.

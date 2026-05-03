@@ -18,6 +18,8 @@ This is a documentation/decision capture only. It does not implement the shared 
 | Lock PTY terminal outside reusable control | Complete | Desktop parity decision and product boundary classify PTY terminal UI with external editor/browser/viewer surfaces. |
 | Preserve shared sidecar direction | Complete | Reference routes shared-manager event fanout to runtime and points back to the shared sidecar topology decision. |
 | Track interactive user walkthrough decisions | Complete | `docs/reference/desktop-parity-seams.md` now records decisions 1-12 as locked/partially locked, including the follow-up lock for decision 6 composer command parity. |
+| Run three xhigh parity scope review lanes | Complete | Recorded in `plans/2026-05-03-first-release-desktop-parity-scope-plan.md`. |
+| Classify first-release versus advanced/deferred parity scope | Complete | `docs/reference/desktop-parity-seams.md`, `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md`, and `plans/2026-05-03-first-release-desktop-parity-scope-plan.md`. |
 
 ## Interactive Decision Walkthrough Ledger
 
@@ -44,6 +46,18 @@ This is a documentation/decision capture only. It does not implement the shared 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | None | None | None | None | None | Not needed | Clear | Continue |
 
+## Three-Lane Review Synthesis
+
+The follow-up review used three read-only `gpt-5.5`/`xhigh` lanes:
+
+- `session-id-1161`: first-release scope review.
+- `session-id-1160`: deferred/rejected scope review.
+- `session-id-1159`: implementation sequence and validation review.
+
+The synthesis is now locked in `plans/2026-05-03-first-release-desktop-parity-scope-plan.md`. First-release parity is limited to the reusable operator control/runtime foundation: custom current-RID sidecar truth, shared sidecar readiness when multi-control support is claimed, manager-owned event fanout, one-active-session lifecycle, session/subagent navigation facts, approvals/questions/permissions, tool/action visibility, current composer affordances, provider/account pass-through audit, snapshot truth, and fail-closed validation.
+
+Advanced/deferred or rejected scope includes full Desktop shell parity, native IPC, PTY/editor/browser/viewer surfaces, credential/auth/settings/storage policy ownership, host command and host tool-control contracts, richer Desktop compose semantics, command preview polish, Zellij sample-host work, multi-RID release readiness, formal accessibility validation, and broader stable API minimization unless a later user decision explicitly promotes one item.
+
 ## Validation
 
 Docs-only validation for this work unit:
@@ -53,6 +67,7 @@ Docs-only validation for this work unit:
 - Stale-claim review: PTY/native IPC remain classified outside the reusable control, `/global/event` is a shared-manager candidate rather than implemented behavior, and shared sidecar topology remains marked as promoted but unimplemented.
 - Interactive decision ledger review: decisions 1-12 are marked locked/partially locked; decision 6 is now locked after follow-up review.
 - Follow-up decision-6 lock validation: `git diff --check` passed with normal LF-to-CRLF warnings only, anchored edited-file conflict-marker search passed with no matches, and stale-deferred search found no remaining `Composer command parity` deferred claim in current docs.
+- First-release/deferred scope validation: three xhigh review lanes completed, `git diff --check` passed with normal LF-to-CRLF warnings only, Markdown conflict-marker search passed with no matches, and stale contradiction search found no Desktop shell/native IPC/PTY/host-tool/multi-RID/formal-accessibility promotion to first-release requirements.
 
 ## Composer Decision Notes
 

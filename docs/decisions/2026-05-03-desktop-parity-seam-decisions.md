@@ -12,6 +12,8 @@ OpenCodeAvalonia should pursue desktop parity at the sidecar/runtime seam, not a
 
 The reusable product should keep the same kind of runtime communication as OpenCode Desktop: HTTP/SSE route consumption over a local OpenCode server/sidecar, with one validated custom sidecar able to host many sessions. It should intentionally differ where Desktop is a native app shell around a web renderer: Tauri/Electron IPC, window/updater/native-settings plumbing, terminal panes, file/editor/browser surfaces, and app-wide routing remain outside the reusable control boundary.
 
+First release should target an honest reusable OpenCode operator control/runtime foundation. Parity work belongs in first-release scope only when it is needed for the embedded single-session operator surface, the runtime foundation that lets hosts embed multiple controls safely, or fail-closed truth about supported sidecar capabilities.
+
 ## Locked Classifications
 
 | Seam | Classification | Product posture |
@@ -51,6 +53,33 @@ The user confirmed these locks during the planning/design walkthrough:
 
 Composer command parity is now locked after follow-up review.
 
+## First-Release Versus Deferred Scope
+
+First-release parity scope:
+
+- custom current-RID sidecar validation and fail-closed unsupported-artifact behavior;
+- automatic shared app/process custom sidecar leasing before multi-control readiness is claimed;
+- manager-owned `/global/event` demux/fanout when shared sidecar topology lands;
+- one-control/one-active-session lifecycle plus normalized session list, resume, new conversation, fork, and child/subagent navigation facts;
+- approval, question, permission, cancellation, and safety semantics with host-mediated policy/dialog options;
+- OpenCode-owned tool/action visibility without host tool override/control;
+- current composer parity for file search, `@` mentions, prompt attachments, runtime `/` commands, private runtime-action aliases, `/new`, and one-shot `!`;
+- provider/account/config CLI parity audit and pass-through/status plumbing only where OpenCode runtime owns the behavior;
+- snapshot/autosave/import/export truth under shared topology;
+- current-RID Windows validation and fail-closed capability tests for changed runtime/control seams.
+
+Advanced, deferred, rejected, or host-owned unless separately promoted:
+
+- full Desktop shell parity, app routing, tabs, panes, updater UI, window controls, workspace chrome, and app preferences;
+- Tauri/Electron native IPC as a mechanism;
+- embedded PTY terminal/WebSocket terminal UI, editors, browsers, and file viewers;
+- credential storage, auth policy, provider settings ownership, command/MCP/skill/custom-tool configuration UI, and storage/retention policy ownership;
+- host slash command provider/executor contracts and host tool override/control mediation;
+- richer Desktop compose semantics such as selected file ranges, comments, synthetic notes, comment metadata, comment mentions, and optimistic message-part projection;
+- command template/side-effect previews beyond runtime discovery/execution;
+- Zellij-parity public sample host work;
+- multi-RID sidecar distribution, package acquisition, signing/checksum policy, release CI evidence, non-Windows validation, formal accessibility validation, and broader stable API minimization.
+
 ## Rationale
 
 Desktop IPC exists because the upstream UI is a web renderer that cannot directly own native process, OS, picker, updater, and window operations. OpenCodeAvalonia is native .NET/Avalonia code, so adding a Tauri/Electron-like IPC bridge would duplicate indirection without improving runtime parity.
@@ -78,3 +107,4 @@ Command preview/resolution is not a current parity blocker. Runtime command disc
 - Shared sidecar event fanout should be solved in `OpenCodeAvalonia.Runtime`, not by making hosts wire `/global/event` themselves.
 - Release and compatibility docs must not claim PTY terminal, desktop shell, or native IPC parity for the reusable control.
 - Future composer work should keep host slash commands source-separated from runtime commands, MCP/skill commands, and private control-local built-ins until a separate host command provider/executor contract is explicitly promoted.
+- The next parity implementation plan should sequence shared sidecar leasing, `/global/event` fanout, coherent bootstrap/capability state, safety/lifecycle seams, shared-topology snapshot truth, provider/account pass-through audit, composer recheck, and tool display descriptors.
