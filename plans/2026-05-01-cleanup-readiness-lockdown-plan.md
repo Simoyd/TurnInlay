@@ -652,9 +652,10 @@ Wave 4D Manual Blocker And Bypass Ledger:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | None | None | None | None | None | Not needed | Clear | Continue |
 
-Wave 4C implementation evidence from `ai/wave4-4c-render-split`, 2026-05-02:
+Wave 4C implementation/evidence provenance from `ai/wave4-4c-render-split`, 2026-05-02:
 
 - Base and branch: created exclusive worktree `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-wave4-4c-render-split` on branch `ai/wave4-4c-render-split` from exact 4D commit `09e73158a88dcb4347149b778d8a33f54695aeb0`; the helper script did not support `-BaseRef`, so raw `git worktree add -b ... <commit>` was used against the exact requested commit. This was a resolved repo-local worktree-creation fallback, not an open manual blocker.
+- Provenance: implementation commit `59f664c3f272a2a3c6f67f3f70257761136a4338` split the control render/view-item types; evidence commit `2df485fe3458cf1ea8d58c18498d79f53400e0f7` recorded the 4C completion evidence and final Wave 4 routing.
 - Scope completed: moved chrome view items, pending interaction view items, transcript block view items, transcript detail view items, message view item, text/code block view items, message render options/cache/state, markdown parse/spec/renderer, syntax token/spec/highlighter, model display formatter, and the local read-only collection helper out of `OpenCodeControlViewModel.cs` into focused same-namespace Controls files.
 - View-model rendering partial: added `OpenCodeControlViewModel.Rendering.cs` for render-cache constants, render-cache fields, `GetOrCreateRenderState`, expansion override restore helpers, markdown cache helpers, and cache touch/trim helpers.
 - Root preservation: `OpenCodeControlViewModel.cs` keeps VM state, public VM methods, session sync orchestration, expansion import/export state, capability/context/task sync, `SyncCollection`, `SetField`, and `OnPropertyChanged`.
@@ -684,7 +685,7 @@ Wave 4C done ledger:
 | Preserve root view-model responsibilities | Complete | Root VM keeps state, public methods, session sync orchestration, expansion import/export, capability/context/task sync, `SyncCollection`, `SetField`, and `OnPropertyChanged`. | None. |
 | Avoid behavior scope creep | Complete | No XAML, Option 3, imported volatile compaction, nested disclosure trim, public API, route/runtime, SampleHost, synthetic key, cache-size, markdown/syntax behavior, test-name, or trait change was made. | None. |
 | Update durable docs/plan | Complete | This 4C section plus `docs/architecture/repo-map.md` record source shape and final Wave 4 routing. | None after local commit. |
-| Validate and commit | Complete | Build, focused Controls tests, Controls fast, solution fast, required risk suites, whitespace checks, and conflict-marker search passed as recorded above; local task-branch implementation commit `59f664c3f272a2a3c6f67f3f70257761136a4338` was created. | None after final docs/evidence commit. |
+| Validate and commit | Complete | Build, focused Controls tests, Controls fast, solution fast, required risk suites, whitespace checks, and conflict-marker search passed as recorded above; local task-branch implementation commit `59f664c3f272a2a3c6f67f3f70257761136a4338` and evidence commit `2df485fe3458cf1ea8d58c18498d79f53400e0f7` were created. | None. |
 
 Wave 4C Manual Blocker And Bypass Ledger:
 
@@ -711,9 +712,41 @@ Wave 4 pre-Wave 5 non-blocking cleanup, 2026-05-02:
 | Wave 4 underclaiming cleanup | Complete | Earlier Wave 4 package ledger rows now reference completed commits `0c5f567faf0f95154c54f67ad364394150ea91d8`, `f8ded3abbf190d7029b87fcd10185be0fa3b6cfc`, and `09e73158a88dcb4347149b778d8a33f54695aeb0` instead of saying local commit was still pending. | None. |
 | Raw worktree fallback clarification | Complete | The 4C base/worktree note now states the raw `git worktree add` fallback was resolved and left no manual blocker. | None. |
 | Cosmetic blank-line cleanup | Complete | Removed inflated blank-line-only spacing in `OpenCodeTranscriptBlockViewItems.cs`, `OpenCodeMessageViewItem.cs`, and `OpenCodeControlTests.Shared.cs` without changing declarations, names, assertions, traits, or behavior. | None. |
-| Validate and commit cleanup | Complete after this cleanup branch handoff | Required validation for this cleanup branch is recorded in the final response and local task-branch commit. | None after local cleanup commit. |
+| Validate and commit cleanup | Complete | Cleanup handoff commit `da1619902430bef7c2de6ce4db18991c1ce093e2` was created on the Wave 4 cleanup branch and integrated by merge commit `761630cdb59df2e7ea1b33136425c74c8b372209`; durable validation evidence is recorded below. | None. |
+
+Wave 4 pre-Wave 5 cleanup validation evidence:
+
+- `git diff --check`: passed for the cleanup handoff with only line-ending normalization warnings; no whitespace errors were reported.
+- Stale handoff placeholder grep for the cleanup plan/historical Wave 4 supersession files found only allowed historical or already-superseded wording after cleanup commit `da1619902430bef7c2de6ce4db18991c1ce093e2`; no active cleanup handoff row still depended on final-response-only evidence.
+- Conflict-marker grep across the worktree passed before handoff; no merge markers were present in tracked files outside ignored build/dependency outputs.
+- The cleanup branch was integrated into the coordinator branch by merge commit `761630cdb59df2e7ea1b33136425c74c8b372209`.
 
 Wave 4 pre-Wave 5 cleanup Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
+
+Wave 4 gap-analysis follow-up provenance repair, 2026-05-02:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Repair Wave 4 cleanup handoff evidence | Complete | The Wave 4 pre-Wave 5 cleanup row now names cleanup handoff commit `da1619902430bef7c2de6ce4db18991c1ce093e2`, integration merge `761630cdb59df2e7ea1b33136425c74c8b372209`, and durable validation evidence in this plan instead of relying on final-response-only wording. | None after this lane commit. |
+| Repair 4C provenance in active plan | Complete | The 4C section now distinguishes implementation commit `59f664c3f272a2a3c6f67f3f70257761136a4338` from evidence commit `2df485fe3458cf1ea8d58c18498d79f53400e0f7`. | None. |
+| Repair historical 4C supersession notes | Complete | `plans/2026-04-27-code-reduction-deknot-options-plan.md` and `plans/2026-04-28-post-route-boundary-gap-check-plan.md` now include enough 4C provenance for future agents to follow the split-file route without treating old root-file references as current wayfinding. | None. |
+| Validate and commit follow-up | Complete | Required validation commands for this lane passed as recorded below; the local task-branch commit is the durable handoff for this lane. | None after local commit. |
+
+Wave 4 gap-analysis follow-up validation evidence:
+
+- `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet build "OpenCodeAvalonia.sln" -m:1`: passed, 0 warnings, 0 errors.
+- First `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test "OpenCodeAvalonia.sln" --filter "Speed!=Slow" -m:1` run failed one Controls test, `TranscriptKeepsLaterFinalOutputVisibleWhenBoundaryIntermediateIdsAreBroad`, with an Avalonia headless dispatcher ownership error before executing the assertion body.
+- Exact rerun `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --filter "FullyQualifiedName~TranscriptKeepsLaterFinalOutputVisibleWhenBoundaryIntermediateIdsAreBroad" -m:1`: passed, 1 test.
+- Rerun `$env:OpenCodeAvaloniaEnsureDevSidecar='false'; dotnet test "OpenCodeAvalonia.sln" --filter "Speed!=Slow" -m:1`: passed Core 15, Runtime 120, Controls 170, SampleHost 19.
+- `git diff --check`: passed with LF-to-CRLF normalization warnings only for the three touched plan files; no whitespace errors.
+- Scoped stale-handoff placeholder grep across `plans/2026-05-01-cleanup-readiness-lockdown-plan.md`, `plans/2026-04-27-code-reduction-deknot-options-plan.md`, and `plans/2026-04-28-post-route-boundary-gap-check-plan.md`: passed, no matches; there are no remaining active or allowed historical placeholder matches for the requested stale handoff phrases.
+- `git grep -n -E '^(<<<<<<<|=======$|>>>>>>>)' -- . ':!upstream/opencode/node_modules' ':!**/bin/**' ':!**/obj/**'`: passed, no matches.
+
+Wave 4 gap-analysis follow-up Manual Blocker And Bypass Ledger:
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
