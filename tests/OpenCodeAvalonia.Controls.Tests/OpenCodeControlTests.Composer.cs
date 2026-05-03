@@ -1248,6 +1248,9 @@ public sealed partial class OpenCodeControlTests
 
             Assert.NotNull(request);
             Assert.Equal("ses-child", request!.Target.SessionId);
+            Assert.Equal("ses-test", request.Target.ParentSessionId);
+            Assert.Equal("msg-rich", request.Target.SourceMessageId);
+            Assert.Equal("call-child", request.Target.SourceToolCallId);
             Assert.Equal(OpenCodeSessionNavigationDirection.Specific, request.Direction);
 
             window.Close();
@@ -1286,6 +1289,8 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(OpenCodeRuntimeActionKind.Fork, fakeSession.LastRuntimeAction);
             Assert.NotNull(request);
             Assert.Equal("ses-fork", request!.Target.SessionId);
+            Assert.Equal("ses-test", request.Target.ParentSessionId);
+            Assert.Equal("msg-rich", request.Target.SourceMessageId);
             Assert.Equal(string.Empty, composer.Text);
 
             window.Close();
