@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using OpenCodeAvalonia.Core;
@@ -117,6 +118,79 @@ public sealed class OpenCodeRuntimeSmokeTests
             {
             }
 
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task TwoBuiltInRuntimeSessionsShareOneSelectedSidecarProcess()
+    {
+        var artifactRoot = GetRequiredArtifactRoot(nameof(TwoBuiltInRuntimeSessionsShareOneSelectedSidecarProcess));
+
+        var repoRoot = FindRepoRoot();
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(TwoBuiltInRuntimeSessionsShareOneSelectedSidecarProcess));
+
+            var startedBefore = OpenCodeSharedSidecarLeaseManager.Shared.StartedProcessCount;
+            var configuration = new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = repoRoot,
+                CreateSessionOnStart = true,
+                PreferredModel = new OpenCodeModelSelection("test", "test-model"),
+            };
+
+            var sessions = await Task.WhenAll(
+                OpenCodeRuntime.StartSessionAsync(configuration),
+                OpenCodeRuntime.StartSessionAsync(configuration));
+
+            await using var first = sessions[0];
+            await using var second = sessions[1];
+
+            Assert.False(string.IsNullOrWhiteSpace(first.SessionId));
+            Assert.False(string.IsNullOrWhiteSpace(second.SessionId));
+            Assert.NotEqual(first.SessionId, second.SessionId);
+            Assert.Equal(OpenCodeSessionState.Ready, first.State);
+            Assert.Equal(OpenCodeSessionState.Ready, second.State);
+            Assert.Equal(startedBefore + 1, OpenCodeSharedSidecarLeaseManager.Shared.StartedProcessCount);
+            Assert.True(OpenCodeSharedSidecarLeaseManager.Shared.ActiveEntryCount >= 1);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+
+            try
+            {
+                Directory.Delete(poisonedPathDirectory, recursive: true);
+            }
+            catch
+            {
+            }
         }
     }
 
@@ -511,12 +585,85 @@ public sealed class OpenCodeRuntimeSmokeTests
 
     [Fact]
     [Trait("Risk", "RuntimeSidecar")]
-    public void OfficialSidecarVersionIsRejectedByIdentityGate()
+    public void SelectedSidecarIdentityIsExplicitAndExact()
+    {
+        var identity = OpenCodeRuntimeSidecarResolver.SelectedSidecarIdentity;
+
+        Assert.Equal("1.14.24-avalonia.", identity.VersionFamilyPrefix);
+        Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion, identity.ReleaseVersion);
+        Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, identity.DevVersion);
+        Assert.Equal("Simoyd/opencode", identity.ReleaseRepository);
+        Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, identity.ExpectedForkSourceCommit);
+        Assert.Contains(OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion, identity.AcceptedVersions);
+        Assert.Contains(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, identity.AcceptedVersions);
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public void OfficialAndArbitraryCustomVersionsAreRejectedByIdentityGate()
     {
         Assert.False(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion("1.14.24"));
         Assert.False(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion("v1.14.24"));
-        Assert.True(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion("1.14.24-avalonia.dev"));
-        Assert.True(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion("1.14.24-avalonia.20260427.1"));
+        Assert.False(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion("1.14.24-avalonia.20260427.2"));
+        Assert.False(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion("1.14.24-avalonia.local-test"));
+
+        Assert.True(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion));
+        Assert.True(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion(OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion));
+        Assert.Equal(
+            OpenCodeRuntimeSidecarIdentityKind.Dev,
+            OpenCodeRuntimeSidecarResolver.GetSelectedSidecarIdentityKind(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion));
+        Assert.Equal(
+            OpenCodeRuntimeSidecarIdentityKind.Release,
+            OpenCodeRuntimeSidecarResolver.GetSelectedSidecarIdentityKind(OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion));
+        Assert.Equal(
+            OpenCodeRuntimeSidecarIdentityKind.Unsupported,
+            OpenCodeRuntimeSidecarResolver.GetSelectedSidecarIdentityKind("1.14.24-avalonia.20260427.2"));
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public void ReleaseSidecarIdentityCanValidateWithoutDevStamp()
+    {
+        using var directory = SidecarProvenanceTestDirectory.Create();
+        Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var asset));
+
+        OpenCodeRuntimeSidecarResolver.ValidateSelectedSidecarProvenance(
+            asset,
+            directory.ExecutablePath,
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion,
+            OpenCodeRuntimeSidecarIdentityKind.Release);
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public void DevSidecarIdentityRequiresMatchingProvenanceStamp()
+    {
+        using var directory = SidecarProvenanceTestDirectory.Create();
+        Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var asset));
+
+        var missingStampError = Assert.Throws<InvalidOperationException>(() =>
+            OpenCodeRuntimeSidecarResolver.ValidateSelectedSidecarProvenance(
+                asset,
+                directory.ExecutablePath,
+                OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+                OpenCodeRuntimeSidecarIdentityKind.Dev));
+        Assert.Contains("required provenance stamp", missingStampError.Message, StringComparison.OrdinalIgnoreCase);
+
+        directory.WriteStamp(asset, OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, executableHash: "stale");
+        var staleStampError = Assert.Throws<InvalidOperationException>(() =>
+            OpenCodeRuntimeSidecarResolver.ValidateSelectedSidecarProvenance(
+                asset,
+                directory.ExecutablePath,
+                OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+                OpenCodeRuntimeSidecarIdentityKind.Dev));
+        Assert.Contains("does not match", staleStampError.Message, StringComparison.OrdinalIgnoreCase);
+
+        directory.WriteStamp(asset, OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, directory.ExecutableSha256);
+        OpenCodeRuntimeSidecarResolver.ValidateSelectedSidecarProvenance(
+            asset,
+            directory.ExecutablePath,
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            OpenCodeRuntimeSidecarIdentityKind.Dev);
     }
 
     [Fact]
@@ -637,8 +784,9 @@ public sealed class OpenCodeRuntimeSmokeTests
         Assert.Equal(currentAsset.RuntimeIdentifier, resolvedSidecar.Asset.RuntimeIdentifier);
         Assert.True(
             OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion(resolvedSidecar.Version),
-            $"{testName} resolved sidecar version '{resolvedSidecar.Version}', but RuntimeSidecar proof requires a custom '{OpenCodeRuntimeSidecarResolver.ExpectedCustomVersionPrefix}*' sidecar.");
-        Assert.StartsWith(OpenCodeRuntimeSidecarResolver.ExpectedCustomVersionPrefix, resolvedSidecar.Version, StringComparison.Ordinal);
+            $"{testName} resolved sidecar version '{resolvedSidecar.Version}', but RuntimeSidecar proof requires selected custom sidecar version '{OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion}' or '{OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion}'.");
+        Assert.Contains(resolvedSidecar.Version, resolvedSidecar.SelectedIdentity.AcceptedVersions);
+        Assert.NotEqual(OpenCodeRuntimeSidecarIdentityKind.Unsupported, resolvedSidecar.IdentityKind);
         Assert.True(File.Exists(resolvedSidecar.ExecutablePath), $"Resolved sidecar executable does not exist: '{resolvedSidecar.ExecutablePath}'.");
         AssertPathComesFromArtifactRoot(resolvedSidecar.ExecutablePath, artifactRoot);
         Assert.StartsWith("override custom sidecar", resolvedSidecar.Description, StringComparison.Ordinal);
@@ -782,6 +930,72 @@ public sealed class OpenCodeRuntimeSmokeTests
     {
         var fullPath = Path.GetFullPath(path);
         return OperatingSystem.IsWindows() ? fullPath.ToUpperInvariant() : fullPath;
+    }
+
+    private sealed class SidecarProvenanceTestDirectory : IDisposable
+    {
+        private SidecarProvenanceTestDirectory(string directoryPath, string executablePath)
+        {
+            DirectoryPath = directoryPath;
+            ExecutablePath = executablePath;
+        }
+
+        public string DirectoryPath { get; }
+
+        public string ExecutablePath { get; }
+
+        public string ExecutableSha256
+        {
+            get
+            {
+                using var stream = File.OpenRead(ExecutablePath);
+                return Convert.ToHexString(SHA256.HashData(stream));
+            }
+        }
+
+        public static SidecarProvenanceTestDirectory Create()
+        {
+            var directoryPath = Path.Combine(AppContext.BaseDirectory, "sidecar-provenance-tests", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directoryPath);
+            var executableName = OperatingSystem.IsWindows() ? "opencode.exe" : "opencode";
+            var executablePath = Path.Combine(directoryPath, executableName);
+            File.WriteAllText(executablePath, "selected sidecar provenance test executable");
+            return new SidecarProvenanceTestDirectory(directoryPath, executablePath);
+        }
+
+        public void WriteStamp(OpenCodeRuntimeSidecarAsset asset, string version, string executableHash)
+        {
+            var stamp = new Dictionary<string, object?>
+            {
+                ["schemaVersion"] = 1,
+                ["identity"] = new Dictionary<string, object?>
+                {
+                    ["devVersion"] = version,
+                    ["runtimeIdentifier"] = asset.RuntimeIdentifier,
+                    ["parentGitlink"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                    ["upstreamCommit"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                },
+                ["appLocal"] = new Dictionary<string, object?>
+                {
+                    ["executableSha256"] = executableHash,
+                },
+            };
+
+            File.WriteAllText(
+                Path.Combine(DirectoryPath, "opencode-dev-sidecar.stamp.json"),
+                JsonSerializer.Serialize(stamp));
+        }
+
+        public void Dispose()
+        {
+            try
+            {
+                Directory.Delete(DirectoryPath, recursive: true);
+            }
+            catch
+            {
+            }
+        }
     }
 
     private sealed class OpenAICompatibleCaptureServer : IAsyncDisposable
