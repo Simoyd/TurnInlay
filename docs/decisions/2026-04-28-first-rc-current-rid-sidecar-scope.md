@@ -17,7 +17,7 @@ The first RC is single/current-RID only.
 
 For first RC, runtime support means:
 
-- a validated custom `1.14.24-avalonia.*` sidecar is supplied through the app-local or override resolver path for the host's current RID
+- the repo-selected validated custom sidecar identity is supplied through the app-local or override resolver path for the host's current RID; the current accepted identities are release `1.14.24-avalonia.20260427.1` and stamped dev `1.14.24-avalonia.dev`
 - the built-in resolver rejects official `anomalyco/opencode` sidecars, old official caches, and ambient `PATH` executables
 - route-backed capabilities are advertised only when the selected current-RID custom sidecar proves the route or behavior
 - missing or unsupported sidecars fail closed

@@ -2705,6 +2705,53 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ImportedSnapshotPreferredModelIsNotExecutableWhenCurrentBootstrapHasNoModels()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var staleSelection = new OpenCodeModelSelection("stale", "stale-model", "stale-variant");
+        var staleCapabilities = OpenCodeSessionCapabilities.Empty with
+        {
+            SupportsModelSelection = true,
+            SupportsVariantSelection = true,
+            AvailableModels = new[]
+            {
+                new OpenCodeModelOption("stale", "stale-model", "Stale Model", ["stale-variant"], SupportsReasoning: true),
+            },
+            CurrentModel = staleSelection,
+            AvailableVariants = ["stale-variant"],
+            CurrentVariant = "stale-variant",
+        };
+        var staleMessage = new OpenCodeMessage(
+            "msg-stale-model",
+            OpenCodeMessageRole.Assistant,
+            DateTimeOffset.UtcNow,
+            [new OpenCodeTextMessagePart("restored answer")],
+            new OpenCodeMessageMetadata(staleSelection, "assistant"),
+            Array.Empty<OpenCodeDiagnosticItem>(),
+            OpenCodeMessageActionAvailability.None);
+        var snapshot = CreateReadySnapshot(staleCapabilities) with
+        {
+            Messages = [staleMessage],
+            PreferredModel = staleSelection,
+            PreferredVariant = "stale-variant",
+        };
+
+        await session.ImportSnapshotAsync(snapshot);
+
+        Assert.Empty(session.Capabilities.AvailableModels);
+        Assert.Null(session.Capabilities.CurrentModel);
+        Assert.Null(session.Capabilities.CurrentVariant);
+
+        await session.SubmitAsync("continue without stale model");
+
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        Assert.False(prompt.RootElement.TryGetProperty("model", out _));
+        Assert.False(prompt.RootElement.TryGetProperty("variant", out _));
+    }
+
+    [Fact]
     public async Task StructuredPromptSubmissionPostsTextAndFileParts()
     {
         using var server = new FakeOpenCodeServer();
@@ -3131,6 +3178,44 @@ public sealed class OpenCodeRuntimeSessionTests
         var listed = await ((IOpenCodeSessionCatalogSession)session).ListChildSessionsAsync(session.SessionId);
         Assert.Contains(listed, child => child.SessionId == "ses-route-child");
         Assert.Contains(listed, child => child.SessionId == "ses-part-child");
+    }
+
+    [Fact]
+    public async Task DirectChildSessionListingFailsClosedWhenChildrenRouteIsMissingButCatalogRemainsSupported()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.DisableChildrenRoute();
+        server.SetSessionCatalogPayload(new object[]
+        {
+            new { id = "ses-catalog", title = "Catalog session" },
+        });
+        await using var session = await server.CreateSessionAsync();
+
+        server.SetMessages(session.SessionId,
+        [
+            new
+            {
+                info = new { id = "msg-child", role = "assistant", agent = "assistant", time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } },
+                parts = new object[] { new { type = "subtask", id = "ses-part-child", title = "Part child", description = "From transcript", callID = "call-child" } },
+            },
+        ]);
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => session.Capabilities.ChildSessions.Any(child => child.SessionId == "ses-part-child"),
+            TimeSpan.FromSeconds(3));
+
+        var catalog = (IOpenCodeSessionCatalogSession)session;
+        var all = await catalog.ListSessionsAsync();
+        var item = await catalog.GetSessionAsync("ses-catalog");
+        var error = await Assert.ThrowsAsync<NotSupportedException>(() => catalog.ListChildSessionsAsync(session.SessionId));
+
+        Assert.Single(all);
+        Assert.NotNull(item);
+        Assert.Contains("child session", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(session.Capabilities.ChildSessions, child => child.SessionId == "ses-part-child");
+        Assert.True(session.Capabilities.SupportsSessionCatalog);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.SessionCatalogRouteState);
     }
 
     [Fact]
@@ -4570,6 +4655,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private bool _compactionRecallRouteSupported = true;
         private bool _commandListRouteSupported = true;
         private bool _sessionCatalogRouteSupported = true;
+        private bool _childrenRouteSupported = true;
         private bool _rejectFilteredEventStreams;
         private int _failNextProviderRoute;
         private int _failNextAgentRoute;
@@ -5323,6 +5409,14 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        public void DisableChildrenRoute()
+        {
+            lock (_sync)
+            {
+                _childrenRouteSupported = false;
+            }
+        }
+
         public void SetSessionCatalogPayload(object payload)
         {
             lock (_sync)
@@ -5824,7 +5918,7 @@ public sealed class OpenCodeRuntimeSessionTests
             {
                 lock (_sync)
                 {
-                    if (!_sessionCatalogRouteSupported)
+                    if (!_childrenRouteSupported)
                     {
                         return new HttpResponseMessage(HttpStatusCode.NotFound)
                         {

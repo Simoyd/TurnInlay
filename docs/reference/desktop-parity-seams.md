@@ -47,8 +47,8 @@ This ledger tracks the current user walkthrough state. Rows marked `Locked` are 
 
 | # | Decision | State | Current lock or pending question |
 | --- | --- | --- | --- |
-| 1 | Sidecar topology | Locked | Future built-in multi-control support targets one runtime-owned shared validated custom sidecar per app/process, with per-control session leases and no host-owned singleton endpoint plumbing in the normal path. |
-| 2 | Event stream model | Locked target with blocker escalation | `/global/event` is the target shared-sidecar event source for a future runtime-owned fanout manager. If implementation exposes event shape, ordering, lifecycle, session correlation, replay, or artifact-support gaps, those gaps are blockers to raise to the user rather than silently hiding behind fallback behavior. |
+| 1 | Sidecar topology | Locked and implemented for same-workspace built-in path | Built-in compatible sessions now use one runtime-owned shared validated custom sidecar per same-workspace lease key/process, with per-session leases and no host-owned singleton endpoint plumbing in the normal path. Cross-workspace sharing remains out of scope. |
+| 2 | Event stream model | Locked and implemented for managed path | `/global/event` is the shared-sidecar event source for the runtime-owned fanout manager. Missing or incompatible stream shape fails closed instead of silently hiding behind fallback behavior; cursor replay remains unsupported. |
 | 3 | PTY/WebSocket terminal boundary | Locked | Interactive PTY terminal/WebSocket UI is outside `OpenCodeControl`; one-shot `!` command parity remains in scope as normalized runtime/session output. |
 | 4 | Native IPC/Tauri/Electron bridge | Locked with parity blocker | Do not port Desktop native IPC as a mechanism while Avalonia/.NET has equivalent native capability. If parity requires a missing Avalonia/.NET host callback or runtime seam, raise that gap to the user as a blocker. |
 | 5 | Desktop shell surfaces | Partially locked with CLI audit | Editor panes, browser panes, file viewers, updater UI, window controls, and terminal panes are not reusable-control requirements. Provider/account/config behavior must be audited against OpenCode CLI/runtime parity before exclusion; CLI-parity gaps are blockers. |
@@ -67,8 +67,8 @@ First release should target a reusable OpenCode operator control/runtime foundat
 Do now for first release:
 
 - preserve custom current-RID sidecar validation and fail-closed unsupported-artifact behavior;
-- implement automatic shared app/process custom sidecar leasing before claiming multi-control host readiness;
-- implement manager-owned `/global/event` demux/fanout if shared sidecar topology lands, or raise sidecar/event gaps as blockers;
+- preserve automatic same-workspace shared app/process custom sidecar leasing before claiming multi-control host readiness;
+- preserve manager-owned `/global/event` demux/fanout for the managed built-in path, or raise sidecar/event gaps as blockers;
 - keep one active session per control while exposing session list, resume, new conversation, fork, and child/subagent navigation facts through normalized contracts and host navigation requests;
 - match upstream runtime approval, question, permission, cancellation, and safety semantics while keeping policy/dialog ownership host-mediated;
 - surface OpenCode-owned tool/action activity and results without adding host tool mediation;
@@ -117,7 +117,7 @@ These are possible future OpenCodeAvalonia work items, but they are not first-re
 
 ## Next Parity Plan Shape
 
-The current first-release implementation route is `plans/2026-05-03-first-release-parity-implementation-plan.md`. Work Units 1-5 are implemented: sidecar truth, shared sidecar leasing, `/global/event` fanout, coherent bootstrap/capability state, and route-backed session lifecycle/catalog/navigation facts. Remaining sequential work is safety semantics, tool/action visibility, snapshot truth, provider/account pass-through audit, composer reproof under the shared manager, and Windows/current-RID live validation.
+The current first-release implementation route is `plans/2026-05-03-first-release-parity-implementation-plan.md`, with the final Work Unit 1-5 gap closure recorded in `plans/2026-05-03-wu1-5-final-gap-closure-plan.md`. Work Units 1-5 are implemented: sidecar truth, shared sidecar leasing, `/global/event` fanout, coherent bootstrap/capability state, route-backed session lifecycle/catalog/navigation facts, no-active-session catalog invalidation, child-route fail-closed behavior, and stale imported model scrubbing. Remaining sequential work is safety semantics, tool/action visibility, broader snapshot truth, provider/account pass-through audit, composer reproof under the shared manager, and Windows/current-RID live validation.
 
 Each runtime-seam implementation must name the upstream route/event/source of truth, the normalized OpenCodeAvalonia contract, the repo-selected sidecar identity/proof, and the validation that proves delegation rather than app/TUI code porting. Do not introduce temporary product interfaces, placeholder managers, fake capability rows, fake product behavior, or dynamic sidecar negotiation for arbitrary versions; test doubles can prove parser/control behavior but cannot substitute for supported runtime artifact proof.
 
@@ -128,8 +128,8 @@ Current built-in runtime behavior:
 - one `OpenCodeRuntimeSession` state object and one `HttpClient` per control/session;
 - same-workspace compatible built-in sessions acquire an internal reference-counted lease to one repo-selected custom sidecar process when `ServerEndpoint` is null;
 - advanced host-supplied `ServerEndpoint` bypasses the shared manager;
-- managed built-in sessions subscribe to one manager-owned `/global/event` stream per lease key/process;
-- the manager unwraps `{ directory, payload }`, accepts missing directory only for `server.connected`/`server.heartbeat`, ignores non-matching directories, routes bus-style payloads by `payload.properties.sessionID`, treats connected as reconciliation, treats heartbeat as liveness only, and treats sync variants as diagnostic-only in the current slice;
+- managed built-in sessions subscribe to one manager-owned `/global/event` stream per lease key/process, and catalog-only invalidation subscribes after route-backed catalog support is proven even when no active session exists;
+- the manager unwraps `{ directory, payload }`, accepts missing directory only for `server.connected`/`server.heartbeat`, ignores non-matching directories, routes bus-style payloads by `payload.properties.sessionID`, treats connected as reconciliation or catalog invalidation, treats heartbeat as liveness only, and treats sync variants as diagnostic-only in the current slice;
 - local session-id isolation remains active inside `OpenCodeRuntimeSession` before applying events;
 - missing or incompatible `/global/event` fails closed for the managed path instead of falling back to `/event`;
 - advanced `ServerEndpoint`, direct injected `HttpClient`, and non-managed internal test paths retain `/event?sessionID=<active session id>` and the previous plain `/event` fallback for compatibility.
@@ -138,7 +138,7 @@ Shared sidecar direction:
 
 - current same-workspace process leasing and manager-owned event fanout are in place for the built-in managed path;
 - controls receive normalized session-scoped changes, not raw desktop app event envelopes;
-- broader shared-topology safety, tool/action visibility, snapshot truth, provider/account, composer reproof, and live Windows/current-RID validation remain later work units;
+- broader shared-topology safety, tool/action visibility, broader snapshot truth, provider/account, composer reproof, and live Windows/current-RID validation remain later work units;
 - do not add another layer of silent event fallbacks for shared topology. The selected custom sidecar must support the required stream shape, or shared topology must fail closed until a plan explicitly accepts a narrower degraded mode.
 
 ## Native Bridge Posture

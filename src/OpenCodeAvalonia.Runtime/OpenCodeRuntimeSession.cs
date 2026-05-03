@@ -38,6 +38,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private static readonly TimeSpan StreamingDeltaNotifyInterval = TimeSpan.FromMilliseconds(50);
     private const int StreamingDeltaNotifyCharacterThreshold = 12;
     private const string PendingCompactionSummaryText = "Compacted";
+    private const string CatalogGlobalEventSubscriptionId = "__opencodeavalonia_catalog__";
     private const string UpstreamIdentifierAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     private const int UpstreamIdentifierRandomLength = 14;
     private static readonly UpstreamSessionStatus IdleStatus = new("idle");
@@ -75,8 +76,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private Task? _eventLoopTask;
     private CancellationTokenSource? _eventLoopCts;
     private OpenCodeGlobalEventSubscription? _globalEventSubscription;
+    private OpenCodeGlobalEventSubscription? _catalogGlobalEventSubscription;
+    private CancellationTokenSource? _catalogGlobalEventCts;
     private string? _eventLoopSessionId;
     private long _eventLoopGeneration;
+    private long _catalogGlobalEventGeneration;
     private bool _eventStreamUseUnfiltered;
     private Task? _pollingTask;
     private Task? _refreshTask;
@@ -337,6 +341,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             _sessionLifecycleLock.Release();
         }
+
+        await StartCatalogGlobalEventSubscriptionIfNeededAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task SubmitAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default)
@@ -358,7 +364,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             throw new InvalidOperationException($"Prompt submission is not allowed while the OpenCode session is '{State}'.");
         }
 
-        var model = submission.Model ?? _preferredModel ?? Capabilities.CurrentModel;
+        var model = submission.Model ?? GetExecutableCurrentModel();
         var parts = BuildPromptPartPayloads(text, attachments, promptParts);
 
         var promptMessageId = CreateUpstreamMessageId();
@@ -517,7 +523,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             throw new NotSupportedException("The active OpenCode runtime does not expose visible context history append.");
         }
 
-        var model = context.Model ?? _preferredModel ?? Capabilities.CurrentModel;
+        var model = context.Model ?? GetExecutableCurrentModel();
         var textPart = new Dictionary<string, object?>
         {
             ["type"] = "text",
@@ -858,7 +864,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             body["agent"] = agent;
         }
 
-        var model = invocation.Model ?? _preferredModel ?? Capabilities.CurrentModel;
+        var model = invocation.Model ?? GetExecutableCurrentModel();
         if (model is not null)
         {
             body["model"] = $"{model.ProviderId}/{model.ModelId}";
@@ -897,7 +903,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             ["command"] = invocation.Command,
         };
 
-        var model = invocation.Model ?? _preferredModel ?? Capabilities.CurrentModel;
+        var model = invocation.Model ?? GetExecutableCurrentModel();
         if (model is not null)
         {
             body["model"] = new Dictionary<string, object?>
@@ -1016,6 +1022,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         MarkSessionCatalogRouteSupported();
+        await StartCatalogGlobalEventSubscriptionIfNeededAsync(cancellationToken).ConfigureAwait(false);
         var items = ParseSessionCatalogItems(document.RootElement);
         if (query is null)
         {
@@ -1069,7 +1076,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         var normalizedSessionId = sessionId.Trim();
-        var routeChildren = await LoadChildSessionReferencesAsync(normalizedSessionId, cancellationToken).ConfigureAwait(false);
+        var routeChildren = await LoadChildSessionReferencesAsync(normalizedSessionId, failClosed: true, cancellationToken).ConfigureAwait(false);
         if (HasActiveSession && string.Equals(normalizedSessionId, SessionId, StringComparison.Ordinal))
         {
             return MergeChildSessionReferences(routeChildren, ExtractChildSessionReferences(Messages, normalizedSessionId));
@@ -1096,19 +1103,46 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private OpenCodeModelSelection? GetRuntimeActionModel()
     {
+        if (Capabilities.AvailableModels.Count == 0)
+        {
+            return null;
+        }
+
         if (_preferredModel is not null)
         {
-            return _preferredModel;
+            var preferred = Capabilities.AvailableModels.FirstOrDefault(model => IsSameModel(model, _preferredModel));
+            return preferred is null
+                ? null
+                : new OpenCodeModelSelection(preferred.ProviderId, preferred.ModelId, ResolveAvailableVariant(preferred, _preferredModel.Variant));
         }
 
         if (Capabilities.CurrentModel is not null
-            && (Capabilities.AvailableModels.Count == 0 || Capabilities.AvailableModels.Any(model => IsSameModel(model, Capabilities.CurrentModel))))
+            && Capabilities.AvailableModels.Any(model => IsSameModel(model, Capabilities.CurrentModel)))
         {
             return Capabilities.CurrentModel;
         }
 
         var fallback = Capabilities.AvailableModels.FirstOrDefault();
         return fallback is null ? null : new OpenCodeModelSelection(fallback.ProviderId, fallback.ModelId, fallback.Variants.FirstOrDefault());
+    }
+
+    private OpenCodeModelSelection? GetExecutableCurrentModel()
+    {
+        if (Capabilities.AvailableModels.Count == 0)
+        {
+            return null;
+        }
+
+        var model = _preferredModel ?? Capabilities.CurrentModel;
+        if (model is null)
+        {
+            return null;
+        }
+
+        var selected = Capabilities.AvailableModels.FirstOrDefault(option => IsSameModel(option, model));
+        return selected is null
+            ? null
+            : new OpenCodeModelSelection(selected.ProviderId, selected.ModelId, ResolveAvailableVariant(selected, model.Variant));
     }
 
     private static bool IsSameModel(OpenCodeModelOption option, OpenCodeModelSelection selection)
@@ -1310,6 +1344,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
         }
 
+        try
+        {
+            await DisposeCatalogGlobalEventSubscriptionAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+        }
+
         if (_eventLoopTask is not null)
         {
             try
@@ -1436,6 +1478,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return;
         }
 
+        await DisposeCatalogGlobalEventSubscriptionAsync().ConfigureAwait(false);
+
         var sessionId = SessionId;
         CancellationTokenSource loopCts;
         long generation;
@@ -1511,6 +1555,96 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             throw;
         }
+    }
+
+    private async Task StartCatalogGlobalEventSubscriptionIfNeededAsync(CancellationToken cancellationToken)
+    {
+        if (_serverLease?.GlobalEventHub is not { } globalEventHub
+            || _disposed
+            || HasActiveSession
+            || !IsRouteSupported(_routeSupport.SessionCatalog))
+        {
+            return;
+        }
+
+        CancellationTokenSource subscriptionCts;
+        long generation;
+        lock (_eventLoopSync)
+        {
+            if (_disposed || HasActiveSession || _catalogGlobalEventSubscription is not null)
+            {
+                return;
+            }
+
+            subscriptionCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token, cancellationToken);
+            _catalogGlobalEventCts = subscriptionCts;
+            generation = ++_catalogGlobalEventGeneration;
+        }
+
+        try
+        {
+            var subscription = await globalEventHub.SubscribeAsync(
+                CatalogGlobalEventSubscriptionId,
+                (delivery, token) => HandleCatalogGlobalEventDeliveryAsync(delivery, generation, token),
+                subscriptionCts.Token).ConfigureAwait(false);
+
+            var disposeImmediately = false;
+            lock (_eventLoopSync)
+            {
+                if (!_disposed
+                    && !HasActiveSession
+                    && generation == _catalogGlobalEventGeneration
+                    && _catalogGlobalEventSubscription is null)
+                {
+                    _catalogGlobalEventSubscription = subscription;
+                }
+                else
+                {
+                    disposeImmediately = true;
+                }
+            }
+
+            if (disposeImmediately)
+            {
+                await subscription.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            lock (_eventLoopSync)
+            {
+                if (generation == _catalogGlobalEventGeneration)
+                {
+                    _catalogGlobalEventCts?.Cancel();
+                    _catalogGlobalEventCts = null;
+                    _catalogGlobalEventSubscription = null;
+                }
+            }
+
+            throw;
+        }
+    }
+
+    private async Task DisposeCatalogGlobalEventSubscriptionAsync()
+    {
+        OpenCodeGlobalEventSubscription? subscription;
+        CancellationTokenSource? cts;
+        lock (_eventLoopSync)
+        {
+            _catalogGlobalEventGeneration++;
+            subscription = _catalogGlobalEventSubscription;
+            cts = _catalogGlobalEventCts;
+            _catalogGlobalEventSubscription = null;
+            _catalogGlobalEventCts = null;
+            cts?.Cancel();
+        }
+
+        if (subscription is not null)
+        {
+            await subscription.DisposeAsync().ConfigureAwait(false);
+        }
+
+        cts?.Dispose();
     }
 
     private void CancelEventLoopForSessionChange()
@@ -1907,6 +2041,30 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         NotifySessionCatalogInvalidatedFromGlobalEvent(delivery.PayloadJson);
         await HandleServerSentEventAsync(delivery.PayloadJson, eventLoopSessionId, generation, cancellationToken).ConfigureAwait(false);
+    }
+
+    private Task HandleCatalogGlobalEventDeliveryAsync(
+        OpenCodeGlobalEventDelivery delivery,
+        long generation,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_eventLoopSync)
+        {
+            if (_disposed || HasActiveSession || generation != _catalogGlobalEventGeneration)
+            {
+                return Task.CompletedTask;
+            }
+        }
+
+        if (delivery.DiagnosticOnly)
+        {
+            RecordDiagnosticEvent("global-sse", null, null, "ignored-sync", null, null, null, delivery.PayloadJson);
+            return Task.CompletedTask;
+        }
+
+        NotifySessionCatalogInvalidatedFromGlobalEvent(delivery.PayloadJson);
+        return Task.CompletedTask;
     }
 
     private void NotifySessionCatalogInvalidatedFromGlobalEvent(string payloadJson)
@@ -2773,7 +2931,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             var approvalTask = LoadPendingApprovalAsync(cancellationToken);
             var questionTask = LoadPendingQuestionAsync(cancellationToken);
             var todoTask = LoadTodoItemsAsync(cancellationToken);
-            var childrenTask = LoadChildSessionReferencesAsync(SessionId, cancellationToken);
+            var childrenTask = LoadChildSessionReferencesAsync(SessionId, failClosed: false, cancellationToken);
 
             await Task.WhenAll(sessionInfoTask, messagesTask, statusTask, approvalTask, questionTask, todoTask, childrenTask).ConfigureAwait(false);
 
@@ -3414,15 +3572,23 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return items;
     }
 
-    private async Task<IReadOnlyList<OpenCodeSessionReference>> LoadChildSessionReferencesAsync(string sessionId, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<OpenCodeSessionReference>> LoadChildSessionReferencesAsync(
+        string sessionId,
+        bool failClosed,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(sessionId))
         {
             return Array.Empty<OpenCodeSessionReference>();
         }
 
-        if (IsRouteUnsupported(_routeSupport.SessionCatalog))
+        if (IsRouteUnsupported(_routeSupport.ChildSessions))
         {
+            if (failClosed)
+            {
+                throw new NotSupportedException("The active OpenCode runtime does not expose child session listing.");
+            }
+
             return Array.Empty<OpenCodeSessionReference>();
         }
 
@@ -3433,10 +3599,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             cancellationToken).ConfigureAwait(false);
         if (document is null)
         {
+            MarkChildSessionsRouteUnsupported();
+            if (failClosed)
+            {
+                throw new NotSupportedException("The active OpenCode runtime does not expose child session listing.");
+            }
+
             return Array.Empty<OpenCodeSessionReference>();
         }
 
         MarkSessionCatalogRouteSupported();
+        MarkChildSessionsRouteSupported();
         return ParseSessionReferences(document.RootElement, sessionId.Trim(), null, null);
     }
 
@@ -4349,6 +4522,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         SetRouteState(RuntimeRoute.SessionCatalog, OpenCodeRuntimeRouteSupport.Unsupported);
     }
 
+    private void MarkChildSessionsRouteSupported()
+    {
+        SetRouteState(RuntimeRoute.ChildSessions, OpenCodeRuntimeRouteSupport.Supported);
+    }
+
+    private void MarkChildSessionsRouteUnsupported()
+    {
+        SetRouteState(RuntimeRoute.ChildSessions, OpenCodeRuntimeRouteSupport.Unsupported);
+    }
+
     private void MarkCommandListRouteSupported()
     {
         SetRouteState(RuntimeRoute.CommandList, OpenCodeRuntimeRouteSupport.Supported);
@@ -4391,6 +4574,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         TaskProgress,
         CommandList,
         SessionCatalog,
+        ChildSessions,
     }
 
     private sealed class RuntimeRouteSupportEnvelope
@@ -4413,6 +4597,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         public OpenCodeRuntimeRouteSupport SessionCatalog { get; private set; } = OpenCodeRuntimeRouteSupport.Unknown;
 
+        public OpenCodeRuntimeRouteSupport ChildSessions { get; private set; } = OpenCodeRuntimeRouteSupport.Unknown;
+
         public bool Set(RuntimeRoute route, OpenCodeRuntimeRouteSupport state)
         {
             var current = route switch
@@ -4426,6 +4612,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 RuntimeRoute.TaskProgress => TaskProgress,
                 RuntimeRoute.CommandList => CommandList,
                 RuntimeRoute.SessionCatalog => SessionCatalog,
+                RuntimeRoute.ChildSessions => ChildSessions,
                 _ => OpenCodeRuntimeRouteSupport.Unknown,
             };
             if (current == state)
@@ -4461,6 +4648,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     break;
                 case RuntimeRoute.SessionCatalog:
                     SessionCatalog = state;
+                    break;
+                case RuntimeRoute.ChildSessions:
+                    ChildSessions = state;
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(route), route, null);
@@ -4635,7 +4825,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void UpdateCapabilitiesFromMessages(IReadOnlyList<OpenCodeMessage> messages)
     {
-        var model = _preferredModel ?? messages
+        OpenCodeModelSelection? model = Capabilities.AvailableModels.Count == 0
+            ? null
+            : _preferredModel ?? messages
             .LastOrDefault(message => message.Metadata.Model is not null)?.Metadata.Model
             ?? Capabilities.CurrentModel;
 

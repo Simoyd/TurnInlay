@@ -294,20 +294,61 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task CatalogReadWithoutActiveSessionStartsGlobalInvalidationSubscription()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        server.SetSessionCatalogPayload(new object[]
+        {
+            new { id = "ses-catalog", title = "Catalog row" },
+        });
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.GetTempPath();
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = false,
+        });
+        var invalidations = new List<OpenCodeSessionCatalogInvalidatedEventArgs>();
+        ((IOpenCodeSessionCatalogSession)session).SessionCatalogInvalidated += (_, args) => invalidations.Add(args);
+
+        await session.InitializeAsync();
+        Assert.Equal(string.Empty, session.SessionId);
+        Assert.Empty(server.GlobalEventRequestPaths);
+
+        var rows = await ((IOpenCodeSessionCatalogSession)session).ListSessionsAsync();
+
+        Assert.Single(rows);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEvent(workspace, "session.created", new { sessionID = "ses-created" });
+        await WaitUntilAsync(
+            () => invalidations.Any(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.SessionsChanged && item.SessionId == "ses-created"),
+            TimeSpan.FromSeconds(3));
+        Assert.Equal(string.Empty, session.SessionId);
+        Assert.Equal(0, server.CreateSessionRequestCount);
+    }
+
+    [Fact]
     public async Task StartNewConversationClearsActiveSessionWithoutRestartingSharedSidecar()
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.GetTempPath();
         await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
         {
-            WorkspacePath = Path.GetTempPath(),
+            WorkspacePath = workspace,
             CreateSessionOnStart = true,
         });
 
         await session.InitializeAsync();
         var originalSessionId = session.SessionId;
+        var invalidations = new List<OpenCodeSessionCatalogInvalidatedEventArgs>();
+        ((IOpenCodeSessionCatalogSession)session).SessionCatalogInvalidated += (_, args) => invalidations.Add(args);
+        await ((IOpenCodeSessionCatalogSession)session).ListSessionsAsync();
         Assert.Equal(1, leaseProvider.AcquireCount);
         Assert.Equal(1, server.CreateSessionRequestCount);
+        server.PushGlobalEvent(workspace, "session.created", new { sessionID = "ses-before-new" });
+        await WaitUntilAsync(() => invalidations.Count == 1, TimeSpan.FromSeconds(3));
 
         await session.StartNewConversationAsync();
 
@@ -316,6 +357,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.Equal(1, leaseProvider.AcquireCount);
         Assert.Equal(1, leaseProvider.ActiveLeaseCount);
         Assert.Equal(1, server.CreateSessionRequestCount);
+        server.PushGlobalEvent(workspace, "session.updated", new { sessionID = "ses-after-new" });
+        await WaitUntilAsync(() => invalidations.Count == 2, TimeSpan.FromSeconds(3));
 
         await session.SubmitAsync("start replacement session");
 
@@ -556,6 +599,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         private string _providerPayloadJson = JsonSerializer.Serialize(new { all = Array.Empty<object>() });
         private string _agentsPayloadJson = JsonSerializer.Serialize(Array.Empty<object>());
         private string _commandsPayloadJson = JsonSerializer.Serialize(Array.Empty<object>());
+        private string _sessionCatalogPayloadJson = JsonSerializer.Serialize(Array.Empty<object>());
         private int _sessionCounter;
         private int _lastEventIdRequestCount;
         private int _providerRequestCount;
@@ -684,6 +728,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             }
         }
 
+        public void SetSessionCatalogPayload(object payload)
+        {
+            lock (_sync)
+            {
+                _sessionCatalogPayloadJson = JsonSerializer.Serialize(payload);
+            }
+        }
+
         public void PushGlobalEvent(string? directory, string type, object properties)
         {
             PushGlobalEnvelope(directory, new
@@ -797,6 +849,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 }
 
                 return JsonResponse(CreateSessionInfo(createdSessionId));
+            }
+
+            if (request.Method == HttpMethod.Get && path == "/session")
+            {
+                lock (_sync)
+                {
+                    return RawJsonResponse(_sessionCatalogPayloadJson);
+                }
             }
 
             if (request.Method == HttpMethod.Get && path == "/event")

@@ -35,7 +35,7 @@ The user confirmed these locks during the planning/design walkthrough:
 | # | Lock | Confirmation state |
 | --- | --- | --- |
 | 1 | One runtime-owned shared custom sidecar per app/process is the target topology for future built-in multi-control support. | Explicitly accepted. |
-| 2 | `/global/event` is the target shared-sidecar event source for a future runtime-owned fanout manager. | Explicitly accepted as target direction. |
+| 2 | `/global/event` is the shared-sidecar event source for the runtime-owned fanout manager on the implemented same-workspace built-in path. | Explicitly accepted and implemented for the managed path. |
 | 2a | If shared-event implementation exposes gaps in event shape, ordering, lifecycle, session correlation, replay, or sidecar artifact support, those gaps are blockers to raise to the user rather than silently hiding with fallback behavior. | Explicitly accepted as implementation escalation rule. |
 | 3 | Interactive PTY terminal/WebSocket UI is outside the reusable `OpenCodeControl`; one-shot `!` shell command parity remains a normalized runtime/session behavior. | Explicitly accepted. |
 | 4 | Desktop native IPC should not be ported as a mechanism while Avalonia/.NET provides equivalent native capability. Missing Avalonia parity or runtime seams needed for parity are blockers to raise to the user. | Explicitly accepted with parity-blocker condition. |

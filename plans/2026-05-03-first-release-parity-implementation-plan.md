@@ -402,6 +402,7 @@ Done when:
 | Validate Work Unit 5 | Complete with follow-up direct proof gap now closed | Original validation section records focused contract/runtime/control tests, runtime session/shared-manager suite, solution build, fast suite, `Risk=RuntimePolling`, and broad live current-RID `Risk=RuntimeSidecar` proof against the app-local dev sidecar produced by the build; the 2026-05-03 direct proof gap closure below adds the missing live calls to `IOpenCodeSessionCatalogSession.ListSessionsAsync`, `GetSessionAsync`, `ListChildSessionsAsync`, and `ExistingSessionId` attach/resume. |
 | Commit task-branch handoff | Complete | Local task branch commit `2f5473e2090b` created for Work Unit 5 implementation and validation evidence; a follow-up docs-only handoff commit records this completed ledger row. |
 | Close Work Unit 5 direct live catalog/resume proof gap | Complete | Added `CustomSidecarArtifactSupportsSessionCatalogAndExistingSessionAttach` to `OpenCodeRuntimeSmokeTests`; validation below records focused live selected-sidecar proof, full `Risk=RuntimeSidecar`, solution build, and fast suite. |
+| Close final Work Unit 1-5 gap bundle | Complete | `plans/2026-05-03-wu1-5-final-gap-closure-plan.md` records the final closure for stale imported model execution with zero current provider rows, no-active-session catalog invalidation, explicit child-route fail-closed behavior, and stale docs/sidecar wording alignment. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -478,3 +479,5 @@ Work Unit 5 direct live catalog/resume proof gap closure validation:
 - Full live sidecar risk group: with the same `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`, `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` passed: Runtime 14 passed, 0 failed; other projects reported no matching tests.
 - Serial solution build: `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 warnings and 0 errors.
 - Serial fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 151, Controls 170, DebugHost 20; 356 total passed, 0 failed.
+
+Final Work Unit 1-5 gap bundle closure validation is recorded in `plans/2026-05-03-wu1-5-final-gap-closure-plan.md`.
