@@ -7,7 +7,7 @@ Upstream OpenCode source truth and OpenCodeAvalonia runtime artifact truth must 
 
 This gate is scoped by `docs/decisions/2026-05-03-repo-sidecar-version-lock-policy.md`: artifact proof is for this repo's selected custom sidecar identity, not dynamic compatibility with arbitrary OpenCode sidecar versions.
 
-Any change that adds or modifies upstream OpenCode source and is consumed by `OpenCodeAvalonia.Runtime`, the reusable control, or the sample host is incomplete until one of these is true:
+Any change that adds or modifies upstream OpenCode source and is consumed by `OpenCodeAvalonia.Runtime`, the reusable control, DebugHost, or a future sample host is incomplete until one of these is true:
 
 - the supported custom runnable sidecar artifact used by `OpenCodeRuntimeSidecarResolver` is updated to include the upstream commit and the task records the artifact provenance
 - an app-local or override custom sidecar path is intentionally documented as the supported artifact for that feature and validated as the running artifact
@@ -18,7 +18,7 @@ The `upstream/opencode` submodule gitlink is necessary for source provenance, bu
 The supported runtime launch boundary is intentionally narrow: custom sidecar resolution first, then explicit repo-local custom fork source launch only when `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=1` is set. Falling back to an official sidecar or ambient `opencode` executable from `PATH` is not allowed because it makes route availability machine-dependent and untraceable.
 
 ## Rationale
-The default black-box runtime path launches a custom OpenCode sidecar, not the repo-local `upstream/opencode` TypeScript checkout. A source commit in the submodule can therefore be present in the repository while absent from the executable that the sample host and reusable control actually run.
+The default black-box runtime path launches a custom OpenCode sidecar, not the repo-local `upstream/opencode` TypeScript checkout. A source commit in the submodule can therefore be present in the repository while absent from the executable that DebugHost and the reusable control actually run.
 
 Source-level tests, Bun tests, and fake-server .NET tests are useful, but they only prove source shape and adapter shape. They do not prove that the supported runtime artifact exposes the route, event, or behavior.
 

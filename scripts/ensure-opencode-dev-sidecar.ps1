@@ -26,7 +26,7 @@ function Resolve-CommandPath {
 
     $command = Get-Command $Name -ErrorAction SilentlyContinue
     if ($null -eq $command -or [string]::IsNullOrWhiteSpace($command.Source)) {
-        Fail "Required tool '$Name' was not found. Install it or set PATH so the sample host can build the repo-recorded OpenCode dev sidecar."
+        Fail "Required tool '$Name' was not found. Install it or set PATH so the DebugHost can build the repo-recorded OpenCode dev sidecar."
     }
 
     return $command.Source

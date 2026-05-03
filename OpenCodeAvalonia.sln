@@ -13,7 +13,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenCodeAvalonia.Controls",
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "samples", "samples", "{F8E81A3B-40BE-4D5F-91DF-60611F0FBB77}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenCodeAvalonia.SampleHost", "samples\OpenCodeAvalonia.SampleHost\OpenCodeAvalonia.SampleHost.csproj", "{1385E9E6-1A0A-4737-A7D4-6C206B6C9C8B}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenCodeAvalonia.DebugHost", "samples\OpenCodeAvalonia.DebugHost\OpenCodeAvalonia.DebugHost.csproj", "{1385E9E6-1A0A-4737-A7D4-6C206B6C9C8B}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05-4346-4AA6-1389-037BE0695223}"
 EndProject
@@ -23,7 +23,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenCodeAvalonia.Runtime.Te
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenCodeAvalonia.Controls.Tests", "tests\OpenCodeAvalonia.Controls.Tests\OpenCodeAvalonia.Controls.Tests.csproj", "{9E792BAC-7D84-4C1B-A178-1293CCD5B60D}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenCodeAvalonia.SampleHost.Tests", "tests\OpenCodeAvalonia.SampleHost.Tests\OpenCodeAvalonia.SampleHost.Tests.csproj", "{D9C3B1F1-EBF3-4F31-97C6-F7A708C55F34}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenCodeAvalonia.DebugHost.Tests", "tests\OpenCodeAvalonia.DebugHost.Tests\OpenCodeAvalonia.DebugHost.Tests.csproj", "{D9C3B1F1-EBF3-4F31-97C6-F7A708C55F34}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

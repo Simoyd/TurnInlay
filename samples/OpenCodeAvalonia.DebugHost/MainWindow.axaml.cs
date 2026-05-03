@@ -10,7 +10,7 @@ using Avalonia.Threading;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
 
-namespace OpenCodeAvalonia.SampleHost;
+namespace OpenCodeAvalonia.DebugHost;
 
 public partial class MainWindow : Window
 {
@@ -19,10 +19,10 @@ public partial class MainWindow : Window
     private const long MaximumContextBytes = 10_000_000;
 
     private readonly ObservableCollection<string> _debugEntries = new();
-    private readonly List<SampleHostDebugLogEntry> _structuredDebugEntries = new();
+    private readonly List<DebugHostDebugLogEntry> _structuredDebugEntries = new();
     private readonly bool _autoStartEnabled;
     private readonly OpenCodeModelSelection? _startupModel;
-    private readonly SampleHostDiagnosticsSettings _diagnosticsSettings;
+    private readonly DebugHostDiagnosticsSettings _diagnosticsSettings;
     private readonly DateTimeOffset _startedAtUtc = DateTimeOffset.UtcNow;
     private readonly TextBox _workspacePathBox;
     private readonly TextBox _storageRootBox;
@@ -38,18 +38,18 @@ public partial class MainWindow : Window
     private readonly Button _copyDiagnosticsButton;
     private readonly ListBox _debugLogList;
     private readonly Stack<string> _navigationBackStack = new();
-    private SampleHostDiagnosticsServer? _diagnosticsServer;
+    private DebugHostDiagnosticsServer? _diagnosticsServer;
     private string? _activeSessionId;
-    private SampleControlStartupState _controlStartupState = SampleControlStartupState.Unstarted;
+    private DebugControlStartupState _controlStartupState = DebugControlStartupState.Unstarted;
     private bool _shutdownStarted;
     private bool _closeAfterShutdown;
 
     public MainWindow()
-        : this(SampleHostSettings.CreateDefault())
+        : this(DebugHostSettings.CreateDefault())
     {
     }
 
-    public MainWindow(SampleHostSettings settings)
+    public MainWindow(DebugHostSettings settings)
     {
         InitializeComponent();
         _autoStartEnabled = settings.AutoStartEnabled;
@@ -71,7 +71,7 @@ public partial class MainWindow : Window
         _copyDiagnosticsButton = this.FindControl<Button>("CopyDiagnosticsButton") ?? throw new InvalidOperationException("CopyDiagnosticsButton was not found.");
         _debugLogList = this.FindControl<ListBox>("DebugLogList") ?? throw new InvalidOperationException("DebugLogList was not found.");
 
-        HostBridge = new SampleHostBridge(() => this, AppendDebugEntry, AppendDebugEntry);
+        HostBridge = new DebugHostBridge(() => this, AppendDebugEntry, AppendDebugEntry);
         ControlSurface.HostBridge = HostBridge;
         ControlSurface.PlaceholderText = "Type a smoke-test prompt for the active workspace";
 
@@ -87,13 +87,13 @@ public partial class MainWindow : Window
         WireControlEvents();
         Opened += OnOpened;
         Closing += OnClosing;
-        AppendDebugEntry(_autoStartEnabled ? "sample host initialized; auto-start pending" : "sample host initialized; auto-start disabled");
+        AppendDebugEntry(_autoStartEnabled ? "debug host initialized; auto-start pending" : "debug host initialized; auto-start disabled");
         AppendDebugEntry(_diagnosticsSettings.HttpEnabled ? "diagnostics HTTP start pending" : "diagnostics HTTP disabled");
     }
 
     public OpenCodeControl ControlSurface { get; }
 
-    public SampleHostBridge HostBridge { get; }
+    public DebugHostBridge HostBridge { get; }
 
     public IReadOnlyList<string> DebugLogEntries => _debugEntries;
 
@@ -277,16 +277,16 @@ public partial class MainWindow : Window
     {
         if (!TryCreatePendingConfiguration(out var pendingConfiguration, out var errorMessage))
         {
-            SetSampleStatus(errorMessage ?? "Sample configuration is invalid.");
-            AppendDebugEntry(errorMessage ?? "sample configuration rejected");
+            SetSampleStatus(errorMessage ?? "Debug host configuration is invalid.");
+            AppendDebugEntry(errorMessage ?? "debug host configuration rejected");
             return;
         }
 
         SetConfigurationEnabled(false);
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
-        SetSampleStatus("Restarting control with pending sample configuration...");
-        AppendDebugEntry(SampleHostDebugLogEntry.CreatePathEntry(
+        SetSampleStatus("Restarting control with pending debug-host configuration...");
+        AppendDebugEntry(DebugHostDebugLogEntry.CreatePathEntry(
             $"restart requested for workspace '{pendingConfiguration!.RuntimeConfiguration.WorkspacePath}' with model '{pendingConfiguration.RuntimeConfiguration.PreferredModel}'",
             pendingConfiguration.RuntimeConfiguration.WorkspacePath));
 
@@ -321,7 +321,7 @@ public partial class MainWindow : Window
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
         SetSampleStatus("Resetting control...");
-        AppendDebugEntry("reset requested by sample host");
+        AppendDebugEntry("reset requested by debug host");
 
         try
         {
@@ -333,7 +333,7 @@ public partial class MainWindow : Window
             _startButton.IsEnabled = true;
             ControlSurface.HeaderTitle = null;
             ControlSurface.PlaceholderText = "Type a smoke-test prompt for the active workspace";
-            SetSampleStatus("Reset complete. Adjust sample settings and use Start / Restart to start again.");
+            SetSampleStatus("Reset complete. Adjust debug-host settings and use Start / Restart to start again.");
             AppendDebugEntry("control reset completed");
         }
         catch (Exception ex)
@@ -357,7 +357,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            var request = new SampleHostDiagnosticsRequest(
+            var request = new DebugHostDiagnosticsRequest(
                 "/debug/diagnostic-snapshot",
                 IncludeText: true,
                 MaxTextChars: 240,
@@ -408,7 +408,7 @@ public partial class MainWindow : Window
             var payload = BuildContextPayload(byteCount);
             var visibleContext = new OpenCodeVisibleContext(payload)
             {
-                Label = $"Sample host generated context ({FormatByteCount(byteCount)})",
+                Label = $"Debug host generated context ({FormatByteCount(byteCount)})",
             };
             await AppendVisibleContextWithStartupFallbackAsync(visibleContext);
             RefreshActiveSessionIdFromControl();
@@ -437,7 +437,7 @@ public partial class MainWindow : Window
 
     private async Task AppendVisibleContextWithStartupFallbackAsync(OpenCodeVisibleContext visibleContext)
     {
-        if (_controlStartupState is not (SampleControlStartupState.Unstarted or SampleControlStartupState.Reset))
+        if (_controlStartupState is not (DebugControlStartupState.Unstarted or DebugControlStartupState.Reset))
         {
             await ControlSurface.AppendVisibleContextAsync(visibleContext);
             return;
@@ -445,7 +445,7 @@ public partial class MainWindow : Window
 
         if (!TryCreatePendingConfiguration(out var pendingConfiguration, out var errorMessage))
         {
-            throw new InvalidOperationException(errorMessage ?? "Sample configuration is invalid.");
+            throw new InvalidOperationException(errorMessage ?? "Debug host configuration is invalid.");
         }
 
         ApplyPendingConfiguration(pendingConfiguration!);
@@ -489,7 +489,7 @@ public partial class MainWindow : Window
             AppendDebugEntry($"{kind} requested: {requestId}; hostBridge={args.HandledByHostBridge}");
         };
         ControlSurface.ExternalOpenRequested += (_, args) =>
-            AppendDebugEntry(SampleHostDebugLogEntry.CreateExternalOpenEntry(
+            AppendDebugEntry(DebugHostDebugLogEntry.CreateExternalOpenEntry(
                 "external open requested",
                 args.Request,
                 $"; hostBridge={args.HandledByHostBridge}"));
@@ -525,7 +525,7 @@ public partial class MainWindow : Window
             await ResetControlForNavigationAndTrackStateAsync();
             if (!TryConfigureControlForStart(out var errorMessage, sessionId))
             {
-                throw new InvalidOperationException(errorMessage ?? "Sample configuration is invalid.");
+                throw new InvalidOperationException(errorMessage ?? "Debug host configuration is invalid.");
             }
 
             await StartControlForNavigationAndTrackStateAsync();
@@ -566,7 +566,7 @@ public partial class MainWindow : Window
 
         try
         {
-            _diagnosticsServer = new SampleHostDiagnosticsServer(_diagnosticsSettings, CaptureDiagnosticsAsync, AppendDebugEntry);
+            _diagnosticsServer = new DebugHostDiagnosticsServer(_diagnosticsSettings, CaptureDiagnosticsAsync, AppendDebugEntry);
             await _diagnosticsServer.StartAsync();
         }
         catch (Exception ex)
@@ -575,28 +575,28 @@ public partial class MainWindow : Window
         }
     }
 
-    internal async Task<SampleHostDiagnosticSnapshot> CaptureDiagnosticsAsync(
-        SampleHostDiagnosticsRequest request,
+    internal async Task<DebugHostDiagnosticSnapshot> CaptureDiagnosticsAsync(
+        DebugHostDiagnosticsRequest request,
         CancellationToken cancellationToken)
     {
         var control = await ControlSurface.ExportDiagnosticSnapshotAsync(request.ToControlOptions(), cancellationToken);
         var hostState = await Dispatcher.UIThread.InvokeAsync(() => CaptureHostState(request));
         var endpoint = _diagnosticsServer?.Endpoint;
-        var redaction = new SampleHostDiagnosticsRedaction(
+        var redaction = new DebugHostDiagnosticsRedaction(
             request.IncludeText,
             request.MaxTextChars,
             request.IncludeToolInputs,
             request.IncludePaths,
             request.IncludeRawPayload);
-        return new SampleHostDiagnosticSnapshot(
-            new SampleHostDiagnosticsHealth(
-                "OpenCodeAvalonia.SampleHost.Diagnostics",
+        return new DebugHostDiagnosticSnapshot(
+            new DebugHostDiagnosticsHealth(
+                "OpenCodeAvalonia.DebugHost.Diagnostics",
                 typeof(MainWindow).Assembly.GetName().Version?.ToString() ?? "0.0.0",
                 _startedAtUtc,
                 _activeSessionId,
                 Environment.ProcessId,
                 ReadOnly: true),
-            new SampleHostDiagnosticsConfig(
+            new DebugHostDiagnosticsConfig(
                 _diagnosticsSettings.HttpEnabled,
                 "127.0.0.1",
                 endpoint?.Port ?? _diagnosticsSettings.Port,
@@ -604,7 +604,7 @@ public partial class MainWindow : Window
                 [
                     "/debug/health",
                     "/debug/config",
-                    "/debug/sample-host",
+                    "/debug/host",
                     "/debug/session",
                     "/debug/messages",
                     "/debug/work-boundaries",
@@ -618,9 +618,9 @@ public partial class MainWindow : Window
             redaction);
     }
 
-    private SampleHostDiagnosticsState CaptureHostState(SampleHostDiagnosticsRequest request)
+    private DebugHostDiagnosticsState CaptureHostState(DebugHostDiagnosticsRequest request)
     {
-        return new SampleHostDiagnosticsState(
+        return new DebugHostDiagnosticsState(
             _activeSessionId,
             ControlSurface.ActiveSessionId,
             request.IncludePaths ? WorkspacePath : null,
@@ -650,7 +650,7 @@ public partial class MainWindow : Window
         params string?[] knownPaths)
     {
         return RedactDiagnosticLogEntries(
-            entries.Select(SampleHostDebugLogEntry.Create),
+            entries.Select(DebugHostDebugLogEntry.Create),
             diagnosticsToken,
             limit,
             includePaths,
@@ -658,7 +658,7 @@ public partial class MainWindow : Window
     }
 
     internal static IReadOnlyList<string> RedactDiagnosticLogEntries(
-        IEnumerable<SampleHostDebugLogEntry> entries,
+        IEnumerable<DebugHostDebugLogEntry> entries,
         string? diagnosticsToken,
         int limit,
         bool includePaths = true,
@@ -699,10 +699,10 @@ public partial class MainWindow : Window
 
     private void AppendDebugEntry(string message)
     {
-        AppendDebugEntry(SampleHostDebugLogEntry.Create(message));
+        AppendDebugEntry(DebugHostDebugLogEntry.Create(message));
     }
 
-    private void AppendDebugEntry(SampleHostDebugLogEntry entry)
+    private void AppendDebugEntry(DebugHostDebugLogEntry entry)
     {
         var timestampedEntry = entry.WithTimestamp(DateTimeOffset.Now);
         if (Dispatcher.UIThread.CheckAccess())
@@ -737,23 +737,23 @@ public partial class MainWindow : Window
     private async Task ResetControlAndTrackStateAsync()
     {
         await ResetControlAsync();
-        _controlStartupState = SampleControlStartupState.Reset;
+        _controlStartupState = DebugControlStartupState.Reset;
     }
 
     private async Task ResetControlForNavigationAndTrackStateAsync()
     {
         await ResetControlForNavigationAsync();
-        _controlStartupState = SampleControlStartupState.Reset;
+        _controlStartupState = DebugControlStartupState.Reset;
     }
 
     private async Task StartControlAndTrackStateAsync()
     {
         var previous = _controlStartupState;
-        _controlStartupState = SampleControlStartupState.Starting;
+        _controlStartupState = DebugControlStartupState.Starting;
         try
         {
             await StartControlAsync();
-            _controlStartupState = SampleControlStartupState.Started;
+            _controlStartupState = DebugControlStartupState.Started;
         }
         catch
         {
@@ -765,11 +765,11 @@ public partial class MainWindow : Window
     private async Task StartControlForNavigationAndTrackStateAsync()
     {
         var previous = _controlStartupState;
-        _controlStartupState = SampleControlStartupState.Starting;
+        _controlStartupState = DebugControlStartupState.Starting;
         try
         {
             await StartControlForNavigationAsync();
-            _controlStartupState = SampleControlStartupState.Started;
+            _controlStartupState = DebugControlStartupState.Started;
         }
         catch
         {
@@ -787,7 +787,7 @@ public partial class MainWindow : Window
     {
         if (!TryCreatePendingConfiguration(out var pendingConfiguration, out var errorMessage, existingSessionId))
         {
-            SetSampleStatus(errorMessage ?? "Sample configuration is invalid.");
+            SetSampleStatus(errorMessage ?? "Debug host configuration is invalid.");
             AppendDebugEntry(errorMessage ?? $"{logPrefix} configuration rejected");
             return;
         }
@@ -796,7 +796,7 @@ public partial class MainWindow : Window
         _startButton.IsEnabled = false;
         _resetButton.IsEnabled = false;
         SetSampleStatus(statusMessage);
-        AppendDebugEntry(SampleHostDebugLogEntry.CreatePathEntry(
+        AppendDebugEntry(DebugHostDebugLogEntry.CreatePathEntry(
             $"{logPrefix} initializing control for workspace '{pendingConfiguration!.RuntimeConfiguration.WorkspacePath}' with model '{pendingConfiguration.RuntimeConfiguration.PreferredModel}'",
             pendingConfiguration.RuntimeConfiguration.WorkspacePath));
 
@@ -851,7 +851,7 @@ public partial class MainWindow : Window
     {
         var targetLength = checked((int)byteCount);
         var builder = new StringBuilder(targetLength);
-        AppendUntilTarget(builder, targetLength, $"[sample-host generated ASCII context payload: {byteCount.ToString("N0", CultureInfo.InvariantCulture)} bytes; visible conversation history context for the next manual prompt]\n");
+        AppendUntilTarget(builder, targetLength, $"[debug-host generated ASCII context payload: {byteCount.ToString("N0", CultureInfo.InvariantCulture)} bytes; visible conversation history context for the next manual prompt]\n");
 
         var lineNumber = 1;
         while (builder.Length < targetLength)
@@ -877,7 +877,7 @@ public partial class MainWindow : Window
         builder.Append(text.AsSpan(0, Math.Min(remaining, text.Length)));
     }
 
-    private void AddDebugEntry(SampleHostDebugLogEntry entry)
+    private void AddDebugEntry(DebugHostDebugLogEntry entry)
     {
         _debugEntries.Insert(0, entry.Message);
         _structuredDebugEntries.Insert(0, entry);
@@ -912,7 +912,7 @@ public partial class MainWindow : Window
         OpenCodePersistenceOptions PersistenceOptions,
         bool RoutePendingRequestsToHostBridge);
 
-    private enum SampleControlStartupState
+    private enum DebugControlStartupState
     {
         Unstarted,
         Starting,

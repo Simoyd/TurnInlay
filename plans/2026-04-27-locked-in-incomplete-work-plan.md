@@ -16,7 +16,7 @@ The point of this plan is completion integrity: agents must not report these are
 - One broad xhigh audit identified six high-level incomplete categories.
 - Six focused xhigh audits validated details across docs, plans, source, tests, sample host, runtime resolver, and public contracts.
 - A later six-agent refresh found that visible context via `POST /session/{sessionID}/message` with `PromptInput.noReply = true` supersedes provider-only staged context as the sample/debug context-button completion path.
-- A subsequent custom-sidecar lock made official sidecars unsupported for the built-in runtime path. Historical official-sidecar proof language in older plans is no longer current product proof; current validation must use a custom `1.14.24-avalonia.*` sidecar or an explicitly advanced external-server mode.
+- Supersession note: later sidecar policy narrowed support to this repo's selected release `1.14.24-avalonia.20260427.1` or stamped dev `1.14.24-avalonia.dev` sidecar for the built-in runtime path. Historical official-sidecar or wildcard custom-family proof language is not current product proof; advanced external-server mode remains a separate explicit escape hatch.
 - No implementation validation was run as part of the research-only agent passes.
 
 ## Current Judgment

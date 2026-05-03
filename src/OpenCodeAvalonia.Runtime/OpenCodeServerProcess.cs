@@ -4,7 +4,14 @@ using System.Text;
 
 namespace OpenCodeAvalonia.Runtime;
 
-internal sealed class OpenCodeServerProcess : IAsyncDisposable
+internal interface IOpenCodeServerProcess : IAsyncDisposable
+{
+    Uri Endpoint { get; }
+
+    bool IsRunning { get; }
+}
+
+internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
 {
     private readonly Process _process;
 
@@ -16,11 +23,35 @@ internal sealed class OpenCodeServerProcess : IAsyncDisposable
 
     public Uri Endpoint { get; }
 
+    public bool IsRunning
+    {
+        get
+        {
+            try
+            {
+                return !_process.HasExited;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
     public static async Task<OpenCodeServerProcess> StartAsync(
         string workingDirectory,
         string hostname,
         int port,
         bool pureMode,
+        CancellationToken cancellationToken)
+    {
+        var request = new OpenCodeSidecarLeaseRequest(workingDirectory, hostname, port, pureMode);
+        var launch = await CreateLaunchAsync(request, cancellationToken).ConfigureAwait(false);
+        return await StartAsync(launch, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<OpenCodeSidecarLaunch> CreateLaunchAsync(
+        OpenCodeSidecarLeaseRequest request,
         CancellationToken cancellationToken)
     {
         var devSourceLaunchEnabled = IsDevSourceLaunchEnabled();
@@ -32,11 +63,19 @@ internal sealed class OpenCodeServerProcess : IAsyncDisposable
             var supportedLaunch = CreateBinaryLaunch(
                 supportedSidecar.ExecutablePath,
                 supportedSidecar.Description,
-                workingDirectory,
-                hostname,
-                port,
-                pureMode);
-            return await StartProcessAsync(supportedLaunch.StartInfo, supportedLaunch.Description, cancellationToken).ConfigureAwait(false);
+                request.NormalizedWorkspacePath,
+                request.Hostname,
+                request.Port,
+                request.PureMode);
+            return new OpenCodeSidecarLaunch(
+                supportedLaunch.StartInfo,
+                supportedLaunch.Description,
+                OpenCodeSidecarLeaseKeyFactory.Create(
+                    request,
+                    Path.GetFullPath(supportedSidecar.ExecutablePath),
+                    supportedSidecar.Version,
+                    supportedSidecar.IdentityKind,
+                    supportedSidecar.SelectedIdentity.ExpectedForkSourceCommit));
         }
         catch (Exception ex) when (devSourceLaunchEnabled)
         {
@@ -45,14 +84,22 @@ internal sealed class OpenCodeServerProcess : IAsyncDisposable
         catch (Exception ex)
         {
             throw new InvalidOperationException(
-                "Failed to resolve a supported custom OpenCodeAvalonia sidecar. Official anomalyco/opencode sidecars, old runtime caches, and ambient PATH executables are not supported fallbacks. Run the Debug sample-host build to produce the repo-recorded custom sidecar, or set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to a validated custom fork artifact.",
+                "Failed to resolve a supported custom OpenCodeAvalonia sidecar. Official anomalyco/opencode sidecars, old runtime caches, and ambient PATH executables are not supported fallbacks. Run the DebugHost build to produce the repo-recorded custom sidecar, or set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to a validated custom fork artifact.",
                 ex);
         }
 
-        var upstreamLaunch = TryCreateUpstreamLaunch(workingDirectory, hostname, port, pureMode);
+        var upstreamLaunch = TryCreateUpstreamLaunch(request.NormalizedWorkspacePath, request.Hostname, request.Port, request.PureMode);
         if (upstreamLaunch is not null)
         {
-            return await StartProcessAsync(upstreamLaunch.Value.StartInfo, upstreamLaunch.Value.Description, cancellationToken).ConfigureAwait(false);
+            return new OpenCodeSidecarLaunch(
+                upstreamLaunch.Value.StartInfo,
+                upstreamLaunch.Value.Description,
+                OpenCodeSidecarLeaseKeyFactory.Create(
+                    request,
+                    Path.GetFullPath(upstreamLaunch.Value.StartInfo.FileName) + "|" + upstreamLaunch.Value.StartInfo.WorkingDirectory,
+                    OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+                    OpenCodeRuntimeSidecarIdentityKind.Dev,
+                    OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit));
         }
 
         var sourceLaunchFailure = new InvalidOperationException(
@@ -61,6 +108,13 @@ internal sealed class OpenCodeServerProcess : IAsyncDisposable
             "Both the custom sidecar path and the explicit custom fork source-launch fallback failed to start.",
             supportedLaunchFailure!,
             sourceLaunchFailure);
+    }
+
+    internal static async Task<OpenCodeServerProcess> StartAsync(
+        OpenCodeSidecarLaunch launch,
+        CancellationToken cancellationToken)
+    {
+        return await StartProcessAsync(launch.StartInfo, launch.Description, cancellationToken).ConfigureAwait(false);
     }
 
     private static (ProcessStartInfo StartInfo, string Description) CreateBinaryLaunch(

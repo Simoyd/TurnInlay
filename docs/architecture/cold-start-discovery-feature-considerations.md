@@ -105,7 +105,7 @@ Why it surfaced:
 Evaluators expect a sample/reference path, but they also want proof that the sample is illustrative rather than the real product.
 
 Current truth:
-The barebones `SampleHost` debug-container starter is landed; `SampleOrchestration` is rejected. Product-worthy integration belongs under `src/`, and sample-shell/demo convenience stays inside sample-host projects.
+The `DebugHost` debug-container starter is landed; `SampleOrchestration` is rejected. Product-worthy integration belongs under `src/`, and sample-shell/demo convenience stays inside sample-host projects.
 
 Consider later:
 - explicit acceptance criteria for `samples/`

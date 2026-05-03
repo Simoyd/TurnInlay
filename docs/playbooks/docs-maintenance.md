@@ -43,7 +43,7 @@ Use this playbook when repo docs become noisy, stale, or contradictory.
 Use this canonical wording when relevant:
 
 ```text
-First RC is single/current-RID only: it supports a validated custom `1.14.24-avalonia.*` sidecar supplied through the app-local or override path for the host's current RID, preserves RID-aware resolver/provenance seams for future multi-RID packaging, and does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix.
+First RC is single/current-RID only: it supports the repo-selected validated custom sidecar identity supplied through the app-local or override path for the host's current RID, currently release `1.14.24-avalonia.20260427.1` or stamped dev `1.14.24-avalonia.dev`; it preserves RID-aware resolver/provenance seams for future multi-RID packaging and does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix.
 ```
 
 ## Review Checklist

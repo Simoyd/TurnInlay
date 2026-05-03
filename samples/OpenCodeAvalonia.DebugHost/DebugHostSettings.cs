@@ -1,8 +1,8 @@
 using OpenCodeAvalonia.Core;
 
-namespace OpenCodeAvalonia.SampleHost;
+namespace OpenCodeAvalonia.DebugHost;
 
-public sealed record SampleHostSettings(string WorkspacePath, string StorageRoot, bool AutosaveEnabled)
+public sealed record DebugHostSettings(string WorkspacePath, string StorageRoot, bool AutosaveEnabled)
 {
     public static OpenCodeModelSelection DefaultPreferredModel { get; } = new("openai", "gpt-5.5", "low");
 
@@ -10,20 +10,20 @@ public sealed record SampleHostSettings(string WorkspacePath, string StorageRoot
 
     public bool AutoStartEnabled { get; init; } = true;
 
-    public SampleHostDiagnosticsSettings Diagnostics { get; init; } = SampleHostDiagnosticsSettings.Disabled;
+    public DebugHostDiagnosticsSettings Diagnostics { get; init; } = DebugHostDiagnosticsSettings.Disabled;
 
-    public static SampleHostSettings CreateDefault()
+    public static DebugHostSettings CreateDefault()
     {
-        return new SampleHostSettings(
+        return new DebugHostSettings(
             string.Empty,
-            Path.Combine(Path.GetTempPath(), "OpenCodeAvalonia.SampleHost"),
+            Path.Combine(Path.GetTempPath(), "OpenCodeAvalonia.DebugHost"),
             AutosaveEnabled: false)
         {
             AutoStartEnabled = false,
         };
     }
 
-    public static SampleHostSettings FromArgs(IReadOnlyList<string> args)
+    public static DebugHostSettings FromArgs(IReadOnlyList<string> args)
     {
         var settings = CreateDefault();
         for (var i = 0; i < args.Count; i++)
@@ -72,7 +72,7 @@ public sealed record SampleHostSettings(string WorkspacePath, string StorageRoot
     }
 }
 
-public sealed record SampleHostDiagnosticsSettings(bool HttpEnabled, int Port, string? Token)
+public sealed record DebugHostDiagnosticsSettings(bool HttpEnabled, int Port, string? Token)
 {
-    public static SampleHostDiagnosticsSettings Disabled { get; } = new(false, 0, null);
+    public static DebugHostDiagnosticsSettings Disabled { get; } = new(false, 0, null);
 }

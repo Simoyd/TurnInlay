@@ -4,16 +4,16 @@ using Avalonia.Layout;
 using Avalonia.Threading;
 using OpenCodeAvalonia.Core;
 
-namespace OpenCodeAvalonia.SampleHost;
+namespace OpenCodeAvalonia.DebugHost;
 
-public sealed class SampleHostBridge : IOpenCodeHostBridge
+public sealed class DebugHostBridge : IOpenCodeHostBridge
 {
     private readonly Func<Window?> _ownerProvider;
     private readonly Action<string> _log;
-    private readonly Action<SampleHostDebugLogEntry>? _structuredLog;
+    private readonly Action<DebugHostDebugLogEntry>? _structuredLog;
     private readonly Func<OpenCodeExternalOpenRequest, CancellationToken, Task>? _openExternalAsync;
 
-    public SampleHostBridge(
+    public DebugHostBridge(
         Func<Window?> ownerProvider,
         Action<string> log,
         Func<OpenCodeExternalOpenRequest, CancellationToken, Task>? openExternalAsync = null)
@@ -23,10 +23,10 @@ public sealed class SampleHostBridge : IOpenCodeHostBridge
         _openExternalAsync = openExternalAsync;
     }
 
-    internal SampleHostBridge(
+    internal DebugHostBridge(
         Func<Window?> ownerProvider,
         Action<string> log,
-        Action<SampleHostDebugLogEntry> structuredLog,
+        Action<DebugHostDebugLogEntry> structuredLog,
         Func<OpenCodeExternalOpenRequest, CancellationToken, Task>? openExternalAsync = null)
         : this(ownerProvider, log, openExternalAsync)
     {
@@ -56,7 +56,7 @@ public sealed class SampleHostBridge : IOpenCodeHostBridge
     public async Task OpenExternalAsync(OpenCodeExternalOpenRequest request, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Log(SampleHostDebugLogEntry.CreateExternalOpenEntry("bridge external open", request));
+        Log(DebugHostDebugLogEntry.CreateExternalOpenEntry("bridge external open", request));
 
         if (_openExternalAsync is not null)
         {
@@ -71,7 +71,7 @@ public sealed class SampleHostBridge : IOpenCodeHostBridge
         });
     }
 
-    private void Log(SampleHostDebugLogEntry entry)
+    private void Log(DebugHostDebugLogEntry entry)
     {
         if (_structuredLog is not null)
         {
@@ -111,7 +111,7 @@ public sealed class SampleHostBridge : IOpenCodeHostBridge
         var completion = new TaskCompletionSource<OpenCodeApprovalDecision>(TaskCreationOptions.RunContinuationsAsynchronously);
         var dialog = new Window
         {
-            Title = "Sample approval",
+            Title = "Debug host approval",
             Width = 520,
             SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -151,7 +151,7 @@ public sealed class SampleHostBridge : IOpenCodeHostBridge
             },
         };
 
-        return ShowSampleDialogAsync(dialog, owner, fallback, completion, cancellationToken);
+        return ShowDebugHostDialogAsync(dialog, owner, fallback, completion, cancellationToken);
     }
 
     private static Task<OpenCodeQuestionResponse> ShowQuestionDialogAsync(Window? owner, OpenCodeQuestionRequest request, CancellationToken cancellationToken)
@@ -160,7 +160,7 @@ public sealed class SampleHostBridge : IOpenCodeHostBridge
         var completion = new TaskCompletionSource<OpenCodeQuestionResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         var dialog = new Window
         {
-            Title = "Sample question",
+            Title = "Debug host question",
             Width = 560,
             SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -227,10 +227,10 @@ public sealed class SampleHostBridge : IOpenCodeHostBridge
             },
         };
 
-        return ShowSampleDialogAsync(dialog, owner, fallback, completion, cancellationToken);
+        return ShowDebugHostDialogAsync(dialog, owner, fallback, completion, cancellationToken);
     }
 
-    private static Task<T> ShowSampleDialogAsync<T>(Window dialog, Window? owner, T fallback, TaskCompletionSource<T> completion, CancellationToken cancellationToken)
+    private static Task<T> ShowDebugHostDialogAsync<T>(Window dialog, Window? owner, T fallback, TaskCompletionSource<T> completion, CancellationToken cancellationToken)
     {
         dialog.Closed += (_, _) => completion.TrySetResult(fallback);
         var registration = cancellationToken.Register(() => Dispatcher.UIThread.Post(() =>

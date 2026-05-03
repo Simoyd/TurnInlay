@@ -1,48 +1,48 @@
 using OpenCodeAvalonia.Core;
 
-namespace OpenCodeAvalonia.SampleHost;
+namespace OpenCodeAvalonia.DebugHost;
 
-internal sealed record SampleHostDebugLogEntry(
+internal sealed record DebugHostDebugLogEntry(
     string Message,
-    IReadOnlyList<SampleHostDebugLogSensitiveField> SensitiveFields)
+    IReadOnlyList<DebugHostDebugLogSensitiveField> SensitiveFields)
 {
-    private static readonly IReadOnlyList<SampleHostDebugLogSensitiveField> NoSensitiveFields = Array.Empty<SampleHostDebugLogSensitiveField>();
+    private static readonly IReadOnlyList<DebugHostDebugLogSensitiveField> NoSensitiveFields = Array.Empty<DebugHostDebugLogSensitiveField>();
 
-    public static SampleHostDebugLogEntry Create(string message)
+    public static DebugHostDebugLogEntry Create(string message)
     {
-        return new SampleHostDebugLogEntry(message, NoSensitiveFields);
+        return new DebugHostDebugLogEntry(message, NoSensitiveFields);
     }
 
-    public static SampleHostDebugLogEntry Create(string message, IReadOnlyList<SampleHostDebugLogSensitiveField> sensitiveFields)
+    public static DebugHostDebugLogEntry Create(string message, IReadOnlyList<DebugHostDebugLogSensitiveField> sensitiveFields)
     {
-        return new SampleHostDebugLogEntry(message, sensitiveFields.Count == 0 ? NoSensitiveFields : sensitiveFields);
+        return new DebugHostDebugLogEntry(message, sensitiveFields.Count == 0 ? NoSensitiveFields : sensitiveFields);
     }
 
-    public static SampleHostDebugLogEntry CreatePathEntry(string message, params string?[] pathValues)
+    public static DebugHostDebugLogEntry CreatePathEntry(string message, params string?[] pathValues)
     {
         return Create(message, CreatePathFields(pathValues));
     }
 
-    public static SampleHostDebugLogEntry CreateExternalOpenEntry(
+    public static DebugHostDebugLogEntry CreateExternalOpenEntry(
         string prefix,
         OpenCodeExternalOpenRequest request,
         string suffix = "")
     {
-        var fields = new List<SampleHostDebugLogSensitiveField>();
+        var fields = new List<DebugHostDebugLogSensitiveField>();
         if (request.Kind == OpenCodeExternalOpenKind.File && !string.IsNullOrWhiteSpace(request.Target))
         {
-            fields.Add(SampleHostDebugLogSensitiveField.ExternalOpenTarget(request.Target));
+            fields.Add(DebugHostDebugLogSensitiveField.ExternalOpenTarget(request.Target));
         }
 
         if (!string.IsNullOrWhiteSpace(request.DisplayContext))
         {
-            fields.Add(SampleHostDebugLogSensitiveField.ExternalOpenContext(request.DisplayContext));
+            fields.Add(DebugHostDebugLogSensitiveField.ExternalOpenContext(request.DisplayContext));
         }
 
         return Create($"{prefix}: {request.Kind} {request.Target}{FormatExternalOpenContext(request)}{suffix}", fields);
     }
 
-    public SampleHostDebugLogEntry WithTimestamp(DateTimeOffset timestamp)
+    public DebugHostDebugLogEntry WithTimestamp(DateTimeOffset timestamp)
     {
         return this with { Message = $"{timestamp:HH:mm:ss} {Message}" };
     }
@@ -79,11 +79,11 @@ internal sealed record SampleHostDebugLogEntry(
         return redacted;
     }
 
-    private static IReadOnlyList<SampleHostDebugLogSensitiveField> CreatePathFields(IReadOnlyList<string?> pathValues)
+    private static IReadOnlyList<DebugHostDebugLogSensitiveField> CreatePathFields(IReadOnlyList<string?> pathValues)
     {
         return pathValues
             .Where(path => !string.IsNullOrWhiteSpace(path))
-            .Select(path => SampleHostDebugLogSensitiveField.Path(path!))
+            .Select(path => DebugHostDebugLogSensitiveField.Path(path!))
             .ToArray();
     }
 
@@ -105,20 +105,20 @@ internal sealed record SampleHostDebugLogEntry(
     }
 }
 
-internal sealed record SampleHostDebugLogSensitiveField(string Value, string RedactedValue)
+internal sealed record DebugHostDebugLogSensitiveField(string Value, string RedactedValue)
 {
-    public static SampleHostDebugLogSensitiveField Path(string value)
+    public static DebugHostDebugLogSensitiveField Path(string value)
     {
-        return new SampleHostDebugLogSensitiveField(value, "[path-redacted]");
+        return new DebugHostDebugLogSensitiveField(value, "[path-redacted]");
     }
 
-    public static SampleHostDebugLogSensitiveField ExternalOpenTarget(string value)
+    public static DebugHostDebugLogSensitiveField ExternalOpenTarget(string value)
     {
-        return new SampleHostDebugLogSensitiveField(value, "[external-open-target-redacted]");
+        return new DebugHostDebugLogSensitiveField(value, "[external-open-target-redacted]");
     }
 
-    public static SampleHostDebugLogSensitiveField ExternalOpenContext(string value)
+    public static DebugHostDebugLogSensitiveField ExternalOpenContext(string value)
     {
-        return new SampleHostDebugLogSensitiveField(value, "[external-open-context-redacted]");
+        return new DebugHostDebugLogSensitiveField(value, "[external-open-context-redacted]");
     }
 }

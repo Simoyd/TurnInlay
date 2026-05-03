@@ -13,11 +13,11 @@ This policy is now narrowed by `docs/decisions/2026-05-03-repo-sidecar-version-l
 ## Required Barriers
 
 - Resolver metadata must identify the custom fork artifact line and must not point at `anomalyco/opencode` as a default release source.
-- Resolved sidecar binaries must report the repo-selected custom version identity for the current repo version. `1.14.24-avalonia.*` identifies the custom family, but arbitrary custom suffixes are not support-equivalent unless the repo pin, provenance, and validation for that task/version explicitly select them.
+- Resolved sidecar binaries must report the repo-selected custom version identity for the current repo version. The current selected identities are release `1.14.24-avalonia.20260427.1` and stamped dev `1.14.24-avalonia.dev`. `1.14.24-avalonia.*` identifies the custom family, but arbitrary custom suffixes are not support-equivalent unless the repo pin, provenance, and validation for that task/version explicitly select them.
 - The exact official version `1.14.24` is invalid even when an executable exists in override, app-local, or old cache-shaped locations.
 - The runtime must not download official assets or reuse the old official `1.14.24/<rid>` runtime cache.
-- App-local dev sidecars with `opencode-dev-sidecar.stamp.json` must have matching RID, version, parent gitlink, upstream commit, and executable hash before launch.
-- The sample-host Debug build remains the normal development path for producing the app-local custom sidecar from the repo-recorded `upstream/opencode` gitlink.
+- Selected dev sidecars must have `opencode-dev-sidecar.stamp.json` with matching RID, version, parent gitlink, upstream commit, and executable hash before launch.
+- The DebugHost Debug build remains the normal development path for producing the app-local custom sidecar from the repo-recorded `upstream/opencode` gitlink.
 - The explicit source-launch lane behind `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=1` is development-only and must validate that the source checkout contains the custom fork seams; it is not an official runtime fallback.
 - `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is an override for the repo-selected custom fork artifact, not a generic escape hatch to run arbitrary custom, official, or standalone `opencode` binaries.
 - Host-supplied `OpenCodeRuntimeConfiguration.ServerEndpoint` is an advanced external-server mode outside the built-in sidecar resolver. The sample/default path must not use it to bypass custom sidecar enforcement.

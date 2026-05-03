@@ -10,7 +10,7 @@ Accepted.
 
 OpenCode Desktop runs one app-level OpenCode server/sidecar and hosts many sessions inside that server. The desktop shell owns app navigation and session selection, while session data flows through server routes and event streams.
 
-OpenCodeAvalonia's current built-in path is narrower: each `OpenCodeControl` creates an `OpenCodeRuntimeSession`, and that session starts its own `OpenCodeServerProcess` unless an advanced `ServerEndpoint` is supplied. That is safe for a one-control debug/proof path, but it is the wrong default topology for a host with multiple tabs or panes because it can start one sidecar process per control.
+Before the 2026-05-03 shared-topology implementation, each built-in `OpenCodeControl`/`OpenCodeRuntimeSession` started its own `OpenCodeServerProcess` unless an advanced `ServerEndpoint` was supplied. That was safe for a one-control debug/proof path, but it was the wrong default topology for a host with multiple tabs or panes because it could start one sidecar process per control.
 
 ## Decision
 
@@ -23,7 +23,7 @@ Each `OpenCodeControl` remains one active session surface. This decision does no
 ## Required Shape
 
 - The shared manager belongs under `src/OpenCodeAvalonia.Runtime`, not under `samples/`.
-- Built-in startup must continue to require a validated custom `1.14.24-avalonia.*` sidecar; official sidecars, old official caches, ambient `PATH`, and arbitrary external endpoints remain unsupported fallbacks.
+- Built-in startup must continue to require the repo-selected validated custom sidecar identity for this repo version, currently release `1.14.24-avalonia.20260427.1` or stamped dev `1.14.24-avalonia.dev`; official sidecars, old official caches, ambient `PATH`, arbitrary custom suffixes, and arbitrary external endpoints remain unsupported fallbacks.
 - `ServerEndpoint` remains an advanced external-server escape hatch, not the normal shared-sidecar mechanism and not a bypass around custom sidecar validation.
 - Sidecar startup should be coalesced so concurrent controls wait on the same compatible launch instead of racing multiple processes.
 - Runtime sessions should hold reference-counted leases; `ResetAsync()` or `ShutdownAsync()` releases the control's lease and must not terminate a shared server while another compatible control still uses it.
@@ -40,11 +40,11 @@ Before docs or release notes claim shared-sidecar support as implemented, valida
 - two controls can operate two different upstream sessions on that one process without transcript, status, approval, question, cancellation, or capability leakage;
 - resetting or shutting down one control does not terminate the process or break the other control;
 - fixed-port and random-port behavior does not race into duplicate processes;
-- event delivery remains correct when using filtered instance SSE, unfiltered fallback, or any future shared event fanout;
+- event delivery remains correct through the manager-owned `/global/event` fanout for same-workspace managed sessions;
 - local current-RID live custom-sidecar proof covers the multi-session behavior.
 
 ## Consequences
 
-Current implementation remains incomplete until a runtime-owned shared sidecar manager, tests, docs, and live custom-sidecar proof land. The one-control debug/proof host may continue to work with one control, but future multi-tab or multi-pane host behavior should not normalize per-control sidecar processes.
+The same-workspace built-in implementation has landed with an internal runtime-owned shared sidecar lease manager, manager-owned `/global/event` fanout, shared bootstrap facts, route-backed catalog/navigation facts, tests, docs, and local current-RID custom-sidecar proof. Broader shared-topology safety claims still require the later first-release parity work units for approvals/questions/cancellation/tool isolation, tool/action visibility, broader snapshot truth, provider/account pass-through audit, composer reproof, and Windows/current-RID closeout.
 
 This decision promotes shared sidecar topology as current architecture direction while preserving the control-first product boundary and host-owned shell composition.

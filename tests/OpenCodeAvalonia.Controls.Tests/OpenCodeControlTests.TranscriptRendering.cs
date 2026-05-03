@@ -638,7 +638,7 @@ public sealed partial class OpenCodeControlTests
                         Metadata = new Dictionary<string, string>
                         {
                             ["source"] = "host_visible_context",
-                            ["label"] = "Sample host generated context",
+                            ["label"] = "Debug host generated context",
                         },
                     }],
                     new OpenCodeMessageMetadata(null, null),
@@ -664,7 +664,7 @@ public sealed partial class OpenCodeControlTests
             Assert.DoesNotContain("Compacted", ReadProperty<string>(message, "PlainText"), StringComparison.Ordinal);
 
             var generatedContext = ReadProperty<object>(transcriptBlock, "GeneratedContext");
-            Assert.Contains("Sample host generated context", ReadStringProperty(generatedContext, "DisplayText"), StringComparison.Ordinal);
+            Assert.Contains("Debug host generated context", ReadStringProperty(generatedContext, "DisplayText"), StringComparison.Ordinal);
             Assert.Contains("generated context sentinel", ReadStringProperty(generatedContext, "PreviewText"), StringComparison.Ordinal);
             Assert.Equal(payload, ReadStringProperty(generatedContext, "FullText"));
             Assert.Equal(string.Empty, ReadStringProperty(generatedContext, "ExpandedText"));
