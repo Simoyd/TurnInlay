@@ -41,10 +41,12 @@ The user confirmed these locks during the planning/design walkthrough:
 | 5b | Provider/account/config behavior must not be dismissed as desktop shell-only until audited against OpenCode CLI/runtime parity; CLI-parity gaps are blockers. | Explicitly accepted as audit/blocker rule. |
 | 6 | Composer command parity remains deferred for later review. | Explicitly deferred. |
 | 7 | Provider/account/config CLI parity should pass through OpenCode CLI/runtime-owned mechanisms only; OpenCodeAvalonia must not add credential storage, auth policy, or extra security responsibility. | Explicitly accepted. |
-| 8 | Session lifecycle/navigation parity should keep one active session per control while exposing CLI-equivalent new/resume/session-list/child-session facts through normalized contracts and host navigation requests. | Explicitly accepted. |
+| 8 | Session lifecycle/navigation parity should keep one active session per control while exposing CLI-equivalent new/resume/session-list/child-session facts through normalized contracts and host navigation requests; subagent/child-session navigation parity is required, and any CLI-supported session list/resume flow not exposed by the control/runtime is a blocker. | Explicitly accepted with CLI-gap escalation. |
 | 9 | Approval/question/permission parity should match upstream CLI runtime semantics while keeping final policy and optional dialogs host-mediated. | Explicitly accepted. |
 | 10 | Tool/action visibility parity is in scope for this parity pass; host tool override/control is locked as a later advanced option, not current parity scope. | Explicitly accepted. |
 | 11 | File/mention/attachment parity should preserve CLI-equivalent file search, `@` mentions, and prompt attachments through upstream-compatible prompt parts or a future compose seam, without embedding a file browser/editor. | Explicitly accepted. |
+| 12a | The shared sidecar coordinator must be magic/internal for the normal host path. If no coordinator is running when a control starts, runtime should start one with defaults. Optional settings/manual start are allowed as advanced conveniences only. | Explicitly accepted. |
+| 12b | Different working directories and repo-local `AGENTS.md` files should share the same sidecar when runtime-compatible. Separate sidecar pools are explicitly out of scope unless the user gives firm confirmation later. | Explicitly accepted; no separate pools without firm confirmation. |
 
 The next pending walkthrough item is persistence/resume/import-export boundary; composer command parity remains deferred until the user circles back.
 
@@ -57,6 +59,8 @@ This is a mechanism decision, not permission to ignore missing parity. If a pari
 Provider/account/config parity must not transfer credential or auth responsibility into OpenCodeAvalonia. The product should pass through OpenCode-owned CLI/runtime behavior and fail or block honestly when that pass-through is unavailable.
 
 Tool/action parity for this pass is visibility parity: OpenCode owns execution, while the control surfaces activity and results. Host tool override/control remains an advanced future option and must not be slipped into the current parity pass without a separate explicit promotion.
+
+Shared sidecar coordination is runtime-owned and should default automatically. Compatibility questions around different workspaces, agents, and repo-local `AGENTS.md` files are implementation blockers to resolve against the single-sidecar target; do not introduce sidecar pools as a speculative escape hatch.
 
 PTY terminal support is an interactive console surface, not the LLM/session transport. It belongs in the same ownership bucket as external editors, browsers, and file viewers. The reusable `OpenCodeControl` should continue to expose one-shot runtime shell execution as transcript/tool output without becoming a terminal emulator.
 

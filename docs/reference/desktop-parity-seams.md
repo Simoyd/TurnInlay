@@ -54,7 +54,7 @@ This ledger tracks the current user walkthrough state. Rows marked `Locked` are 
 | 5 | Desktop shell surfaces | Partially locked with CLI audit | Editor panes, browser panes, file viewers, updater UI, window controls, and terminal panes are not reusable-control requirements. Provider/account/config behavior must be audited against OpenCode CLI/runtime parity before exclusion; CLI-parity gaps are blockers. |
 | 6 | Composer command parity | Deferred | Revisit after the user reviews the whole seam set; do not broaden or change current composer scope from this walkthrough yet. |
 | 7 | Provider/account/config CLI parity | Locked pass-through only | Pass provider/account/config behavior through OpenCode CLI/runtime however upstream owns it. OpenCodeAvalonia must not add credential storage, auth policy, or extra security responsibility; missing pass-through parity is a blocker. |
-| 8 | Session lifecycle/navigation parity | Locked | Keep one active session per control while exposing CLI-equivalent new/resume/session-list/child-session facts through normalized contracts and host navigation requests. |
+| 8 | Session lifecycle/navigation parity | Locked with CLI-gap escalation | Keep one active session per control while exposing CLI-equivalent new/resume/session-list/child-session facts through normalized contracts and host navigation requests. Subagent/child-session navigation parity is required; any CLI-supported session list/resume flow not exposed by the control/runtime is a parity blocker, not a shell-only dismissal. |
 | 9 | Approval/question/permission parity | Locked | Match upstream CLI runtime approval/question/permission semantics while keeping final policy and optional dialogs host-mediated. |
 | 10 | Tool/action visibility parity | Locked for parity pass; advanced override deferred | CLI-equivalent tool/action activity and results are in scope for visibility. Host tool override/control is a later advanced option to keep in the roadmap, not part of this desktop/CLI parity pass. |
 | 11 | File/mention/attachment parity | Locked | Preserve CLI-equivalent file search, `@` mentions, and prompt attachments through upstream-compatible prompt parts or a future compose seam, without embedding a file browser/editor. |
@@ -93,6 +93,8 @@ If a Desktop native-bridge operation corresponds to a missing Avalonia/.NET host
 Provider/account/config parity follows the same rule but with an additional security boundary: OpenCodeAvalonia should pass through the OpenCode-owned CLI/runtime mechanism and must not add credential storage, auth policy, or broader security responsibility of its own.
 
 Tool parity follows a visibility-first boundary for this pass. The control should show OpenCode-owned tool/action activity and results, but should not add host override/control, custom tool execution, or tool-policy ownership for this parity pass. Host tool override/control remains a later advanced option that requires a separate explicit plan and contract decision before implementation.
+
+The shared coordinator should be magic and internal. The normal host path should not require a pre-started coordinator or manually supplied endpoint: if a compatible control starts and no coordinator is running, `OpenCodeAvalonia.Runtime` should start one with defaults. Different working directories and repo-local `AGENTS.md` files should share the same sidecar when the runtime supports session/workspace-level isolation. Separate sidecar pools are explicitly out of scope unless the user gives firm confirmation later.
 
 ## PTY Terminal Posture
 
