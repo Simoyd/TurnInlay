@@ -275,6 +275,61 @@ public sealed partial class OpenCodeRuntimeSession
             GetOptionalString(item, "callID") ?? GetOptionalString(item, "toolCallID") ?? sourceToolCallId);
     }
 
+    private static IReadOnlyList<OpenCodeSessionCatalogItem> ParseSessionCatalogItems(JsonElement root)
+    {
+        var items = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("sessions", out var sessions)
+            ? sessions
+            : root;
+        if (items.ValueKind != JsonValueKind.Array)
+        {
+            return Array.Empty<OpenCodeSessionCatalogItem>();
+        }
+
+        return items.EnumerateArray()
+            .Select(item => ParseSessionCatalogItem(item, null, null, null))
+            .Where(item => item is not null)
+            .Select(item => item!)
+            .ToReadOnly();
+    }
+
+    private static OpenCodeSessionCatalogItem? ParseSessionCatalogItem(
+        JsonElement item,
+        string? parentSessionId,
+        string? sourceMessageId,
+        string? sourceToolCallId)
+    {
+        var reference = ParseSessionReference(item, parentSessionId, sourceMessageId, sourceToolCallId);
+        if (reference is null)
+        {
+            return null;
+        }
+
+        Uri? shareUri = null;
+        if (item.ValueKind == JsonValueKind.Object)
+        {
+            if (item.TryGetProperty("share", out var share) && share.ValueKind == JsonValueKind.Object)
+            {
+                Uri.TryCreate(GetOptionalString(share, "url"), UriKind.Absolute, out shareUri);
+            }
+            else
+            {
+                Uri.TryCreate(GetOptionalString(item, "shareUrl") ?? GetOptionalString(item, "shareURL"), UriKind.Absolute, out shareUri);
+            }
+        }
+
+        return new OpenCodeSessionCatalogItem(
+            reference,
+            item.ValueKind == JsonValueKind.Object ? ParseOptionalTime(item, "created", "createdAt", "timeCreated") : null,
+            item.ValueKind == JsonValueKind.Object ? ParseOptionalTime(item, "updated", "updatedAt", "timeUpdated") : null)
+        {
+            IsShared = shareUri is not null || (item.ValueKind == JsonValueKind.Object && GetOptionalBoolean(item, "shared") == true),
+            ShareUri = shareUri,
+            WorkspacePath = item.ValueKind == JsonValueKind.Object
+                ? GetOptionalString(item, "directory") ?? GetOptionalString(item, "workspace") ?? GetOptionalString(item, "workspacePath")
+                : null,
+        };
+    }
+
     private OpenCodeCompactedTranscriptRange ParseCompactedTranscriptRange(JsonElement root, OpenCodeCompactionRangeReference requestedReference)
     {
         var messagesElement = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("messages", out var messages)
@@ -305,7 +360,11 @@ public sealed partial class OpenCodeRuntimeSession
             root.ValueKind == JsonValueKind.Object ? GetOptionalString(root, "notice") : null);
     }
 
-    private static OpenCodeRuntimeActionResult ParseRuntimeActionResult(OpenCodeRuntimeActionKind action, JsonElement root)
+    private static OpenCodeRuntimeActionResult ParseRuntimeActionResult(
+        OpenCodeRuntimeActionKind action,
+        JsonElement root,
+        string? parentSessionId,
+        string? sourceMessageId)
     {
         var status = root.ValueKind == JsonValueKind.Object
             ? GetOptionalString(root, "status") ?? "Action completed"
@@ -317,7 +376,7 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         var sessionElement = root.TryGetProperty("session", out var session) ? session : root;
-        var reference = ParseSessionReference(sessionElement, null, null, null);
+        var reference = ParseSessionReference(sessionElement, parentSessionId, sourceMessageId, null);
         if (reference is not null && action == OpenCodeRuntimeActionKind.Fork)
         {
             result = result with { SessionReference = reference };
@@ -488,6 +547,47 @@ public sealed partial class OpenCodeRuntimeSession
         };
     }
 
+    private static DateTimeOffset? ParseOptionalTime(JsonElement element, params string[] propertyNames)
+    {
+        foreach (var propertyName in propertyNames)
+        {
+            if (!element.TryGetProperty(propertyName, out var value))
+            {
+                continue;
+            }
+
+            if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number))
+            {
+                return number > 10_000_000_000L
+                    ? DateTimeOffset.FromUnixTimeMilliseconds(number)
+                    : DateTimeOffset.FromUnixTimeSeconds(number);
+            }
+
+            if (value.ValueKind == JsonValueKind.String)
+            {
+                var text = value.GetString();
+                if (DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed))
+                {
+                    return parsed;
+                }
+
+                if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedNumber))
+                {
+                    return parsedNumber > 10_000_000_000L
+                        ? DateTimeOffset.FromUnixTimeMilliseconds(parsedNumber)
+                        : DateTimeOffset.FromUnixTimeSeconds(parsedNumber);
+                }
+            }
+        }
+
+        if (element.TryGetProperty("time", out var time) && time.ValueKind == JsonValueKind.Object)
+        {
+            return ParseOptionalTime(time, propertyNames);
+        }
+
+        return null;
+    }
+
     private OpenCodeMessage ParseMessage(JsonElement element)
     {
         return ParseMessageWithPartIds(element).Message;
@@ -498,6 +598,7 @@ public sealed partial class OpenCodeRuntimeSession
         var info = element.GetProperty("info");
         var role = ParseRole(info.GetProperty("role").GetString());
         var defaultTextFormat = GetDefaultTextFormat(role);
+        var messageId = GetOptionalString(info, "id");
         var parts = new List<OpenCodeMessagePart>();
         var partIds = new List<string>();
         var partIndex = 0;
@@ -510,7 +611,7 @@ public sealed partial class OpenCodeRuntimeSession
                 continue;
             }
 
-            if (TryParseMessagePart(part, defaultTextFormat, out var messagePart))
+            if (TryParseMessagePart(part, defaultTextFormat, messageId, out var messagePart))
             {
                 parts.Add(messagePart);
                 partIds.Add(GetOptionalString(part, "id") ?? partIndex.ToString(CultureInfo.InvariantCulture));
@@ -587,7 +688,7 @@ public sealed partial class OpenCodeRuntimeSession
         return !string.IsNullOrWhiteSpace(partId) && !string.IsNullOrWhiteSpace(messageId);
     }
 
-    private static bool TryParseMessagePart(JsonElement part, OpenCodeTextFormat defaultTextFormat, out OpenCodeMessagePart messagePart)
+    private static bool TryParseMessagePart(JsonElement part, OpenCodeTextFormat defaultTextFormat, string? sourceMessageId, out OpenCodeMessagePart messagePart)
     {
         messagePart = null!;
         var type = GetOptionalString(part, "type");
@@ -626,7 +727,7 @@ public sealed partial class OpenCodeRuntimeSession
                 messagePart = ParseToolPart(part);
                 return true;
             case "subtask":
-                if (ParseSessionReference(part, null, null, GetOptionalString(part, "callID")) is { } childReference)
+                if (ParseSessionReference(part, null, sourceMessageId, GetOptionalString(part, "callID")) is { } childReference)
                 {
                     messagePart = new OpenCodeChildSessionMessagePart(childReference);
                     return true;
