@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -265,10 +266,10 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             WorkspacePath = workspace,
             CreateSessionOnStart = true,
         });
-        var firstInvalidations = new List<OpenCodeSessionCatalogInvalidatedEventArgs>();
-        var secondInvalidations = new List<OpenCodeSessionCatalogInvalidatedEventArgs>();
-        ((IOpenCodeSessionCatalogSession)first).SessionCatalogInvalidated += (_, args) => firstInvalidations.Add(args);
-        ((IOpenCodeSessionCatalogSession)second).SessionCatalogInvalidated += (_, args) => secondInvalidations.Add(args);
+        var firstInvalidations = new ConcurrentQueue<OpenCodeSessionCatalogInvalidatedEventArgs>();
+        var secondInvalidations = new ConcurrentQueue<OpenCodeSessionCatalogInvalidatedEventArgs>();
+        ((IOpenCodeSessionCatalogSession)first).SessionCatalogInvalidated += (_, args) => firstInvalidations.Enqueue(args);
+        ((IOpenCodeSessionCatalogSession)second).SessionCatalogInvalidated += (_, args) => secondInvalidations.Enqueue(args);
 
         await first.InitializeAsync();
         await second.InitializeAsync();
@@ -294,7 +295,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
-    public async Task CatalogReadWithoutActiveSessionStartsGlobalInvalidationSubscription()
+    public async Task ListSessionsWithoutActiveSessionStartsGlobalInvalidationSubscription()
     {
         using var server = new MultiSessionOpenCodeServer();
         server.SetSessionCatalogPayload(new object[]
@@ -308,8 +309,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             WorkspacePath = workspace,
             CreateSessionOnStart = false,
         });
-        var invalidations = new List<OpenCodeSessionCatalogInvalidatedEventArgs>();
-        ((IOpenCodeSessionCatalogSession)session).SessionCatalogInvalidated += (_, args) => invalidations.Add(args);
+        var invalidations = new ConcurrentQueue<OpenCodeSessionCatalogInvalidatedEventArgs>();
+        ((IOpenCodeSessionCatalogSession)session).SessionCatalogInvalidated += (_, args) => invalidations.Enqueue(args);
 
         await session.InitializeAsync();
         Assert.Equal(string.Empty, session.SessionId);
@@ -329,6 +330,68 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task GetSessionWithoutActiveSessionStartsGlobalInvalidationSubscription()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.GetTempPath();
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = false,
+        });
+        var invalidations = new ConcurrentQueue<OpenCodeSessionCatalogInvalidatedEventArgs>();
+        ((IOpenCodeSessionCatalogSession)session).SessionCatalogInvalidated += (_, args) => invalidations.Enqueue(args);
+
+        await session.InitializeAsync();
+        Assert.Equal(string.Empty, session.SessionId);
+        Assert.Empty(server.GlobalEventRequestPaths);
+
+        var item = await ((IOpenCodeSessionCatalogSession)session).GetSessionAsync("ses-catalog");
+
+        Assert.NotNull(item);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEvent(workspace, "session.updated", new { sessionID = "ses-catalog" });
+        await WaitUntilAsync(
+            () => invalidations.Any(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.SessionsChanged && item.SessionId == "ses-catalog"),
+            TimeSpan.FromSeconds(3));
+        Assert.Equal(string.Empty, session.SessionId);
+        Assert.Equal(0, server.CreateSessionRequestCount);
+    }
+
+    [Fact]
+    public async Task DirectChildListWithoutActiveSessionStartsGlobalInvalidationSubscription()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.GetTempPath();
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = false,
+        });
+        var invalidations = new ConcurrentQueue<OpenCodeSessionCatalogInvalidatedEventArgs>();
+        ((IOpenCodeSessionCatalogSession)session).SessionCatalogInvalidated += (_, args) => invalidations.Enqueue(args);
+
+        await session.InitializeAsync();
+        Assert.Equal(string.Empty, session.SessionId);
+        Assert.Empty(server.GlobalEventRequestPaths);
+
+        var children = await ((IOpenCodeSessionCatalogSession)session).ListChildSessionsAsync("ses-parent");
+
+        Assert.Empty(children);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEvent(workspace, "session.created", new { sessionID = "ses-child" });
+        await WaitUntilAsync(
+            () => invalidations.Any(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.SessionsChanged && item.SessionId == "ses-child"),
+            TimeSpan.FromSeconds(3));
+        Assert.Equal(string.Empty, session.SessionId);
+        Assert.Equal(0, server.CreateSessionRequestCount);
+    }
+
+    [Fact]
     public async Task StartNewConversationClearsActiveSessionWithoutRestartingSharedSidecar()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -342,8 +405,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         await session.InitializeAsync();
         var originalSessionId = session.SessionId;
-        var invalidations = new List<OpenCodeSessionCatalogInvalidatedEventArgs>();
-        ((IOpenCodeSessionCatalogSession)session).SessionCatalogInvalidated += (_, args) => invalidations.Add(args);
+        var invalidations = new ConcurrentQueue<OpenCodeSessionCatalogInvalidatedEventArgs>();
+        ((IOpenCodeSessionCatalogSession)session).SessionCatalogInvalidated += (_, args) => invalidations.Enqueue(args);
         await ((IOpenCodeSessionCatalogSession)session).ListSessionsAsync();
         Assert.Equal(1, leaseProvider.AcquireCount);
         Assert.Equal(1, server.CreateSessionRequestCount);

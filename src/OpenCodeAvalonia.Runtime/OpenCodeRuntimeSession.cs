@@ -1063,6 +1063,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         MarkSessionCatalogRouteSupported();
+        await StartCatalogGlobalEventSubscriptionIfNeededAsync(cancellationToken).ConfigureAwait(false);
         return ParseSessionCatalogItem(document.RootElement, null, null, null);
     }
 
@@ -3610,6 +3611,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         MarkSessionCatalogRouteSupported();
         MarkChildSessionsRouteSupported();
+        await StartCatalogGlobalEventSubscriptionIfNeededAsync(cancellationToken).ConfigureAwait(false);
         return ParseSessionReferences(document.RootElement, sessionId.Trim(), null, null);
     }
 
