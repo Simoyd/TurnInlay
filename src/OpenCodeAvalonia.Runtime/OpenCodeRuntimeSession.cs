@@ -82,6 +82,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private bool _upstreamBusy;
     private int? _retryAttempt;
     private string? _retryMessage;
+    private string? _latestSubmittedPromptMessageId;
+    private string? _cancelledPromptMessageId;
     private OpenCodeModelSelection? _preferredModel;
     private string? _preferredAgent;
     private IReadOnlyList<OpenCodeMessage> _liveMessages = Array.Empty<OpenCodeMessage>();
@@ -343,12 +345,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             throw new InvalidOperationException($"Prompt submission is not allowed while the OpenCode session is '{State}'.");
         }
 
-        SetState(OpenCodeSessionState.Running, "Submitting prompt...");
-
         var model = submission.Model ?? _preferredModel ?? Capabilities.CurrentModel;
         var parts = BuildPromptPartPayloads(text, attachments, promptParts);
 
         var promptMessageId = CreateUpstreamMessageId();
+        _latestSubmittedPromptMessageId = promptMessageId;
+        _cancelledPromptMessageId = null;
+
+        SetState(OpenCodeSessionState.Running, "Submitting prompt...");
+
         var body = new Dictionary<string, object?>
         {
             ["messageID"] = promptMessageId,
@@ -743,6 +748,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         try
         {
             await SendAsync(HttpMethod.Post, $"/session/{SessionId}/abort", null, cancellationToken).ConfigureAwait(false);
+            _cancelledPromptMessageId = _latestSubmittedPromptMessageId;
             QueueRefresh(OpenCodeSessionChangeKind.State);
             EnsurePollingLoop();
         }
@@ -2606,6 +2612,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private bool HasUnfinishedLatestUserTurn()
     {
+        var latestExpectedUserMessage = Messages.LastOrDefault(IsAssistantReplyExpectedUserMessage);
+        if (latestExpectedUserMessage is not null
+            && !_upstreamBusy
+            && string.Equals(latestExpectedUserMessage.Id, _cancelledPromptMessageId, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
         if (!TryGetLatestTurnMessages(out var turnMessages))
         {
             return false;
@@ -4176,6 +4190,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _upstreamBusy = false;
         _retryAttempt = null;
         _retryMessage = null;
+        _latestSubmittedPromptMessageId = null;
+        _cancelledPromptMessageId = null;
         _liveMessages = Array.Empty<OpenCodeMessage>();
         _livePartIdsByMessageId = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         _livePendingApproval = null;

@@ -202,6 +202,49 @@ SampleOrchestration rejection Manual Blocker And Bypass Ledger:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | None | None | None | None | None | User explicitly rejected `SampleOrchestration` permanently | Clear | Continue |
 
+## Local Current-RID Sidecar Proof Hardening
+
+Date: 2026-05-02
+
+Scope: local current-RID sidecar proof only. No CI, multi-RID, release packaging, release signing, release download, or real LLM/provider proof is added or claimed. The proof path uses the existing Debug SampleHost ensure-sidecar target and the selected app-local/override custom sidecar artifact for the host RID.
+
+Implementation result: `Risk=RuntimeSidecar` live artifact tests no longer silently return when `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is missing or invalid. Strict helper coverage accepts either an artifact-root directory or the exact executable path, matching resolver behavior. Shared resolver assertions now require current RID metadata, a custom `1.14.24-avalonia.*` version, an existing executable, containment under the supplied artifact root or exact executable match, override-source resolution, no poisoned `PATH` resolution, and no `upstream/opencode` source-launch path. The start/create/stream/cancel smoke test now uses the local fake OpenAI-compatible provider with `OPENCODE_CONFIG_CONTENT`, `OPENCODE_DISABLE_PROJECT_CONFIG=1`, and `PreferredModel = test/test-model` instead of real provider credentials. The strict fake-provider cancel proof exposed and fixed a runtime local-state issue where a successfully aborted latest prompt could continue to be treated as an unfinished latest turn after upstream returned idle.
+
+Proof asset root: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-cleanup-readiness-plan\samples\OpenCodeAvalonia.SampleHost\bin\Debug\net8.0\runtimes\win-x64\native`.
+
+Sidecar version/provenance: `opencode.exe --version` reported `1.14.24-avalonia.dev`; app-local stamp recorded `runtimeIdentifier=win-x64`, `parentGitlink=22e515ae8b2b64d766ae2fd198aa0b68eb50c71b`, `upstreamCommit=22e515ae8b2b64d766ae2fd198aa0b68eb50c71b`, and executable SHA-256 `98AB397880DD38F33FFEBE154F72E2B86116D9966570504745C1604DCFD2C2B4`.
+
+Validation evidence:
+
+- `Remove-Item Env:\OpenCodeAvaloniaEnsureDevSidecar -ErrorAction SilentlyContinue; dotnet build "samples/OpenCodeAvalonia.SampleHost/OpenCodeAvalonia.SampleHost.csproj" -c Debug -m:1`: passed; refreshed app-local `win-x64` sidecar and smoke-tested `1.14.24-avalonia.dev`.
+- `$rid = "win-x64"; $env:OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT = <proof asset root>; $env:OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH = "0"; $env:OpenCodeAvaloniaEnsureDevSidecar = "false"; dotnet build "OpenCodeAvalonia.sln" -m:1 /p:OpenCodeAvaloniaEnsureDevSidecar=false`: passed, 0 warnings, 0 errors, after the final runtime cancellation-state fix.
+- Initial `dotnet test "OpenCodeAvalonia.sln" --no-build --filter "Risk=RuntimeSidecar" -m:1` attempt failed the converted fake-provider cancel proof because runtime state stayed `Running` after `/abort` succeeded and upstream settled idle; the runtime now records the cancelled latest prompt so an aborted prompt is not treated as an unfinished latest turn once upstream is idle.
+- Focused rerun `dotnet test "OpenCodeAvalonia.sln" --no-build --filter "FullyQualifiedName~CustomSidecarArtifactCanStartCreateStreamAndCancelWithFakeProvider" -m:1`: passed, 1 test.
+- `dotnet test "OpenCodeAvalonia.sln" --no-build --filter "Speed!=Slow" -m:1`: passed after the final fix, 324 tests across Core, Runtime, Controls, and SampleHost projects.
+- `dotnet test "OpenCodeAvalonia.sln" --no-build --filter "Risk=RuntimeSidecar" -m:1`: passed, 9 Runtime tests; other projects reported no matching tests.
+- `git diff --check`: passed with line-ending normalization warnings only.
+- Conflict-marker search `^(<<<<<<< .+|=======$|>>>>>>> .+)` across code/docs/project/script file types: passed, no matches.
+
+Local current-RID sidecar proof done ledger:
+
+| Item | Status | Evidence | Remaining action |
+| --- | --- | --- | --- |
+| Verify assigned worktree and branch | Complete | `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short` showed the assigned worktree on `ai/cleanup-readiness-plan` with clean initial status. | None. |
+| Strict asset-root handling | Complete | `GetRequiredArtifactRoot(testName)` fails when `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is missing/invalid and accepts a directory root or exact executable path; `Risk=RuntimeSidecar` passed with the app-local native directory set. | None. |
+| Centralized resolver assertions | Complete | `AssertResolvedCustomOverrideSidecarAsync` checks current RID, custom version prefix, executable existence, artifact-root containment/exact path, override source, poisoned `PATH` avoidance, and no `upstream/opencode` source path. | None. |
+| Fake-provider start/stream/cancel proof | Complete | `CustomSidecarArtifactCanStartCreateStreamAndCancelWithFakeProvider` uses fake provider config and delayed fake response for cancellation proof; focused rerun and full RuntimeSidecar group passed. | None. |
+| Runtime cancellation state after abort | Complete | Runtime now records the cancelled latest prompt so a successfully aborted prompt is not treated as an unfinished latest turn once upstream is idle. | None. |
+| Keep route tests fake/local and strict | Complete | Staged-context route, staged injection, visible context, and authoritative turn tests use strict asset-root helper; provider-request tests continue using the fake provider. | None. |
+| Preserve non-live metadata/fail-closed tests | Complete | Current-RID metadata, official-version rejection, gitlink match, and no-custom-sidecar fail-closed tests do not require asset root; the fail-closed test still unsets it. | None. |
+| Update docs and active plan | Complete | Updated test-selection, current-state, compatibility/versioning, release-readiness, and this plan with local/current-RID-only strict proof posture; final diff/conflict checks passed. | None. |
+| Validate and commit local handoff | Complete after local commit | Required proof/build/test/diff checks are recorded here and final response records the commit hash. | None after commit. |
+
+Local current-RID sidecar proof Manual Blocker And Bypass Ledger:
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Real LLM/provider quality proof | Real provider behavior, model quality, quota, auth, and live LLM output quality | Later manual live LLM testing by the user | This scoped lane is explicitly local current-RID sidecar proof only and must not require provider credentials | Fake OpenAI-compatible provider proves artifact startup, resolver identity, route behavior, request injection, streaming, and cancellation only | User-approved scope says no real LLM/provider requirement; user will test manually later | Out of scope for this lane; no open blocker | Do not add provider credentials; report fake-provider proof boundary |
+
 ## Done Ledger
 
 | Item | Status | Evidence | Remaining action |

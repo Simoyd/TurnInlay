@@ -12,20 +12,20 @@ public sealed class OpenCodeRuntimeSmokeTests
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
-    public async Task CustomSidecarArtifactCanStartCreateStreamAndCancel()
+    public async Task CustomSidecarArtifactCanStartCreateStreamAndCancelWithFakeProvider()
     {
-        var artifactRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
-        if (string.IsNullOrWhiteSpace(artifactRoot))
-        {
-            return;
-        }
+        var artifactRoot = GetRequiredArtifactRoot(nameof(CustomSidecarArtifactCanStartCreateStreamAndCancelWithFakeProvider));
 
         var repoRoot = FindRepoRoot();
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
         var originalPath = Environment.GetEnvironmentVariable("PATH");
         var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
         var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
         var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
 
         try
         {
@@ -33,35 +33,34 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
-
-            Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var currentAsset), "The supported runtime smoke test requires known current-RID sidecar metadata.");
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
             var configuration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = repoRoot,
-                PreferredModel = new OpenCodeModelSelection("opencode", "gpt-5-nano"),
+                PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
 
             await using var session = await OpenCodeRuntime.StartSessionAsync(configuration);
-            var resolvedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(CancellationToken.None);
+            var resolvedSidecar = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(CustomSidecarArtifactCanStartCreateStreamAndCancelWithFakeProvider));
             var changeCount = 0;
             session.Changed += (_, _) => Interlocked.Increment(ref changeCount);
 
             Assert.True(string.IsNullOrWhiteSpace(session.SessionId));
             Assert.Equal(OpenCodeSessionState.Ready, session.State);
             Assert.Equal("Runtime ready", session.StatusText);
-            Assert.Equal(currentAsset.RuntimeIdentifier, resolvedSidecar.Asset.RuntimeIdentifier);
-            Assert.True(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion(resolvedSidecar.Version));
-            AssertPathComesFromArtifactRoot(resolvedSidecar.ExecutablePath, artifactRoot!);
-            Assert.False(
-                resolvedSidecar.ExecutablePath.Contains(
-                    Path.Combine("upstream", "opencode"),
-                    StringComparison.OrdinalIgnoreCase));
-            Assert.True(File.Exists(resolvedSidecar.ExecutablePath));
+            Assert.NotNull(resolvedSidecar);
 
-            await session.SubmitAsync("Reply with exactly READY.");
+            var firstPrompt = $"OCA fake provider ready proof {Guid.NewGuid():N}";
+            await session.SubmitAsync(firstPrompt);
 
             Assert.False(string.IsNullOrWhiteSpace(session.SessionId));
+
+            await provider.WaitForRequestBodyAsync(
+                body => body.Contains(firstPrompt, StringComparison.Ordinal),
+                TimeSpan.FromSeconds(90));
 
             await WaitUntilAsync(
                 () => session.State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool or OpenCodeSessionState.WaitingForApproval,
@@ -77,7 +76,14 @@ public sealed class OpenCodeRuntimeSmokeTests
                 () => session.State == OpenCodeSessionState.Ready,
                 TimeSpan.FromSeconds(30));
 
-            await session.SubmitAsync("Count from 1 to 500 with one number per line.");
+            var cancelPrompt = $"OCA fake provider cancel proof {Guid.NewGuid():N}";
+            provider.DelayChatCompletionForBodyContaining(cancelPrompt, TimeSpan.FromSeconds(5));
+
+            await session.SubmitAsync(cancelPrompt);
+
+            await provider.WaitForRequestBodyAsync(
+                body => body.Contains(cancelPrompt, StringComparison.Ordinal),
+                TimeSpan.FromSeconds(90));
 
             await WaitUntilAsync(
                 () => session.State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool or OpenCodeSessionState.WaitingForApproval,
@@ -87,7 +93,8 @@ public sealed class OpenCodeRuntimeSmokeTests
 
             await WaitUntilAsync(
                 () => session.State == OpenCodeSessionState.Ready,
-                TimeSpan.FromSeconds(60));
+                TimeSpan.FromSeconds(60),
+                () => $"State={session.State}; Status={session.StatusText}; LastError={session.LastError ?? "<none>"}; Messages={session.Messages.Count}");
 
             Assert.True(changeCount > 0);
             Assert.NotEmpty(session.Messages);
@@ -98,6 +105,9 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
 
             try
             {
@@ -115,22 +125,18 @@ public sealed class OpenCodeRuntimeSmokeTests
     [Trait("Risk", "RuntimeSidecar")]
     public async Task SupportedSidecarArtifactExposesStagedContextRoute()
     {
-        var artifactRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
-        if (string.IsNullOrWhiteSpace(artifactRoot))
-        {
-            return;
-        }
-
-        Assert.True(
-            Directory.Exists(artifactRoot) || File.Exists(artifactRoot),
-            $"OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT must point at an existing artifact root or executable: '{artifactRoot}'.");
+        var artifactRoot = GetRequiredArtifactRoot(nameof(SupportedSidecarArtifactExposesStagedContextRoute));
 
         var repoRoot = FindRepoRoot();
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
         var originalPath = Environment.GetEnvironmentVariable("PATH");
         var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
         var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
         var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
 
         try
         {
@@ -138,22 +144,17 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
-            Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var currentAsset), "The live staged-context route test requires known current-RID sidecar metadata.");
-
-            var resolvedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(CancellationToken.None);
-            Assert.Equal(currentAsset.RuntimeIdentifier, resolvedSidecar.Asset.RuntimeIdentifier);
-            Assert.True(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion(resolvedSidecar.Version));
-            Assert.True(File.Exists(resolvedSidecar.ExecutablePath));
-            AssertPathComesFromArtifactRoot(resolvedSidecar.ExecutablePath, artifactRoot!);
-            Assert.StartsWith("override custom sidecar", resolvedSidecar.Description);
-            Assert.DoesNotContain(poisonedPathDirectory, resolvedSidecar.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(SupportedSidecarArtifactExposesStagedContextRoute));
 
             var configuration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = repoRoot,
                 RestoreLatestAutosaveOnStart = false,
-                PreferredModel = new OpenCodeModelSelection("opencode", "gpt-5-nano"),
+                PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
 
             await using var session = await OpenCodeRuntime.StartSessionAsync(configuration);
@@ -198,6 +199,9 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
 
             try
             {
@@ -215,15 +219,7 @@ public sealed class OpenCodeRuntimeSmokeTests
     [Trait("Risk", "RuntimeSidecar")]
     public async Task SupportedSidecarArtifactInjectsStagedContextIntoNextProviderRequestOnly()
     {
-        var artifactRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
-        if (string.IsNullOrWhiteSpace(artifactRoot))
-        {
-            return;
-        }
-
-        Assert.True(
-            Directory.Exists(artifactRoot) || File.Exists(artifactRoot),
-            $"OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT must point at an existing artifact root or executable: '{artifactRoot}'.");
+        var artifactRoot = GetRequiredArtifactRoot(nameof(SupportedSidecarArtifactInjectsStagedContextIntoNextProviderRequestOnly));
 
         var repoRoot = FindRepoRoot();
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
@@ -246,10 +242,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
-            var resolvedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(CancellationToken.None);
-            Assert.True(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion(resolvedSidecar.Version));
-            AssertPathComesFromArtifactRoot(resolvedSidecar.ExecutablePath, artifactRoot!);
-            Assert.StartsWith("override custom sidecar", resolvedSidecar.Description);
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(SupportedSidecarArtifactInjectsStagedContextIntoNextProviderRequestOnly));
 
             var configuration = new OpenCodeRuntimeConfiguration
             {
@@ -330,11 +323,7 @@ public sealed class OpenCodeRuntimeSmokeTests
     [Trait("Risk", "RuntimeSidecar")]
     public async Task CustomSidecarArtifactAppendsVisibleContextHistoryWithoutProviderRequestAndNextPromptIncludesIt()
     {
-        var artifactRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
-        if (string.IsNullOrWhiteSpace(artifactRoot))
-        {
-            return;
-        }
+        var artifactRoot = GetRequiredArtifactRoot(nameof(CustomSidecarArtifactAppendsVisibleContextHistoryWithoutProviderRequestAndNextPromptIncludesIt));
 
         var repoRoot = FindRepoRoot();
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
@@ -357,14 +346,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
-            Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var currentAsset), "The live visible-context route test requires known current-RID sidecar metadata.");
-
-            var resolvedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(CancellationToken.None);
-            Assert.Equal(currentAsset.RuntimeIdentifier, resolvedSidecar.Asset.RuntimeIdentifier);
-            Assert.True(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion(resolvedSidecar.Version));
-            AssertPathComesFromArtifactRoot(resolvedSidecar.ExecutablePath, artifactRoot!);
-            Assert.StartsWith("override custom sidecar", resolvedSidecar.Description);
-            Assert.DoesNotContain(poisonedPathDirectory, resolvedSidecar.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(CustomSidecarArtifactAppendsVisibleContextHistoryWithoutProviderRequestAndNextPromptIncludesIt));
 
             var configuration = new OpenCodeRuntimeConfiguration
             {
@@ -439,11 +421,7 @@ public sealed class OpenCodeRuntimeSmokeTests
     [Trait("Risk", "RuntimeSidecar")]
     public async Task CustomSidecarArtifactExposesAuthoritativeTurnBoundaries()
     {
-        var artifactRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
-        if (string.IsNullOrWhiteSpace(artifactRoot))
-        {
-            return;
-        }
+        var artifactRoot = GetRequiredArtifactRoot(nameof(CustomSidecarArtifactExposesAuthoritativeTurnBoundaries));
 
         var repoRoot = FindRepoRoot();
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
@@ -466,14 +444,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
-            Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var currentAsset), "The live authoritative-turn route test requires known current-RID sidecar metadata.");
-
-            var resolvedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(CancellationToken.None);
-            Assert.Equal(currentAsset.RuntimeIdentifier, resolvedSidecar.Asset.RuntimeIdentifier);
-            Assert.True(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion(resolvedSidecar.Version));
-            AssertPathComesFromArtifactRoot(resolvedSidecar.ExecutablePath, artifactRoot!);
-            Assert.StartsWith("override custom sidecar", resolvedSidecar.Description);
-            Assert.DoesNotContain(poisonedPathDirectory, resolvedSidecar.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(CustomSidecarArtifactExposesAuthoritativeTurnBoundaries));
 
             var configuration = new OpenCodeRuntimeConfiguration
             {
@@ -638,6 +609,49 @@ public sealed class OpenCodeRuntimeSmokeTests
         return output;
     }
 
+    private static string GetRequiredArtifactRoot(string testName)
+    {
+        var artifactRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        Assert.False(
+            string.IsNullOrWhiteSpace(artifactRoot),
+            $"{testName} requires OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT. Build the Debug SampleHost first so the current-RID app-local sidecar is present, then set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to that native directory or exact executable path.");
+
+        var fullArtifactRoot = Path.GetFullPath(artifactRoot!);
+        Assert.True(
+            Directory.Exists(fullArtifactRoot) || File.Exists(fullArtifactRoot),
+            $"{testName} requires OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to point at an existing artifact root directory or exact executable path: '{fullArtifactRoot}'.");
+
+        return fullArtifactRoot;
+    }
+
+    private static async Task<OpenCodeResolvedRuntimeSidecar> AssertResolvedCustomOverrideSidecarAsync(
+        string artifactRoot,
+        string poisonedPathDirectory,
+        string testName)
+    {
+        Assert.True(
+            OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var currentAsset),
+            $"{testName} requires known current-RID sidecar metadata.");
+
+        var resolvedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(CancellationToken.None);
+        Assert.Equal(currentAsset.RuntimeIdentifier, resolvedSidecar.Asset.RuntimeIdentifier);
+        Assert.True(
+            OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion(resolvedSidecar.Version),
+            $"{testName} resolved sidecar version '{resolvedSidecar.Version}', but RuntimeSidecar proof requires a custom '{OpenCodeRuntimeSidecarResolver.ExpectedCustomVersionPrefix}*' sidecar.");
+        Assert.StartsWith(OpenCodeRuntimeSidecarResolver.ExpectedCustomVersionPrefix, resolvedSidecar.Version, StringComparison.Ordinal);
+        Assert.True(File.Exists(resolvedSidecar.ExecutablePath), $"Resolved sidecar executable does not exist: '{resolvedSidecar.ExecutablePath}'.");
+        AssertPathComesFromArtifactRoot(resolvedSidecar.ExecutablePath, artifactRoot);
+        Assert.StartsWith("override custom sidecar", resolvedSidecar.Description, StringComparison.Ordinal);
+        Assert.DoesNotContain(poisonedPathDirectory, resolvedSidecar.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+        Assert.False(
+            resolvedSidecar.ExecutablePath.Contains(
+                Path.Combine("upstream", "opencode"),
+                StringComparison.OrdinalIgnoreCase),
+            $"RuntimeSidecar proof must use the built sidecar artifact, not upstream/opencode source launch: '{resolvedSidecar.ExecutablePath}'.");
+
+        return resolvedSidecar;
+    }
+
     private static string CreatePoisonedOpencodeDirectory()
     {
         var directory = Path.Combine(Path.GetTempPath(), "OpenCodeAvalonia", "poison-opencode", Guid.NewGuid().ToString("N"));
@@ -675,7 +689,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             .Where(segment => !string.Equals(segment, npmBin, StringComparison.OrdinalIgnoreCase)));
     }
 
-    private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)
+    private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout, Func<string>? describeFailure = null)
     {
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline)
@@ -688,7 +702,8 @@ public sealed class OpenCodeRuntimeSmokeTests
             await Task.Delay(250);
         }
 
-        Assert.True(predicate(), "Condition was not met before the timeout elapsed.");
+        var details = describeFailure is null ? string.Empty : " " + describeFailure();
+        Assert.True(predicate(), "Condition was not met before the timeout elapsed." + details);
     }
 
     private static string BuildAsciiPayload(string sentinelPrefix, int byteCount)
@@ -776,6 +791,8 @@ public sealed class OpenCodeRuntimeSmokeTests
         private readonly List<string> _requestBodies = [];
         private readonly object _sync = new();
         private readonly Task _loopTask;
+        private string? _delayedBodyNeedle;
+        private TimeSpan _delayedChatCompletionDuration;
 
         private OpenAICompatibleCaptureServer(HttpListener listener, Uri baseUri)
         {
@@ -794,6 +811,15 @@ public sealed class OpenCodeRuntimeSmokeTests
                 {
                     return _requestBodies.Count;
                 }
+            }
+        }
+
+        public void DelayChatCompletionForBodyContaining(string bodyNeedle, TimeSpan delay)
+        {
+            lock (_sync)
+            {
+                _delayedBodyNeedle = bodyNeedle;
+                _delayedChatCompletionDuration = delay;
             }
         }
 
@@ -892,6 +918,12 @@ public sealed class OpenCodeRuntimeSmokeTests
                 if (context.Request.HttpMethod.Equals("POST", StringComparison.OrdinalIgnoreCase)
                     && context.Request.Url?.AbsolutePath.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase) == true)
                 {
+                    var delay = GetChatCompletionDelay(body);
+                    if (delay > TimeSpan.Zero)
+                    {
+                        await Task.Delay(delay, _cts.Token).ConfigureAwait(false);
+                    }
+
                     await WriteSseChatCompletionAsync(context.Response).ConfigureAwait(false);
                     return;
                 }
@@ -909,6 +941,20 @@ public sealed class OpenCodeRuntimeSmokeTests
                 catch
                 {
                 }
+            }
+        }
+
+        private TimeSpan GetChatCompletionDelay(string body)
+        {
+            lock (_sync)
+            {
+                if (_delayedBodyNeedle is null
+                    || !body.Contains(_delayedBodyNeedle, StringComparison.Ordinal))
+                {
+                    return TimeSpan.Zero;
+                }
+
+                return _delayedChatCompletionDuration;
             }
         }
 

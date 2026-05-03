@@ -11,11 +11,13 @@ This note records the current pre-release packaging and validation stance.
 - First RC is single/current-RID only: it supports a validated custom `1.14.24-avalonia.*` sidecar supplied through the app-local or override path for the host's current RID.
 - First RC preserves RID-aware resolver/provenance seams for future multi-RID packaging, but it does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix.
 - The one-step Debug sample sidecar workflow is a development convenience and proof path, not release artifact distribution.
+- Local current-RID sidecar proof can validate the selected app-local or override artifact against fake-provider runtime routes. It does not create CI, multi-RID, release packaging, signing, download, or real provider-quality evidence.
 
 ## CI
 - `.github/workflows/ci.yml` is temporarily manual-only through `workflow_dispatch`; it does not run automatically for push or pull request events.
 - When manually dispatched, the workflow runs restore, Release build, fast tests, and product pack smoke on Windows.
 - Slow risk groups, live custom-sidecar proof, and multi-platform/manual sample smoke are not part of this first CI workflow.
+- Current sidecar proof is local-only; CI does not build, publish, download, sign, or validate the custom sidecar matrix.
 
 ## Runtime Sidecar Stance
 - NuGet packages do not bundle a runtime sidecar yet.
