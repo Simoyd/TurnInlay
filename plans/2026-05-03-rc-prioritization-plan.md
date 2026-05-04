@@ -65,6 +65,7 @@ This plan starts from the WU1-5 closure baseline where same-workspace shared sid
 8. RC Polish Bundle.
    - Treat these as RC pull-ins when adjacent to WU6-WU10 or sample-host work, provided they do not create new product seams: payload-derived tool labels/status/detail cleanup, command badges/hints from existing `GET /command`, disabled/unsupported wording, sample-host UX/docs polish, current composer affordance cleanup for `@`, `/`, `/new`, `!`, and attachments, plus obvious accessibility names/focus fixes on touched UI.
    - These are polish only while they use current payloads, current runtime routes, current control contracts, and sample-owned shell state. If a change requires a new upstream route, public host contract, provider credential proof, host tool mediation, or broad UI architecture change, route it back to a specific pre-RC work unit or post-RC/advanced scope instead of treating it as polish.
+   - Fix the latent transcript bottom-lock issue before RC using the layout-aware option from the 2026-05-03 scroll investigation: observe `TranscriptScrollViewer` extent/viewport/layout changes and, while transcript bottom-lock is still active, queue a follow-to-bottom correction after layout settles so normal streaming and compaction-summary streaming stay pinned when content crosses from no-scrollbar to scrollbar-visible. Preserve intentional user-scroll and detail-inspection pauses; do not solve this as a compaction-only special case or only by adding fixed retry passes.
 
 9. Cross-Workspace Shared Sidecar Isolation.
    - This is now a pre-RC critical feature, promoted by user decision after the RC polish/sample-tabs pass.
@@ -83,7 +84,7 @@ This plan starts from the WU1-5 closure baseline where same-workspace shared sid
 
 11. WU11 Windows Current-RID Live Validation Closeout.
    - This is the final integrated evidence gate, not an implementation bucket.
-   - Run build, fast tests, relevant slow risk groups, fail-closed validation for changed runtime/control seams, strict `Risk=RuntimeSidecar` with absolute `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`, and docs/status reconciliation after WU6-WU10, DebugHost/sample-host work, and sidecar connection security.
+   - Run build, fast tests, relevant slow risk groups, fail-closed validation for changed runtime/control seams, strict `Risk=RuntimeSidecar` with absolute `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`, `Risk=TranscriptScroll` after the layout-aware bottom-follow fix, and docs/status reconciliation after WU6-WU10, DebugHost/sample-host work, and sidecar connection security.
    - Record unavailable provider/manual proof honestly.
 
 12. RC Packaging And Evidence Closeout.
@@ -163,9 +164,10 @@ This plan starts from the WU1-5 closure baseline where same-workspace shared sid
 | Promote Zellij sample host to pre-RC | Complete | User correction after initial RC plan; Pre-RC Must Do item 7 records scope and exclusions. |
 | Promote RC polish bundle and sample tabs | Complete | User correction after deferred-item review; Pre-RC Must Do items 7-8 record sample tabs, layout parsing, and polish limits. |
 | Promote cross-workspace shared sidecar to pre-RC | Complete | User correction after workspace discussion; Pre-RC Must Do item 9 records isolation requirements and fail-closed blocker behavior. |
+| Promote layout-aware transcript bottom-follow fix to pre-RC | Complete | User correction after scroll investigation; Pre-RC Must Do item 8 records the extent/viewport/layout-aware option and rejects compaction-only or fixed-pass-only handling. |
 | Update plan routing/current docs | Complete | Updated `plans/README.md`, `docs/architecture/current-state.md`, `docs/architecture/product-boundary.md`, sample/Zellij decisions, Desktop parity routing docs, and `AGENTS.md`. |
 | Validate docs-only plan changes | Complete | Validation section records whitespace, conflict-marker, stale-wording, and diff review evidence. |
-| Commit task-branch handoff | Pending | Required after validation. |
+| Commit task-branch handoff | Complete | Previous RC prioritization work was pushed to `origin/dev` at `a136b9e`; this follow-up plan update is committed on its task branch after validation. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -181,5 +183,6 @@ Docs-only validation required for this planning work:
 - Markdown conflict-marker search: passed with no matches.
 - Stale/rejected-scope wording search for current Zellij, sample-tab, workspace, cross-workspace, and RC-polish routing: passed for current docs; remaining matches are explicit pre-RC-pending/proof-required wording.
 - Reviewed diff/stat: complete for docs-only routing changes after the RC cross-workspace promotion update.
+- 2026-05-03 scroll-follow RC plan update: `git diff --check` passed with normal LF-to-CRLF warning only; edited-file conflict-marker search passed with no matches.
 
 Product build/test/live sidecar proof is not required for this plan-only change.
