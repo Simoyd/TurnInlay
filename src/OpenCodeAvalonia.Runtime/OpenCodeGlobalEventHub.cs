@@ -325,7 +325,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
             if (string.Equals(type, "server.connected", StringComparison.Ordinal))
             {
-                return OpenCodeGlobalEventDelivery.ForAll(null, payload.GetRawText(), diagnosticOnly: false);
+                return OpenCodeGlobalEventDelivery.ForAll(eventDirectory, payload.GetRawText(), diagnosticOnly: false);
             }
 
             if (IsCatalogInvalidationEvent(type))

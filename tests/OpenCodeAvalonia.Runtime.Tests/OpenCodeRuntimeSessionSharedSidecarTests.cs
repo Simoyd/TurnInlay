@@ -550,6 +550,34 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task ExistingSessionIdFailsClosedWhenSessionDirectoryConflictsWithWorkspace()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-attach-a");
+        var otherWorkspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-attach-b");
+        server.SetSessionInfo("ses-foreign", otherWorkspace);
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = "ses-foreign",
+            CreateSessionOnStart = false,
+        });
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => session.InitializeAsync());
+
+        Assert.Contains("different workspace", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(OpenCodeSessionState.Faulted, session.State);
+        Assert.Equal(error.Message, session.LastError);
+        Assert.Equal(0, server.CreateSessionRequestCount);
+        Assert.Equal(1, leaseProvider.ReleaseCount);
+        Assert.Equal(0, leaseProvider.ActiveLeaseCount);
+        Assert.Empty(session.SessionId);
+        Assert.Empty(server.EventRequestPaths);
+        Assert.Empty(server.GlobalEventRequestPaths);
+    }
+
+    [Fact]
     public async Task GlobalConnectedReconcilesHeartbeatUpdatesLivenessAndSyncVariantsStayDiagnosticOnly()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -629,6 +657,51 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 && secondInvalidations.Any(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.ServerConnected),
             TimeSpan.FromSeconds(3));
         Assert.Equal(0, server.LastEventIdRequestCount);
+    }
+
+    [Fact]
+    public async Task DirectoryBearingServerConnectedRoutesByDirectoryAndDirectorylessRemainsGlobal()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var firstWorkspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-connected-a");
+        var secondWorkspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-connected-b");
+        await using var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = firstWorkspace,
+            CreateSessionOnStart = true,
+        });
+        await using var second = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = secondWorkspace,
+            CreateSessionOnStart = true,
+        });
+        var firstInvalidations = new ConcurrentQueue<OpenCodeSessionCatalogInvalidatedEventArgs>();
+        var secondInvalidations = new ConcurrentQueue<OpenCodeSessionCatalogInvalidatedEventArgs>();
+        ((IOpenCodeSessionCatalogSession)first).SessionCatalogInvalidated += (_, args) => firstInvalidations.Enqueue(args);
+        ((IOpenCodeSessionCatalogSession)second).SessionCatalogInvalidated += (_, args) => secondInvalidations.Enqueue(args);
+
+        await first.InitializeAsync();
+        await second.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEnvelope(firstWorkspace, new
+        {
+            type = "server.connected",
+            properties = new { },
+        });
+        await WaitUntilAsync(
+            () => firstInvalidations.Any(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.ServerConnected),
+            TimeSpan.FromSeconds(3));
+        await Task.Delay(300);
+        Assert.DoesNotContain(secondInvalidations, item => item.Kind == OpenCodeSessionCatalogInvalidationKind.ServerConnected);
+
+        var firstConnectedCount = firstInvalidations.Count(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.ServerConnected);
+        server.PushGlobalServerConnected();
+        await WaitUntilAsync(
+            () => firstInvalidations.Count(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.ServerConnected) == firstConnectedCount + 1
+                && secondInvalidations.Any(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.ServerConnected),
+            TimeSpan.FromSeconds(3));
     }
 
     [Fact]

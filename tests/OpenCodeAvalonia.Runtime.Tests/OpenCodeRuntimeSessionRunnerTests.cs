@@ -117,6 +117,35 @@ public sealed class OpenCodeRuntimeSessionRunnerTests
     }
 
     [Fact]
+    public async Task HiddenBusyToFaultedOrErrorNotificationAllowsSameErrorInSeparateBusyCycles()
+    {
+        var session = new FakeSession();
+        await using var runner = CreateStartedRunner(session);
+        var notifications = new List<OpenCodeRuntimeSessionRunnerNotificationEventArgs>();
+        runner.NotificationRaised += (_, args) => notifications.Add(args);
+        await runner.StartAsync();
+
+        session.SetState(OpenCodeSessionState.Running, "Running");
+        runner.Detach();
+        session.RaiseChanged(OpenCodeSessionChangeKind.State);
+        session.SetState(OpenCodeSessionState.Faulted, "Provider failed", "Provider failed");
+        session.RaiseChanged(OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State);
+        session.RaiseChanged(OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State);
+
+        session.SetState(OpenCodeSessionState.Running, "Running retry");
+        session.RaiseChanged(OpenCodeSessionChangeKind.State);
+        session.SetState(OpenCodeSessionState.Faulted, "Provider failed", "Provider failed");
+        session.RaiseChanged(OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State);
+        session.RaiseChanged(OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State);
+
+        var errorNotifications = notifications
+            .Where(notification => notification.Kind == OpenCodeRuntimeSessionRunnerNotificationKind.BusyBecameFaultedOrErrored)
+            .ToArray();
+        Assert.Equal(2, errorNotifications.Length);
+        Assert.All(errorNotifications, notification => Assert.Equal("Provider failed", notification.Error));
+    }
+
+    [Fact]
     public async Task HiddenPendingApprovalAndQuestionNotificationsAreDeduplicated()
     {
         var session = new FakeSession();

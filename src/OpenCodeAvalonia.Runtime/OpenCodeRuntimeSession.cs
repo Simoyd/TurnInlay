@@ -1810,8 +1810,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private async Task<UpstreamSessionInfo> AttachSessionAsync(string sessionId, CancellationToken cancellationToken)
     {
+        var previousSessionId = SessionId;
         SessionId = sessionId.Trim();
-        return await LoadSessionInfoAsync(cancellationToken).ConfigureAwait(false);
+        var sessionInfo = await LoadSessionInfoAsync(cancellationToken).ConfigureAwait(false);
+        if (!IsSessionInfoInWorkspace(sessionInfo))
+        {
+            SessionId = previousSessionId;
+            throw new InvalidOperationException($"OpenCode session '{sessionInfo.Id}' belongs to a different workspace.");
+        }
+
+        return sessionInfo;
     }
 
     private async Task<UpstreamSessionInfo> LoadSessionInfoAsync(CancellationToken cancellationToken)
@@ -5106,6 +5114,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         return item is not null
                && (string.IsNullOrWhiteSpace(item.WorkspacePath) || PathsEqual(item.WorkspacePath, _normalizedWorkspacePath));
+    }
+
+    private bool IsSessionInfoInWorkspace(UpstreamSessionInfo sessionInfo)
+    {
+        return string.IsNullOrWhiteSpace(sessionInfo.WorkspacePath)
+               || PathsEqual(sessionInfo.WorkspacePath, _normalizedWorkspacePath);
     }
 
     private void NotifyChanged(OpenCodeSessionChangeKind kind)

@@ -289,6 +289,7 @@ public sealed class OpenCodeRuntimeSessionRunner : IAsyncDisposable
             if (!_busyCycleHadBusy)
             {
                 _busyCycleHadErrorNotification = false;
+                _lastErrorNotificationKey = null;
             }
 
             _busyCycleHadBusy = true;

@@ -22,6 +22,8 @@ Follow-up six-gap closure on this same branch closes the targeted xhigh implemen
 
 Follow-up final item-3 security closure on this same branch closes the two remaining sidecar startup/connection findings from the post-six-gap xhigh audit: built-in reported endpoints without an explicit port now fail closed instead of accepting .NET default ports, and post-startup manager-owned `/global/event` `401`/`403` reconnect failures now terminate reconnect attempts without falling back to per-session events.
 
+Follow-up final item-1/item-2 gap closure on this same branch closes the three user-selected findings from the latest xhigh implementation gap audit while excluding host/sample/manual validation: `ExistingSessionId` attach now fails closed on explicit foreign-workspace metadata, directory-bearing `server.connected` fanout is scoped by workspace directory while directoryless connected remains global, and hidden runner same-error dedupe resets across separate busy cycles.
+
 ## Branches Consolidated
 
 | Branch | Commit | Integration state | Notes |
@@ -64,6 +66,10 @@ Follow-up final item-3 security closure on this same branch closes the two remai
 | Narrow unsafe diagnostic raw payload retention | Complete | Runtime diagnostics retain raw payloads only for matched current-session SSE `received` events; ignored session-mismatch and diagnostic-only global sync entries keep metadata but omit raw payload even when raw diagnostics are requested. |
 | Reject built-in reported endpoints without explicit ports | Complete | `OpenCodeSidecarConnectionSecurity.ValidateBuiltInEndpoint(...)` now checks the URI's original authority for an explicit port after validating built-in loopback shape; focused tests reject omitted ports for IPv4, localhost, and bracketed IPv6 while preserving explicit `:80` acceptance. |
 | Stop post-startup global-event auth reconnect loops | Complete | `OpenCodeGlobalEventHub` now treats post-startup `/global/event` `401` and `403` as terminal reconnect failures; focused shared-sidecar tests prove exactly one reconnect attempt and no per-session `/event` fallback for both statuses. |
+| Run latest xhigh gap plan | Complete | Read-only `investigate` lane `session-id-1136` produced the structured plan for the three user-selected fixes; read-only `general` lane `session-id-1135` produced implementation guidance while the coordinator retained the exclusive RC write worktree. |
+| Fail closed on foreign existing-session attach | Complete | `AttachSessionAsync(...)` now validates explicit `directory`/`workspace`/`workspacePath` metadata from `GET /session/{id}` before applying session info, and focused tests assert foreign-workspace attach faults, releases the lease, and starts no event fanout. |
+| Scope directory-bearing server.connected events | Complete | `OpenCodeGlobalEventHub` now preserves the envelope directory for `server.connected`, so directory-bearing connected events dispatch only to matching subscribers while directoryless connected stays global; focused cross-workspace tests cover both paths. |
+| Reset hidden runner error dedupe per busy cycle | Complete | `OpenCodeRuntimeSessionRunner` clears the error notification key when a new hidden busy cycle starts, preserving same-cycle duplicate suppression while allowing a later same-text error to notify again. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -89,6 +95,8 @@ Six-gap closure ledger posture: clear for this scoped implementation. The xhigh 
 
 Final item-3 security closure ledger posture: clear for this scoped implementation. The post-six-gap follow-up stayed inside the assigned RC worktree, runtime code, focused runtime tests, and the existing security decision/plan docs; it introduced no public APIs, upstream source/artifact changes, dynamic sidecar negotiation, external mutation, manual QA dependency, unsecured fallback, or product-policy expansion. The older cleanup row remains open and non-blocking for broader RC integration branch hygiene only.
 
+Final item-1/item-2 gap closure ledger posture: clear for this scoped implementation. The xhigh and general lanes were read-only; implementation stayed inside the assigned RC worktree, reusable runtime code, focused runtime tests, and durable docs, and did not introduce public APIs, upstream source/artifact changes, dynamic sidecar negotiation, sample orchestration, host/sample manual proof requirements, external mutation, or fallback behavior. The older cleanup row remains open and non-blocking for broader RC integration branch hygiene only.
+
 ## Validation Plan
 
 - `git status --short --branch` after conflict resolution.
@@ -110,6 +118,7 @@ Final item-3 security closure ledger posture: clear for this scoped implementati
 - Focused runtime tests for diagnostics redaction and failed-startup lease release.
 - Focused runtime tests for synchronized shared global-event hub creation, cross-workspace approval/question isolation, shared-session fanout survival, explicit `403` fail-closed auth behavior, and unsafe diagnostic raw-payload omission.
 - Focused built-in reported-endpoint and post-startup global-event auth reconnect tests.
+- Focused runtime tests for foreign-workspace existing-session attach, directory-bearing/directoryless `server.connected` fanout, and hidden runner same-error dedupe across separate busy cycles.
 
 ## Validation
 
@@ -172,3 +181,8 @@ Final item-3 security closure ledger posture: clear for this scoped implementati
 - Final item-3 security final fast-suite rerun: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 213, Controls 170, DebugHost 20; 418 total passed, 0 failed, with the same `NU1900` warnings.
 - Final item-3 security detailed `Risk=RuntimeSidecar`: with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set to `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net8.0/runtimes/win-x64/native` and `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0`, `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Risk=RuntimeSidecar" -m:1 --logger "console;verbosity=detailed"` passed: 17 passed, 0 failed, total time 56.8435 seconds.
 - Final item-3 security whitespace check: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only.
+- Final item-1/item-2 gap focused tests: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~ExistingSessionIdFailsClosedWhenSessionDirectoryConflictsWithWorkspace|FullyQualifiedName~DirectoryBearingServerConnectedRoutesByDirectoryAndDirectorylessRemainsGlobal|FullyQualifiedName~HiddenBusyToFaultedOrErrorNotificationAllowsSameErrorInSeparateBusyCycles|FullyQualifiedName~HiddenBusyToFaultedOrErrorNotificationIsDeduplicatedByError" -m:1` passed: 4 passed, 0 failed, with the same `NU1900` warnings.
+- Final item-1/item-2 gap solution build: `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 errors and the same `NU1900` warnings; the DebugHost build confirmed the app-local current-RID dev sidecar was current.
+- Final item-1/item-2 gap fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 216, Controls 170, DebugHost 20; 421 total passed, 0 failed, with the same `NU1900` warnings.
+- Final item-1/item-2 gap detailed `Risk=RuntimeSidecar`: with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set to `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net8.0/runtimes/win-x64/native` and `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0`, `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Risk=RuntimeSidecar" -m:1 --logger "console;verbosity=detailed"` passed: 17 passed, 0 failed, total time 54.9061 seconds.
+- Final item-1/item-2 gap whitespace check: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only.
