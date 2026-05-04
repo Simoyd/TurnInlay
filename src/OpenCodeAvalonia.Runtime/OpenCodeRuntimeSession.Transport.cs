@@ -128,7 +128,7 @@ public sealed partial class OpenCodeRuntimeSession
 
     private string RedactSensitiveTransportText(string value)
     {
-        return _sidecarCredentials?.Redact(value) ?? value;
+        return OpenCodeSidecarConnectionSecurity.RedactSensitiveText(value, _sidecarCredentials) ?? value;
     }
 
     private void RecordDiagnosticEvent(

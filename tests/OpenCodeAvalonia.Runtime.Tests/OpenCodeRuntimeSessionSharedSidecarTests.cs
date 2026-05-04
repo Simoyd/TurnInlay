@@ -96,6 +96,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             ExpectedAuthorization = "Basic wrong",
         };
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
+        server.UnauthorizedBody = $"Unauthorized {credentials.Password} {credentials.Authorization} {credentials.Authorization.Parameter}";
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient)
         {
             Credentials = credentials,
@@ -110,6 +111,9 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         Assert.Contains("status 401", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.Password, error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(credentials.Authorization.ToString(), error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(credentials.Authorization.Parameter!, error.Message, StringComparison.Ordinal);
+        Assert.Contains("Basic <redacted>", error.Message, StringComparison.Ordinal);
         Assert.Equal(1, server.UnauthorizedRequestCount);
         Assert.Single(server.AuthorizationHeaders);
         Assert.Equal(credentials.Authorization.ToString(), Assert.Single(server.AuthorizationHeaders));
@@ -840,6 +844,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         public string? ExpectedAuthorization { get; init; }
 
+        public string UnauthorizedBody { get; set; } = "Unauthorized";
+
         public bool EmitRawGlobalFirstEvent { get; init; }
 
         public bool RejectFilteredEventStreams { get; set; }
@@ -1100,7 +1106,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 Interlocked.Increment(ref _unauthorizedRequestCount);
                 return new HttpResponseMessage(HttpStatusCode.Unauthorized)
                 {
-                    Content = new StringContent("Unauthorized"),
+                    Content = new StringContent(UnauthorizedBody),
                 };
             }
 

@@ -195,8 +195,9 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
         if (!response.IsSuccessStatusCode)
         {
+            var reasonPhrase = OpenCodeSidecarConnectionSecurity.RedactSensitiveText(response.ReasonPhrase, _credentials);
             throw new HttpRequestException(
-                $"OpenCode global event stream returned {(int)response.StatusCode} ({response.ReasonPhrase}).",
+                $"OpenCode global event stream returned {(int)response.StatusCode} ({reasonPhrase}).",
                 null,
                 response.StatusCode);
         }

@@ -8,6 +8,8 @@ Consolidate the local RC research and implementation branches into one current R
 
 This integration does not push to `origin/dev`, merge into `dev`, or clean up the older task worktrees. Cleanup should happen only after the single RC branch is accepted or merged through the normal closeout flow.
 
+Follow-up credential-redaction scope on this same branch closes the straightforward sidecar startup/transport/global-event error-text gap identified by the xhigh planning lane. It stays inside `src/OpenCodeAvalonia.Runtime`, focused runtime tests, this decision record, and this plan; it does not require upstream OpenCode changes, public auth API decisions, external mutations, dynamic auth negotiation, or a broad redesign.
+
 ## Branches Consolidated
 
 | Branch | Commit | Integration state | Notes |
@@ -26,13 +28,18 @@ This integration does not push to `origin/dev`, merge into `dev`, or clean up th
 | Reconcile current routing docs | Complete | Conflict resolution preserves the broad research synthesis route plus the newer implementation truth that runner foundation, cross-workspace/WU6 isolation, and sidecar startup security are implemented. |
 | Review old cross-workspace branch | Complete | The standalone branch is superseded by the later implementation branch and was merged with the `ours` strategy to preserve the newer integrated tree while making it an ancestor of this RC branch. |
 | Run validation | Complete | Conflict-marker search passed, `git diff --check` passed with normal LF-to-CRLF warnings only, build passed, the initially failed fast-suite test passed on exact rerun, and the final fast-suite rerun passed. |
-| Commit single RC working branch handoff | Pending | Commit hash will be recorded after validation and commit. |
+| Commit single RC working branch handoff | Superseded | The RC branch remains the active implementation branch for this follow-up; the credential-redaction local commit is the current handoff surface. |
+| Close sidecar credential-redaction follow-up | Complete | Shared runtime redaction now covers generated password, full Basic auth value, bare authorization token, and URL-encoded auth/password forms; transport errors use the shared helper; `/global/event` startup reason phrases are redacted; sidecar startup buffers append only redacted child output while parsing listening markers from raw lines. |
+| Add focused redaction coverage | Complete | Runtime tests cover helper redaction, unauthorized response-body redaction/fail-closed behavior, global-event reason phrase redaction, and child stdout/stderr startup failure redaction. |
+| Commit credential-redaction follow-up | Complete | Local task-branch commit is the required handoff surface; final response records the commit hash after the repo script creates it. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Old task worktree cleanup | Single visible working branch/worktree hygiene | User authorization after accepting or merging the integrated branch | Cleanup deletes task worktrees/branches and should not be done implicitly during this local consolidation request | Leave stale worktrees in place and report them | Not requested | Open, non-blocking | Ask or wait for explicit cleanup/merge-to-dev instruction. |
+
+Credential-redaction follow-up ledger posture: clear for this scoped implementation. No new provider credential, live sidecar artifact, upstream publication, external mutation, manual QA, release credential, product-policy decision, fallback, or bypass blocker was introduced; the older cleanup row remains open and non-blocking for the broader RC integration branch hygiene only.
 
 ## Validation Plan
 
@@ -41,6 +48,8 @@ This integration does not push to `origin/dev`, merge into `dev`, or clean up th
 - `git diff --check`.
 - `dotnet build OpenCodeAvalonia.sln`.
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
+- Focused runtime redaction tests for helper, transport body, global-event reason phrase, and startup child output paths.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` pointed at the app-local current-RID sidecar when available.
 
 ## Validation
 
@@ -51,3 +60,10 @@ This integration does not push to `origin/dev`, merge into `dev`, or clean up th
 - Initial fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` failed one runtime test, `ImportedSnapshotMessagesParticipateInRuntimeActionVisibilityAndUndoTargeting`, while Core, Controls, and DebugHost tests passed. The failure was not reproduced on exact rerun.
 - Exact failed-test rerun: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.ImportedSnapshotMessagesParticipateInRuntimeActionVisibilityAndUndoTargeting" -m:1` passed: 1 passed, 0 failed.
 - Final fast-suite rerun: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 179, Controls 170, DebugHost 20; 384 total passed, 0 failed, with the same `NU1900` warnings from the unavailable MyGet vulnerability-data source.
+- Credential-redaction focused test first attempt: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeSidecarConnectionSecurityTests|FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionSharedSidecarTests.BuiltInRuntimeFailsClosedOnUnauthorizedWithoutUnauthenticatedRetry" -m:1` failed because the unauthorized fixture still returned the default body instead of the credential-bearing body; the test fixture was corrected before rerun.
+- Credential-redaction focused test rerun: same command passed: 4 passed, 0 failed. Coverage includes helper redaction, unauthorized response-body redaction/fail-closed behavior, global-event reason phrase redaction, and child stdout/stderr startup failure redaction.
+- Credential-redaction build: `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 errors and `NU1900` warnings from the unavailable MyGet vulnerability-data source; the DebugHost build verified the app-local current-RID dev sidecar at `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net8.0/runtimes/win-x64/native/opencode.exe`.
+- Credential-redaction fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 182, Controls 170, DebugHost 20; 387 total passed, 0 failed, with the same `NU1900` warnings.
+- Credential-redaction `Risk=RuntimeSidecar` first attempt without `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` failed 8 strict runtime smoke tests because the risk group requires an explicit current-RID runtime asset root even after the DebugHost build produced the app-local sidecar.
+- Credential-redaction `Risk=RuntimeSidecar` rerun with `$env:OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT='C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-rc-working-integration\samples\OpenCodeAvalonia.DebugHost\bin\Debug\net8.0\runtimes\win-x64\native'`: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` passed the Runtime test project risk group: 15 passed, 0 failed, with no matching tests in Core/Controls/DebugHost and the same `NU1900` warnings.
+- Credential-redaction whitespace check: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only.

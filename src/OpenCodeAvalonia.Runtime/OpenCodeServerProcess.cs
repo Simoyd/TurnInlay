@@ -119,7 +119,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         OpenCodeSidecarLaunch launch,
         CancellationToken cancellationToken)
     {
-        var process = await StartProcessAsync(launch.StartInfo, launch.Description, cancellationToken).ConfigureAwait(false);
+        var process = await StartProcessAsync(launch.StartInfo, launch.Description, launch.Credentials, cancellationToken).ConfigureAwait(false);
         try
         {
             _ = OpenCodeSidecarConnectionSecurity.ValidateBuiltInEndpoint(
@@ -163,6 +163,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
     private static async Task<OpenCodeServerProcess> StartProcessAsync(
         ProcessStartInfo startInfo,
         string description,
+        OpenCodeSidecarConnectionCredentials? credentials,
         CancellationToken cancellationToken)
     {
         var ready = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -181,9 +182,10 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                 return;
             }
 
+            var redactedLine = OpenCodeSidecarConnectionSecurity.RedactSensitiveText(line, credentials) ?? line;
             lock (output)
             {
-                output.AppendLine(line);
+                output.AppendLine(redactedLine);
             }
 
             const string marker = "opencode server listening on ";

@@ -36,14 +36,7 @@ internal sealed class OpenCodeSidecarConnectionCredentials
 
     public string Redact(string value)
     {
-        if (string.IsNullOrEmpty(value))
-        {
-            return value;
-        }
-
-        return value
-            .Replace(Password, "<redacted>", StringComparison.Ordinal)
-            .Replace(Authorization.ToString(), "Basic <redacted>", StringComparison.Ordinal);
+        return OpenCodeSidecarConnectionSecurity.RedactSensitiveText(value, this) ?? value;
     }
 
     public override string ToString()
@@ -108,6 +101,41 @@ internal static class OpenCodeSidecarConnectionSecurity
         }
 
         client.DefaultRequestHeaders.Authorization = credentials.Authorization;
+    }
+
+    public static string? RedactSensitiveText(string? value, OpenCodeSidecarConnectionCredentials? credentials)
+    {
+        if (string.IsNullOrEmpty(value) || credentials is null)
+        {
+            return value;
+        }
+
+        var authorization = credentials.Authorization.ToString();
+        var authorizationParameter = credentials.Authorization.Parameter;
+        var replacements = new List<(string Source, string Replacement)>
+        {
+            (authorization, "Basic <redacted>"),
+            (Uri.EscapeDataString(authorization), "Basic%20<redacted>"),
+            (credentials.Password, "<redacted>"),
+            (Uri.EscapeDataString(credentials.Password), "<redacted>"),
+        };
+
+        if (!string.IsNullOrEmpty(authorizationParameter))
+        {
+            replacements.Add((authorizationParameter, "<redacted>"));
+            replacements.Add((Uri.EscapeDataString(authorizationParameter), "<redacted>"));
+        }
+
+        var redacted = value;
+        foreach (var replacement in replacements
+                     .Where(static replacement => !string.IsNullOrEmpty(replacement.Source))
+                     .DistinctBy(static replacement => replacement.Source)
+                     .OrderByDescending(static replacement => replacement.Source.Length))
+        {
+            redacted = redacted.Replace(replacement.Source, replacement.Replacement, StringComparison.Ordinal);
+        }
+
+        return redacted;
     }
 
     private static string NormalizeBuiltInHostname(string hostname)
