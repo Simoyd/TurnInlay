@@ -8,6 +8,8 @@ Reprioritize the remaining work from after Work Units 1-5 through first RC, and 
 
 This plan starts from the WU1-5 closure baseline where same-workspace shared sidecar leasing, manager-owned `/global/event`, coherent bootstrap facts, route-backed session lifecycle/catalog/navigation facts, no-active-session catalog invalidation, child-route fail-closed behavior, and stale imported model scrubbing are implemented and gap-checked. Cross-workspace one-process sharing is now promoted into pre-RC scope by user decision, but remains unimplemented until the isolation proof in this plan lands.
 
+Current status note, 2026-05-03: the broad read-only research step requested by this plan is recorded in `plans/2026-05-03-rc-broad-research-synthesis-plan.md`. That synthesis raises implementation confidence and records validation matrices, but it does not implement or validate the remaining pre-RC work units.
+
 ## Review Input
 
 | Lane | Task id | Scope | Result used |
