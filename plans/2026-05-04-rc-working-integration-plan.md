@@ -12,6 +12,8 @@ Follow-up credential-redaction scope on this same branch closes the straightforw
 
 Follow-up live proof closure on this same branch records credential-redaction handoff commit `a4c4badcc435487a77d36d063ee1a7f589846fa7` and closes the remaining straightforward proof gaps identified after credential redaction: selected built-in sidecar Basic auth enforcement and cross-workspace shared-process directory/request/event isolation for catalog, file search, and one-shot shell behavior. It keeps product runtime code unchanged unless live proof exposes a concrete selected-sidecar or runtime bug.
 
+Follow-up practical RC gap closure on this same branch closes the three current proof gaps selected from the xhigh plan: bracketed IPv6 loopback reported endpoint support, runtime session-runner live sidecar proof, and WU6 per-session cancellation isolation proof. Repo-local `AGENTS.md` instruction-context isolation is explicitly deferred for later user manual/live host sample validation and is not implementation scope for this pass.
+
 ## Branches Consolidated
 
 | Branch | Commit | Integration state | Notes |
@@ -39,6 +41,11 @@ Follow-up live proof closure on this same branch records credential-redaction ha
 | Extend live cross-workspace sidecar isolation proof | Complete | `OpenCodeRuntimeSmokeTests.CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndKeepCatalogsIsolated` now also proves workspace-scoped file search, one-shot shell cwd separation, and no cross-session transcript/tool leakage while two temp workspaces share one selected sidecar process. Focused live proof and full `Risk=RuntimeSidecar` validation passed. |
 | Harden URL/form credential redaction | Complete | `OpenCodeSidecarConnectionSecurity.RedactSensitiveText` now redacts URL percent-encoded password/auth forms with percent hex matched case-insensitively while preserving case-sensitive secret text matching, and full form-style `Basic+<encoded-token>` auth values. Focused startup, global-event reason phrase, unauthorized response, and helper tests passed. |
 | Add built-in reported-endpoint helper coverage | Complete | `OpenCodeSidecarConnectionSecurityTests` now directly covers unsafe built-in reported endpoint URI shapes, fixed-port mismatch, and accepted loopback root HTTP endpoints through `ValidateBuiltInEndpoint(...)`; no product behavior or public API changed. |
+| Normalize bracketed IPv6 loopback reported endpoints | Complete | `OpenCodeSidecarConnectionSecurity` now accepts reported URI hosts that .NET exposes as bracketed or expanded IPv6 loopback while keeping configured launch hostname validation strict; focused security tests cover accepting `http://[::1]:18080/` and rejecting `http://[::2]:18080/`. |
+| Prove manager lease path accepts reported IPv6 loopback | Complete | `OpenCodeSharedSidecarLeaseManagerTests.BuiltInLeaseAcceptsReportedIpv6LoopbackEndpoint` acquires a built-in lease whose fake process reports `http://[::1]:18080/` and verifies the lease remains active on that endpoint. |
+| Add live runtime session-runner proof | Complete | `OpenCodeRuntimeSmokeTests.CustomSidecarArtifactSessionRunnerStartsSubmitsStreamsAndDisposesWithFakeProvider` starts through `OpenCodeRuntime.StartSessionRunnerAsync(...)` against the selected app-local current-RID sidecar, submits and streams through the fake provider, exercises cancel, and disposes the runner normally. |
+| Add WU6 cancellation isolation proof | Complete | `OpenCodeRuntimeSessionSharedSidecarTests.CrossWorkspaceManagedSessionCancellationPostsOnlyTheActiveSessionAbortRoute` extends the fake multi-session server with `POST /session/{id}/abort` capture and proves two cross-workspace managed sessions post aborts only to their own active session routes. |
+| Document AGENTS-context deferral | Complete | `docs/reference/desktop-parity-seams.md` now says runtime request/event/session/directory isolation is implemented, while repo-local `AGENTS.md` instruction-context isolation remains deferred for later user manual/live host sample validation and is not claimed as completed proof. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -53,6 +60,8 @@ Live proof follow-up ledger posture after validation: clear for scoped implement
 URL/form credential-redaction hardening ledger posture: clear for this scoped implementation. No upstream sidecar change, public auth API decision, external mutation, dynamic auth negotiation, manual QA, provider credential, fallback, or bypass blocker was introduced; the older cleanup row remains open and non-blocking for broader RC integration branch hygiene only.
 
 Built-in reported-endpoint helper coverage ledger posture: clear for this scoped implementation. No product-policy decision, product-code change, public API change, upstream sidecar change, external mutation, manual QA, runtime artifact dependency, fallback, or bypass blocker was introduced; the older cleanup row remains open and non-blocking for broader RC integration branch hygiene only.
+
+Practical RC gap closure ledger posture: clear for this scoped implementation. The requested `AGENTS.md` instruction-context isolation item is explicitly deferred by user instruction, not bypassed as completed scope; the runtime runner live proof uses the selected app-local current-RID sidecar via `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`; no public API, dynamic sidecar negotiation, upstream source change, external mutation, or product-policy decision was introduced. The older cleanup row remains open and non-blocking for broader RC integration branch hygiene only.
 
 ## Validation Plan
 
@@ -69,6 +78,9 @@ Built-in reported-endpoint helper coverage ledger posture: clear for this scoped
 - `dotnet build OpenCodeAvalonia.sln -m:1`.
 - `git diff --check`.
 - Focused built-in reported-endpoint helper tests direct against `ValidateBuiltInEndpoint(...)`.
+- Focused IPv6 reported-endpoint and manager lease tests.
+- Focused WU6 cancellation isolation test.
+- Focused live runtime session-runner smoke with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` pointed at the app-local current-RID native sidecar path.
 
 ## Validation
 
@@ -101,3 +113,11 @@ Built-in reported-endpoint helper coverage ledger posture: clear for this scoped
 - Built-in reported-endpoint solution build: `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 errors and the same `NU1900` warnings; the app-local current-RID dev sidecar was already current.
 - Built-in reported-endpoint fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 196, Controls 170, DebugHost 20; 401 total passed, 0 failed, with the same `NU1900` warnings.
 - Built-in reported-endpoint whitespace check: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only.
+- Practical RC gap focused test first attempt: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~BuiltInReportedEndpoint|FullyQualifiedName~BuiltInLeaseAcceptsReportedIpv6LoopbackEndpoint|FullyQualifiedName~CrossWorkspaceManagedSessionCancellationPostsOnlyTheActiveSessionAbortRoute" -m:1` failed to compile because the new runner smoke used `Assert.NotNull(...)` as an expression; the test code was corrected before rerun.
+- Practical RC gap focused test rerun: same command passed: 18 passed, 0 failed, with `NU1900` warnings from the unavailable MyGet vulnerability-data source. A transient CS1717 warning from a nullable-forgiving self-assignment was then removed before broader validation.
+- Practical RC gap DebugHost build: `dotnet build samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj -m:1` passed with 0 errors and `NU1900` warnings; the app-local current-RID dev sidecar was current at `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net8.0/runtimes/win-x64/native/opencode.exe`.
+- Practical RC gap live runner smoke with `$env:OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT='C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-rc-working-integration\samples\OpenCodeAvalonia.DebugHost\bin\Debug\net8.0\runtimes\win-x64\native'`: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~CustomSidecarArtifactSessionRunnerStartsSubmitsStreamsAndDisposesWithFakeProvider" -m:1` passed: 1 passed, 0 failed, with `NU1900` warnings.
+- Practical RC gap `Risk=RuntimeSidecar`: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` with the same app-local runtime asset root passed the Runtime test project risk group: 17 passed, 0 failed, with no matching tests in Core/Controls/DebugHost and the same `NU1900` warnings.
+- Practical RC gap fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 200, Controls 170, DebugHost 20; 405 total passed, 0 failed, with the same `NU1900` warnings.
+- Practical RC gap solution build: `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 errors and the same `NU1900` warnings; the app-local current-RID dev sidecar remained current.
+- Practical RC gap whitespace check: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only.

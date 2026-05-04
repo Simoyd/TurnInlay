@@ -154,6 +154,20 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
     }
 
     [Fact]
+    public async Task BuiltInLeaseAcceptsReportedIpv6LoopbackEndpoint()
+    {
+        var endpoint = new Uri("http://[::1]:18080/");
+        var factory = new FakeSidecarProcessFactory { NextEndpoint = endpoint };
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+
+        await using var lease = await manager.AcquireAsync(CreateRequest("workspace-a"), CancellationToken.None);
+
+        Assert.Equal(endpoint, lease.Endpoint);
+        Assert.Equal(1, factory.StartCount);
+        Assert.Equal(1, manager.ActiveEntryCount);
+    }
+
+    [Fact]
     public async Task BuiltInLeaseRejectsReportedEndpointPortMismatchForFixedPort()
     {
         var factory = new FakeSidecarProcessFactory { NextEndpoint = new Uri("http://127.0.0.1:18081/") };

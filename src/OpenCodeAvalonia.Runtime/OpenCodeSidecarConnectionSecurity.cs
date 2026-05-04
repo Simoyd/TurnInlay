@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
@@ -273,7 +274,30 @@ internal static class OpenCodeSidecarConnectionSecurity
 
         if (requireLoopback)
         {
-            _ = NormalizeBuiltInHostname(endpoint.Host);
+            ValidateBuiltInEndpointHost(endpoint.Host);
         }
+    }
+
+    private static void ValidateBuiltInEndpointHost(string hostname)
+    {
+        var trimmed = (hostname ?? string.Empty).Trim();
+        if (trimmed.Length >= 2 && trimmed[0] == '[' && trimmed[^1] == ']')
+        {
+            trimmed = trimmed[1..^1];
+        }
+
+        if (IPAddress.TryParse(trimmed, out var address))
+        {
+            if (address.Equals(IPAddress.Loopback) || address.Equals(IPAddress.IPv6Loopback))
+            {
+                return;
+            }
+
+            throw new ArgumentException(
+                "Built-in OpenCode sidecar endpoints must report only 127.0.0.1, localhost, or ::1.",
+                nameof(hostname));
+        }
+
+        _ = NormalizeBuiltInHostname(trimmed);
     }
 }

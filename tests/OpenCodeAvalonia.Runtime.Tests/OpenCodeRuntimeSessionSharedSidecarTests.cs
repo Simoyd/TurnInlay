@@ -343,6 +343,37 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task CrossWorkspaceManagedSessionCancellationPostsOnlyTheActiveSessionAbortRoute()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var firstWorkspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-cancel-a");
+        var secondWorkspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-cancel-b");
+        await using var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = firstWorkspace,
+            CreateSessionOnStart = true,
+        });
+        await using var second = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = secondWorkspace,
+            CreateSessionOnStart = true,
+        });
+
+        await first.InitializeAsync();
+        await second.InitializeAsync();
+
+        await first.CancelAsync();
+
+        Assert.Equal([first.SessionId], server.AbortSessionIds);
+
+        await second.CancelAsync();
+
+        Assert.Equal([first.SessionId, second.SessionId], server.AbortSessionIds);
+        Assert.NotEqual(first.SessionId, second.SessionId);
+    }
+
+    [Fact]
     public async Task CatalogRoutesFilterExplicitMismatchedWorkspaceRows()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -834,6 +865,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         private readonly Dictionary<string, string> _sessionDirectories = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _childSessionsByParent = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _messagesBySession = new(StringComparer.Ordinal);
+        private readonly List<string> _abortSessionIds = [];
         private string _providerPayloadJson = JsonSerializer.Serialize(new { all = Array.Empty<object>() });
         private string _agentsPayloadJson = JsonSerializer.Serialize(Array.Empty<object>());
         private string _commandsPayloadJson = JsonSerializer.Serialize(Array.Empty<object>());
@@ -937,6 +969,17 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 lock (_sync)
                 {
                     return _promptSessionIds.ToArray();
+                }
+            }
+        }
+
+        public IReadOnlyList<string> AbortSessionIds
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _abortSessionIds.ToArray();
                 }
             }
         }
@@ -1315,6 +1358,16 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     lock (_sync)
                     {
                         _promptSessionIds.Add(sessionId);
+                    }
+
+                    return JsonResponse(new { ok = true });
+                }
+
+                if (request.Method == HttpMethod.Post && suffix == "/abort")
+                {
+                    lock (_sync)
+                    {
+                        _abortSessionIds.Add(sessionId);
                     }
 
                     return JsonResponse(new { ok = true });

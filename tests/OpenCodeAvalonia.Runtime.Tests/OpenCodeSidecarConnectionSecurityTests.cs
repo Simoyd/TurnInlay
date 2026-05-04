@@ -15,6 +15,7 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
     [InlineData("http://127.0.0.1:0/")]
     [InlineData("http://192.0.2.10:18080/")]
     [InlineData("http://0.0.0.0:18080/")]
+    [InlineData("http://[::2]:18080/")]
     [InlineData("http://example.test:18080/")]
     public void BuiltInReportedEndpointRejectsUnsafeShapes(string endpoint)
     {
@@ -37,6 +38,7 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
     [Theory]
     [InlineData("http://127.0.0.1:18080/", "127.0.0.1", 0)]
     [InlineData("http://localhost:18080/", "localhost", 0)]
+    [InlineData("http://[::1]:18080/", "::1", 0)]
     [InlineData("http://127.0.0.1:18081/", "127.0.0.1", 0)]
     [InlineData("http://localhost:18080/", "localhost", 18080)]
     public void BuiltInReportedEndpointAcceptsAllowedLoopbackRootHttpEndpoints(
