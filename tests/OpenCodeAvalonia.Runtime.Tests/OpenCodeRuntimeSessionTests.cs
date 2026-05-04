@@ -30,6 +30,10 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Null(typeof(OpenCodeRuntime)
             .GetMethod(nameof(OpenCodeRuntime.StartSessionAsync), [typeof(OpenCodeRuntimeConfiguration), typeof(string), typeof(OpenCodePersistenceOptions), typeof(CancellationToken)])!
             .GetCustomAttribute<EditorBrowsableAttribute>());
+        Assert.Null(typeof(OpenCodeRuntimeSessionRunner).GetCustomAttribute<EditorBrowsableAttribute>());
+        Assert.Null(typeof(OpenCodeRuntime)
+            .GetMethod(nameof(OpenCodeRuntime.StartSessionRunnerAsync), [typeof(OpenCodeRuntimeConfiguration), typeof(string), typeof(OpenCodePersistenceOptions), typeof(CancellationToken)])!
+            .GetCustomAttribute<EditorBrowsableAttribute>());
     }
 
     [Fact]
