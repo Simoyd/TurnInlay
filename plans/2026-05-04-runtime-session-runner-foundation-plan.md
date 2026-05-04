@@ -146,7 +146,7 @@ Implement RC item 3 on the same task branch: harden the built-in sidecar launch 
 
 - Keep `x-opencode-directory` as workspace scoping only, not authentication.
 - Carry generated auth through built-in per-session HTTP clients and the cross-workspace process-level `/global/event` hub.
-- Generated secrets must not appear in lease keys, snapshots, diagnostics, messages, logs, or exception text.
+- Generated secrets must not appear in OpenCodeAvalonia-owned public contracts/APIs, lease keys, resolver/provenance metadata, startup/transport exception text, explicit runtime diagnostics/logs, or OpenCodeAvalonia-owned snapshot metadata; inherited environment visibility inside upstream-owned sidecar shell/tool/plugin execution is Desktop-equivalent runtime behavior, not an OpenCodeAvalonia RC blocker by itself.
 - If live current-RID sidecar Basic auth proof fails, record the blocker/fail-closed nuance rather than claiming security while silently dropping auth.
 
 ### Implementation Notes
@@ -154,7 +154,7 @@ Implement RC item 3 on the same task branch: harden the built-in sidecar launch 
 - Add one small internal helper for built-in hostname/port validation, endpoint shape validation, generated Basic auth credentials, and Authorization header application.
 - Reject built-in empty/wildcard/DNS/ambiguous/non-loopback hostnames and invalid ports before launch.
 - Validate sidecar-reported endpoints before leasing or creating the built-in HTTP client: absolute `http`, loopback allowlist host, nonzero port, no userinfo, no query/fragment, root path only, and fixed-port match when configured `Port > 0`.
-- Generate per-launched-process internal Basic auth, set child process `OPENCODE_SERVER_USERNAME` / `OPENCODE_SERVER_PASSWORD`, and attach `Authorization: Basic ...` to all built-in requests including `/global/event`.
+- Generate per-launched-process internal Basic auth, set child process `OPENCODE_SERVER_USERNAME` / `OPENCODE_SERVER_PASSWORD` like Desktop, and attach `Authorization: Basic ...` to all built-in requests including `/global/event`.
 - Validate advanced `ServerEndpoint` URI shape only and preserve host-owned trust/auth behavior because public options do not carry host auth.
 
 ### Security Done Ledger
@@ -193,7 +193,7 @@ Implement RC item 3 on the same task branch: harden the built-in sidecar launch 
 - Unit tests for built-in hostname/port rejection, endpoint shape rejection, fixed-port endpoint mismatch, and advanced endpoint URI-shape validation.
 - Fake-server tests proving built-in per-session requests include `Authorization` and `x-opencode-directory`, while process-level `/global/event` includes `Authorization` without borrowing one workspace's directory header.
 - Fake-server tests proving `401`/`403` fail closed without unauthenticated retry.
-- Tests proving generated secrets do not appear in lease keys, snapshots, diagnostics, or messages where applicable.
+- Tests proving generated secrets do not appear in OpenCodeAvalonia-owned public contracts/APIs, lease keys, resolver/provenance metadata, startup/transport exception text, explicit runtime diagnostics/logs, or OpenCodeAvalonia-owned snapshot metadata where applicable.
 - `dotnet build OpenCodeAvalonia.sln`.
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
 - `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling"`.

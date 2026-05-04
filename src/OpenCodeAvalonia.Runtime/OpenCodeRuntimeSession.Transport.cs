@@ -117,7 +117,7 @@ public sealed partial class OpenCodeRuntimeSession
             return;
         }
 
-        var body = RedactSensitiveTransportText(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+        var body = RedactSensitiveTransportText(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)) ?? string.Empty;
         throw new InvalidOperationException(
             string.Format(
                 CultureInfo.InvariantCulture,
@@ -126,7 +126,7 @@ public sealed partial class OpenCodeRuntimeSession
                 body));
     }
 
-    private string RedactSensitiveTransportText(string value)
+    private string? RedactSensitiveTransportText(string? value)
     {
         return OpenCodeSidecarConnectionSecurity.RedactSensitiveText(value, _sidecarCredentials) ?? value;
     }
@@ -151,7 +151,7 @@ public sealed partial class OpenCodeRuntimeSession
             messageId,
             partId,
             queuedRefreshKind,
-            Truncate(rawPayload, MaxStoredRawPayloadChars));
+            Truncate(RedactSensitiveTransportText(rawPayload), MaxStoredRawPayloadChars));
         lock (_diagnosticSync)
         {
             _diagnosticEvents.Enqueue(entry);
@@ -182,7 +182,7 @@ public sealed partial class OpenCodeRuntimeSession
             workBoundariesBefore,
             workBoundariesAfter,
             turnsRouteState,
-            error);
+            RedactSensitiveTransportText(error));
         lock (_diagnosticSync)
         {
             _diagnosticRefreshes.Enqueue(entry);

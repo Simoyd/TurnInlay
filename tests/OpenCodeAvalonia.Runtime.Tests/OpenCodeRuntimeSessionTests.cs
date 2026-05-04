@@ -233,6 +233,61 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task DiagnosticsRedactSidecarCredentialsFromStoredRawPayloadAndRefreshErrors()
+    {
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting(
+            "opencodeavalonia",
+            "diagnostic-secret/with+symbols=");
+        var encodedAuthorization = LowercasePercentHex(Uri.EscapeDataString(credentials.Authorization.ToString()));
+        var formAuthorization = "Basic+" + LowercasePercentHex(Uri.EscapeDataString(credentials.Authorization.Parameter!));
+        var sensitiveText = $"leak {credentials.Password} {credentials.Authorization} {credentials.Authorization.Parameter} {encodedAuthorization} {formAuthorization}";
+        await using var session = CreateUninitializedSessionWithCredentials(credentials);
+
+        InvokeRecordDiagnosticEvent(session, sensitiveText);
+        InvokeRecordDiagnosticRefresh(session, sensitiveText);
+
+        var snapshot = session.ExportDiagnosticSnapshot(includeRawPayload: true);
+        var rawPayload = Assert.Single(snapshot.Events, entry => entry.EventType == "credential.leaked").RawPayload;
+        var refreshError = Assert.Single(snapshot.Refreshes, entry => entry.Phase == "failed").Error;
+
+        Assert.NotNull(rawPayload);
+        Assert.NotNull(refreshError);
+        AssertRedactedCredentials(rawPayload!, credentials, encodedAuthorization, formAuthorization);
+        AssertRedactedCredentials(refreshError!, credentials, encodedAuthorization, formAuthorization);
+    }
+
+    [Fact]
+    public async Task PerSessionEventStreamFailureRedactsCredentialsFromReasonPhrase()
+    {
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting(
+            "opencodeavalonia",
+            "event-secret/with+symbols=");
+        var encodedAuthorization = LowercasePercentHex(Uri.EscapeDataString(credentials.Authorization.ToString()));
+        var formAuthorization = "Basic+" + LowercasePercentHex(Uri.EscapeDataString(credentials.Authorization.Parameter!));
+        var reasonPhrase = $"Unauthorized {credentials.Password} {credentials.Authorization} {credentials.Authorization.Parameter} {encodedAuthorization} {formAuthorization}";
+        using var client = new HttpClient(new FixedResponseHandler(new HttpResponseMessage(HttpStatusCode.Unauthorized)
+        {
+            ReasonPhrase = reasonPhrase,
+        }))
+        {
+            BaseAddress = new Uri("http://localhost"),
+        };
+        await using var session = CreateUninitializedSessionWithCredentials(credentials, client);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/event");
+
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "SendEventStreamRequestAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        var task = (Task<HttpResponseMessage>)method!.Invoke(session, new object?[] { request, false, CancellationToken.None })!;
+
+        var exception = await Assert.ThrowsAsync<HttpRequestException>(() => task);
+
+        Assert.Contains("401", exception.Message, StringComparison.Ordinal);
+        AssertRedactedCredentials(exception.Message, credentials, encodedAuthorization, formAuthorization);
+    }
+
+    [Fact]
     public async Task RuntimeSessionNormalizesAndUpdatesSessionTitle()
     {
         using var server = new FakeOpenCodeServer();
@@ -4664,6 +4719,94 @@ public sealed class OpenCodeRuntimeSessionTests
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var workspaceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedWorkspace))).ToLowerInvariant();
         return Path.Combine(storageRoot, "OpenCodeAvalonia", "stable-resume", workspaceHash, sessionId);
+    }
+
+    private static OpenCodeRuntimeSession CreateUninitializedSessionWithCredentials(
+        OpenCodeSidecarConnectionCredentials credentials,
+        HttpClient? client = null)
+    {
+        var session = new OpenCodeRuntimeSession(new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.GetTempPath(),
+            CreateSessionOnStart = false,
+        }, client ?? new HttpClient());
+
+        var credentialsField = typeof(OpenCodeRuntimeSession).GetField(
+            "_sidecarCredentials",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(credentialsField);
+        credentialsField!.SetValue(session, credentials);
+        return session;
+    }
+
+    private static void InvokeRecordDiagnosticEvent(OpenCodeRuntimeSession session, string rawPayload)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "RecordDiagnosticEvent",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        method!.Invoke(session, new object?[]
+        {
+            "sse",
+            "credential.leaked",
+            true,
+            "received",
+            null,
+            null,
+            null,
+            rawPayload,
+        });
+    }
+
+    private static void InvokeRecordDiagnosticRefresh(OpenCodeRuntimeSession session, string error)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "RecordDiagnosticRefresh",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        method!.Invoke(session, new object?[]
+        {
+            "failed",
+            OpenCodeSessionChangeKind.Transcript,
+            0,
+            0,
+            0,
+            0,
+            "supported",
+            error,
+        });
+    }
+
+    private static void AssertRedactedCredentials(
+        string value,
+        OpenCodeSidecarConnectionCredentials credentials,
+        string encodedAuthorization,
+        string formAuthorization)
+    {
+        Assert.Contains("Basic <redacted>", value, StringComparison.Ordinal);
+        Assert.Contains("Basic+<redacted>", value, StringComparison.Ordinal);
+        Assert.Contains("<redacted>", value, StringComparison.Ordinal);
+        Assert.DoesNotContain(credentials.Password, value, StringComparison.Ordinal);
+        Assert.DoesNotContain(credentials.Authorization.ToString(), value, StringComparison.Ordinal);
+        Assert.DoesNotContain(credentials.Authorization.Parameter!, value, StringComparison.Ordinal);
+        Assert.DoesNotContain(encodedAuthorization, value, StringComparison.Ordinal);
+        Assert.DoesNotContain(formAuthorization, value, StringComparison.Ordinal);
+    }
+
+    private static string LowercasePercentHex(string value)
+    {
+        return value
+            .Replace("%2B", "%2b", StringComparison.Ordinal)
+            .Replace("%2F", "%2f", StringComparison.Ordinal)
+            .Replace("%3D", "%3d", StringComparison.Ordinal);
+    }
+
+    private sealed class FixedResponseHandler(HttpResponseMessage response) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(response);
+        }
     }
 
     private sealed class FakeOpenCodeServer : IDisposable

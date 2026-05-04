@@ -122,6 +122,11 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.Equal(1, server.UnauthorizedRequestCount);
         Assert.Single(server.AuthorizationHeaders);
         Assert.Equal(credentials.Authorization.ToString(), Assert.Single(server.AuthorizationHeaders));
+        Assert.Equal(OpenCodeSessionState.Faulted, session.State);
+        Assert.Equal(error.Message, session.LastError);
+        Assert.Equal(1, leaseProvider.ReleaseCount);
+        Assert.Equal(0, leaseProvider.ActiveLeaseCount);
+        Assert.Empty(server.EventRequestPaths);
     }
 
     private static string LowercasePercentHex(string value)
@@ -669,8 +674,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             CreateSessionOnStart = true,
         });
 
-        await Assert.ThrowsAsync<HttpRequestException>(() => session.InitializeAsync());
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => session.InitializeAsync());
 
+        Assert.Equal(OpenCodeSessionState.Faulted, session.State);
+        Assert.Equal(error.Message, session.LastError);
+        Assert.Equal(1, leaseProvider.ReleaseCount);
+        Assert.Equal(0, leaseProvider.ActiveLeaseCount);
         Assert.Equal(["/global/event"], server.GlobalEventRequestPaths);
         Assert.Empty(server.EventRequestPaths);
     }
@@ -689,8 +698,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             CreateSessionOnStart = true,
         });
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => session.InitializeAsync());
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => session.InitializeAsync());
 
+        Assert.Equal(OpenCodeSessionState.Faulted, session.State);
+        Assert.Equal(error.Message, session.LastError);
+        Assert.Equal(1, leaseProvider.ReleaseCount);
+        Assert.Equal(0, leaseProvider.ActiveLeaseCount);
         Assert.Equal(["/global/event"], server.GlobalEventRequestPaths);
         Assert.Empty(server.EventRequestPaths);
     }

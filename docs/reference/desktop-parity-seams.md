@@ -67,7 +67,7 @@ First release should target a reusable OpenCode operator control/runtime foundat
 Do now for first release:
 
 - preserve custom current-RID sidecar validation and fail-closed unsupported-artifact behavior;
-- preserve loopback-only built-in sidecar launch and generated internal Basic auth without public credential storage or auth settings;
+- preserve loopback-only built-in sidecar launch and generated internal Basic auth without public credential storage or auth settings, while treating the `OPENCODE_SERVER_USERNAME`/`OPENCODE_SERVER_PASSWORD` sidecar environment handoff as Desktop-equivalent runtime behavior rather than a guarantee that upstream-owned shell/tool/plugin children cannot observe inherited environment;
 - preserve automatic shared app/process custom sidecar leasing before claiming multi-control host readiness, including cross-workspace process sharing with request/event/session/directory isolation while deferring repo-local `AGENTS.md` instruction-context isolation to later user manual/live host sample validation;
 - preserve manager-owned `/global/event` demux/fanout for the managed built-in path, or raise sidecar/event gaps as blockers;
 - keep one active session per control while exposing session list, resume, new conversation, fork, and child/subagent navigation facts through normalized contracts and host navigation requests;
@@ -132,6 +132,7 @@ Current built-in runtime behavior:
 - one `OpenCodeRuntimeSession` state object and one `HttpClient` per control/session;
 - compatible built-in sessions acquire an internal reference-counted lease to one repo-selected custom sidecar process when `ServerEndpoint` is null; process lease identity excludes workspace path, while per-workspace lease state keeps reference counts and bootstrap caches;
 - built-in launched sidecars are loopback-only and use generated internal Basic auth for per-session HTTP requests and the manager-owned `/global/event` stream;
+- generated credential redaction/no-public-leak guarantees apply to OpenCodeAvalonia-owned contracts/APIs, lease identity, resolver/provenance metadata, startup/transport exception text, explicit runtime diagnostics/logs, and OpenCodeAvalonia-owned snapshot metadata; upstream-owned sidecar shell/tool/plugin inherited environment visibility remains Desktop-equivalent runtime behavior;
 - advanced host-supplied `ServerEndpoint` bypasses the shared manager;
 - managed built-in sessions subscribe to one manager-owned `/global/event` stream per lease key/process, and catalog-only invalidation subscribes after route-backed catalog support is proven even when no active session exists;
 - the manager unwraps `{ directory, payload }`, accepts missing directory only for `server.connected`/`server.heartbeat`, dispatches matching directory-bearing events to subscribers by normalized directory and `payload.properties.sessionID`, treats connected as reconciliation or catalog invalidation, treats heartbeat as liveness only, and treats sync variants as diagnostic-only in the current slice;

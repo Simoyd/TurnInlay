@@ -302,12 +302,84 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 NotifyChanged(OpenCodeSessionChangeKind.State);
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
-            LastError = ex.Message;
-            SetState(OpenCodeSessionState.Faulted, ex.Message);
-            NotifyChanged(OpenCodeSessionChangeKind.Error);
+            if (ex is not OperationCanceledException)
+            {
+                LastError = ex.Message;
+                SetState(OpenCodeSessionState.Faulted, ex.Message);
+                NotifyChanged(OpenCodeSessionChangeKind.Error);
+            }
+
+            await CleanupFailedInitializationResourcesAsync().ConfigureAwait(false);
             throw;
+        }
+    }
+
+    private async Task CleanupFailedInitializationResourcesAsync()
+    {
+        OpenCodeGlobalEventSubscription? globalEventSubscription;
+        OpenCodeGlobalEventSubscription? catalogGlobalEventSubscription;
+        CancellationTokenSource? eventLoopCts;
+        CancellationTokenSource? catalogGlobalEventCts;
+        lock (_eventLoopSync)
+        {
+            _eventLoopGeneration++;
+            _catalogGlobalEventGeneration++;
+            globalEventSubscription = _globalEventSubscription;
+            catalogGlobalEventSubscription = _catalogGlobalEventSubscription;
+            eventLoopCts = _eventLoopCts;
+            catalogGlobalEventCts = _catalogGlobalEventCts;
+            _globalEventSubscription = null;
+            _catalogGlobalEventSubscription = null;
+            _eventLoopTask = null;
+            _eventLoopSessionId = null;
+            _eventLoopCts = null;
+            _catalogGlobalEventCts = null;
+            eventLoopCts?.Cancel();
+            catalogGlobalEventCts?.Cancel();
+        }
+
+        try
+        {
+            if (globalEventSubscription is not null)
+            {
+                await globalEventSubscription.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            if (catalogGlobalEventSubscription is not null)
+            {
+                await catalogGlobalEventSubscription.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+        }
+
+        eventLoopCts?.Dispose();
+        catalogGlobalEventCts?.Dispose();
+
+        _httpClient?.Dispose();
+        _httpClient = null;
+
+        var serverLease = _serverLease;
+        _serverLease = null;
+        _sidecarCredentials = null;
+        if (serverLease is not null)
+        {
+            try
+            {
+                await serverLease.DisposeAsync().ConfigureAwait(false);
+            }
+            catch
+            {
+            }
         }
     }
 
@@ -1880,7 +1952,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             if (!response.IsSuccessStatusCode)
             {
                 var statusCode = response.StatusCode;
-                var reasonPhrase = response.ReasonPhrase;
+                var reasonPhrase = RedactSensitiveTransportText(response.ReasonPhrase);
                 response.Dispose();
                 throw new HttpRequestException(
                     $"OpenCode event stream returned {(int)statusCode} ({reasonPhrase}).",

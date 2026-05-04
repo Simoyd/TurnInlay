@@ -27,7 +27,7 @@ Each `OpenCodeControl` remains one active session surface. This decision does no
 - Built-in shared startup must use the sidecar startup and connection security posture in `docs/decisions/2026-05-04-sidecar-startup-connection-security.md`: loopback-only launch, generated internal Basic auth, endpoint validation, and no unauthenticated retry.
 - `ServerEndpoint` remains an advanced external-server escape hatch, not the normal shared-sidecar mechanism and not a bypass around custom sidecar validation.
 - Sidecar startup should be coalesced so concurrent controls wait on the same compatible launch instead of racing multiple processes.
-- Runtime sessions should hold reference-counted leases; `ResetAsync()` or `ShutdownAsync()` releases the control's lease and must not terminate a shared server while another compatible control still uses it.
+- Runtime sessions should hold reference-counted leases; failed built-in startup after lease acquisition, `ResetAsync()`, or `ShutdownAsync()` releases the control's lease and must not terminate a shared server while another compatible control still uses it.
 - Session state, approvals, questions, cancellation, capabilities, polling, diagnostics, and errors must remain session-scoped even when the process is shared.
 - Duplicate controls attached to the same upstream session must have an explicit policy before being advertised as supported, either blocked as conflicting writable sessions or serialized as a deliberate mirrored-session mode.
 - Same-workspace sharing was the safer first implementation slice and is now landed. Cross-workspace one-process sharing is now implemented for the built-in runtime path by excluding workspace path from process lease identity while keeping normal request-scoped directory routing, per-workspace lease/bootstrap state, manager-owned global-event directory demux, explicit workspace filtering for route-backed catalog/get/children rows, and active-session request scoping for approvals/questions/cancellation.
@@ -40,6 +40,7 @@ Before docs or release notes claim shared-sidecar support as implemented, valida
 - two controls starting concurrently coalesce to one sidecar process;
 - two controls can operate two different upstream sessions on that one process without transcript, status, approval, question, cancellation, or capability leakage;
 - resetting or shutting down one control does not terminate the process or break the other control;
+- failed built-in startup after lease acquisition releases the partial session's lease and does not strand a shared sidecar reference;
 - fixed-port and random-port behavior does not race into duplicate processes;
 - event delivery remains correct through the manager-owned `/global/event` fanout for same-workspace and cross-workspace managed sessions;
 - cross-workspace event delivery remains correct through manager-owned `/global/event` directory filtering, with no event, approval, question, cancellation, catalog, child-session, shell, or file-operation leakage between different working directories;
@@ -47,6 +48,6 @@ Before docs or release notes claim shared-sidecar support as implemented, valida
 
 ## Consequences
 
-The same-workspace and cross-workspace built-in implementation has landed with an internal runtime-owned shared sidecar lease manager, manager-owned `/global/event` fanout, per-workspace bootstrap facts, route-backed catalog/navigation facts, active pending-request scoping for approvals/questions/cancellation, loopback-only/generated-auth startup security, tests, docs, and local current-RID custom-sidecar proof for the current managed sidecar risk group when validation records it in the active plan. Broader shared-topology safety claims still require the later first-release parity work units for tool isolation/visibility, broader snapshot truth, provider/account pass-through audit, composer reproof, and Windows/current-RID closeout.
+The same-workspace and cross-workspace built-in implementation has landed with an internal runtime-owned shared sidecar lease manager, failed-startup lease cleanup, manager-owned `/global/event` fanout, per-workspace bootstrap facts, route-backed catalog/navigation facts, active pending-request scoping for approvals/questions/cancellation, loopback-only/generated-auth startup security, tests, docs, and local current-RID custom-sidecar proof for the current managed sidecar risk group when validation records it in the active plan. Broader shared-topology safety claims still require the later first-release parity work units for tool isolation/visibility, broader snapshot truth, provider/account pass-through audit, composer reproof, and Windows/current-RID closeout.
 
 This decision promotes shared sidecar topology as current architecture direction while preserving the control-first product boundary and host-owned shell composition.
