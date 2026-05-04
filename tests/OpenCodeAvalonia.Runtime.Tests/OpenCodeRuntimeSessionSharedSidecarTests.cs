@@ -96,7 +96,9 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             ExpectedAuthorization = "Basic wrong",
         };
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
-        server.UnauthorizedBody = $"Unauthorized {credentials.Password} {credentials.Authorization} {credentials.Authorization.Parameter}";
+        var encodedAuthorization = LowercasePercentHex(Uri.EscapeDataString(credentials.Authorization.ToString()));
+        var formAuthorization = "Basic+" + LowercasePercentHex(Uri.EscapeDataString(credentials.Authorization.Parameter!));
+        server.UnauthorizedBody = $"Unauthorized {credentials.Password} {credentials.Authorization} {credentials.Authorization.Parameter} {encodedAuthorization} {formAuthorization}";
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient)
         {
             Credentials = credentials,
@@ -113,10 +115,21 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.DoesNotContain(credentials.Password, error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.Authorization.ToString(), error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.Authorization.Parameter!, error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(encodedAuthorization, error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(formAuthorization, error.Message, StringComparison.Ordinal);
         Assert.Contains("Basic <redacted>", error.Message, StringComparison.Ordinal);
+        Assert.Contains("Basic+<redacted>", error.Message, StringComparison.Ordinal);
         Assert.Equal(1, server.UnauthorizedRequestCount);
         Assert.Single(server.AuthorizationHeaders);
         Assert.Equal(credentials.Authorization.ToString(), Assert.Single(server.AuthorizationHeaders));
+    }
+
+    private static string LowercasePercentHex(string value)
+    {
+        return value
+            .Replace("%2B", "%2b", StringComparison.Ordinal)
+            .Replace("%2F", "%2f", StringComparison.Ordinal)
+            .Replace("%3D", "%3d", StringComparison.Ordinal);
     }
 
     [Fact]

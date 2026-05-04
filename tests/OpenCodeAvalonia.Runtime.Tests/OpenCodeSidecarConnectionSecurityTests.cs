@@ -17,15 +17,25 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
         var encodedAuthorization = Uri.EscapeDataString(authorization);
         var encodedToken = Uri.EscapeDataString(token);
         var encodedPassword = Uri.EscapeDataString(credentials.Password);
+        var encodedAuthorizationLowerHex = LowercasePercentHex(encodedAuthorization);
+        var encodedTokenLowerHex = LowercasePercentHex(encodedToken);
+        var encodedPasswordLowerHex = LowercasePercentHex(encodedPassword);
+        var formAuthorization = "Basic+" + encodedTokenLowerHex;
+        var caseChangedPassword = credentials.Password.ToUpperInvariant();
 
         var text = string.Join(
             '\n',
             $"password={credentials.Password}",
             $"Authorization: {authorization}",
             $"authorization={encodedAuthorization}",
+            $"authorizationLowerHex={encodedAuthorizationLowerHex}",
+            $"authorizationForm={formAuthorization}",
             $"authParameter={token}",
             $"authParameterEncoded={encodedToken}",
-            $"passwordEncoded={encodedPassword}");
+            $"authParameterEncodedLowerHex={encodedTokenLowerHex}",
+            $"passwordEncoded={encodedPassword}",
+            $"passwordEncodedLowerHex={encodedPasswordLowerHex}",
+            $"caseChangedPassword={caseChangedPassword}");
 
         var redacted = OpenCodeSidecarConnectionSecurity.RedactSensitiveText(text, credentials)!;
 
@@ -33,10 +43,16 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
         Assert.DoesNotContain(authorization, redacted, StringComparison.Ordinal);
         Assert.DoesNotContain(token, redacted, StringComparison.Ordinal);
         Assert.DoesNotContain(encodedAuthorization, redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain(encodedAuthorizationLowerHex, redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain(formAuthorization, redacted, StringComparison.Ordinal);
         Assert.DoesNotContain(encodedToken, redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain(encodedTokenLowerHex, redacted, StringComparison.Ordinal);
         Assert.DoesNotContain(encodedPassword, redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain(encodedPasswordLowerHex, redacted, StringComparison.Ordinal);
+        Assert.Contains(caseChangedPassword, redacted, StringComparison.Ordinal);
         Assert.Contains("Basic <redacted>", redacted, StringComparison.Ordinal);
         Assert.Contains("Basic%20<redacted>", redacted, StringComparison.Ordinal);
+        Assert.Contains("Basic+<redacted>", redacted, StringComparison.Ordinal);
         Assert.Contains("<redacted>", credentials.Redact(text), StringComparison.Ordinal);
     }
 
@@ -64,10 +80,13 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
 
         Assert.Contains("Output:", exception.Message, StringComparison.Ordinal);
         Assert.Contains("Basic <redacted>", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("Basic+<redacted>", exception.Message, StringComparison.Ordinal);
         Assert.Contains("<redacted>", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.Password, exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.Authorization.ToString(), exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.Authorization.Parameter!, exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(LowercasePercentHex(Uri.EscapeDataString(credentials.Authorization.ToString())), exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Basic+" + LowercasePercentHex(Uri.EscapeDataString(credentials.Authorization.Parameter!)), exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(Uri.EscapeDataString(credentials.Authorization.Parameter!), exception.Message, StringComparison.Ordinal);
     }
 
@@ -75,7 +94,9 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
     public async Task GlobalEventStartupFailureRedactsCredentialsFromReasonPhrase()
     {
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "event-secret");
-        var reasonPhrase = $"Unauthorized {credentials.Password} {credentials.Authorization} {credentials.Authorization.Parameter}";
+        var encodedAuthorization = LowercasePercentHex(Uri.EscapeDataString(credentials.Authorization.ToString()));
+        var formAuthorization = "Basic+" + LowercasePercentHex(Uri.EscapeDataString(credentials.Authorization.Parameter!));
+        var reasonPhrase = $"Unauthorized {credentials.Password} {credentials.Authorization} {credentials.Authorization.Parameter} {encodedAuthorization} {formAuthorization}";
         await using var hub = new OpenCodeGlobalEventHub(
             new Uri("http://127.0.0.1:19080/"),
             endpoint => new HttpClient(new FixedResponseHandler(new HttpResponseMessage(HttpStatusCode.Unauthorized)
@@ -96,9 +117,12 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
 
         Assert.Contains("401", exception.Message, StringComparison.Ordinal);
         Assert.Contains("Basic <redacted>", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("Basic+<redacted>", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.Password, exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.Authorization.ToString(), exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.Authorization.Parameter!, exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(encodedAuthorization, exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(formAuthorization, exception.Message, StringComparison.Ordinal);
     }
 
     private static ProcessStartInfo CreateCredentialEchoStartInfo(OpenCodeSidecarConnectionCredentials credentials)
@@ -106,21 +130,31 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
         var authorization = credentials.Authorization.ToString();
         var token = credentials.Authorization.Parameter!;
         var encodedToken = Uri.EscapeDataString(token);
+        var encodedAuthorization = LowercasePercentHex(Uri.EscapeDataString(authorization));
+        var formAuthorization = "Basic+" + LowercasePercentHex(encodedToken);
 
         if (OperatingSystem.IsWindows())
         {
             var startInfo = CreateCommonStartInfo("cmd.exe");
             startInfo.ArgumentList.Add("/c");
             startInfo.ArgumentList.Add(
-                $"echo password {credentials.Password} & echo Authorization: {authorization} & echo encoded {encodedToken} 1>&2 & ping -n 2 127.0.0.1 > nul & exit /b 17");
+                $"echo password {credentials.Password} & echo Authorization: {authorization} & echo encoded {encodedAuthorization} & echo form {formAuthorization} & echo token {encodedToken} 1>&2 & ping -n 2 127.0.0.1 > nul & exit /b 17");
             return startInfo;
         }
 
         var shellStartInfo = CreateCommonStartInfo("/bin/sh");
         shellStartInfo.ArgumentList.Add("-c");
         shellStartInfo.ArgumentList.Add(
-            $"printf '%s\n' 'password {credentials.Password}' 'Authorization: {authorization}' 'encoded {encodedToken}' >&2; sleep 0.2; exit 17");
+            $"printf '%s\n' 'password {credentials.Password}' 'Authorization: {authorization}' 'encoded {encodedAuthorization}' 'form {formAuthorization}' 'token {encodedToken}' >&2; sleep 0.2; exit 17");
         return shellStartInfo;
+    }
+
+    private static string LowercasePercentHex(string value)
+    {
+        return value
+            .Replace("%2B", "%2b", StringComparison.Ordinal)
+            .Replace("%2F", "%2f", StringComparison.Ordinal)
+            .Replace("%3D", "%3d", StringComparison.Ordinal);
     }
 
     private static ProcessStartInfo CreateCommonStartInfo(string fileName)

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace OpenCodeAvalonia.Runtime;
 
@@ -112,30 +113,93 @@ internal static class OpenCodeSidecarConnectionSecurity
 
         var authorization = credentials.Authorization.ToString();
         var authorizationParameter = credentials.Authorization.Parameter;
-        var replacements = new List<(string Source, string Replacement)>
+        var exactReplacements = new List<(string Source, string Replacement)>
         {
             (authorization, "Basic <redacted>"),
-            (Uri.EscapeDataString(authorization), "Basic%20<redacted>"),
             (credentials.Password, "<redacted>"),
+        };
+        var encodedReplacements = new List<(string Source, string Replacement)>
+        {
+            (Uri.EscapeDataString(authorization), "Basic%20<redacted>"),
             (Uri.EscapeDataString(credentials.Password), "<redacted>"),
         };
 
         if (!string.IsNullOrEmpty(authorizationParameter))
         {
-            replacements.Add((authorizationParameter, "<redacted>"));
-            replacements.Add((Uri.EscapeDataString(authorizationParameter), "<redacted>"));
+            var encodedAuthorizationParameter = Uri.EscapeDataString(authorizationParameter);
+            exactReplacements.Add((authorizationParameter, "<redacted>"));
+            encodedReplacements.Add((encodedAuthorizationParameter, "<redacted>"));
+            encodedReplacements.Add(("Basic+" + encodedAuthorizationParameter, "Basic+<redacted>"));
         }
 
         var redacted = value;
-        foreach (var replacement in replacements
-                     .Where(static replacement => !string.IsNullOrEmpty(replacement.Source))
-                     .DistinctBy(static replacement => replacement.Source)
-                     .OrderByDescending(static replacement => replacement.Source.Length))
+        foreach (var replacement in exactReplacements
+                      .Where(static replacement => !string.IsNullOrEmpty(replacement.Source))
+                      .DistinctBy(static replacement => replacement.Source)
+                      .OrderByDescending(static replacement => replacement.Source.Length))
         {
             redacted = redacted.Replace(replacement.Source, replacement.Replacement, StringComparison.Ordinal);
         }
 
+        foreach (var replacement in encodedReplacements
+                     .Where(static replacement => !string.IsNullOrEmpty(replacement.Source))
+                     .DistinctBy(static replacement => replacement.Source)
+                     .OrderByDescending(static replacement => replacement.Source.Length))
+        {
+            redacted = ReplacePercentEncodedSensitiveText(redacted, replacement.Source, replacement.Replacement);
+        }
+
         return redacted;
+    }
+
+    private static string ReplacePercentEncodedSensitiveText(string value, string source, string replacement)
+    {
+        var pattern = BuildPercentEncodedLiteralPattern(source);
+        return Regex.Replace(value, pattern, replacement, RegexOptions.CultureInvariant);
+    }
+
+    private static string BuildPercentEncodedLiteralPattern(string source)
+    {
+        var builder = new StringBuilder(source.Length * 2);
+        for (var i = 0; i < source.Length; i++)
+        {
+            if (source[i] == '%'
+                && i + 2 < source.Length
+                && IsHexDigit(source[i + 1])
+                && IsHexDigit(source[i + 2]))
+            {
+                builder.Append('%');
+                AppendHexDigitPattern(builder, source[i + 1]);
+                AppendHexDigitPattern(builder, source[i + 2]);
+                i += 2;
+                continue;
+            }
+
+            builder.Append(Regex.Escape(source[i].ToString()));
+        }
+
+        return builder.ToString();
+    }
+
+    private static void AppendHexDigitPattern(StringBuilder builder, char value)
+    {
+        if (value is >= '0' and <= '9')
+        {
+            builder.Append(value);
+            return;
+        }
+
+        builder.Append('[');
+        builder.Append(char.ToUpperInvariant(value));
+        builder.Append(char.ToLowerInvariant(value));
+        builder.Append(']');
+    }
+
+    private static bool IsHexDigit(char value)
+    {
+        return value is >= '0' and <= '9'
+            or >= 'A' and <= 'F'
+            or >= 'a' and <= 'f';
     }
 
     private static string NormalizeBuiltInHostname(string hostname)
