@@ -160,6 +160,143 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task CrossWorkspaceManagedSessionsShareOneGlobalStreamAndKeepWorkspaceStateIsolated()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var firstWorkspace = CreateWorkspacePath("cross-first");
+        var secondWorkspace = CreateWorkspacePath("cross-second");
+        server.SetProviderPayload(firstWorkspace, CreateProviderPayload("gpt-first"));
+        server.SetProviderPayload(secondWorkspace, CreateProviderPayload("gpt-second"));
+        server.SetSessionCatalogPayload(firstWorkspace, new object[]
+        {
+            new { id = "ses-first-catalog", title = "First catalog", directory = firstWorkspace },
+            new { id = "ses-second-catalog", title = "Second catalog", directory = secondWorkspace },
+        });
+        server.SetSessionCatalogPayload(secondWorkspace, new object[]
+        {
+            new { id = "ses-second-catalog", title = "Second catalog", directory = secondWorkspace },
+            new { id = "ses-first-catalog", title = "First catalog", directory = firstWorkspace },
+        });
+        await using var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = firstWorkspace,
+            CreateSessionOnStart = true,
+        });
+        await using var second = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = secondWorkspace,
+            CreateSessionOnStart = true,
+        });
+
+        await first.InitializeAsync();
+        await second.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        Assert.Equal(2, leaseProvider.AcquireCount);
+        Assert.Equal(2, leaseProvider.ActiveLeaseCount);
+        Assert.Equal(["/global/event"], server.GlobalEventRequestPaths);
+        Assert.DoesNotContain(server.Requests, request => request.Path == "/global/event" && !string.IsNullOrWhiteSpace(request.DirectoryHeader));
+        Assert.Equal(new OpenCodeModelSelection("openai", "gpt-first"), first.Capabilities.CurrentModel);
+        Assert.Equal(new OpenCodeModelSelection("openai", "gpt-second"), second.Capabilities.CurrentModel);
+        Assert.Equal(2, server.ProviderRequestCount);
+
+        var firstCatalog = await ((IOpenCodeSessionCatalogSession)first).ListSessionsAsync();
+        var secondCatalog = await ((IOpenCodeSessionCatalogSession)second).ListSessionsAsync();
+
+        Assert.Contains(firstCatalog, item => item.Reference.SessionId == "ses-first-catalog");
+        Assert.DoesNotContain(firstCatalog, item => item.Reference.SessionId == "ses-second-catalog");
+        Assert.Contains(secondCatalog, item => item.Reference.SessionId == "ses-second-catalog");
+        Assert.DoesNotContain(secondCatalog, item => item.Reference.SessionId == "ses-first-catalog");
+        Assert.Contains(server.Requests, request => request.Path == "/session" && PathsEqual(request.DirectoryQuery, firstWorkspace));
+        Assert.Contains(server.Requests, request => request.Path == "/session" && PathsEqual(request.DirectoryQuery, secondWorkspace));
+
+        server.SetMessages(first.SessionId, [server.CreateAssistantMessage("msg_first_workspace", "FIRST WORKSPACE")]);
+        server.PushGlobalEvent(firstWorkspace, "message.updated", new { sessionID = first.SessionId, info = new { id = "msg_first_workspace", sessionID = first.SessionId } });
+        await WaitUntilAsync(() => HasText(first, "FIRST WORKSPACE"), TimeSpan.FromSeconds(3));
+        Assert.DoesNotContain(second.Messages, message => HasText(message, "FIRST WORKSPACE"));
+
+        server.SetMessages(second.SessionId, [server.CreateAssistantMessage("msg_second_workspace", "SECOND WORKSPACE")]);
+        server.PushGlobalEvent(secondWorkspace, "message.updated", new { sessionID = second.SessionId, info = new { id = "msg_second_workspace", sessionID = second.SessionId } });
+        await WaitUntilAsync(() => HasText(second, "SECOND WORKSPACE"), TimeSpan.FromSeconds(3));
+        Assert.DoesNotContain(first.Messages, message => HasText(message, "SECOND WORKSPACE"));
+
+        server.SetMessages(first.SessionId, [server.CreateAssistantMessage("msg_wrong_workspace", "WRONG WORKSPACE")]);
+        server.PushGlobalEvent(secondWorkspace, "message.updated", new { sessionID = first.SessionId, info = new { id = "msg_wrong_workspace", sessionID = first.SessionId } });
+        await Task.Delay(300);
+        Assert.DoesNotContain(first.Messages, message => HasText(message, "WRONG WORKSPACE"));
+    }
+
+    [Fact]
+    public async Task CrossWorkspaceRequestsCarryDirectoryAndPendingDecisionsAreSessionScoped()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var firstWorkspace = CreateWorkspacePath("guard-first");
+        var secondWorkspace = CreateWorkspacePath("guard-second");
+        await using var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = firstWorkspace,
+            CreateSessionOnStart = true,
+        });
+        await using var second = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = secondWorkspace,
+            CreateSessionOnStart = true,
+        });
+
+        await first.InitializeAsync();
+        await second.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        await ((IOpenCodeFileMentionSession)first).SearchFilesAsync("readme");
+        await ((IOpenCodeShellCommandSession)first).ExecuteShellCommandAsync(new OpenCodeShellCommandInvocation("pwd"));
+        await first.CancelAsync();
+        await WaitUntilAsync(() => first.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(3));
+
+        Assert.Contains(server.Requests, request => request.Path == "/find/file" && PathsEqual(request.DirectoryHeader, firstWorkspace));
+        Assert.Contains(server.Requests, request => request.Path == $"/session/{first.SessionId}/shell" && PathsEqual(request.DirectoryHeader, firstWorkspace));
+        Assert.Contains(server.Requests, request => request.Path == $"/session/{first.SessionId}/abort" && PathsEqual(request.DirectoryHeader, firstWorkspace));
+        Assert.DoesNotContain(server.Requests, request => (request.Path == $"/session/{first.SessionId}/shell" || request.Path == $"/session/{first.SessionId}/abort") && PathsEqual(request.DirectoryHeader, secondWorkspace));
+
+        server.SetPermissionPayload(new object[]
+        {
+            new { id = "perm-first", sessionID = first.SessionId, permission = "bash", patterns = Array.Empty<string>() },
+            new { id = "perm-second", sessionID = second.SessionId, permission = "bash", patterns = Array.Empty<string>() },
+        });
+        server.SetQuestionPayload(new object[]
+        {
+            CreateQuestionPayload("question-first", first.SessionId),
+            CreateQuestionPayload("question-second", second.SessionId),
+        });
+
+        server.PushGlobalEvent(firstWorkspace, "permission.asked", new { sessionID = first.SessionId });
+        server.PushGlobalEvent(secondWorkspace, "permission.asked", new { sessionID = second.SessionId });
+        server.PushGlobalEvent(firstWorkspace, "question.asked", new { sessionID = first.SessionId });
+        server.PushGlobalEvent(secondWorkspace, "question.asked", new { sessionID = second.SessionId });
+
+        await WaitUntilAsync(
+            () => first.PendingApproval?.RequestId == "perm-first"
+                && second.PendingApproval?.RequestId == "perm-second"
+                && first.PendingQuestion?.RequestId == "question-first"
+                && second.PendingQuestion?.RequestId == "question-second",
+            TimeSpan.FromSeconds(3));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => first.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-second", OpenCodeApprovalReply.Once)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => first.RespondToQuestionAsync(new OpenCodeQuestionResponse("question-second", [new[] { "yes" }] )));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => first.RejectQuestionAsync("question-second"));
+
+        await first.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-first", OpenCodeApprovalReply.Once));
+        await first.RespondToQuestionAsync(new OpenCodeQuestionResponse("question-first", [new[] { "yes" }]));
+
+        Assert.DoesNotContain(server.Requests, request => request.Path == "/permission/perm-second/reply" && PathsEqual(request.DirectoryHeader, firstWorkspace));
+        Assert.DoesNotContain(server.Requests, request => request.Path == "/question/question-second/reply" && PathsEqual(request.DirectoryHeader, firstWorkspace));
+        Assert.DoesNotContain(server.Requests, request => request.Path == "/question/question-second/reject" && PathsEqual(request.DirectoryHeader, firstWorkspace));
+        Assert.Contains(server.Requests, request => request.Path == "/permission/perm-first/reply" && PathsEqual(request.DirectoryHeader, firstWorkspace));
+        Assert.Contains(server.Requests, request => request.Path == "/question/question-first/reply" && PathsEqual(request.DirectoryHeader, firstWorkspace));
+    }
+
+    [Fact]
     public async Task GlobalEventFanoutRoutesOnlySameDirectoryMatchingSessionEvents()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -581,11 +718,71 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         return message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == text);
     }
 
+    private static string CreateWorkspacePath(string prefix)
+    {
+        return Path.Combine(Path.GetTempPath(), $"opencode-avalonia-{prefix}-{Guid.NewGuid():N}");
+    }
+
+    private static object CreateProviderPayload(string modelId)
+    {
+        return new
+        {
+            connected = new[] { "openai" },
+            @default = new Dictionary<string, string> { ["openai"] = modelId },
+            all = new object[]
+            {
+                new
+                {
+                    id = "openai",
+                    name = "OpenAI",
+                    models = new Dictionary<string, object>
+                    {
+                        [modelId] = new { id = modelId, providerID = "openai", name = modelId },
+                    },
+                },
+            },
+        };
+    }
+
+    private static object CreateQuestionPayload(string requestId, string sessionId)
+    {
+        return new
+        {
+            id = requestId,
+            sessionID = sessionId,
+            questions = new object[]
+            {
+                new
+                {
+                    header = "Confirm",
+                    question = "Continue?",
+                    options = new object[] { new { label = "yes", description = "Yes" } },
+                    multiple = false,
+                    custom = true,
+                },
+            },
+        };
+    }
+
+    private static bool PathsEqual(string? left, string? right)
+    {
+        if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
+        {
+            return false;
+        }
+
+        return string.Equals(
+            Path.GetFullPath(left).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            Path.GetFullPath(right).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
     private sealed class FakeSidecarLeaseProvider(Uri endpoint, Func<Uri, HttpClient> httpClientFactory) : IOpenCodeSidecarLeaseProvider
     {
         private int _activeLeaseCount;
-        private readonly Dictionary<string, OpenCodeGlobalEventHub> _globalEventHubs = new(StringComparer.OrdinalIgnoreCase);
+        private OpenCodeGlobalEventHub? _globalEventHub;
         private readonly Dictionary<string, OpenCodeRuntimeBootstrapCache> _bootstrapCaches = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, int> _workspaceRefCounts = new(StringComparer.OrdinalIgnoreCase);
 
         public bool ThrowOnAcquire { get; init; }
 
@@ -597,11 +794,9 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         public OpenCodeGlobalEventHub? GetGlobalEventHub(string workspace)
         {
-            lock (_globalEventHubs)
+            lock (_bootstrapCaches)
             {
-                return _globalEventHubs.TryGetValue(Path.GetFullPath(workspace).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), out var hub)
-                    ? hub
-                    : null;
+                return _globalEventHub;
             }
         }
 
@@ -618,30 +813,46 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             OpenCodeGlobalEventHub hub;
             OpenCodeRuntimeBootstrapCache bootstrapCache;
-            lock (_globalEventHubs)
+            lock (_bootstrapCaches)
             {
-                if (!_globalEventHubs.TryGetValue(normalizedWorkspace, out hub!))
-                {
-                    hub = new OpenCodeGlobalEventHub(endpoint, normalizedWorkspace, httpClientFactory);
-                    _globalEventHubs[normalizedWorkspace] = hub;
-                }
+                hub = _globalEventHub ??= new OpenCodeGlobalEventHub(endpoint, httpClientFactory);
 
                 if (!_bootstrapCaches.TryGetValue(normalizedWorkspace, out bootstrapCache!))
                 {
                     bootstrapCache = new OpenCodeRuntimeBootstrapCache();
                     _bootstrapCaches[normalizedWorkspace] = bootstrapCache;
                 }
+
+                _workspaceRefCounts.TryGetValue(normalizedWorkspace, out var workspaceRefCount);
+                _workspaceRefCounts[normalizedWorkspace] = workspaceRefCount + 1;
             }
 
             return Task.FromResult(new OpenCodeSidecarLease(endpoint, async () =>
             {
                 ReleaseCount++;
+                lock (_bootstrapCaches)
+                {
+                    if (_workspaceRefCounts.TryGetValue(normalizedWorkspace, out var workspaceRefCount))
+                    {
+                        if (workspaceRefCount <= 1)
+                        {
+                            _workspaceRefCounts.Remove(normalizedWorkspace);
+                            _bootstrapCaches.Remove(normalizedWorkspace);
+                        }
+                        else
+                        {
+                            _workspaceRefCounts[normalizedWorkspace] = workspaceRefCount - 1;
+                        }
+                    }
+                }
+
                 if (Interlocked.Decrement(ref _activeLeaseCount) == 0)
                 {
-                    lock (_globalEventHubs)
+                    lock (_bootstrapCaches)
                     {
-                        _globalEventHubs.Remove(normalizedWorkspace);
-                        _bootstrapCaches.Remove(normalizedWorkspace);
+                        _globalEventHub = null;
+                        _bootstrapCaches.Clear();
+                        _workspaceRefCounts.Clear();
                     }
 
                     await hub.DisposeAsync().ConfigureAwait(false);
@@ -656,13 +867,19 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         private readonly List<string> _eventRequestPaths = [];
         private readonly List<string> _globalEventRequestPaths = [];
         private readonly List<string> _promptSessionIds = [];
+        private readonly List<ObservedRequest> _requests = [];
         private readonly List<SseStream> _globalEventStreams = [];
         private readonly HashSet<string> _sessionIds = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _sessionDirectories = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _messagesBySession = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _providerPayloadJsonByDirectory = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _sessionCatalogPayloadJsonByDirectory = new(StringComparer.OrdinalIgnoreCase);
         private string _providerPayloadJson = JsonSerializer.Serialize(new { all = Array.Empty<object>() });
         private string _agentsPayloadJson = JsonSerializer.Serialize(Array.Empty<object>());
         private string _commandsPayloadJson = JsonSerializer.Serialize(Array.Empty<object>());
         private string _sessionCatalogPayloadJson = JsonSerializer.Serialize(Array.Empty<object>());
+        private string _permissionPayloadJson = JsonSerializer.Serialize(Array.Empty<object>());
+        private string _questionPayloadJson = JsonSerializer.Serialize(Array.Empty<object>());
         private int _sessionCounter;
         private int _lastEventIdRequestCount;
         private int _providerRequestCount;
@@ -726,6 +943,17 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             }
         }
 
+        public IReadOnlyList<ObservedRequest> Requests
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _requests.ToArray();
+                }
+            }
+        }
+
         public HttpClient CreateClient(Uri endpoint)
         {
             return new HttpClient(new Handler(this))
@@ -775,6 +1003,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             }
         }
 
+        public void SetProviderPayload(string workspace, object payload)
+        {
+            lock (_sync)
+            {
+                _providerPayloadJsonByDirectory[NormalizeDirectory(workspace)] = JsonSerializer.Serialize(payload);
+            }
+        }
+
         public void SetAgentsPayload(object payload)
         {
             lock (_sync)
@@ -796,6 +1032,30 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             lock (_sync)
             {
                 _sessionCatalogPayloadJson = JsonSerializer.Serialize(payload);
+            }
+        }
+
+        public void SetSessionCatalogPayload(string workspace, object payload)
+        {
+            lock (_sync)
+            {
+                _sessionCatalogPayloadJsonByDirectory[NormalizeDirectory(workspace)] = JsonSerializer.Serialize(payload);
+            }
+        }
+
+        public void SetPermissionPayload(object payload)
+        {
+            lock (_sync)
+            {
+                _permissionPayloadJson = JsonSerializer.Serialize(payload);
+            }
+        }
+
+        public void SetQuestionPayload(object payload)
+        {
+            lock (_sync)
+            {
+                _questionPayloadJson = JsonSerializer.Serialize(payload);
             }
         }
 
@@ -870,6 +1130,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         private HttpResponseMessage Handle(HttpRequestMessage request)
         {
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            var observation = RecordRequest(request, path);
             if (request.Method == HttpMethod.Get && path == "/global/health")
             {
                 return JsonResponse(new { ok = true });
@@ -880,7 +1141,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 Interlocked.Increment(ref _providerRequestCount);
                 lock (_sync)
                 {
-                    return RawJsonResponse(_providerPayloadJson);
+                    return RawJsonResponse(GetDirectoryPayload(_providerPayloadJsonByDirectory, _providerPayloadJson, observation.EffectiveDirectory));
                 }
             }
 
@@ -909,16 +1170,20 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 lock (_sync)
                 {
                     _sessionIds.Add(createdSessionId);
+                    if (!string.IsNullOrWhiteSpace(observation.EffectiveDirectory))
+                    {
+                        _sessionDirectories[createdSessionId] = observation.EffectiveDirectory!;
+                    }
                 }
 
-                return JsonResponse(CreateSessionInfo(createdSessionId));
+                return JsonResponse(CreateSessionInfo(createdSessionId, observation.EffectiveDirectory));
             }
 
             if (request.Method == HttpMethod.Get && path == "/session")
             {
                 lock (_sync)
                 {
-                    return RawJsonResponse(_sessionCatalogPayloadJson);
+                    return RawJsonResponse(GetDirectoryPayload(_sessionCatalogPayloadJsonByDirectory, _sessionCatalogPayloadJson, observation.EffectiveDirectory));
                 }
             }
 
@@ -1017,7 +1282,13 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             {
                 if (request.Method == HttpMethod.Get && string.IsNullOrEmpty(suffix))
                 {
-                    return JsonResponse(CreateSessionInfo(sessionId));
+                    string? directory;
+                    lock (_sync)
+                    {
+                        _sessionDirectories.TryGetValue(sessionId, out directory);
+                    }
+
+                    return JsonResponse(CreateSessionInfo(sessionId, directory ?? observation.EffectiveDirectory));
                 }
 
                 if (request.Method == HttpMethod.Get && suffix == "/message")
@@ -1045,6 +1316,16 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     return JsonResponse(Array.Empty<object>());
                 }
 
+                if (request.Method == HttpMethod.Post && suffix == "/abort")
+                {
+                    return JsonResponse(new { ok = true });
+                }
+
+                if (request.Method == HttpMethod.Post && suffix == "/shell")
+                {
+                    return JsonResponse(new { ok = true });
+                }
+
                 if (request.Method == HttpMethod.Post && suffix == "/prompt_async")
                 {
                     lock (_sync)
@@ -1058,10 +1339,31 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
             if (request.Method == HttpMethod.Get && path == "/permission")
             {
-                return JsonResponse(Array.Empty<object>());
+                lock (_sync)
+                {
+                    return RawJsonResponse(_permissionPayloadJson);
+                }
+            }
+
+            if (request.Method == HttpMethod.Post && path.StartsWith("/permission/", StringComparison.Ordinal) && path.EndsWith("/reply", StringComparison.Ordinal))
+            {
+                return JsonResponse(new { ok = true });
             }
 
             if (request.Method == HttpMethod.Get && path == "/question")
+            {
+                lock (_sync)
+                {
+                    return RawJsonResponse(_questionPayloadJson);
+                }
+            }
+
+            if (request.Method == HttpMethod.Post && path.StartsWith("/question/", StringComparison.Ordinal) && (path.EndsWith("/reply", StringComparison.Ordinal) || path.EndsWith("/reject", StringComparison.Ordinal)))
+            {
+                return JsonResponse(new { ok = true });
+            }
+
+            if (request.Method == HttpMethod.Get && path == "/find/file")
             {
                 return JsonResponse(Array.Empty<object>());
             }
@@ -1072,9 +1374,77 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             };
         }
 
-        private static object CreateSessionInfo(string sessionId)
+        private ObservedRequest RecordRequest(HttpRequestMessage request, string path)
         {
-            return new { id = sessionId, title = "New session" };
+            var pathAndQuery = request.RequestUri?.PathAndQuery ?? path;
+            var directoryHeader = GetDirectoryHeader(request);
+            var directoryQuery = GetQueryParameter(request.RequestUri, "directory");
+            var effectiveDirectory = NormalizeOptionalDirectory(directoryQuery) ?? NormalizeOptionalDirectory(directoryHeader);
+            var observation = new ObservedRequest(request.Method.Method, pathAndQuery, path, directoryHeader, directoryQuery, effectiveDirectory);
+            lock (_sync)
+            {
+                _requests.Add(observation);
+            }
+
+            return observation;
+        }
+
+        private static object CreateSessionInfo(string sessionId, string? directory)
+        {
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                return new { id = sessionId, title = "New session" };
+            }
+
+            return new { id = sessionId, title = "New session", directory };
+        }
+
+        private static string GetDirectoryPayload(IReadOnlyDictionary<string, string> payloads, string fallback, string? directory)
+        {
+            return !string.IsNullOrWhiteSpace(directory) && payloads.TryGetValue(NormalizeDirectory(directory), out var payload)
+                ? payload
+                : fallback;
+        }
+
+        private static string? GetDirectoryHeader(HttpRequestMessage request)
+        {
+            return request.Headers.TryGetValues("x-opencode-directory", out var values)
+                ? Uri.UnescapeDataString(values.FirstOrDefault() ?? string.Empty)
+                : null;
+        }
+
+        private static string? GetQueryParameter(Uri? uri, string name)
+        {
+            var query = uri?.Query;
+            if (string.IsNullOrWhiteSpace(query))
+            {
+                return null;
+            }
+
+            foreach (var segment in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var equalsIndex = segment.IndexOf('=', StringComparison.Ordinal);
+                var key = equalsIndex < 0 ? segment : segment[..equalsIndex];
+                if (!string.Equals(Uri.UnescapeDataString(key), name, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var value = equalsIndex < 0 ? string.Empty : segment[(equalsIndex + 1)..];
+                return Uri.UnescapeDataString(value.Replace("+", " ", StringComparison.Ordinal));
+            }
+
+            return null;
+        }
+
+        private static string? NormalizeOptionalDirectory(string? directory)
+        {
+            return string.IsNullOrWhiteSpace(directory) ? null : NormalizeDirectory(directory);
+        }
+
+        private static string NormalizeDirectory(string directory)
+        {
+            return Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         }
 
         private static bool TryGetSessionPath(string path, out string sessionId, out string suffix)
@@ -1123,6 +1493,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 return Task.FromResult(server.Handle(request));
             }
         }
+
+        public sealed record ObservedRequest(
+            string Method,
+            string PathAndQuery,
+            string Path,
+            string? DirectoryHeader,
+            string? DirectoryQuery,
+            string? EffectiveDirectory);
     }
 
     private sealed class SseStream : Stream

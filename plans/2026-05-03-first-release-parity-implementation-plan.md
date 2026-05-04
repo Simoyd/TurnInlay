@@ -376,7 +376,7 @@ Done when:
 4. Coherent bootstrap/capability state must land before lifecycle, safety, composer, and tool affordances are considered release-ready.
 5. Session catalog/navigation should land before snapshot truth and provider polish because restore/import and host navigation need stable session identity facts.
 6. Provider/account/config pass-through should wait until the shared runtime foundation is stable; real provider/OAuth proof requires explicit manual QA acceptance.
-7. Cross-workspace one-process sharing is now pre-RC and must land before final sample-host, sidecar security, WU11, and RC packaging evidence claims.
+7. Cross-workspace one-process sharing has landed as WU6A before final sample-host, sidecar security, WU11, and RC packaging evidence claims; later work must build on that scoped same-process path rather than reclassifying it as pending.
 8. Composer and tool polish should run after shared topology so the final supported path, not the old per-control process path, is what gets proven.
 
 ## Known Risks And Blockers
@@ -386,7 +386,7 @@ Done when:
 | Missing or stale custom current-RID sidecar artifact | Runtime availability proof | Block implementation claim until artifact is built/selected/proven, or capability-gate/fail closed. |
 | `/global/event` route absent or incompatible | Shared manager event fanout | Stop and raise the route/artifact gap; do not silently fallback while claiming shared topology. |
 | Session list/resume route missing | CLI session parity | Audit upstream CLI/runtime source; add upstream generic seam plus artifact proof or record unsupported/fail-closed behavior. |
-| Cross-workspace isolation unclear | Pre-RC one sidecar across different workspaces/AGENTS contexts | Prove request/session-scoped directory isolation or raise a compatibility blocker; do not invent sidecar pools as a substitute for the promoted one-process feature. |
+| Broader shared-topology proof incomplete after WU6A | Release-grade shared topology across different workspaces/AGENTS contexts | Build on the landed request/event/bootstrap/catalog/pending-decision isolation proof and complete later tool/action, snapshot, provider/account, composer, host-bridge, and sidecar-security proof without inventing sidecar pools as a substitute for the one-process feature. |
 | Duplicate controls attached to one upstream session | State and decision leakage | Require an explicit policy before claiming supported duplicate attach behavior. |
 | Provider/account/OAuth proof unavailable | Provider pass-through claims | Use parser/transport tests only for route shape; real provider claims need manual QA acceptance. |
 | Upstream source route needed | Runtime artifact availability | Follow submodule publication and sidecar artifact intake gate before product code depends on the route. |
@@ -433,12 +433,15 @@ Done when:
 | Commit task-branch handoff | Complete | Local task branch commit `2f5473e2090b` created for Work Unit 5 implementation and validation evidence; a follow-up docs-only handoff commit records this completed ledger row. |
 | Close Work Unit 5 direct live catalog/resume proof gap | Complete | Added `CustomSidecarArtifactSupportsSessionCatalogAndExistingSessionAttach` to `OpenCodeRuntimeSmokeTests`; validation below records focused live selected-sidecar proof, full `Risk=RuntimeSidecar`, solution build, and fast suite. |
 | Close final Work Unit 1-5 gap bundle | Complete | `plans/2026-05-03-wu1-5-final-gap-closure-plan.md` records the final closure for stale imported model execution with zero current provider rows, no-active-session catalog invalidation, explicit child-route fail-closed behavior, and stale docs/sidecar wording alignment. |
+| Implement Work Unit 6A cross-workspace shared sidecar isolation | Complete | `plans/2026-05-03-cross-workspace-sidecar-isolation-plan.md` records lease-key workspace removal, per-workspace bootstrap caches, directoryless shared `/global/event` hub with per-subscriber directory/session filtering, workspace-scoped session catalog/query handling, explicit session-info mismatch rejection, and approval/question pending-request guards. |
+| Add Work Unit 6A fake-server and live proof | Complete | Focused fake-server tests cover one global stream, per-workspace bootstrap/catalog/event isolation, request headers/query, shell/file/cancel scoping, and pending approval/question guards; live `Risk=RuntimeSidecar` covers two different workspaces sharing one selected sidecar process with catalog isolation. |
+| Update Work Unit 6A durable docs | Complete | Updated AGENTS, README, current-state, product-boundary, control-contract, desktop parity seams/decision, compatibility/versioning, release-readiness, shared-topology decision, plan index, RC prioritization, and this plan. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| None for Work Units 1-5 | None | None | None | None | Not needed | Clear | Continue |
+| None for Work Units 1-5 and WU6A | None | None | None | None | Not needed | Clear | Continue |
 
 ## Validation
 
@@ -511,3 +514,12 @@ Work Unit 5 direct live catalog/resume proof gap closure validation:
 - Serial fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 151, Controls 170, DebugHost 20; 356 total passed, 0 failed.
 
 Final Work Unit 1-5 gap bundle closure validation is recorded in `plans/2026-05-03-wu1-5-final-gap-closure-plan.md`.
+
+Work Unit 6A cross-workspace shared sidecar isolation validation:
+
+- Focused shared sidecar tests: `dotnet test tests\OpenCodeAvalonia.Runtime.Tests\OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeRuntimeSessionSharedSidecarTests|FullyQualifiedName~OpenCodeSharedSidecarLeaseManagerTests"` passed: 25 passed, 0 failed. Rerun after the lease-cache lock correction also passed: 25 passed, 0 failed.
+- Initial fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` failed only `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.RuntimeListsAndGetsWorkspaceSessionCatalogThroughRoutes` because the old expectation did not account for explicit workspace filtering; the expectation was corrected and the exact failed-test rerun passed: 1 passed, 0 failed.
+- Solution build: `dotnet build OpenCodeAvalonia.sln -m:1` passed with 8 `NU1900` warnings from the unavailable MyGet vulnerability-data source and 0 errors; the DebugHost build target refreshed the app-local current-RID dev sidecar at `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net8.0/runtimes/win-x64/native` with version `1.14.24-avalonia.dev`.
+- Fast suite rerun: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 159, Controls 170, DebugHost 20; 364 total passed, 0 failed, with the same `NU1900` warnings.
+- Runtime polling risk group: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling" -m:1` passed: Runtime 2 passed, 0 failed; other projects had no matching tests, with the same `NU1900` warnings.
+- Live current-RID sidecar proof: with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set to `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net8.0/runtimes/win-x64/native`, `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` passed: Runtime 15 passed, 0 failed; other projects had no matching tests, with the same `NU1900` warnings. This includes cross-workspace one-process process coalescing and catalog isolation against the repo-selected current-RID dev sidecar.

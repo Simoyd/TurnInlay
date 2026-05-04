@@ -1014,7 +1014,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             throw new NotSupportedException("The active OpenCode runtime does not expose session catalog listing.");
         }
 
-        using var document = await SendAndReadOptionalDocumentAsync(HttpMethod.Get, "/session", null, cancellationToken).ConfigureAwait(false);
+        using var document = await SendAndReadOptionalDocumentAsync(HttpMethod.Get, CreateDirectoryScopedSessionCatalogPath(), null, cancellationToken).ConfigureAwait(false);
         if (document is null)
         {
             MarkSessionCatalogRouteUnsupported();
@@ -1023,7 +1023,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         MarkSessionCatalogRouteSupported();
         await StartCatalogGlobalEventSubscriptionIfNeededAsync(cancellationToken).ConfigureAwait(false);
-        var items = ParseSessionCatalogItems(document.RootElement);
+        var items = ParseSessionCatalogItems(document.RootElement)
+            .Where(IsCatalogItemInCurrentWorkspace)
+            .ToReadOnly();
         if (query is null)
         {
             return items;
@@ -1056,7 +1058,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             throw new ArgumentException("Session id is required.", nameof(sessionId));
         }
 
-        using var document = await SendAndReadOptionalDocumentAsync(HttpMethod.Get, $"/session/{Uri.EscapeDataString(sessionId.Trim())}", null, cancellationToken).ConfigureAwait(false);
+        using var document = await SendAndReadOptionalDocumentAsync(HttpMethod.Get, CreateDirectoryScopedSessionPath(sessionId), null, cancellationToken).ConfigureAwait(false);
         if (document is null)
         {
             return null;
@@ -1064,7 +1066,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         MarkSessionCatalogRouteSupported();
         await StartCatalogGlobalEventSubscriptionIfNeededAsync(cancellationToken).ConfigureAwait(false);
-        return ParseSessionCatalogItem(document.RootElement, null, null, null);
+        var item = ParseSessionCatalogItem(document.RootElement, null, null, null);
+        return item is not null && IsCatalogItemInCurrentWorkspace(item) ? item : null;
     }
 
     public async Task<IReadOnlyList<OpenCodeSessionReference>> ListChildSessionsAsync(string sessionId, CancellationToken cancellationToken = default)
@@ -1222,6 +1225,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             _ => throw new ArgumentOutOfRangeException(nameof(decision)),
         };
 
+        EnsureCurrentPendingApproval(decision.RequestId);
+
         try
         {
             await SendAsync(HttpMethod.Post, $"/permission/{decision.RequestId}/reply", new
@@ -1268,6 +1273,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return;
         }
 
+        EnsureCurrentPendingQuestion(response.RequestId);
+
         try
         {
             await SendAsync(HttpMethod.Post, $"/question/{response.RequestId}/reply", new
@@ -1308,6 +1315,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return;
         }
 
+        EnsureCurrentPendingQuestion(requestId);
+
         try
         {
             await SendAsync(HttpMethod.Post, $"/question/{requestId}/reject", null, cancellationToken).ConfigureAwait(false);
@@ -1322,6 +1331,28 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 cancellationToken).ConfigureAwait(false);
             throw;
         }
+    }
+
+    private void EnsureCurrentPendingApproval(string requestId)
+    {
+        if (_livePendingApproval is not null
+            && string.Equals(_livePendingApproval.RequestId, requestId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        throw new InvalidOperationException($"Approval request '{requestId}' is not pending for the active OpenCode session.");
+    }
+
+    private void EnsureCurrentPendingQuestion(string requestId)
+    {
+        if (_livePendingQuestion is not null
+            && string.Equals(_livePendingQuestion.RequestId, requestId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        throw new InvalidOperationException($"Question request '{requestId}' is not pending for the active OpenCode session.");
     }
 
     public async ValueTask DisposeAsync()
@@ -1517,6 +1548,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         try
         {
             var subscription = await globalEventHub.SubscribeAsync(
+                _normalizedWorkspacePath,
                 sessionId,
                 (delivery, token) => HandleGlobalEventDeliveryAsync(delivery, sessionId, generation, token),
                 loopCts.Token).ConfigureAwait(false);
@@ -1585,6 +1617,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         try
         {
             var subscription = await globalEventHub.SubscribeAsync(
+                _normalizedWorkspacePath,
                 CatalogGlobalEventSubscriptionId,
                 (delivery, token) => HandleCatalogGlobalEventDeliveryAsync(delivery, generation, token),
                 subscriptionCts.Token).ConfigureAwait(false);
@@ -1677,6 +1710,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void ApplySessionInfo(UpstreamSessionInfo sessionInfo)
     {
+        EnsureSessionInfoMatchesCurrentWorkspace(sessionInfo);
         SessionId = sessionInfo.Id;
         _shareUri = sessionInfo.ShareUri;
         _revertMessageId = sessionInfo.RevertMessageId;
@@ -1704,7 +1738,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private async Task<UpstreamSessionInfo> LoadSessionInfoAsync(CancellationToken cancellationToken)
     {
-        using var document = await SendAndReadDocumentAsync(HttpMethod.Get, $"/session/{SessionId}", null, cancellationToken).ConfigureAwait(false);
+        using var document = await SendAndReadDocumentAsync(HttpMethod.Get, CreateDirectoryScopedSessionPath(SessionId), null, cancellationToken).ConfigureAwait(false);
         return ParseSessionInfo(document.RootElement);
     }
 
@@ -1716,10 +1750,48 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         var parsed = ParseSessionInfo(info);
+        if (!IsSessionInfoInCurrentWorkspace(parsed))
+        {
+            return false;
+        }
+
         _shareUri = parsed.ShareUri;
         _revertMessageId = parsed.RevertMessageId;
         Capabilities = ApplySessionScopedCapabilities(Capabilities);
         return UpdateTitle(parsed.Title);
+    }
+
+    private string CreateDirectoryScopedSessionCatalogPath()
+    {
+        return $"/session?directory={Uri.EscapeDataString(_normalizedWorkspacePath)}";
+    }
+
+    private string CreateDirectoryScopedSessionPath(string sessionId, string suffix = "")
+    {
+        return $"/session/{Uri.EscapeDataString(sessionId.Trim())}{suffix}?directory={Uri.EscapeDataString(_normalizedWorkspacePath)}";
+    }
+
+    private bool IsCatalogItemInCurrentWorkspace(OpenCodeSessionCatalogItem item)
+    {
+        return string.IsNullOrWhiteSpace(item.WorkspacePath)
+               || PathsEqual(item.WorkspacePath!, _normalizedWorkspacePath);
+    }
+
+    private bool IsSessionInfoInCurrentWorkspace(UpstreamSessionInfo sessionInfo)
+    {
+        return string.IsNullOrWhiteSpace(sessionInfo.WorkspacePath)
+               || PathsEqual(sessionInfo.WorkspacePath!, _normalizedWorkspacePath);
+    }
+
+    private void EnsureSessionInfoMatchesCurrentWorkspace(UpstreamSessionInfo sessionInfo)
+    {
+        if (IsSessionInfoInCurrentWorkspace(sessionInfo))
+        {
+            return;
+        }
+
+        throw new InvalidOperationException(
+            $"OpenCode session '{sessionInfo.Id}' belongs to workspace '{sessionInfo.WorkspacePath}', not the active workspace '{_normalizedWorkspacePath}'.");
     }
 
     private bool UpdateTitle(string? title)
@@ -3595,7 +3667,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         using var document = await SendAndReadOptionalDocumentAsync(
             HttpMethod.Get,
-            $"/session/{Uri.EscapeDataString(sessionId.Trim())}/children",
+            CreateDirectoryScopedSessionPath(sessionId, "/children"),
             null,
             cancellationToken).ConfigureAwait(false);
         if (document is null)

@@ -4,7 +4,7 @@ Date: 2026-05-03
 
 ## Current Status Supersession
 
-This remains the historical docs/decision lock record. Later WU1-5 work implemented same-workspace managed built-in shared sidecar leasing, manager-owned `/global/event` demux/fanout, shared bootstrap facts, and route-backed session lifecycle/catalog/navigation facts. Cross-workspace one-process sharing is now promoted to pre-RC by `plans/2026-05-03-rc-prioritization-plan.md`, but remains pending until directory/request/event/session isolation proof lands; public manager APIs, broader shared-topology safety/tool/snapshot/provider/composer claims, and release closeout remain pending unless a later plan explicitly closes them.
+This remains the historical docs/decision lock record. Later WU1-5 work implemented same-workspace managed built-in shared sidecar leasing, manager-owned `/global/event` demux/fanout, shared bootstrap facts, and route-backed session lifecycle/catalog/navigation facts. WU6A then implemented scoped cross-workspace one-process sharing in `plans/2026-05-03-cross-workspace-sidecar-isolation-plan.md`; public manager APIs, broader shared-topology tool/snapshot/provider/composer claims, sidecar security, and release closeout remain pending unless a later plan explicitly closes them.
 
 ## Scope
 
@@ -38,14 +38,13 @@ This work unit was a documentation/decision lock only at execution time. Later W
 
 ## Remaining Implementation Requirements After WU1-5
 
-- Keep the runtime-owned shared sidecar manager under `src/OpenCodeAvalonia.Runtime`; same-workspace is the proven landed path, and cross-workspace is pre-RC only after isolation proof lands.
+- Keep the runtime-owned shared sidecar manager under `src/OpenCodeAvalonia.Runtime`; same-workspace and scoped cross-workspace process sharing are proven landed paths for compatible built-in sessions.
 - Keep leases keyed by compatible custom sidecar identity/provenance and launch options.
 - Preserve coalesced concurrent startup behavior.
 - Keep runtime sessions on leases instead of direct process lifetime ownership for managed built-in sessions.
 - Keep one active upstream session per control instance.
 - Define duplicate same-session attachment policy before claiming it supported.
-- Do not claim cross-workspace sharing until cross-workspace isolation is proven, but treat that proof as pre-RC work rather than post-RC.
-- Treat WU1-5 same-workspace two-session/shared-process proof as landed; require separate proof for broader safety/tool/snapshot/provider/composer/release claims.
+- Treat WU1-5 same-workspace and WU6A cross-workspace two-session/shared-process proof as landed; require separate proof for broader tool/snapshot/provider/composer/sidecar-security/release claims.
 
 ## Validation
 
@@ -53,6 +52,6 @@ Docs-only validation for this work unit:
 
 - `git diff --check`: passed with normal LF-to-CRLF working-tree warnings only.
 - `git grep -n -E '^(<<<<<<<|=======$|>>>>>>>)' -- <edited files>`: passed with no conflict markers in edited files.
-- Stale-claim review: edited authority docs originally marked shared sidecar topology as promoted direction/current gap rather than support; the current-status supersession records later WU1-5 same-workspace implementation without expanding into cross-workspace or broader safety/tool/composer/release claims.
+- Stale-claim review: edited authority docs originally marked shared sidecar topology as promoted direction/current gap rather than support; the current-status supersession records later WU1-5 same-workspace and WU6A scoped cross-workspace implementation without expanding into public manager APIs or broader tool/composer/release claims.
 
 Product build/test and live sidecar proof are not required for this documentation lock, but they are required for the future implementation claim.

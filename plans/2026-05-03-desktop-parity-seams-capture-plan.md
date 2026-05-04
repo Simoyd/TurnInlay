@@ -4,7 +4,7 @@ Date: 2026-05-03
 
 ## Current Status Supersession
 
-This remains the historical seam-capture record. Later WU1-5 work implemented same-workspace managed built-in shared sidecar leasing, manager-owned `/global/event` demux/fanout, shared bootstrap facts, and route-backed session lifecycle/catalog/navigation facts. Cross-workspace one-process sharing is now promoted to pre-RC by `plans/2026-05-03-rc-prioritization-plan.md`, but still requires directory/request/event/session isolation proof; public manager APIs, broader shared-topology safety/tool/snapshot/provider/composer claims, and release closeout remain pending unless a later plan explicitly closes them.
+This remains the historical seam-capture record. Later WU1-5 work implemented same-workspace managed built-in shared sidecar leasing, manager-owned `/global/event` demux/fanout, shared bootstrap facts, and route-backed session lifecycle/catalog/navigation facts. WU6A then implemented scoped cross-workspace one-process sharing in `plans/2026-05-03-cross-workspace-sidecar-isolation-plan.md`; public manager APIs, broader shared-topology tool/snapshot/provider/composer claims, sidecar security, and release closeout remain pending unless a later plan explicitly closes them.
 
 ## Scope
 
@@ -30,7 +30,7 @@ This was a documentation/decision capture only at execution time. Later WU1-5 wo
 | # | Topic | State | Evidence | Next honest action |
 | --- | --- | --- | --- | --- |
 | 1 | Sidecar topology | Locked | User accepted one runtime-owned shared custom sidecar per app/process. | Use as target topology for future implementation plans. |
-| 2 | Event stream model | Locked target, partially implemented later | User accepted `/global/event` as the shared-manager target; WU1-5 later implemented manager-owned `/global/event` demux/fanout for the same-workspace managed built-in path. | Keep cross-workspace sharing, replay, broader safety/tool/composer/release validation, and unsupported-artifact behavior as blockers until separately proven. |
+| 2 | Event stream model | Locked target, implemented for managed path | User accepted `/global/event` as the shared-manager target; WU1-5 implemented manager-owned `/global/event` demux/fanout for same-workspace sessions and WU6A implemented scoped cross-workspace fanout. | Keep replay, broader tool/composer/release validation, sidecar security, and unsupported-artifact behavior as blockers until separately proven. |
 | 3 | PTY/WebSocket terminal boundary | Locked | User accepted PTY/WebSocket terminal UI outside `OpenCodeControl`. | Keep `!` one-shot shell command in normalized runtime/session scope only. |
 | 4 | Native IPC/Tauri/Electron bridge | Locked with parity blocker | User accepted no native IPC port as long as Avalonia has parity. | Raise missing Avalonia callback/runtime seam parity as blocker instead of porting Tauri/Electron IPC. |
 | 5 | Desktop shell surfaces | Partially locked with CLI audit | User rejected listed desktop shell surfaces but called out account/provider settings as likely CLI parity. | Audit provider/account/config and other listed shell-like surfaces for hidden CLI parity before excluding. |
@@ -68,7 +68,7 @@ Docs-only validation for this work unit:
 
 - `git diff --check`: passed with normal LF-to-CRLF working-tree warnings only.
 - Edited-file conflict-marker search: passed with no matches.
-- Stale-claim review: PTY/native IPC remain classified outside the reusable control; later WU1-5 work implemented same-workspace shared leasing and manager-owned `/global/event` fanout for the managed built-in path while cross-workspace isolation and broader safety/tool/composer/release work remain pending. Cross-workspace is now pre-RC pending, not post-RC.
+- Stale-claim review: PTY/native IPC remain classified outside the reusable control; later WU1-5 work implemented same-workspace shared leasing and manager-owned `/global/event` fanout for the managed built-in path, and WU6A implemented scoped cross-workspace isolation. Broader tool/composer/release work remains pending.
 - Interactive decision ledger review: decisions 1-12 are marked locked/partially locked; decision 6 is now locked after follow-up review.
 - Follow-up decision-6 lock validation: `git diff --check` passed with normal LF-to-CRLF warnings only, anchored edited-file conflict-marker search passed with no matches, and stale-deferred search found no remaining `Composer command parity` deferred claim in current docs.
 - First-release/deferred scope validation: three xhigh review lanes completed, `git diff --check` passed with normal LF-to-CRLF warnings only, Markdown conflict-marker search passed with no matches, and stale contradiction search found no Desktop shell/native IPC/PTY/host-tool/multi-RID/formal-accessibility promotion to first-release requirements.

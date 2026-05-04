@@ -25,7 +25,8 @@ public sealed partial class OpenCodeRuntimeSession
             GetOptionalString(info, "id") ?? throw new InvalidOperationException("OpenCode did not return a session id."),
             NormalizeUpstreamSessionTitle(GetOptionalString(info, "title")),
             shareUri,
-            revertMessageId);
+            revertMessageId,
+            GetOptionalString(info, "directory") ?? GetOptionalString(info, "workspace") ?? GetOptionalString(info, "workspacePath"));
     }
 
     private static string? NormalizeUpstreamSessionTitle(string? title)
@@ -956,7 +957,7 @@ public sealed partial class OpenCodeRuntimeSession
 
     private sealed record ParsedMessage(OpenCodeMessage Message, IReadOnlyList<string> PartIds);
 
-    private sealed record UpstreamSessionInfo(string Id, string? Title, Uri? ShareUri, string? RevertMessageId);
+    private sealed record UpstreamSessionInfo(string Id, string? Title, Uri? ShareUri, string? RevertMessageId, string? WorkspacePath);
 
     private readonly record struct UpstreamSessionStatus(string Type, int? RetryAttempt = null, string? RetryMessage = null);
 }

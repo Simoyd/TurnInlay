@@ -3057,6 +3057,8 @@ public sealed class OpenCodeRuntimeSessionTests
     public async Task RuntimeListsAndGetsWorkspaceSessionCatalogThroughRoutes()
     {
         using var server = new FakeOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), $"opencode-catalog-{Guid.NewGuid():N}");
+        var otherWorkspace = Path.Combine(Path.GetTempPath(), $"opencode-catalog-other-{Guid.NewGuid():N}");
         var created = DateTimeOffset.Parse("2026-05-03T12:00:00Z");
         var updated = DateTimeOffset.Parse("2026-05-03T12:05:00Z");
         server.SetSessionCatalogPayload(new object[]
@@ -3067,7 +3069,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 title = "Alpha task",
                 description = "Inspect routing",
                 agent = "build",
-                directory = "C:/repo",
+                directory = workspace,
                 created = created.ToUnixTimeMilliseconds(),
                 updated = updated.ToString("O"),
                 share = new { url = "https://share.example/ses-alpha" },
@@ -3078,16 +3080,18 @@ public sealed class OpenCodeRuntimeSessionTests
                 title = "Beta task",
                 description = "Different work",
                 agent = "plan",
+                directory = otherWorkspace,
             },
         });
-        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        await using var session = await server.CreateSessionAsync(workspacePath: workspace, createSessionOnStart: false);
 
         var catalog = (IOpenCodeSessionCatalogSession)session;
         var all = await catalog.ListSessionsAsync();
         var filtered = await catalog.ListSessionsAsync(new OpenCodeSessionCatalogQuery("alpha", 1));
         var alpha = await catalog.GetSessionAsync("ses-alpha");
 
-        Assert.Equal(2, all.Count);
+        Assert.Single(all);
+        Assert.DoesNotContain(all, item => item.Reference.SessionId == "ses-beta");
         Assert.Single(filtered);
         Assert.Equal("ses-alpha", filtered[0].Reference.SessionId);
         Assert.NotNull(alpha);
@@ -3098,7 +3102,7 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal(updated, alpha.UpdatedAt);
         Assert.True(alpha.IsShared);
         Assert.Equal(new Uri("https://share.example/ses-alpha"), alpha.ShareUri);
-        Assert.Equal("C:/repo", alpha.WorkspacePath);
+        Assert.Equal(workspace, alpha.WorkspacePath);
         Assert.True(session.Capabilities.SupportsSessionCatalog);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.SessionCatalogRouteState);
     }

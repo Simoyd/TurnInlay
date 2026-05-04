@@ -197,6 +197,112 @@ public sealed class OpenCodeRuntimeSmokeTests
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
+    public async Task CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndIsolateCatalogs()
+    {
+        var artifactRoot = GetRequiredArtifactRoot(nameof(CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndIsolateCatalogs));
+
+        var firstWorkspace = CreateTemporaryWorkspace(nameof(CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndIsolateCatalogs) + "-first");
+        var secondWorkspace = CreateTemporaryWorkspace(nameof(CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndIsolateCatalogs) + "-second");
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndIsolateCatalogs));
+
+            var startedBefore = OpenCodeSharedSidecarLeaseManager.Shared.StartedProcessCount;
+            var firstTitle = $"OCA cross workspace first {Guid.NewGuid():N}";
+            var secondTitle = $"OCA cross workspace second {Guid.NewGuid():N}";
+            var sessions = await Task.WhenAll(
+                OpenCodeRuntime.StartSessionAsync(new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = firstWorkspace,
+                    CreateSessionOnStart = true,
+                    RestoreLatestAutosaveOnStart = false,
+                    SessionTitle = firstTitle,
+                    PreferredModel = new OpenCodeModelSelection("test", "test-model"),
+                }),
+                OpenCodeRuntime.StartSessionAsync(new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = secondWorkspace,
+                    CreateSessionOnStart = true,
+                    RestoreLatestAutosaveOnStart = false,
+                    SessionTitle = secondTitle,
+                    PreferredModel = new OpenCodeModelSelection("test", "test-model"),
+                }));
+
+            await using var first = sessions[0];
+            await using var second = sessions[1];
+
+            Assert.False(string.IsNullOrWhiteSpace(first.SessionId));
+            Assert.False(string.IsNullOrWhiteSpace(second.SessionId));
+            Assert.NotEqual(first.SessionId, second.SessionId);
+            Assert.Equal(startedBefore + 1, OpenCodeSharedSidecarLeaseManager.Shared.StartedProcessCount);
+
+            var firstCatalog = Assert.IsAssignableFrom<IOpenCodeSessionCatalogSession>(first);
+            var secondCatalog = Assert.IsAssignableFrom<IOpenCodeSessionCatalogSession>(second);
+            var firstRows = await firstCatalog.ListSessionsAsync();
+            var secondRows = await secondCatalog.ListSessionsAsync();
+
+            Assert.Contains(firstRows, item => item.Reference.SessionId == first.SessionId && item.Reference.Title == firstTitle);
+            Assert.DoesNotContain(firstRows, item => item.Reference.SessionId == second.SessionId);
+            Assert.Contains(secondRows, item => item.Reference.SessionId == second.SessionId && item.Reference.Title == secondTitle);
+            Assert.DoesNotContain(secondRows, item => item.Reference.SessionId == first.SessionId);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+
+            try
+            {
+                Directory.Delete(poisonedPathDirectory, recursive: true);
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                Directory.Delete(firstWorkspace, recursive: true);
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                Directory.Delete(secondWorkspace, recursive: true);
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
     public async Task CustomSidecarArtifactSupportsSessionCatalogAndExistingSessionAttach()
     {
         var artifactRoot = GetRequiredArtifactRoot(nameof(CustomSidecarArtifactSupportsSessionCatalogAndExistingSessionAttach));

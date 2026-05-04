@@ -9,9 +9,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(1);
     private readonly object _sync = new();
     private readonly Uri _endpoint;
-    private readonly string _normalizedDirectory;
     private readonly Func<Uri, HttpClient>? _httpClientFactory;
-    private readonly Dictionary<string, List<Subscriber>> _subscribersBySessionId = new(StringComparer.Ordinal);
+    private readonly List<Subscriber> _subscribers = [];
     private readonly CancellationTokenSource _disposeCts = new();
     private Task? _streamTask;
     private TaskCompletionSource? _startup;
@@ -19,38 +18,33 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
     public OpenCodeGlobalEventHub(
         Uri endpoint,
-        string normalizedDirectory,
         Func<Uri, HttpClient>? httpClientFactory = null)
     {
         _endpoint = endpoint;
-        _normalizedDirectory = NormalizeDirectory(normalizedDirectory);
         _httpClientFactory = httpClientFactory;
     }
 
     public DateTimeOffset? LastHeartbeatUtc { get; private set; }
 
     public async Task<OpenCodeGlobalEventSubscription> SubscribeAsync(
+        string normalizedDirectory,
         string sessionId,
         Func<OpenCodeGlobalEventDelivery, CancellationToken, Task> handler,
         CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(normalizedDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentNullException.ThrowIfNull(handler);
         cancellationToken.ThrowIfCancellationRequested();
 
+        var directory = NormalizeDirectory(normalizedDirectory);
         Subscriber subscriber;
         Task startupTask;
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            subscriber = new Subscriber(sessionId, handler);
-            if (!_subscribersBySessionId.TryGetValue(sessionId, out var subscribers))
-            {
-                subscribers = [];
-                _subscribersBySessionId[sessionId] = subscribers;
-            }
-
-            subscribers.Add(subscriber);
+            subscriber = new Subscriber(directory, sessionId, handler);
+            _subscribers.Add(subscriber);
             startupTask = EnsureStartedLocked();
         }
 
@@ -78,7 +72,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             }
 
             _disposed = true;
-            _subscribersBySessionId.Clear();
+            _subscribers.Clear();
             _disposeCts.Cancel();
             _startup?.TrySetCanceled(_disposeCts.Token);
             streamTask = _streamTask;
@@ -115,16 +109,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         lock (_sync)
         {
             subscriber.IsDisposed = true;
-            if (!_subscribersBySessionId.TryGetValue(subscriber.SessionId, out var subscribers))
-            {
-                return ValueTask.CompletedTask;
-            }
-
-            subscribers.Remove(subscriber);
-            if (subscribers.Count == 0)
-            {
-                _subscribersBySessionId.Remove(subscriber.SessionId);
-            }
+            _subscribers.Remove(subscriber);
         }
 
         return ValueTask.CompletedTask;
@@ -245,7 +230,6 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         client.BaseAddress ??= _endpoint;
         client.Timeout = Timeout.InfiniteTimeSpan;
         client.DefaultRequestHeaders.Remove("x-opencode-directory");
-        client.DefaultRequestHeaders.Add("x-opencode-directory", Uri.EscapeDataString(_normalizedDirectory));
         return client;
     }
 
@@ -271,6 +255,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             var hasDirectory = root.TryGetProperty("directory", out var directoryProperty)
                 && directoryProperty.ValueKind == JsonValueKind.String
                 && !string.IsNullOrWhiteSpace(directoryProperty.GetString());
+            string? normalizedDirectory = null;
             if (!hasDirectory)
             {
                 if (!IsDirectorylessServerEvent(type))
@@ -278,9 +263,9 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                     throw CreateInvalidEnvelope(firstEvent, "OpenCode global event envelope is missing a directory.");
                 }
             }
-            else if (!DirectoriesEqual(directoryProperty.GetString()!, _normalizedDirectory))
+            else
             {
-                return OpenCodeGlobalEventDelivery.Ignore;
+                normalizedDirectory = NormalizeDirectory(directoryProperty.GetString()!);
             }
 
             if (string.Equals(type, "server.heartbeat", StringComparison.Ordinal))
@@ -291,23 +276,23 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
             if (string.Equals(type, "server.connected", StringComparison.Ordinal))
             {
-                return OpenCodeGlobalEventDelivery.ForAll(payload.GetRawText(), diagnosticOnly: false);
+                return OpenCodeGlobalEventDelivery.ForAll(normalizedDirectory, payload.GetRawText(), diagnosticOnly: false);
             }
 
             if (IsCatalogInvalidationEvent(type))
             {
-                return OpenCodeGlobalEventDelivery.ForAll(payload.GetRawText(), diagnosticOnly: false);
+                return OpenCodeGlobalEventDelivery.ForAll(normalizedDirectory, payload.GetRawText(), diagnosticOnly: false);
             }
 
             var sessionId = TryGetSessionId(payload);
             if (!string.IsNullOrWhiteSpace(sessionId))
             {
-                return OpenCodeGlobalEventDelivery.ForSession(sessionId, payload.GetRawText());
+                return OpenCodeGlobalEventDelivery.ForSession(normalizedDirectory!, sessionId, payload.GetRawText());
             }
 
             if (IsSyncVariant(type, payload))
             {
-                return OpenCodeGlobalEventDelivery.ForAll(payload.GetRawText(), diagnosticOnly: true);
+                return OpenCodeGlobalEventDelivery.ForAll(normalizedDirectory, payload.GetRawText(), diagnosticOnly: true);
             }
 
             return OpenCodeGlobalEventDelivery.Ignore;
@@ -340,9 +325,10 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 return;
             }
 
-            subscribers = delivery.SessionId is null
-                ? _subscribersBySessionId.Values.SelectMany(static group => group).ToArray()
-                : _subscribersBySessionId.TryGetValue(delivery.SessionId, out var group) ? group.ToArray() : [];
+            subscribers = _subscribers
+                .Where(subscriber => delivery.NormalizedDirectory is null || DirectoriesEqual(subscriber.NormalizedDirectory, delivery.NormalizedDirectory))
+                .Where(subscriber => delivery.SessionId is null || string.Equals(subscriber.SessionId, delivery.SessionId, StringComparison.Ordinal))
+                .ToArray();
         }
 
         foreach (var subscriber in subscribers)
@@ -424,9 +410,12 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     }
 
     private sealed class Subscriber(
+        string normalizedDirectory,
         string sessionId,
         Func<OpenCodeGlobalEventDelivery, CancellationToken, Task> handler)
     {
+        public string NormalizedDirectory { get; } = normalizedDirectory;
+
         public string SessionId { get; } = sessionId;
 
         public Func<OpenCodeGlobalEventDelivery, CancellationToken, Task> Handler { get; } = handler;
@@ -467,21 +456,22 @@ internal sealed class OpenCodeGlobalEventSubscription : IAsyncDisposable
 }
 
 internal sealed record OpenCodeGlobalEventDelivery(
+    string? NormalizedDirectory,
     string? SessionId,
     string PayloadJson,
     bool DiagnosticOnly,
     bool Ignored)
 {
-    public static OpenCodeGlobalEventDelivery Ignore { get; } = new(null, string.Empty, false, true);
+    public static OpenCodeGlobalEventDelivery Ignore { get; } = new(null, null, string.Empty, false, true);
 
-    public static OpenCodeGlobalEventDelivery ForSession(string sessionId, string payloadJson)
+    public static OpenCodeGlobalEventDelivery ForSession(string normalizedDirectory, string sessionId, string payloadJson)
     {
-        return new OpenCodeGlobalEventDelivery(sessionId, payloadJson, false, false);
+        return new OpenCodeGlobalEventDelivery(normalizedDirectory, sessionId, payloadJson, false, false);
     }
 
-    public static OpenCodeGlobalEventDelivery ForAll(string payloadJson, bool diagnosticOnly)
+    public static OpenCodeGlobalEventDelivery ForAll(string? normalizedDirectory, string payloadJson, bool diagnosticOnly)
     {
-        return new OpenCodeGlobalEventDelivery(null, payloadJson, diagnosticOnly, false);
+        return new OpenCodeGlobalEventDelivery(normalizedDirectory, null, payloadJson, diagnosticOnly, false);
     }
 }
 
