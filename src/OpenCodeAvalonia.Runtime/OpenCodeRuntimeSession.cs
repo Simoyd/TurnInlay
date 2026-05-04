@@ -1023,7 +1023,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         MarkSessionCatalogRouteSupported();
         await StartCatalogGlobalEventSubscriptionIfNeededAsync(cancellationToken).ConfigureAwait(false);
-        var items = ParseSessionCatalogItems(document.RootElement);
+        var items = ParseSessionCatalogItems(document.RootElement, _normalizedWorkspacePath);
         if (query is null)
         {
             return items;
@@ -1064,7 +1064,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         MarkSessionCatalogRouteSupported();
         await StartCatalogGlobalEventSubscriptionIfNeededAsync(cancellationToken).ConfigureAwait(false);
-        return ParseSessionCatalogItem(document.RootElement, null, null, null);
+        var item = ParseSessionCatalogItem(document.RootElement, null, null, null);
+        return IsSessionCatalogItemInWorkspace(item) ? item : null;
     }
 
     public async Task<IReadOnlyList<OpenCodeSessionReference>> ListChildSessionsAsync(string sessionId, CancellationToken cancellationToken = default)
@@ -1196,6 +1197,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     public async Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(decision);
         EnsureActiveSession();
 
         if (_restoredPendingApproval is not null
@@ -1213,6 +1215,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             NotifyChanged(OpenCodeSessionChangeKind.State);
             return;
         }
+
+        EnsureCurrentPendingApprovalRequest(decision.RequestId);
 
         var reply = decision.Reply switch
         {
@@ -1245,6 +1249,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     public async Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(response);
         EnsureActiveSession();
 
         if (_restoredPendingQuestion is not null
@@ -1267,6 +1272,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             NotifyChanged(OpenCodeSessionChangeKind.State);
             return;
         }
+
+        EnsureCurrentPendingQuestionRequest(response.RequestId);
 
         try
         {
@@ -1308,6 +1315,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return;
         }
 
+        EnsureCurrentPendingQuestionRequest(requestId);
+
         try
         {
             await SendAsync(HttpMethod.Post, $"/question/{requestId}/reject", null, cancellationToken).ConfigureAwait(false);
@@ -1321,6 +1330,28 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State,
                 cancellationToken).ConfigureAwait(false);
             throw;
+        }
+    }
+
+    private void EnsureCurrentPendingApprovalRequest(string requestId)
+    {
+        if (string.IsNullOrWhiteSpace(requestId)
+            || _livePendingApproval is null
+            || !string.Equals(_livePendingApproval.RequestId, requestId, StringComparison.Ordinal)
+            || !string.Equals(_livePendingApproval.SessionId, SessionId, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The approval request is not pending for the active OpenCode session.");
+        }
+    }
+
+    private void EnsureCurrentPendingQuestionRequest(string requestId)
+    {
+        if (string.IsNullOrWhiteSpace(requestId)
+            || _livePendingQuestion is null
+            || !string.Equals(_livePendingQuestion.RequestId, requestId, StringComparison.Ordinal)
+            || !string.Equals(_livePendingQuestion.SessionId, SessionId, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The question request is not pending for the active OpenCode session.");
         }
     }
 
@@ -1517,6 +1548,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         try
         {
             var subscription = await globalEventHub.SubscribeAsync(
+                _normalizedWorkspacePath,
                 sessionId,
                 (delivery, token) => HandleGlobalEventDeliveryAsync(delivery, sessionId, generation, token),
                 loopCts.Token).ConfigureAwait(false);
@@ -1585,6 +1617,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         try
         {
             var subscription = await globalEventHub.SubscribeAsync(
+                _normalizedWorkspacePath,
                 CatalogGlobalEventSubscriptionId,
                 (delivery, token) => HandleCatalogGlobalEventDeliveryAsync(delivery, generation, token),
                 subscriptionCts.Token).ConfigureAwait(false);
@@ -3612,7 +3645,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         MarkSessionCatalogRouteSupported();
         MarkChildSessionsRouteSupported();
         await StartCatalogGlobalEventSubscriptionIfNeededAsync(cancellationToken).ConfigureAwait(false);
-        return ParseSessionReferences(document.RootElement, sessionId.Trim(), null, null);
+        return ParseSessionReferences(document.RootElement, sessionId.Trim(), null, null, _normalizedWorkspacePath);
     }
 
     private async Task<IReadOnlyList<OpenCodeTranscriptWorkBoundary>?> LoadAuthoritativeWorkBoundariesAsync(CancellationToken cancellationToken)
@@ -4988,6 +5021,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             NormalizeWorkspacePath(left),
             NormalizeWorkspacePath(right),
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
+    private bool IsSessionCatalogItemInWorkspace(OpenCodeSessionCatalogItem? item)
+    {
+        return item is not null
+               && (string.IsNullOrWhiteSpace(item.WorkspacePath) || PathsEqual(item.WorkspacePath, _normalizedWorkspacePath));
     }
 
     private void NotifyChanged(OpenCodeSessionChangeKind kind)

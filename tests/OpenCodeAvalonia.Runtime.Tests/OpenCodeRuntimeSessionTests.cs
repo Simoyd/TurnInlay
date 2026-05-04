@@ -3063,6 +3063,7 @@ public sealed class OpenCodeRuntimeSessionTests
         using var server = new FakeOpenCodeServer();
         var created = DateTimeOffset.Parse("2026-05-03T12:00:00Z");
         var updated = DateTimeOffset.Parse("2026-05-03T12:05:00Z");
+        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-catalog-routes");
         server.SetSessionCatalogPayload(new object[]
         {
             new
@@ -3071,7 +3072,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 title = "Alpha task",
                 description = "Inspect routing",
                 agent = "build",
-                directory = "C:/repo",
+                directory = workspace,
                 created = created.ToUnixTimeMilliseconds(),
                 updated = updated.ToString("O"),
                 share = new { url = "https://share.example/ses-alpha" },
@@ -3084,7 +3085,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 agent = "plan",
             },
         });
-        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        await using var session = await server.CreateSessionAsync(workspacePath: workspace, createSessionOnStart: false);
 
         var catalog = (IOpenCodeSessionCatalogSession)session;
         var all = await catalog.ListSessionsAsync();
@@ -3102,7 +3103,7 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal(updated, alpha.UpdatedAt);
         Assert.True(alpha.IsShared);
         Assert.Equal(new Uri("https://share.example/ses-alpha"), alpha.ShareUri);
-        Assert.Equal("C:/repo", alpha.WorkspacePath);
+        Assert.Equal(workspace, alpha.WorkspacePath);
         Assert.True(session.Capabilities.SupportsSessionCatalog);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.SessionCatalogRouteState);
     }
@@ -3916,6 +3917,55 @@ public sealed class OpenCodeRuntimeSessionTests
         using var document = JsonDocument.Parse(server.LastPermissionReplyBodyJson!);
         Assert.Equal("once", document.RootElement.GetProperty("reply").GetString());
         Assert.Equal(string.Empty, document.RootElement.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task ApprovalResponseFailsClosedWhenRequestIsNotPendingForActiveSession()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.SetPermissions(session.SessionId, [server.CreateApproval("perm-active", "read", "call-1", "msg-1")]);
+        server.PushEvent("permission.asked", new
+        {
+            sessionID = session.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.WaitingForApproval && session.PendingApproval is not null,
+            TimeSpan.FromSeconds(3));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-other", OpenCodeApprovalReply.Once)));
+
+        Assert.Contains("not pending", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, server.PermissionReplyCount);
+        Assert.Equal("perm-active", session.PendingApproval!.RequestId);
+    }
+
+    [Fact]
+    public async Task QuestionResponseAndRejectFailClosedWhenRequestIsNotPendingForActiveSession()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.SetQuestions(session.SessionId, [server.CreateSafeQuestion("question-active")]);
+        server.PushEvent("question.asked", new
+        {
+            sessionID = session.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.WaitingForApproval && session.PendingQuestion is not null,
+            TimeSpan.FromSeconds(3));
+
+        var replyError = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            session.RespondToQuestionAsync(new OpenCodeQuestionResponse("question-other", [["continue"]])));
+        var rejectError = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            session.RejectQuestionAsync("question-other"));
+
+        Assert.Contains("not pending", replyError.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not pending", rejectError.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, server.QuestionReplyCount);
+        Assert.Equal("question-active", session.PendingQuestion!.RequestId);
     }
 
     [Fact]

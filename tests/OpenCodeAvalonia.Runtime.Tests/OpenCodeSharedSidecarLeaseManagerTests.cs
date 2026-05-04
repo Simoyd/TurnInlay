@@ -82,13 +82,27 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
     }
 
     [Fact]
-    public async Task DifferentKeysStartSeparateProcesses()
+    public async Task DifferentWorkspacesShareOneProcessWithIndependentLeases()
     {
         var factory = new FakeSidecarProcessFactory();
         var manager = new OpenCodeSharedSidecarLeaseManager(factory);
 
         await using var firstLease = await manager.AcquireAsync(CreateRequest("workspace-a"), CancellationToken.None);
         await using var secondLease = await manager.AcquireAsync(CreateRequest("workspace-b"), CancellationToken.None);
+
+        Assert.Equal(firstLease.Endpoint, secondLease.Endpoint);
+        Assert.Equal(1, factory.StartCount);
+        Assert.Equal(1, manager.ActiveEntryCount);
+    }
+
+    [Fact]
+    public async Task DifferentPortsStartSeparateProcesses()
+    {
+        var factory = new FakeSidecarProcessFactory();
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+
+        await using var firstLease = await manager.AcquireAsync(CreateRequest("workspace-a", port: 0), CancellationToken.None);
+        await using var secondLease = await manager.AcquireAsync(CreateRequest("workspace-a", port: 18080), CancellationToken.None);
 
         Assert.NotEqual(firstLease.Endpoint, secondLease.Endpoint);
         Assert.Equal(2, factory.StartCount);
@@ -115,12 +129,12 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
         await secondLease.DisposeAsync();
     }
 
-    private static OpenCodeSidecarLeaseRequest CreateRequest(string workspace)
+    private static OpenCodeSidecarLeaseRequest CreateRequest(string workspace, int port = 0)
     {
         return new OpenCodeSidecarLeaseRequest(
             Path.Combine(Path.GetTempPath(), workspace),
             "127.0.0.1",
-            0,
+            port,
             PureMode: false);
     }
 
@@ -155,7 +169,6 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
         public Task<OpenCodeSidecarLaunch> CreateLaunchAsync(OpenCodeSidecarLeaseRequest request, CancellationToken cancellationToken)
         {
             var key = new OpenCodeSidecarLeaseKey(
-                request.NormalizedWorkspacePath,
                 request.Hostname,
                 request.Port,
                 request.PureMode,
