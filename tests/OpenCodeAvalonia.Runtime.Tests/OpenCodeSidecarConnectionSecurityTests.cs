@@ -6,6 +6,51 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class OpenCodeSidecarConnectionSecurityTests
 {
+    [Theory]
+    [InlineData("https://127.0.0.1:18080/")]
+    [InlineData("http://user:pass@127.0.0.1:18080/")]
+    [InlineData("http://127.0.0.1:18080/?debug=true")]
+    [InlineData("http://127.0.0.1:18080/#fragment")]
+    [InlineData("http://127.0.0.1:18080/status")]
+    [InlineData("http://127.0.0.1:0/")]
+    [InlineData("http://192.0.2.10:18080/")]
+    [InlineData("http://0.0.0.0:18080/")]
+    [InlineData("http://example.test:18080/")]
+    public void BuiltInReportedEndpointRejectsUnsafeShapes(string endpoint)
+    {
+        Assert.ThrowsAny<ArgumentException>(
+            () => OpenCodeSidecarConnectionSecurity.ValidateBuiltInEndpoint(new Uri(endpoint), "127.0.0.1", configuredPort: 0));
+    }
+
+    [Fact]
+    public void BuiltInReportedEndpointRejectsFixedPortMismatch()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => OpenCodeSidecarConnectionSecurity.ValidateBuiltInEndpoint(
+                new Uri("http://127.0.0.1:18081/"),
+                "127.0.0.1",
+                configuredPort: 18080));
+
+        Assert.Contains("configured port is 18080", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:18080/", "127.0.0.1", 0)]
+    [InlineData("http://localhost:18080/", "localhost", 0)]
+    [InlineData("http://127.0.0.1:18081/", "127.0.0.1", 0)]
+    [InlineData("http://localhost:18080/", "localhost", 18080)]
+    public void BuiltInReportedEndpointAcceptsAllowedLoopbackRootHttpEndpoints(
+        string endpoint,
+        string configuredHostname,
+        int configuredPort)
+    {
+        var uri = new Uri(endpoint);
+
+        var validated = OpenCodeSidecarConnectionSecurity.ValidateBuiltInEndpoint(uri, configuredHostname, configuredPort);
+
+        Assert.Same(uri, validated);
+    }
+
     [Fact]
     public void CredentialRedactionRemovesPasswordBasicHeaderAndAuthorizationParameterForms()
     {

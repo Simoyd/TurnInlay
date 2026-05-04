@@ -38,6 +38,7 @@ Follow-up live proof closure on this same branch records credential-redaction ha
 | Add live selected-sidecar auth enforcement proof | Complete | `OpenCodeRuntimeSmokeTests.SelectedBuiltInSidecarRequiresGeneratedBasicAuthForHttpAndGlobalEventRoutes` launches the selected built-in sidecar path, rejects unauthenticated `/global/health`, `/session`, and `/global/event`, and proves the generated internal Basic auth succeeds for those routes. Focused live proof and full `Risk=RuntimeSidecar` validation passed. |
 | Extend live cross-workspace sidecar isolation proof | Complete | `OpenCodeRuntimeSmokeTests.CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndKeepCatalogsIsolated` now also proves workspace-scoped file search, one-shot shell cwd separation, and no cross-session transcript/tool leakage while two temp workspaces share one selected sidecar process. Focused live proof and full `Risk=RuntimeSidecar` validation passed. |
 | Harden URL/form credential redaction | Complete | `OpenCodeSidecarConnectionSecurity.RedactSensitiveText` now redacts URL percent-encoded password/auth forms with percent hex matched case-insensitively while preserving case-sensitive secret text matching, and full form-style `Basic+<encoded-token>` auth values. Focused startup, global-event reason phrase, unauthorized response, and helper tests passed. |
+| Add built-in reported-endpoint helper coverage | Complete | `OpenCodeSidecarConnectionSecurityTests` now directly covers unsafe built-in reported endpoint URI shapes, fixed-port mismatch, and accepted loopback root HTTP endpoints through `ValidateBuiltInEndpoint(...)`; no product behavior or public API changed. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -50,6 +51,8 @@ Credential-redaction follow-up ledger posture: clear for this scoped implementat
 Live proof follow-up ledger posture after validation: clear for scoped implementation. The repo-selected app-local current-RID sidecar was built under this worktree, `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` was pointed at that native path for live proof, and no selected-sidecar auth or cross-workspace isolation blocker was found. The older cleanup row remains open and non-blocking for broader RC integration branch hygiene only.
 
 URL/form credential-redaction hardening ledger posture: clear for this scoped implementation. No upstream sidecar change, public auth API decision, external mutation, dynamic auth negotiation, manual QA, provider credential, fallback, or bypass blocker was introduced; the older cleanup row remains open and non-blocking for broader RC integration branch hygiene only.
+
+Built-in reported-endpoint helper coverage ledger posture: clear for this scoped implementation. No product-policy decision, product-code change, public API change, upstream sidecar change, external mutation, manual QA, runtime artifact dependency, fallback, or bypass blocker was introduced; the older cleanup row remains open and non-blocking for broader RC integration branch hygiene only.
 
 ## Validation Plan
 
@@ -65,6 +68,7 @@ URL/form credential-redaction hardening ledger posture: clear for this scoped im
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`.
 - `dotnet build OpenCodeAvalonia.sln -m:1`.
 - `git diff --check`.
+- Focused built-in reported-endpoint helper tests direct against `ValidateBuiltInEndpoint(...)`.
 
 ## Validation
 
@@ -93,3 +97,7 @@ URL/form credential-redaction hardening ledger posture: clear for this scoped im
 - URL/form redaction solution build: `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 errors and the same `NU1900` warnings.
 - URL/form redaction fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 182, Controls 170, DebugHost 20; 387 total passed, 0 failed, with the same `NU1900` warnings.
 - URL/form redaction whitespace check: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only.
+- Built-in reported-endpoint focused helper tests: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~BuiltInReportedEndpoint" -m:1` passed: 14 passed, 0 failed, with `NU1900` warnings from the unavailable MyGet vulnerability-data source.
+- Built-in reported-endpoint solution build: `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 errors and the same `NU1900` warnings; the app-local current-RID dev sidecar was already current.
+- Built-in reported-endpoint fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 196, Controls 170, DebugHost 20; 401 total passed, 0 failed, with the same `NU1900` warnings.
+- Built-in reported-endpoint whitespace check: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only.
