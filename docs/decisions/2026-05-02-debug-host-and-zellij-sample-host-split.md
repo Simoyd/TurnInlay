@@ -17,7 +17,7 @@ Implementation update, 2026-05-03: the physical rename for the one-control debug
 
 RC prioritization update, 2026-05-03: the richer Zellij-parity sample host is promoted into pre-RC sample/starter scope. This does not change the product boundary: the sample remains host-owned shell/layout behavior and must not become reusable-control architecture authority.
 
-Sample tabs update, 2026-05-03: ordinary host-owned sample tabs are also pre-RC sample-host scope. They are not Zellij `tab` semantics, do not belong to `OpenCodeControl`, and do not imply cross-workspace one-process sidecar sharing.
+Sample tabs update, 2026-05-03: ordinary host-owned sample tabs are also pre-RC sample-host scope. They are not Zellij `tab` semantics, do not belong to `OpenCodeControl`, and do not define runtime workspace identity. Cross-workspace one-process sidecar sharing is promoted separately as pre-RC runtime scope by `plans/2026-05-03-rc-prioritization-plan.md`.
 
 ## Boundaries
 - The debug host remains the default place for one-control smoke testing, debug diagnostics, and dev-sidecar workflow proof.

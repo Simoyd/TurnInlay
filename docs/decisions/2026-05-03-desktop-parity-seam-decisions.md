@@ -20,7 +20,7 @@ First release should target an honest reusable OpenCode operator control/runtime
 | --- | --- | --- |
 | HTTP routes and SSE events | Runtime seam | Keep and normalize behind `OpenCodeAvalonia.Runtime` and `OpenCodeAvalonia.Core`. |
 | Shared one-server-many-session sidecar | Runtime topology | Implement through a runtime-owned shared custom sidecar manager; do not require host singleton management. |
-| `/global/event` | Managed runtime event fanout | Implemented for the same-workspace built-in shared manager with parser/demux and fail-closed handling; do not swap directly into unmanaged per-control session code. |
+| `/global/event` | Managed runtime event fanout | Implemented for the same-workspace built-in shared manager with parser/demux and fail-closed handling; cross-workspace fanout is now pre-RC isolation scope; do not swap directly into unmanaged per-control session code. |
 | Tauri/Electron native IPC | Shell bridge | Do not port. Avalonia/.NET is already the native layer. |
 | `Platform.openLink/openPath` behavior | Host-owned shell action | Keep equivalent as `ExternalOpenRequested`/`HostBridge`, not embedded viewers. |
 | PTY terminal WebSocket UI | External terminal surface | Do not implement inside the reusable control. Host/sample shells may own terminal panes later if explicitly planned. |
@@ -35,7 +35,7 @@ The user confirmed these locks during the planning/design walkthrough:
 | # | Lock | Confirmation state |
 | --- | --- | --- |
 | 1 | One runtime-owned shared custom sidecar per app/process is the target topology for future built-in multi-control support. | Explicitly accepted. |
-| 2 | `/global/event` is the shared-sidecar event source for the runtime-owned fanout manager on the implemented same-workspace built-in path. | Explicitly accepted and implemented for the managed path. |
+| 2 | `/global/event` is the shared-sidecar event source for the runtime-owned fanout manager on the implemented same-workspace built-in path and the promoted pre-RC cross-workspace path. | Explicitly accepted and implemented for same-workspace managed path; cross-workspace requires pre-RC isolation proof. |
 | 2a | If shared-event implementation exposes gaps in event shape, ordering, lifecycle, session correlation, replay, or sidecar artifact support, those gaps are blockers to raise to the user rather than silently hiding with fallback behavior. | Explicitly accepted as implementation escalation rule. |
 | 3 | Interactive PTY terminal/WebSocket UI is outside the reusable `OpenCodeControl`; one-shot `!` shell command parity remains a normalized runtime/session behavior. | Explicitly accepted. |
 | 4 | Desktop native IPC should not be ported as a mechanism while Avalonia/.NET provides equivalent native capability. Missing Avalonia parity or runtime seams needed for parity are blockers to raise to the user. | Explicitly accepted with parity-blocker condition. |

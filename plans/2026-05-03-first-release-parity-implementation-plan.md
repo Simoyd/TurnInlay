@@ -200,6 +200,35 @@ Done when:
 - Cancellation affects only the active session.
 - Host-mediated policy remains optional and explicit.
 
+### 6A. Cross-Workspace Shared Sidecar Isolation
+
+Goal: promote Desktop-like one-process sidecar sharing across multiple runtime workspaces into first-RC scope without moving workspace ownership into host tabs or sample orchestration.
+
+Touched areas:
+- Runtime shared lease keying and sidecar process manager.
+- Per-request workspace directory/header handling.
+- Manager-owned `/global/event` directory filtering and session fanout.
+- Session catalog, child-session, approval/question/cancellation, tool/action, shell/file operation, and diagnostics isolation tests.
+
+Upstream source of truth:
+- OpenCode's one-server-many-session behavior, request directory scoping, and `/global/event` `{ directory, payload }` envelopes.
+- Repo-local runtime workspace configuration, not host tab identity.
+
+Product contract to land:
+- Compatible built-in controls in one host process can share one repo-selected custom sidecar across different normalized workspace directories when launch/provenance settings are compatible.
+- Runtime workspace means the OpenCode working directory plus launch/provenance context; sample/host tabs remain shell UI and do not define runtime isolation.
+- If cross-workspace isolation cannot be proven on the selected sidecar, the runtime fails closed or records a blocker instead of silently creating sidecar pools while claiming one-process cross-workspace support.
+
+Validation gate:
+- Runtime tests with at least two different workspace directories sharing one sidecar process and one manager-owned `/global/event` stream.
+- Proof that events, session catalogs, child refs, approvals, questions, cancellation, tool activity, runtime actions, shell/file operations, diagnostics, and refresh/reconciliation are filtered by both directory and session where applicable.
+- Tests or live proof that reset/shutdown in one workspace does not terminate or corrupt the other workspace's session.
+- Sample-host smoke with host-owned tabs spanning same-workspace and different-workspace controls after the runtime proof lands.
+
+Done when:
+- Cross-workspace one-process sharing is validated as runtime-owned behavior, not sample-host orchestration.
+- Directory and session leakage tests pass for the selected current-RID custom sidecar path or the feature remains blocked/fail-closed with the blocker recorded.
+
 ### 7. Tool And Runtime Action Visibility
 
 Goal: recheck OpenCode-owned tool/action activity through shared event/bootstrap state without adding host tool mediation.
@@ -347,7 +376,8 @@ Done when:
 4. Coherent bootstrap/capability state must land before lifecycle, safety, composer, and tool affordances are considered release-ready.
 5. Session catalog/navigation should land before snapshot truth and provider polish because restore/import and host navigation need stable session identity facts.
 6. Provider/account/config pass-through should wait until the shared runtime foundation is stable; real provider/OAuth proof requires explicit manual QA acceptance.
-7. Composer and tool polish should run after shared topology so the final supported path, not the old per-control process path, is what gets proven.
+7. Cross-workspace one-process sharing is now pre-RC and must land before final sample-host, sidecar security, WU11, and RC packaging evidence claims.
+8. Composer and tool polish should run after shared topology so the final supported path, not the old per-control process path, is what gets proven.
 
 ## Known Risks And Blockers
 
@@ -356,7 +386,7 @@ Done when:
 | Missing or stale custom current-RID sidecar artifact | Runtime availability proof | Block implementation claim until artifact is built/selected/proven, or capability-gate/fail closed. |
 | `/global/event` route absent or incompatible | Shared manager event fanout | Stop and raise the route/artifact gap; do not silently fallback while claiming shared topology. |
 | Session list/resume route missing | CLI session parity | Audit upstream CLI/runtime source; add upstream generic seam plus artifact proof or record unsupported/fail-closed behavior. |
-| Cross-workspace isolation unclear | One sidecar across different workspaces/AGENTS contexts | Prove request/session-scoped directory isolation or raise a compatibility blocker; do not invent sidecar pools without firm confirmation. |
+| Cross-workspace isolation unclear | Pre-RC one sidecar across different workspaces/AGENTS contexts | Prove request/session-scoped directory isolation or raise a compatibility blocker; do not invent sidecar pools as a substitute for the promoted one-process feature. |
 | Duplicate controls attached to one upstream session | State and decision leakage | Require an explicit policy before claiming supported duplicate attach behavior. |
 | Provider/account/OAuth proof unavailable | Provider pass-through claims | Use parser/transport tests only for route shape; real provider claims need manual QA acceptance. |
 | Upstream source route needed | Runtime artifact availability | Follow submodule publication and sidecar artifact intake gate before product code depends on the route. |

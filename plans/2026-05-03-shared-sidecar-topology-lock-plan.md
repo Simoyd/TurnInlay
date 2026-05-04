@@ -4,7 +4,7 @@ Date: 2026-05-03
 
 ## Current Status Supersession
 
-This remains the historical docs/decision lock record. Later WU1-5 work implemented same-workspace managed built-in shared sidecar leasing, manager-owned `/global/event` demux/fanout, shared bootstrap facts, and route-backed session lifecycle/catalog/navigation facts. Cross-workspace sharing, public manager APIs, broader shared-topology safety/tool/snapshot/provider/composer claims, and release closeout remain pending unless a later plan explicitly closes them.
+This remains the historical docs/decision lock record. Later WU1-5 work implemented same-workspace managed built-in shared sidecar leasing, manager-owned `/global/event` demux/fanout, shared bootstrap facts, and route-backed session lifecycle/catalog/navigation facts. Cross-workspace one-process sharing is now promoted to pre-RC by `plans/2026-05-03-rc-prioritization-plan.md`, but remains pending until directory/request/event/session isolation proof lands; public manager APIs, broader shared-topology safety/tool/snapshot/provider/composer claims, and release closeout remain pending unless a later plan explicitly closes them.
 
 ## Scope
 
@@ -38,13 +38,13 @@ This work unit was a documentation/decision lock only at execution time. Later W
 
 ## Remaining Implementation Requirements After WU1-5
 
-- Keep the runtime-owned shared sidecar manager under `src/OpenCodeAvalonia.Runtime` constrained to the proven same-workspace built-in managed path until broader proof lands.
+- Keep the runtime-owned shared sidecar manager under `src/OpenCodeAvalonia.Runtime`; same-workspace is the proven landed path, and cross-workspace is pre-RC only after isolation proof lands.
 - Keep leases keyed by compatible custom sidecar identity/provenance and launch options.
 - Preserve coalesced concurrent startup behavior.
 - Keep runtime sessions on leases instead of direct process lifetime ownership for managed built-in sessions.
 - Keep one active upstream session per control instance.
 - Define duplicate same-session attachment policy before claiming it supported.
-- Do not claim cross-workspace sharing until cross-workspace isolation is proven.
+- Do not claim cross-workspace sharing until cross-workspace isolation is proven, but treat that proof as pre-RC work rather than post-RC.
 - Treat WU1-5 same-workspace two-session/shared-process proof as landed; require separate proof for broader safety/tool/snapshot/provider/composer/release claims.
 
 ## Validation

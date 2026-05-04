@@ -29,7 +29,7 @@ Each `OpenCodeControl` remains one active session surface. This decision does no
 - Runtime sessions should hold reference-counted leases; `ResetAsync()` or `ShutdownAsync()` releases the control's lease and must not terminate a shared server while another compatible control still uses it.
 - Session state, approvals, questions, cancellation, capabilities, polling, diagnostics, and errors must remain session-scoped even when the process is shared.
 - Duplicate controls attached to the same upstream session must have an explicit policy before being advertised as supported, either blocked as conflicting writable sessions or serialized as a deliberate mirrored-session mode.
-- Same-workspace sharing is the safer first implementation slice. Cross-workspace sharing requires proof that request-scoped directory routing fully isolates state despite a shared process and working-directory launch context.
+- Same-workspace sharing was the safer first implementation slice and is now landed. Cross-workspace one-process sharing is now promoted to pre-RC scope, but it requires proof that request-scoped directory routing fully isolates state despite a shared process and working-directory launch context.
 - Shared topology is orthogonal to first-RC current-RID scope: it does not authorize multi-RID sidecar publication, package-managed sidecar acquisition, or release-grade sidecar distribution claims.
 
 ## Validation Before Claiming Implemented
@@ -41,10 +41,11 @@ Before docs or release notes claim shared-sidecar support as implemented, valida
 - resetting or shutting down one control does not terminate the process or break the other control;
 - fixed-port and random-port behavior does not race into duplicate processes;
 - event delivery remains correct through the manager-owned `/global/event` fanout for same-workspace managed sessions;
+- cross-workspace event delivery remains correct through manager-owned `/global/event` directory filtering, with no event, approval, question, cancellation, tool, catalog, child-session, or shell/file operation leakage between different working directories;
 - local current-RID live custom-sidecar proof covers the multi-session behavior.
 
 ## Consequences
 
-The same-workspace built-in implementation has landed with an internal runtime-owned shared sidecar lease manager, manager-owned `/global/event` fanout, shared bootstrap facts, route-backed catalog/navigation facts, tests, docs, and local current-RID custom-sidecar proof. Broader shared-topology safety claims still require the later first-release parity work units for approvals/questions/cancellation/tool isolation, tool/action visibility, broader snapshot truth, provider/account pass-through audit, composer reproof, and Windows/current-RID closeout.
+The same-workspace built-in implementation has landed with an internal runtime-owned shared sidecar lease manager, manager-owned `/global/event` fanout, shared bootstrap facts, route-backed catalog/navigation facts, tests, docs, and local current-RID custom-sidecar proof. Cross-workspace one-process sharing is now a pre-RC implementation target, not a post-RC idea, but remains unclaimed until the isolation proof above lands. Broader shared-topology safety claims still require the later first-release parity work units for approvals/questions/cancellation/tool isolation, tool/action visibility, broader snapshot truth, provider/account pass-through audit, composer reproof, and Windows/current-RID closeout.
 
 This decision promotes shared sidecar topology as current architecture direction while preserving the control-first product boundary and host-owned shell composition.

@@ -30,8 +30,8 @@ OpenCode Desktop and OpenCodeAvalonia both talk to OpenCode runtime state throug
 | --- | --- | --- |
 | Runtime communication is HTTP/SSE server routes | Yes | This is the real sidecar/runtime seam and keeps upstream mergeability. |
 | One sidecar/server can host many sessions | Yes | Desktop proves this topology; multi-control hosts should not start one sidecar per control. |
-| Shared event fanout should be manager-owned | Yes for the built-in managed path | Desktop uses app-wide event demux. OpenCodeAvalonia centralizes same-workspace shared-sidecar events in runtime, not in host or control orchestration. |
-| `/global/event` is the managed shared-manager stream | Yes for same-workspace built-in leases | Its wrapped `{ directory, payload }` shape fits one-server-many-session fanout; the runtime manager unwraps/demuxes and sessions still receive only session-scoped payloads. |
+| Shared event fanout should be manager-owned | Yes for the built-in managed path | Desktop uses app-wide event demux. OpenCodeAvalonia centralizes shared-sidecar events in runtime, not in host or control orchestration. Same-workspace is implemented; cross-workspace is now pre-RC isolation scope. |
+| `/global/event` is the managed shared-manager stream | Yes for built-in leases | Its wrapped `{ directory, payload }` shape fits one-server-many-session fanout; the runtime manager unwraps/demuxes and sessions still receive only session-scoped payloads. Cross-workspace support must prove directory isolation before claim. |
 | Native IPC bridge | No | Desktop needs IPC because the UI is a web renderer. Avalonia/.NET is already native code, so product code should call runtime/OS/host callbacks directly. |
 | Tauri/Electron updater/window/storage/WSL bridge | No | These are desktop shell concerns, not reusable control/runtime contracts. |
 | PTY terminal WebSocket UI | No for reusable control | PTY is an embedded interactive console/terminal pane, not LLM chat transport. It belongs with external editor/browser/viewer/terminal shell surfaces. |
@@ -47,7 +47,7 @@ This ledger tracks the current user walkthrough state. Rows marked `Locked` are 
 
 | # | Decision | State | Current lock or pending question |
 | --- | --- | --- | --- |
-| 1 | Sidecar topology | Locked and implemented for same-workspace built-in path | Built-in compatible sessions now use one runtime-owned shared validated custom sidecar per same-workspace lease key/process, with per-session leases and no host-owned singleton endpoint plumbing in the normal path. Cross-workspace sharing remains out of scope. |
+| 1 | Sidecar topology | Same-workspace implemented; cross-workspace promoted pre-RC | Built-in compatible sessions now use one runtime-owned shared validated custom sidecar per same-workspace lease key/process, with per-session leases and no host-owned singleton endpoint plumbing in the normal path. Cross-workspace one-process sharing is now pre-RC scope and must prove directory/request/event/session isolation. |
 | 2 | Event stream model | Locked and implemented for managed path | `/global/event` is the shared-sidecar event source for the runtime-owned fanout manager. Missing or incompatible stream shape fails closed instead of silently hiding behind fallback behavior; cursor replay remains unsupported. |
 | 3 | PTY/WebSocket terminal boundary | Locked | Interactive PTY terminal/WebSocket UI is outside `OpenCodeControl`; one-shot `!` command parity remains in scope as normalized runtime/session output. |
 | 4 | Native IPC/Tauri/Electron bridge | Locked with parity blocker | Do not port Desktop native IPC as a mechanism while Avalonia/.NET has equivalent native capability. If parity requires a missing Avalonia/.NET host callback or runtime seam, raise that gap to the user as a blocker. |
@@ -67,7 +67,7 @@ First release should target a reusable OpenCode operator control/runtime foundat
 Do now for first release:
 
 - preserve custom current-RID sidecar validation and fail-closed unsupported-artifact behavior;
-- preserve automatic same-workspace shared app/process custom sidecar leasing before claiming multi-control host readiness;
+- preserve automatic shared app/process custom sidecar leasing before claiming multi-control host readiness; same-workspace is implemented, and cross-workspace is now pre-RC isolation scope;
 - preserve manager-owned `/global/event` demux/fanout for the managed built-in path, or raise sidecar/event gaps as blockers;
 - keep one active session per control while exposing session list, resume, new conversation, fork, and child/subagent navigation facts through normalized contracts and host navigation requests;
 - match upstream runtime approval, question, permission, cancellation, and safety semantics while keeping policy/dialog ownership host-mediated;
@@ -140,6 +140,7 @@ Current built-in runtime behavior:
 Shared sidecar direction:
 
 - current same-workspace process leasing and manager-owned event fanout are in place for the built-in managed path;
+- cross-workspace one-process leasing is now pre-RC scope and must prove request/event/session/directory isolation before being advertised as supported;
 - controls receive normalized session-scoped changes, not raw desktop app event envelopes;
 - broader shared-topology safety, tool/action visibility, broader snapshot truth, provider/account, composer reproof, and live Windows/current-RID validation remain later work units;
 - do not add another layer of silent event fallbacks for shared topology. The selected custom sidecar must support the required stream shape, or shared topology must fail closed until a plan explicitly accepts a narrower degraded mode.
@@ -150,7 +151,7 @@ OpenCode Desktop's native bridge is for web-renderer limitations and app-shell f
 
 OpenCodeAvalonia does not need an equivalent IPC layer because Avalonia/.NET is already the native host layer. Product code should use:
 
-- `OpenCodeAvalonia.Runtime` for sidecar resolution, startup, same-workspace shared sidecar leasing, manager-owned event fanout, HTTP/SSE, route parsing, and snapshots;
+- `OpenCodeAvalonia.Runtime` for sidecar resolution, startup, shared sidecar leasing, manager-owned event fanout, HTTP/SSE, route parsing, and snapshots;
 - `OpenCodeControl` methods/events for host-facing lifecycle and interaction;
 - `HostBridge` and `ExternalOpenRequested` for host-owned decisions;
 - host app services for shell-specific windows, tabs, update flows, native settings, editors, browsers, file viewers, and terminals.
@@ -163,7 +164,7 @@ An optional OpenCodeAvalonia provider/account user control is allowed only as pa
 
 Tool parity follows a visibility-first boundary for this pass. The control should show OpenCode-owned tool/action activity and results, and RC polish may improve labels, status text, detail grouping, parsed metadata, and patch/apply-progress hints when derived from existing payloads. It should not add host override/control, custom tool execution, or tool-policy ownership for this parity pass. Host tool override/control remains a later advanced option that requires a separate explicit plan and contract decision before implementation.
 
-The shared coordinator should be magic and internal. The normal host path should not require a pre-started coordinator or manually supplied endpoint: if a compatible same-workspace control starts and no compatible lease exists, `OpenCodeAvalonia.Runtime` starts one with defaults. Cross-workspace one-process sharing remains out of scope until the runtime proves session/workspace-level isolation across different working directories and repo-local `AGENTS.md` contexts; separate sidecar pools are explicitly out of scope unless the user gives firm confirmation later.
+The shared coordinator should be magic and internal. The normal host path should not require a pre-started coordinator or manually supplied endpoint: if a compatible control starts and no compatible lease exists, `OpenCodeAvalonia.Runtime` starts one with defaults. Same-workspace sharing is implemented; cross-workspace one-process sharing is now pre-RC and must prove session/workspace-level isolation across different working directories and repo-local `AGENTS.md` contexts. Separate sidecar pools are not the target solution for this RC feature; if one-process isolation cannot be proven, report the blocker and fail closed.
 
 ## PTY Terminal Posture
 
