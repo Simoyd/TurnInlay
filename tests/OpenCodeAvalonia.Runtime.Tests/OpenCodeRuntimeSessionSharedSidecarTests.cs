@@ -48,6 +48,74 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task AdvancedServerEndpointRejectsUnsafeUriShapeWithoutSidecarLease()
+    {
+        using var server = new MultiSessionOpenCodeServer(new Uri("http://external.test/"));
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient) { ThrowOnAcquire = true };
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.GetTempPath(),
+            ServerEndpoint = new Uri("http://external.test/api?auth_token=unsafe"),
+            CreateSessionOnStart = false,
+        });
+
+        await Assert.ThrowsAsync<ArgumentException>(() => session.InitializeAsync());
+
+        Assert.Equal(0, leaseProvider.AcquireCount);
+    }
+
+    [Fact]
+    public async Task BuiltInRuntimeRequestsUseGeneratedAuthorizationAndWorkspaceHeader()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient)
+        {
+            Credentials = credentials,
+        };
+        var workspace = Path.Combine(Path.GetTempPath(), "auth-workspace");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        Assert.All(server.AuthorizationHeaders, header => Assert.Equal(credentials.Authorization.ToString(), header));
+        Assert.Contains(workspace, server.WorkspaceHeaders);
+        Assert.DoesNotContain(server.GlobalEventRequests, request => !string.IsNullOrWhiteSpace(request.WorkspaceHeader));
+    }
+
+    [Fact]
+    public async Task BuiltInRuntimeFailsClosedOnUnauthorizedWithoutUnauthenticatedRetry()
+    {
+        using var server = new MultiSessionOpenCodeServer
+        {
+            ExpectedAuthorization = "Basic wrong",
+        };
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient)
+        {
+            Credentials = credentials,
+        };
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.GetTempPath(),
+            CreateSessionOnStart = false,
+        });
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => session.InitializeAsync());
+
+        Assert.Contains("status 401", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(credentials.Password, error.Message, StringComparison.Ordinal);
+        Assert.Equal(1, server.UnauthorizedRequestCount);
+        Assert.Single(server.AuthorizationHeaders);
+        Assert.Equal(credentials.Authorization.ToString(), Assert.Single(server.AuthorizationHeaders));
+    }
+
+    [Fact]
     public async Task SharedLeaseUsesOneGlobalEventStreamAndSurvivesOtherSessionDisposal()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -682,6 +750,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         public int ActiveLeaseCount => Volatile.Read(ref _activeLeaseCount);
 
+        public OpenCodeSidecarConnectionCredentials? Credentials { get; init; }
+
         public OpenCodeGlobalEventHub? GetGlobalEventHub(string workspace)
         {
             lock (_sync)
@@ -705,7 +775,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             OpenCodeRuntimeBootstrapCache bootstrapCache;
             lock (_sync)
             {
-                hub = _globalEventHub ??= new OpenCodeGlobalEventHub(endpoint, httpClientFactory);
+                hub = _globalEventHub ??= new OpenCodeGlobalEventHub(endpoint, httpClientFactory, Credentials);
 
                 if (!_bootstrapCaches.TryGetValue(normalizedWorkspace, out bootstrapCache!))
                 {
@@ -727,15 +797,20 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
                     await hub.DisposeAsync().ConfigureAwait(false);
                 }
-            }, hub, bootstrapCache));
+            }, hub, bootstrapCache, Credentials));
         }
     }
+
+    private sealed record CapturedRequest(string Path, string? Authorization, string? WorkspaceHeader);
 
     private sealed class MultiSessionOpenCodeServer : IDisposable
     {
         private readonly object _sync = new();
         private readonly List<string> _eventRequestPaths = [];
         private readonly List<string> _globalEventRequestPaths = [];
+        private readonly List<string?> _authorizationHeaders = [];
+        private readonly List<string> _workspaceHeaders = [];
+        private readonly List<CapturedRequest> _globalEventRequests = [];
         private readonly List<string> _promptSessionIds = [];
         private readonly List<SseStream> _globalEventStreams = [];
         private readonly HashSet<string> _sessionIds = new(StringComparer.Ordinal);
@@ -752,15 +827,18 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         private int _agentRequestCount;
         private int _commandRequestCount;
         private int _createSessionRequestCount;
+        private int _unauthorizedRequestCount;
 
         public MultiSessionOpenCodeServer(Uri? endpoint = null)
         {
-            Endpoint = endpoint ?? new Uri("http://shared-sidecar.test/");
+            Endpoint = endpoint ?? new Uri("http://127.0.0.1:19080/");
         }
 
         public Uri Endpoint { get; }
 
         public HttpStatusCode GlobalEventStatusCode { get; init; } = HttpStatusCode.OK;
+
+        public string? ExpectedAuthorization { get; init; }
 
         public bool EmitRawGlobalFirstEvent { get; init; }
 
@@ -775,6 +853,41 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         public int CommandRequestCount => Volatile.Read(ref _commandRequestCount);
 
         public int CreateSessionRequestCount => Volatile.Read(ref _createSessionRequestCount);
+
+        public int UnauthorizedRequestCount => Volatile.Read(ref _unauthorizedRequestCount);
+
+        public IReadOnlyList<string?> AuthorizationHeaders
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _authorizationHeaders.ToArray();
+                }
+            }
+        }
+
+        public IReadOnlyList<string> WorkspaceHeaders
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _workspaceHeaders.ToArray();
+                }
+            }
+        }
+
+        public IReadOnlyList<CapturedRequest> GlobalEventRequests
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _globalEventRequests.ToArray();
+                }
+            }
+        }
 
         public IReadOnlyList<string> EventRequestPaths
         {
@@ -970,6 +1083,27 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         private HttpResponseMessage Handle(HttpRequestMessage request)
         {
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            var authorization = request.Headers.Authorization?.ToString();
+            var workspaceHeader = GetRequestDirectoryHeader(request);
+            lock (_sync)
+            {
+                _authorizationHeaders.Add(authorization);
+                if (!string.IsNullOrWhiteSpace(workspaceHeader))
+                {
+                    _workspaceHeaders.Add(Uri.UnescapeDataString(workspaceHeader));
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(ExpectedAuthorization)
+                && !string.Equals(authorization, ExpectedAuthorization, StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref _unauthorizedRequestCount);
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized)
+                {
+                    Content = new StringContent("Unauthorized"),
+                };
+            }
+
             if (request.Method == HttpMethod.Get && path == "/global/health")
             {
                 return JsonResponse(new { ok = true });
@@ -1056,6 +1190,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 lock (_sync)
                 {
                     _globalEventRequestPaths.Add(request.RequestUri?.PathAndQuery ?? path);
+                    _globalEventRequests.Add(new CapturedRequest(path, authorization, workspaceHeader));
                 }
 
                 if (request.Headers.TryGetValues("Last-Event-ID", out _))
@@ -1185,16 +1320,23 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         private static string GetRequestDirectory(HttpRequestMessage request)
         {
-            if (request.Headers.TryGetValues("x-opencode-directory", out var values))
+            var raw = GetRequestDirectoryHeader(request);
+            if (!string.IsNullOrWhiteSpace(raw))
             {
-                var raw = values.FirstOrDefault();
-                if (!string.IsNullOrWhiteSpace(raw))
-                {
-                    return Uri.UnescapeDataString(raw);
-                }
+                return Uri.UnescapeDataString(raw);
             }
 
             return Path.GetTempPath();
+        }
+
+        private static string? GetRequestDirectoryHeader(HttpRequestMessage request)
+        {
+            if (request.Headers.TryGetValues("x-opencode-directory", out var values))
+            {
+                return values.FirstOrDefault();
+            }
+
+            return null;
         }
 
         private static object CreateSessionInfo(string sessionId, string directory)

@@ -11,6 +11,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     private readonly Uri _endpoint;
     private readonly string? _requestDirectory;
     private readonly Func<Uri, HttpClient>? _httpClientFactory;
+    private readonly OpenCodeSidecarConnectionCredentials? _credentials;
     private readonly Dictionary<string, List<Subscriber>> _subscribersBySessionId = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _disposeCts = new();
     private Task? _streamTask;
@@ -19,17 +20,20 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
     public OpenCodeGlobalEventHub(
         Uri endpoint,
-        Func<Uri, HttpClient>? httpClientFactory = null)
+        Func<Uri, HttpClient>? httpClientFactory = null,
+        OpenCodeSidecarConnectionCredentials? credentials = null)
     {
         _endpoint = endpoint;
         _httpClientFactory = httpClientFactory;
+        _credentials = credentials;
     }
 
     public OpenCodeGlobalEventHub(
         Uri endpoint,
         string requestDirectory,
-        Func<Uri, HttpClient>? httpClientFactory = null)
-        : this(endpoint, httpClientFactory)
+        Func<Uri, HttpClient>? httpClientFactory = null,
+        OpenCodeSidecarConnectionCredentials? credentials = null)
+        : this(endpoint, httpClientFactory, credentials)
     {
         _requestDirectory = NormalizeDirectory(requestDirectory);
     }
@@ -254,6 +258,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         };
         client.BaseAddress ??= _endpoint;
         client.Timeout = Timeout.InfiniteTimeSpan;
+        OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, _credentials);
         if (!string.IsNullOrWhiteSpace(_requestDirectory))
         {
             client.DefaultRequestHeaders.Remove("x-opencode-directory");

@@ -22,6 +22,7 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
         await using var secondLease = await second;
 
         Assert.Equal(firstLease.Endpoint, secondLease.Endpoint);
+        Assert.Same(firstLease.Credentials, secondLease.Credentials);
         Assert.Equal(1, factory.StartCount);
         Assert.Equal(1, manager.ActiveEntryCount);
     }
@@ -109,6 +110,76 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
         Assert.Equal(2, manager.ActiveEntryCount);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("0.0.0.0")]
+    [InlineData("*")]
+    [InlineData("example.test")]
+    public async Task BuiltInLeaseRejectsNonLoopbackHostnames(string hostname)
+    {
+        var factory = new FakeSidecarProcessFactory();
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => manager.AcquireAsync(CreateRequest("workspace-a", hostname: hostname), CancellationToken.None));
+
+        Assert.Equal(0, factory.StartCount);
+        Assert.Equal(0, manager.ActiveEntryCount);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(65536)]
+    public async Task BuiltInLeaseRejectsInvalidPorts(int port)
+    {
+        var factory = new FakeSidecarProcessFactory();
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+
+        await Assert.ThrowsAnyAsync<ArgumentOutOfRangeException>(() => manager.AcquireAsync(CreateRequest("workspace-a", port: port), CancellationToken.None));
+
+        Assert.Equal(0, factory.StartCount);
+        Assert.Equal(0, manager.ActiveEntryCount);
+    }
+
+    [Fact]
+    public async Task BuiltInLeaseRejectsNonLoopbackReportedEndpoint()
+    {
+        var factory = new FakeSidecarProcessFactory { NextEndpoint = new Uri("http://192.0.2.10:18080/") };
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => manager.AcquireAsync(CreateRequest("workspace-a"), CancellationToken.None));
+
+        Assert.Equal(1, factory.StartCount);
+        Assert.Equal(0, manager.ActiveEntryCount);
+        Assert.Equal(1, Assert.Single(factory.Processes).DisposeCount);
+    }
+
+    [Fact]
+    public async Task BuiltInLeaseRejectsReportedEndpointPortMismatchForFixedPort()
+    {
+        var factory = new FakeSidecarProcessFactory { NextEndpoint = new Uri("http://127.0.0.1:18081/") };
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.AcquireAsync(CreateRequest("workspace-a", port: 18080), CancellationToken.None));
+
+        Assert.Equal(1, factory.StartCount);
+        Assert.Equal(0, manager.ActiveEntryCount);
+        Assert.Equal(1, Assert.Single(factory.Processes).DisposeCount);
+    }
+
+    [Fact]
+    public async Task GeneratedCredentialsAreNotPartOfLeaseKey()
+    {
+        var factory = new FakeSidecarProcessFactory();
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+
+        await using var lease = await manager.AcquireAsync(CreateRequest("workspace-a"), CancellationToken.None);
+        var launch = Assert.Single(factory.Launches);
+
+        Assert.NotNull(lease.Credentials);
+        Assert.DoesNotContain(lease.Credentials!.Password, launch.LeaseKey.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(lease.Credentials.Authorization.ToString(), launch.LeaseKey.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ExitedProcessIsNotReusedForNewAcquire()
     {
@@ -129,11 +200,11 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
         await secondLease.DisposeAsync();
     }
 
-    private static OpenCodeSidecarLeaseRequest CreateRequest(string workspace, int port = 0)
+    private static OpenCodeSidecarLeaseRequest CreateRequest(string workspace, int port = 0, string hostname = "127.0.0.1")
     {
         return new OpenCodeSidecarLeaseRequest(
             Path.Combine(Path.GetTempPath(), workspace),
-            "127.0.0.1",
+            hostname,
             port,
             PureMode: false);
     }
@@ -166,6 +237,10 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
 
         public List<FakeServerProcess> Processes { get; } = [];
 
+        public List<OpenCodeSidecarLaunch> Launches { get; } = [];
+
+        public Uri? NextEndpoint { get; init; }
+
         public Task<OpenCodeSidecarLaunch> CreateLaunchAsync(OpenCodeSidecarLeaseRequest request, CancellationToken cancellationToken)
         {
             var key = new OpenCodeSidecarLeaseKey(
@@ -177,7 +252,17 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
                 OpenCodeRuntimeSidecarIdentityKind.Dev,
                 OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
                 "fake-launch-environment");
-            return Task.FromResult(new OpenCodeSidecarLaunch(new ProcessStartInfo("fake-opencode"), "fake sidecar", key));
+            var launch = new OpenCodeSidecarLaunch(
+                new ProcessStartInfo("fake-opencode"),
+                "fake sidecar",
+                key,
+                OpenCodeSidecarConnectionCredentials.CreateForTesting("fake-user", "fake-password"));
+            lock (_sync)
+            {
+                Launches.Add(launch);
+            }
+
+            return Task.FromResult(launch);
         }
 
         public async Task<IOpenCodeServerProcess> StartAsync(OpenCodeSidecarLaunch launch, CancellationToken cancellationToken)
@@ -199,7 +284,8 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
                 throw new InvalidOperationException("fake startup failure");
             }
 
-            var process = new FakeServerProcess(new Uri($"http://127.0.0.1:{10000 + startNumber}/"));
+            var port = launch.LeaseKey.Port == 0 ? 10000 + startNumber : launch.LeaseKey.Port;
+            var process = new FakeServerProcess(NextEndpoint ?? new Uri($"http://127.0.0.1:{port}/"));
             lock (_sync)
             {
                 Processes.Add(process);

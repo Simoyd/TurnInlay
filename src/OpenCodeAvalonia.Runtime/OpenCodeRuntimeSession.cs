@@ -73,6 +73,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly Dictionary<string, StagedContextMeasurement> _stagedContexts = new(StringComparer.Ordinal);
     private HttpClient? _httpClient;
     private OpenCodeSidecarLease? _serverLease;
+    private OpenCodeSidecarConnectionCredentials? _sidecarCredentials;
     private Task? _eventLoopTask;
     private CancellationTokenSource? _eventLoopCts;
     private OpenCodeGlobalEventSubscription? _globalEventSubscription;
@@ -252,7 +253,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 if (_configuration.ServerEndpoint is not null)
                 {
-                    _httpClient = CreateHttpClient(_configuration.ServerEndpoint);
+                    var endpoint = OpenCodeSidecarConnectionSecurity.ValidateAdvancedEndpoint(_configuration.ServerEndpoint);
+                    _httpClient = CreateHttpClient(endpoint, credentials: null);
                 }
                 else
                 {
@@ -263,7 +265,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             _configuration.Port,
                             _configuration.PureMode),
                         cancellationToken).ConfigureAwait(false);
-                    _httpClient = CreateHttpClient(_serverLease.Endpoint);
+                    var endpoint = OpenCodeSidecarConnectionSecurity.ValidateBuiltInEndpoint(
+                        _serverLease.Endpoint,
+                        _configuration.Hostname,
+                        _configuration.Port);
+                    _sidecarCredentials = _serverLease.Credentials;
+                    _httpClient = CreateHttpClient(endpoint, _sidecarCredentials);
                 }
             }
 

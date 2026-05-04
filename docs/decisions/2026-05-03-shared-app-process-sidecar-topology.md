@@ -24,6 +24,7 @@ Each `OpenCodeControl` remains one active session surface. This decision does no
 
 - The shared manager belongs under `src/OpenCodeAvalonia.Runtime`, not under `samples/`.
 - Built-in startup must continue to require the repo-selected validated custom sidecar identity for this repo version, currently release `1.14.24-avalonia.20260427.1` or stamped dev `1.14.24-avalonia.dev`; official sidecars, old official caches, ambient `PATH`, arbitrary custom suffixes, and arbitrary external endpoints remain unsupported fallbacks.
+- Built-in shared startup must use the sidecar startup and connection security posture in `docs/decisions/2026-05-04-sidecar-startup-connection-security.md`: loopback-only launch, generated internal Basic auth, endpoint validation, and no unauthenticated retry.
 - `ServerEndpoint` remains an advanced external-server escape hatch, not the normal shared-sidecar mechanism and not a bypass around custom sidecar validation.
 - Sidecar startup should be coalesced so concurrent controls wait on the same compatible launch instead of racing multiple processes.
 - Runtime sessions should hold reference-counted leases; `ResetAsync()` or `ShutdownAsync()` releases the control's lease and must not terminate a shared server while another compatible control still uses it.
@@ -46,6 +47,6 @@ Before docs or release notes claim shared-sidecar support as implemented, valida
 
 ## Consequences
 
-The same-workspace and cross-workspace built-in implementation has landed with an internal runtime-owned shared sidecar lease manager, manager-owned `/global/event` fanout, per-workspace bootstrap facts, route-backed catalog/navigation facts, active pending-request scoping for approvals/questions/cancellation, tests, docs, and local current-RID custom-sidecar proof for the current managed sidecar risk group when validation records it in the active plan. Broader shared-topology safety claims still require the later first-release parity work units for tool isolation/visibility, broader snapshot truth, provider/account pass-through audit, composer reproof, and Windows/current-RID closeout.
+The same-workspace and cross-workspace built-in implementation has landed with an internal runtime-owned shared sidecar lease manager, manager-owned `/global/event` fanout, per-workspace bootstrap facts, route-backed catalog/navigation facts, active pending-request scoping for approvals/questions/cancellation, loopback-only/generated-auth startup security, tests, docs, and local current-RID custom-sidecar proof for the current managed sidecar risk group when validation records it in the active plan. Broader shared-topology safety claims still require the later first-release parity work units for tool isolation/visibility, broader snapshot truth, provider/account pass-through audit, composer reproof, and Windows/current-RID closeout.
 
 This decision promotes shared sidecar topology as current architecture direction while preserving the control-first product boundary and host-owned shell composition.

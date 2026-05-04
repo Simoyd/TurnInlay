@@ -100,7 +100,7 @@ Implement the next RC slice on the same task branch: cross-workspace one-process
 | Add focused tests | Complete | Added lease manager, fake-server cross-workspace fanout/catalog isolation, approval/question fail-closed, and live current-RID sidecar cross-workspace catalog isolation coverage. |
 | Update durable docs/current routing | Complete | Updated current state, shared topology decision, control contract, desktop parity seams, and plan index. |
 | Run validation | Complete | Addendum validation section records focused, build, fast-suite, runtime polling, live sidecar, and diff-check results. |
-| Commit task-branch handoff | Pending | Commit after final review/status. |
+| Commit task-branch handoff | Complete | Committed cross-workspace/WU6 isolation on branch `ai/runtime-session-runner-foundation` at `e70d04a`. |
 
 ### Addendum Manual Blocker And Bypass Ledger
 
@@ -128,3 +128,73 @@ Implement the next RC slice on the same task branch: cross-workspace one-process
 - Live cross-workspace current-RID sidecar proof: with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set to `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net8.0/runtimes/win-x64/native`, `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSmokeTests.CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndKeepCatalogsIsolated"` passed: 1 passed, 0 failed.
 - Live current-RID sidecar risk group: with the same `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`, `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` passed: Runtime 15 passed, 0 failed; other projects reported no matching tests.
 - Diff whitespace check: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only.
+
+## Sidecar Startup And Connection Security Addendum
+
+### Scope
+
+Implement RC item 3 on the same task branch: harden the built-in sidecar launch and connection path so first-RC built-in sidecars are loopback-only and use generated internal Basic auth when supported by the selected custom sidecar source/artifact.
+
+### User-Approved Decision
+
+- Built-in launched sidecars for first RC are loopback-only with exact hostname allowlist `127.0.0.1`, `localhost`, and `::1`.
+- Built-in launched sidecars must use generated internal Basic auth when supported by the selected sidecar source/artifact.
+- Advanced `ServerEndpoint` remains a host-owned external trust boundary with URI-shape validation only.
+- Do not add OpenCodeAvalonia credential storage, public auth settings, `auth_token` query params, generalized auth framework, or dynamic sidecar negotiation.
+
+### Guardrails
+
+- Keep `x-opencode-directory` as workspace scoping only, not authentication.
+- Carry generated auth through built-in per-session HTTP clients and the cross-workspace process-level `/global/event` hub.
+- Generated secrets must not appear in lease keys, snapshots, diagnostics, messages, logs, or exception text.
+- If live current-RID sidecar Basic auth proof fails, record the blocker/fail-closed nuance rather than claiming security while silently dropping auth.
+
+### Implementation Notes
+
+- Add one small internal helper for built-in hostname/port validation, endpoint shape validation, generated Basic auth credentials, and Authorization header application.
+- Reject built-in empty/wildcard/DNS/ambiguous/non-loopback hostnames and invalid ports before launch.
+- Validate sidecar-reported endpoints before leasing or creating the built-in HTTP client: absolute `http`, loopback allowlist host, nonzero port, no userinfo, no query/fragment, root path only, and fixed-port match when configured `Port > 0`.
+- Generate per-launched-process internal Basic auth, set child process `OPENCODE_SERVER_USERNAME` / `OPENCODE_SERVER_PASSWORD`, and attach `Authorization: Basic ...` to all built-in requests including `/global/event`.
+- Validate advanced `ServerEndpoint` URI shape only and preserve host-owned trust/auth behavior because public options do not carry host auth.
+
+### Security Done Ledger
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Reload instructions and verify location | Complete | Reread `AGENTS.md`; `git rev-parse --show-toplevel` returned this task worktree, branch is `ai/runtime-session-runner-foundation`, status was clean. |
+| Inspect launch/transport/security seams | Complete | Inspected `OpenCodeServerProcess`, shared lease manager, global event hub, runtime transport, configuration contract, tests, and active plan. |
+| Update active plan/addendum | Complete | This addendum records scope, guardrails, implementation notes, validation plan, and manual blocker ledger posture before implementation edits. |
+| Add helper and built-in launch validation | Complete | Added `OpenCodeSidecarConnectionSecurity`; built-in requests normalize/validate host and port, and started/reported endpoints are validated before lease/client use. |
+| Carry generated auth through built-in HTTP/SSE | Complete | Built-in launches set `OPENCODE_SERVER_USERNAME`/`OPENCODE_SERVER_PASSWORD`; built-in session HTTP clients and manager-owned `/global/event` apply `Authorization: Basic ...`. |
+| Preserve advanced endpoint boundary | Complete | Advanced `ServerEndpoint` validates only URI shape and remains host-owned with no new public auth settings. |
+| Add focused tests | Complete | Added manager and fake-server tests for hostname/port/endpoint rejection, advanced endpoint shape, auth/header behavior, unauthorized fail-closed behavior, and lease-key secret absence. |
+| Update durable docs/current routing/decision | Complete | Added `docs/decisions/2026-05-04-sidecar-startup-connection-security.md` and updated current state, control contract, desktop parity seams, shared-topology decision, plan index, and `AGENTS.md` current truth. |
+| Run validation | Complete | Focused runtime security tests passed: 37 passed. `dotnet build OpenCodeAvalonia.sln` passed. `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed: Core 15, Runtime 179, DebugHost 20, Controls 170. `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling"` passed: Runtime 2. Strict/live `Risk=RuntimeSidecar` with app-local current-RID dev sidecar passed: Runtime 15. `git diff --check` passed with normal LF-to-CRLF warnings only. |
+| Commit task-branch handoff | Pending | Not started. |
+
+### Security Validation Results
+
+- Focused runtime security tests: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "OpenCodeSharedSidecarLeaseManagerTests|OpenCodeRuntimeSessionSharedSidecarTests"` passed: 37 passed.
+- Build: `dotnet build OpenCodeAvalonia.sln` passed with 0 warnings and 0 errors.
+- Fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed: Core 15, Runtime 179, DebugHost 20, Controls 170.
+- Runtime polling risk group: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling"` passed: Runtime 2; other projects reported no matching tests.
+- Live current-RID sidecar risk group: with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` pointing at `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net8.0/runtimes/win-x64/native`, `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` passed: Runtime 15; other projects reported no matching tests.
+- Diff whitespace check: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only.
+- Live validation initially exposed a shared-lease credential reuse bug: later compatible acquires generated new credentials while reusing an existing process. The fix stores credentials on the lease entry and returns the process-owned credentials for all compatible leases; focused and live validation passed after the fix.
+
+### Security Manual Blocker And Bypass Ledger
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
+
+### Security Validation Plan
+
+- Unit tests for built-in hostname/port rejection, endpoint shape rejection, fixed-port endpoint mismatch, and advanced endpoint URI-shape validation.
+- Fake-server tests proving built-in per-session requests include `Authorization` and `x-opencode-directory`, while process-level `/global/event` includes `Authorization` without borrowing one workspace's directory header.
+- Fake-server tests proving `401`/`403` fail closed without unauthenticated retry.
+- Tests proving generated secrets do not appear in lease keys, snapshots, diagnostics, or messages where applicable.
+- `dotnet build OpenCodeAvalonia.sln`.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling"`.
+- Strict/live `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` with the app-local current-RID dev sidecar.

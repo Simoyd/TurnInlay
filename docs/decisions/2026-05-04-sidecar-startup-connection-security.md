@@ -1,0 +1,56 @@
+# Sidecar Startup And Connection Security
+
+Date: 2026-05-04
+
+## Status
+
+Accepted.
+
+## Context
+
+The built-in runtime path starts the repo-selected custom OpenCode sidecar for normal black-box control use. After shared app/process sidecar leasing and cross-workspace manager-owned event fanout landed, first-RC startup needed an explicit local transport security posture before DebugHost/SampleHost smoke and Windows/current-RID validation could make release-readiness claims.
+
+OpenCode already supports server Basic auth through `OPENCODE_SERVER_USERNAME` and `OPENCODE_SERVER_PASSWORD`. OpenCodeAvalonia should use that selected-sidecar seam for built-in launches without becoming a credential store or general auth framework.
+
+## Decision
+
+Built-in launched sidecars are loopback-only for first RC. The only supported built-in hostnames are `127.0.0.1`, `localhost`, and `::1`; wildcard, DNS, empty, and non-loopback hostnames fail closed before launch.
+
+Built-in launched sidecars get per-launched-process generated internal Basic auth credentials. The runtime sets `OPENCODE_SERVER_USERNAME` and `OPENCODE_SERVER_PASSWORD` on the child process and sends the matching `Authorization: Basic ...` header on built-in HTTP requests and the manager-owned `/global/event` stream.
+
+Advanced `ServerEndpoint` remains a host-owned external-server trust boundary. OpenCodeAvalonia validates only URI shape for that path and does not add public auth settings, credential storage, endpoint credential handling, or a generalized auth framework.
+
+## Required Shape
+
+- Built-in hostname validation accepts only `127.0.0.1`, `localhost`, and `::1`.
+- Built-in launch ports must be between `0` and `65535`; `0` remains the random-port/ephemeral-port request.
+- Built-in reported endpoints must be absolute `http` root endpoints with no userinfo, query, or fragment, must report an allowed loopback host, must have a nonzero port, and must match the configured fixed port when `Port > 0`.
+- Generated credentials must not be part of sidecar lease identity, snapshots, diagnostics, messages, logs, or public contracts.
+- `x-opencode-directory` remains workspace scoping only. It is not authentication.
+- The manager-owned `/global/event` stream is process-level for built-in shared leases; it carries internal auth but does not narrow cross-workspace fanout with one workspace's directory header.
+- `401` and `403` responses fail closed. The runtime must not retry unauthenticated or fall back to an unsecured transport.
+
+## Non-Goals
+
+- No OpenCodeAvalonia-owned provider credential storage.
+- No public sidecar auth settings.
+- No `auth_token` query-param use.
+- No dynamic sidecar-version negotiation or auth capability negotiation.
+- No broader external-server trust/auth policy for `ServerEndpoint`.
+- No public sidecar manager, event hub, process lease, or credential API.
+
+## Validation Before Claiming Implemented
+
+Before release notes claim this boundary, validation must prove:
+
+- built-in launch rejects non-loopback hostnames and invalid ports;
+- built-in leasing rejects unsafe or mismatched reported endpoints;
+- generated credentials are absent from lease identity and redacted from transport error text;
+- built-in HTTP requests send both internal Basic auth and workspace-scoping headers;
+- manager-owned `/global/event` sends internal Basic auth;
+- unauthorized responses fail closed without unauthenticated retry;
+- live current-RID custom-sidecar validation passes through the same built-in launch path.
+
+## Consequences
+
+Normal built-in `ServerEndpoint == null` startup is a local loopback, generated-auth, selected-custom-sidecar path. Hosts that choose `ServerEndpoint` are explicitly crossing into their own external-server trust boundary and must own any network exposure, endpoint protection, and credentials outside OpenCodeAvalonia's public contract.
