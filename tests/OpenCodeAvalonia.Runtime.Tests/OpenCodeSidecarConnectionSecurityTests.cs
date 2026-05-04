@@ -13,6 +13,9 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
     [InlineData("http://127.0.0.1:18080/#fragment")]
     [InlineData("http://127.0.0.1:18080/status")]
     [InlineData("http://127.0.0.1:0/")]
+    [InlineData("http://127.0.0.1/")]
+    [InlineData("http://localhost/")]
+    [InlineData("http://[::1]/")]
     [InlineData("http://192.0.2.10:18080/")]
     [InlineData("http://0.0.0.0:18080/")]
     [InlineData("http://[::2]:18080/")]
@@ -41,6 +44,7 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
     [InlineData("http://[::1]:18080/", "::1", 0)]
     [InlineData("http://127.0.0.1:18081/", "127.0.0.1", 0)]
     [InlineData("http://localhost:18080/", "localhost", 18080)]
+    [InlineData("http://127.0.0.1:80/", "127.0.0.1", 0)]
     public void BuiltInReportedEndpointAcceptsAllowedLoopbackRootHttpEndpoints(
         string endpoint,
         string configuredHostname,

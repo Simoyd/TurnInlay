@@ -26,14 +26,14 @@ Advanced `ServerEndpoint` remains a host-owned external-server trust boundary. O
 
 - Built-in hostname validation accepts only `127.0.0.1`, `localhost`, and `::1`.
 - Built-in launch ports must be between `0` and `65535`; `0` remains the random-port/ephemeral-port request.
-- Built-in reported endpoints must be absolute `http` root endpoints with no userinfo, query, or fragment, must report an allowed loopback host, must have a nonzero port, and must match the configured fixed port when `Port > 0`.
+- Built-in reported endpoints must be absolute `http` root endpoints with no userinfo, query, or fragment, must report an allowed loopback host, must include an explicit nonzero port, and must match the configured fixed port when `Port > 0`.
 - Generated credentials must not be exposed through OpenCodeAvalonia-owned public contracts/APIs, sidecar lease identity, resolver/provenance metadata, startup/transport exception text, explicit runtime diagnostics/logs, or OpenCodeAvalonia-owned snapshot metadata.
 - Error redaction must remove the generated password, full `Basic <base64>` authorization value, bare base64 authorization parameter/token, and URL-encoded forms of those generated values before exposing transport or startup failure text.
 - Sidecar startup handling may parse raw child stdout/stderr for the listening marker, but any child output retained for exception text must be redacted before it is appended to the failure buffer.
 - Inherited environment visibility inside upstream-owned sidecar shell/tool/plugin execution is upstream OpenCode/Desktop-equivalent runtime behavior and is not, by itself, an OpenCodeAvalonia first-RC blocker.
 - `x-opencode-directory` remains workspace scoping only. It is not authentication.
 - The manager-owned `/global/event` stream is process-level for built-in shared leases; it carries internal auth but does not narrow cross-workspace fanout with one workspace's directory header.
-- `401` and `403` responses fail closed. The runtime must not retry unauthenticated or fall back to an unsecured transport.
+- `401` and `403` responses fail closed. The runtime must not retry unauthenticated, including after an established manager-owned `/global/event` stream reconnects, or fall back to an unsecured transport.
 
 ## Non-Goals
 
@@ -55,7 +55,7 @@ Before release notes claim this boundary, validation must prove:
 - sidecar stdout/stderr startup failures and `/global/event` non-success reason phrases retained by OpenCodeAvalonia are redacted before exposure;
 - built-in HTTP requests send both internal Basic auth and workspace-scoping headers;
 - manager-owned `/global/event` sends internal Basic auth;
-- unauthorized responses fail closed without unauthenticated retry;
+- unauthorized responses fail closed without unauthenticated retry, including post-startup manager-owned `/global/event` reconnect attempts;
 - live current-RID custom-sidecar validation passes through the same built-in launch path.
 
 ## Consequences

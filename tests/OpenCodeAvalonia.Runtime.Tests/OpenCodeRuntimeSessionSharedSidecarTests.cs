@@ -894,6 +894,33 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.Empty(server.EventRequestPaths);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task PostStartupGlobalEventAuthorizationFailureStopsReconnectLoopWithoutPerSessionFallback(HttpStatusCode statusCode)
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.GetTempPath(),
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.GlobalEventStatusCode = statusCode;
+        server.CloseGlobalEventStreams();
+
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 2, TimeSpan.FromSeconds(3));
+        await Task.Delay(TimeSpan.FromMilliseconds(2200));
+
+        Assert.Equal(2, server.GlobalEventRequestPaths.Count);
+        Assert.Empty(server.EventRequestPaths);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+    }
+
     [Fact]
     public async Task ExternalServerEndpointKeepsPerSessionEventStreamFallback()
     {
@@ -1064,7 +1091,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         public Uri Endpoint { get; }
 
-        public HttpStatusCode GlobalEventStatusCode { get; init; } = HttpStatusCode.OK;
+        public HttpStatusCode GlobalEventStatusCode { get; set; } = HttpStatusCode.OK;
 
         public HttpStatusCode AuthenticationFailureStatusCode { get; init; } = HttpStatusCode.Unauthorized;
 

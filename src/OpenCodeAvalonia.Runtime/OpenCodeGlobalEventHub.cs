@@ -170,6 +170,11 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                     return;
                 }
 
+                if (IsAuthorizationFailure(ex))
+                {
+                    return;
+                }
+
                 try
                 {
                     await Task.Delay(ReconnectDelay, cancellationToken).ConfigureAwait(false);
@@ -180,6 +185,14 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 }
             }
         }
+    }
+
+    private static bool IsAuthorizationFailure(Exception exception)
+    {
+        return exception is HttpRequestException
+        {
+            StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden,
+        };
     }
 
     private async Task RunStreamOnceAsync(

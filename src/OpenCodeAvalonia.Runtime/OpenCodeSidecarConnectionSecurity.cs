@@ -68,6 +68,11 @@ internal static class OpenCodeSidecarConnectionSecurity
         var normalizedHostname = NormalizeBuiltInHostname(configuredHostname);
         ValidateEndpointShape(endpoint, allowHttps: false, requireLoopback: true, "built-in OpenCode sidecar endpoint");
 
+        if (!HasExplicitPort(endpoint))
+        {
+            throw new ArgumentException("The built-in OpenCode sidecar endpoint must include an explicit port.", nameof(endpoint));
+        }
+
         if (configuredPort > 0 && endpoint.Port != configuredPort)
         {
             throw new InvalidOperationException(
@@ -76,6 +81,48 @@ internal static class OpenCodeSidecarConnectionSecurity
 
         _ = normalizedHostname;
         return endpoint;
+    }
+
+    private static bool HasExplicitPort(Uri endpoint)
+    {
+        var original = endpoint.OriginalString;
+        var schemeSeparator = original.IndexOf("://", StringComparison.Ordinal);
+        if (schemeSeparator < 0)
+        {
+            return false;
+        }
+
+        var authorityStart = schemeSeparator + 3;
+        var authorityEnd = original.Length;
+        foreach (var separator in new[] { '/', '?', '#' })
+        {
+            var index = original.IndexOf(separator, authorityStart);
+            if (index >= 0 && index < authorityEnd)
+            {
+                authorityEnd = index;
+            }
+        }
+
+        var authority = original[authorityStart..authorityEnd];
+        var userInfoEnd = authority.LastIndexOf('@');
+        if (userInfoEnd >= 0)
+        {
+            authority = authority[(userInfoEnd + 1)..];
+        }
+
+        if (authority.StartsWith("[", StringComparison.Ordinal))
+        {
+            var closeBracket = authority.IndexOf(']');
+            return closeBracket >= 0
+                && closeBracket + 2 < authority.Length
+                && authority[closeBracket + 1] == ':'
+                && authority[(closeBracket + 2)..].All(char.IsDigit);
+        }
+
+        var colon = authority.LastIndexOf(':');
+        return colon > 0
+            && colon + 1 < authority.Length
+            && authority[(colon + 1)..].All(char.IsDigit);
     }
 
     public static Uri ValidateAdvancedEndpoint(Uri endpoint)
