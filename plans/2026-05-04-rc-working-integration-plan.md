@@ -10,6 +10,8 @@ This integration does not push to `origin/dev`, merge into `dev`, or clean up th
 
 Follow-up credential-redaction scope on this same branch closes the straightforward sidecar startup/transport/global-event error-text gap identified by the xhigh planning lane. It stays inside `src/OpenCodeAvalonia.Runtime`, focused runtime tests, this decision record, and this plan; it does not require upstream OpenCode changes, public auth API decisions, external mutations, dynamic auth negotiation, or a broad redesign.
 
+Follow-up live proof closure on this same branch records credential-redaction handoff commit `a4c4badcc435487a77d36d063ee1a7f589846fa7` and closes the remaining straightforward proof gaps identified after credential redaction: selected built-in sidecar Basic auth enforcement and cross-workspace shared-process directory/request/event isolation for catalog, file search, and one-shot shell behavior. It keeps product runtime code unchanged unless live proof exposes a concrete selected-sidecar or runtime bug.
+
 ## Branches Consolidated
 
 | Branch | Commit | Integration state | Notes |
@@ -31,7 +33,10 @@ Follow-up credential-redaction scope on this same branch closes the straightforw
 | Commit single RC working branch handoff | Superseded | The RC branch remains the active implementation branch for this follow-up; the credential-redaction local commit is the current handoff surface. |
 | Close sidecar credential-redaction follow-up | Complete | Shared runtime redaction now covers generated password, full Basic auth value, bare authorization token, and URL-encoded auth/password forms; transport errors use the shared helper; `/global/event` startup reason phrases are redacted; sidecar startup buffers append only redacted child output while parsing listening markers from raw lines. |
 | Add focused redaction coverage | Complete | Runtime tests cover helper redaction, unauthorized response-body redaction/fail-closed behavior, global-event reason phrase redaction, and child stdout/stderr startup failure redaction. |
-| Commit credential-redaction follow-up | Complete | Local task-branch commit is the required handoff surface; final response records the commit hash after the repo script creates it. |
+| Commit credential-redaction follow-up | Complete | Local task-branch commit `a4c4badcc435487a77d36d063ee1a7f589846fa7` is the credential-redaction handoff surface. |
+| Align product-boundary cross-workspace wording | Complete | `docs/architecture/product-boundary.md` now says cross-workspace built-in process sharing is implemented for the managed runtime path, with broader first-RC safety closeout scoped to live event/shell/file/auth validation and later WU7/WU10/WU8/WU9/WU11 items. |
+| Add live selected-sidecar auth enforcement proof | Complete | `OpenCodeRuntimeSmokeTests.SelectedBuiltInSidecarRequiresGeneratedBasicAuthForHttpAndGlobalEventRoutes` launches the selected built-in sidecar path, rejects unauthenticated `/global/health`, `/session`, and `/global/event`, and proves the generated internal Basic auth succeeds for those routes. Focused live proof and full `Risk=RuntimeSidecar` validation passed. |
+| Extend live cross-workspace sidecar isolation proof | Complete | `OpenCodeRuntimeSmokeTests.CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndKeepCatalogsIsolated` now also proves workspace-scoped file search, one-shot shell cwd separation, and no cross-session transcript/tool leakage while two temp workspaces share one selected sidecar process. Focused live proof and full `Risk=RuntimeSidecar` validation passed. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -41,6 +46,8 @@ Follow-up credential-redaction scope on this same branch closes the straightforw
 
 Credential-redaction follow-up ledger posture: clear for this scoped implementation. No new provider credential, live sidecar artifact, upstream publication, external mutation, manual QA, release credential, product-policy decision, fallback, or bypass blocker was introduced; the older cleanup row remains open and non-blocking for the broader RC integration branch hygiene only.
 
+Live proof follow-up ledger posture after validation: clear for scoped implementation. The repo-selected app-local current-RID sidecar was built under this worktree, `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` was pointed at that native path for live proof, and no selected-sidecar auth or cross-workspace isolation blocker was found. The older cleanup row remains open and non-blocking for broader RC integration branch hygiene only.
+
 ## Validation Plan
 
 - `git status --short --branch` after conflict resolution.
@@ -49,7 +56,12 @@ Credential-redaction follow-up ledger posture: clear for this scoped implementat
 - `dotnet build OpenCodeAvalonia.sln`.
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
 - Focused runtime redaction tests for helper, transport body, global-event reason phrase, and startup child output paths.
+- `dotnet build samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj -m:1` to ensure the app-local selected current-RID sidecar exists.
+- Focused live selected-sidecar auth and cross-workspace proof tests with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` pointed at the app-local current-RID native sidecar path.
 - `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` pointed at the app-local current-RID sidecar when available.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`.
+- `dotnet build OpenCodeAvalonia.sln -m:1`.
+- `git diff --check`.
 
 ## Validation
 
@@ -67,3 +79,9 @@ Credential-redaction follow-up ledger posture: clear for this scoped implementat
 - Credential-redaction `Risk=RuntimeSidecar` first attempt without `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` failed 8 strict runtime smoke tests because the risk group requires an explicit current-RID runtime asset root even after the DebugHost build produced the app-local sidecar.
 - Credential-redaction `Risk=RuntimeSidecar` rerun with `$env:OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT='C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-rc-working-integration\samples\OpenCodeAvalonia.DebugHost\bin\Debug\net8.0\runtimes\win-x64\native'`: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` passed the Runtime test project risk group: 15 passed, 0 failed, with no matching tests in Core/Controls/DebugHost and the same `NU1900` warnings.
 - Credential-redaction whitespace check: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only.
+- Live proof DebugHost build: `dotnet build samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj -m:1` passed with 0 errors and `NU1900` warnings from the unavailable MyGet vulnerability-data source; the app-local current-RID dev sidecar was current at `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net8.0/runtimes/win-x64/native/opencode.exe`.
+- Focused live proof tests with `$env:OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT='C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-rc-working-integration\samples\OpenCodeAvalonia.DebugHost\bin\Debug\net8.0\runtimes\win-x64\native'`: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SelectedBuiltInSidecarRequiresGeneratedBasicAuthForHttpAndGlobalEventRoutes|FullyQualifiedName~CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndKeepCatalogsIsolated" -m:1` passed: 2 passed, 0 failed.
+- Live proof `Risk=RuntimeSidecar`: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -m:1` with the same app-local runtime asset root passed the Runtime test project risk group: 16 passed, 0 failed, with no matching tests in Core/Controls/DebugHost and the same `NU1900` warnings.
+- Live proof fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 182, Controls 170, DebugHost 20; 387 total passed, 0 failed, with the same `NU1900` warnings.
+- Live proof solution build: `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 errors and `NU1900` warnings from the unavailable MyGet vulnerability-data source.
+- Live proof whitespace check: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only.

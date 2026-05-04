@@ -197,6 +197,78 @@ public sealed class OpenCodeRuntimeSmokeTests
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
+    public async Task SelectedBuiltInSidecarRequiresGeneratedBasicAuthForHttpAndGlobalEventRoutes()
+    {
+        var artifactRoot = GetRequiredArtifactRoot(nameof(SelectedBuiltInSidecarRequiresGeneratedBasicAuthForHttpAndGlobalEventRoutes));
+
+        var workspace = CreateTemporaryWorkspace(nameof(SelectedBuiltInSidecarRequiresGeneratedBasicAuthForHttpAndGlobalEventRoutes));
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", null);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(SelectedBuiltInSidecarRequiresGeneratedBasicAuthForHttpAndGlobalEventRoutes));
+
+            await using var lease = await OpenCodeSharedSidecarLeaseManager.Shared.AcquireAsync(
+                new OpenCodeSidecarLeaseRequest(workspace, "127.0.0.1", 0, false),
+                CancellationToken.None);
+            Assert.NotNull(lease.Credentials);
+
+            using var unauthenticatedClient = CreateSidecarHttpClient(lease.Endpoint, credentials: null, workspace);
+            await AssertRejectedWithoutAuthenticationAsync(unauthenticatedClient, HttpMethod.Get, "/global/health");
+            await AssertRejectedWithoutAuthenticationAsync(unauthenticatedClient, HttpMethod.Get, "/session");
+            await AssertRejectedWithoutAuthenticationAsync(unauthenticatedClient, HttpMethod.Get, "/global/event", HttpCompletionOption.ResponseHeadersRead);
+
+            using var authenticatedClient = CreateSidecarHttpClient(lease.Endpoint, lease.Credentials, workspace);
+            await AssertSuccessfulAuthenticatedRequestAsync(authenticatedClient, HttpMethod.Get, "/global/health");
+            await AssertSuccessfulAuthenticatedRequestAsync(authenticatedClient, HttpMethod.Get, "/session");
+            await AssertSuccessfulAuthenticatedRequestAsync(authenticatedClient, HttpMethod.Get, "/global/event", HttpCompletionOption.ResponseHeadersRead);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+
+            try
+            {
+                Directory.Delete(poisonedPathDirectory, recursive: true);
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                Directory.Delete(workspace, recursive: true);
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
     public async Task CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndKeepCatalogsIsolated()
     {
         var artifactRoot = GetRequiredArtifactRoot(nameof(CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndKeepCatalogsIsolated));
@@ -239,12 +311,25 @@ public sealed class OpenCodeRuntimeSmokeTests
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
 
+            var firstFileName = $"first-workspace-{Guid.NewGuid():N}.txt";
+            var secondFileName = $"second-workspace-{Guid.NewGuid():N}.txt";
+            File.WriteAllText(Path.Combine(firstWorkspace, firstFileName), "first workspace only");
+            File.WriteAllText(Path.Combine(secondWorkspace, secondFileName), "second workspace only");
+
             var sessions = await Task.WhenAll(
                 OpenCodeRuntime.StartSessionAsync(firstConfiguration),
                 OpenCodeRuntime.StartSessionAsync(secondConfiguration));
 
             await using var first = sessions[0];
             await using var second = sessions[1];
+            var secondTranscriptChanges = 0;
+            second.Changed += (_, args) =>
+            {
+                if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
+                {
+                    Interlocked.Increment(ref secondTranscriptChanges);
+                }
+            };
 
             Assert.False(string.IsNullOrWhiteSpace(first.SessionId));
             Assert.False(string.IsNullOrWhiteSpace(second.SessionId));
@@ -258,6 +343,44 @@ public sealed class OpenCodeRuntimeSmokeTests
             Assert.DoesNotContain(firstCatalog, item => item.Reference.SessionId == second.SessionId);
             Assert.Contains(secondCatalog, item => item.Reference.SessionId == second.SessionId);
             Assert.DoesNotContain(secondCatalog, item => item.Reference.SessionId == first.SessionId);
+
+            var firstFiles = await ((IOpenCodeFileMentionSession)first).SearchFilesAsync("first-workspace", includeDirectories: false, limit: 20);
+            var secondFiles = await ((IOpenCodeFileMentionSession)second).SearchFilesAsync("second-workspace", includeDirectories: false, limit: 20);
+
+            Assert.Contains(firstFiles, item => item.Path.Contains(firstFileName, StringComparison.OrdinalIgnoreCase));
+            Assert.DoesNotContain(firstFiles, item => item.Path.Contains(secondFileName, StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(secondFiles, item => item.Path.Contains(secondFileName, StringComparison.OrdinalIgnoreCase));
+            Assert.DoesNotContain(secondFiles, item => item.Path.Contains(firstFileName, StringComparison.OrdinalIgnoreCase));
+
+            var firstShellSentinel = $"FIRST_SHELL_{Guid.NewGuid():N}";
+            var secondShellSentinel = $"SECOND_SHELL_{Guid.NewGuid():N}";
+            await ((IOpenCodeShellCommandSession)first).ExecuteShellCommandAsync(new OpenCodeShellCommandInvocation(CreateWorkspaceEchoCommand(firstShellSentinel, firstFileName)));
+            await WaitUntilAsync(
+                () => SessionContainsToolOutput(first, firstShellSentinel),
+                TimeSpan.FromSeconds(45),
+                () => DescribeSession(first));
+            await Task.Delay(TimeSpan.FromSeconds(2));
+
+            Assert.DoesNotContain(
+                second.Messages,
+                message => MessageContainsText(message, firstShellSentinel) || MessageContainsToolOutput(message, firstShellSentinel));
+            Assert.DoesNotContain(
+                second.ToolActivities,
+                activity => ActivityContainsText(activity, firstShellSentinel));
+
+            var transcriptChangesAfterFirstShell = secondTranscriptChanges;
+            await ((IOpenCodeShellCommandSession)second).ExecuteShellCommandAsync(new OpenCodeShellCommandInvocation(CreateWorkspaceEchoCommand(secondShellSentinel, secondFileName)));
+            await WaitUntilAsync(
+                () => SessionContainsToolOutput(second, secondShellSentinel),
+                TimeSpan.FromSeconds(45),
+                () => DescribeSession(second));
+            Assert.True(Volatile.Read(ref secondTranscriptChanges) > transcriptChangesAfterFirstShell);
+            Assert.DoesNotContain(
+                first.Messages,
+                message => MessageContainsText(message, secondShellSentinel) || MessageContainsToolOutput(message, secondShellSentinel));
+            Assert.DoesNotContain(
+                first.ToolActivities,
+                activity => ActivityContainsText(activity, secondShellSentinel));
         }
         finally
         {
@@ -272,6 +395,22 @@ public sealed class OpenCodeRuntimeSmokeTests
             try
             {
                 Directory.Delete(poisonedPathDirectory, recursive: true);
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                Directory.Delete(firstWorkspace, recursive: true);
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                Directory.Delete(secondWorkspace, recursive: true);
             }
             catch
             {
@@ -1063,6 +1202,92 @@ public sealed class OpenCodeRuntimeSmokeTests
 
         var details = describeFailure is null ? string.Empty : " " + describeFailure();
         Assert.True(predicate(), "Condition was not met before the timeout elapsed." + details);
+    }
+
+    private static HttpClient CreateSidecarHttpClient(
+        Uri endpoint,
+        OpenCodeSidecarConnectionCredentials? credentials,
+        string workspace)
+    {
+        var client = new HttpClient
+        {
+            BaseAddress = endpoint,
+            Timeout = TimeSpan.FromSeconds(10),
+        };
+        OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, credentials);
+        client.DefaultRequestHeaders.Add("x-opencode-directory", Uri.EscapeDataString(Path.GetFullPath(workspace)));
+        return client;
+    }
+
+    private static async Task AssertRejectedWithoutAuthenticationAsync(
+        HttpClient client,
+        HttpMethod method,
+        string path,
+        HttpCompletionOption completionOption = HttpCompletionOption.ResponseContentRead)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var request = new HttpRequestMessage(method, path);
+        using var response = await client.SendAsync(request, completionOption, cts.Token).ConfigureAwait(false);
+        Assert.True(
+            response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden,
+            $"Selected sidecar did not enforce Basic auth for unauthenticated {method} {path}; status was {(int)response.StatusCode} {response.StatusCode}.");
+    }
+
+    private static async Task AssertSuccessfulAuthenticatedRequestAsync(
+        HttpClient client,
+        HttpMethod method,
+        string path,
+        HttpCompletionOption completionOption = HttpCompletionOption.ResponseContentRead)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var request = new HttpRequestMessage(method, path);
+        using var response = await client.SendAsync(request, completionOption, cts.Token).ConfigureAwait(false);
+        Assert.True(
+            response.IsSuccessStatusCode,
+            $"Authenticated {method} {path} should succeed against the selected sidecar; status was {(int)response.StatusCode} {response.StatusCode}.");
+    }
+
+    private static string CreateWorkspaceEchoCommand(string sentinel, string requiredFileName)
+    {
+        return OperatingSystem.IsWindows()
+            ? $"if exist \"{requiredFileName}\" echo {sentinel}"
+            : $"test -f './{requiredFileName}' && printf '%s\\n' '{sentinel}'";
+    }
+
+    private static bool SessionContainsToolOutput(IOpenCodeSession session, string expected)
+    {
+        return session.Messages.Any(message => MessageContainsToolOutput(message, expected))
+               || session.ToolActivities.Any(activity => ActivityContainsText(activity, expected));
+    }
+
+    private static bool MessageContainsText(OpenCodeMessage message, string expected)
+    {
+        return message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(expected, StringComparison.Ordinal));
+    }
+
+    private static bool MessageContainsToolOutput(OpenCodeMessage message, string expected)
+    {
+        return message.Parts.OfType<OpenCodeToolMessagePart>().Any(part =>
+            Contains(part.Title, expected)
+            || Contains(part.Summary, expected)
+            || Contains(part.ErrorText, expected)
+            || Contains(part.Input, expected)
+            || part.Details.Values.Any(value => Contains(value, expected)));
+    }
+
+    private static bool ActivityContainsText(OpenCodeToolActivity activity, string expected)
+    {
+        return Contains(activity.Title, expected) || Contains(activity.Summary, expected);
+    }
+
+    private static string DescribeSession(IOpenCodeSession session)
+    {
+        return $"SessionId={session.SessionId}; State={session.State}; Status={session.StatusText}; LastError={session.LastError ?? "<none>"}; Messages={session.Messages.Count}; Tools={session.ToolActivities.Count}";
+    }
+
+    private static bool Contains(string? value, string expected)
+    {
+        return value?.Contains(expected, StringComparison.Ordinal) == true;
     }
 
     private static string BuildAsciiPayload(string sentinelPrefix, int byteCount)
