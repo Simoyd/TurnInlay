@@ -54,8 +54,10 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         OpenCodeSidecarLeaseRequest request,
         CancellationToken cancellationToken)
     {
+        request = OpenCodeSidecarConnectionSecurity.NormalizeBuiltInRequest(request);
         var devSourceLaunchEnabled = IsDevSourceLaunchEnabled();
         Exception? supportedLaunchFailure = null;
+        var credentials = OpenCodeSidecarConnectionCredentials.Generate();
 
         try
         {
@@ -66,7 +68,8 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                 request.NormalizedWorkspacePath,
                 request.Hostname,
                 request.Port,
-                request.PureMode);
+                request.PureMode,
+                credentials);
             return new OpenCodeSidecarLaunch(
                 supportedLaunch.StartInfo,
                 supportedLaunch.Description,
@@ -75,7 +78,8 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                     Path.GetFullPath(supportedSidecar.ExecutablePath),
                     supportedSidecar.Version,
                     supportedSidecar.IdentityKind,
-                    supportedSidecar.SelectedIdentity.ExpectedForkSourceCommit));
+                    supportedSidecar.SelectedIdentity.ExpectedForkSourceCommit),
+                credentials);
         }
         catch (Exception ex) when (devSourceLaunchEnabled)
         {
@@ -88,7 +92,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                 ex);
         }
 
-        var upstreamLaunch = TryCreateUpstreamLaunch(request.NormalizedWorkspacePath, request.Hostname, request.Port, request.PureMode);
+        var upstreamLaunch = TryCreateUpstreamLaunch(request.NormalizedWorkspacePath, request.Hostname, request.Port, request.PureMode, credentials);
         if (upstreamLaunch is not null)
         {
             return new OpenCodeSidecarLaunch(
@@ -99,7 +103,8 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                     Path.GetFullPath(upstreamLaunch.Value.StartInfo.FileName) + "|" + upstreamLaunch.Value.StartInfo.WorkingDirectory,
                     OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
                     OpenCodeRuntimeSidecarIdentityKind.Dev,
-                    OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit));
+                    OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit),
+                credentials);
         }
 
         var sourceLaunchFailure = new InvalidOperationException(
@@ -114,7 +119,20 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         OpenCodeSidecarLaunch launch,
         CancellationToken cancellationToken)
     {
-        return await StartProcessAsync(launch.StartInfo, launch.Description, cancellationToken).ConfigureAwait(false);
+        var process = await StartProcessAsync(launch.StartInfo, launch.Description, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _ = OpenCodeSidecarConnectionSecurity.ValidateBuiltInEndpoint(
+                process.Endpoint,
+                launch.LeaseKey.Hostname,
+                launch.LeaseKey.Port);
+            return process;
+        }
+        catch
+        {
+            await process.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     private static (ProcessStartInfo StartInfo, string Description) CreateBinaryLaunch(
@@ -123,9 +141,11 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         string workingDirectory,
         string hostname,
         int port,
-        bool pureMode)
+        bool pureMode,
+        OpenCodeSidecarConnectionCredentials credentials)
     {
         var startInfo = CreateCommonStartInfo(executablePath, workingDirectory);
+        OpenCodeSidecarConnectionSecurity.ApplyLaunchEnvironment(startInfo, credentials);
         startInfo.ArgumentList.Add("serve");
         startInfo.ArgumentList.Add("--hostname");
         startInfo.ArgumentList.Add(hostname);
@@ -237,7 +257,8 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         string workingDirectory,
         string hostname,
         int port,
-        bool pureMode)
+        bool pureMode,
+        OpenCodeSidecarConnectionCredentials credentials)
     {
         var upstreamRoot = ResolveUpstreamRoot(workingDirectory);
         if (upstreamRoot is null)
@@ -259,6 +280,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         }
 
         var startInfo = CreateCommonStartInfo(bunPath, upstreamRoot);
+        OpenCodeSidecarConnectionSecurity.ApplyLaunchEnvironment(startInfo, credentials);
         startInfo.ArgumentList.Add("run");
         startInfo.ArgumentList.Add("--cwd");
         startInfo.ArgumentList.Add("packages/opencode");

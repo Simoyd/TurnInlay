@@ -220,7 +220,8 @@ public sealed partial class OpenCodeRuntimeSession
         JsonElement root,
         string? parentSessionId,
         string? sourceMessageId,
-        string? sourceToolCallId)
+        string? sourceToolCallId,
+        string? normalizedWorkspacePath = null)
     {
         var items = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("children", out var children)
             ? children
@@ -231,6 +232,7 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         return items.EnumerateArray()
+            .Where(item => IsExplicitWorkspaceMatch(item, normalizedWorkspacePath))
             .Select(item => ParseSessionReference(item, parentSessionId, sourceMessageId, sourceToolCallId))
             .Where(reference => reference is not null)
             .Select(reference => reference!)
@@ -275,7 +277,7 @@ public sealed partial class OpenCodeRuntimeSession
             GetOptionalString(item, "callID") ?? GetOptionalString(item, "toolCallID") ?? sourceToolCallId);
     }
 
-    private static IReadOnlyList<OpenCodeSessionCatalogItem> ParseSessionCatalogItems(JsonElement root)
+    private static IReadOnlyList<OpenCodeSessionCatalogItem> ParseSessionCatalogItems(JsonElement root, string? normalizedWorkspacePath = null)
     {
         var items = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("sessions", out var sessions)
             ? sessions
@@ -287,9 +289,23 @@ public sealed partial class OpenCodeRuntimeSession
 
         return items.EnumerateArray()
             .Select(item => ParseSessionCatalogItem(item, null, null, null))
+            .Where(item => item is null || string.IsNullOrWhiteSpace(item.WorkspacePath) || normalizedWorkspacePath is null || PathsEqual(item.WorkspacePath, normalizedWorkspacePath))
             .Where(item => item is not null)
             .Select(item => item!)
             .ToReadOnly();
+    }
+
+    private static bool IsExplicitWorkspaceMatch(JsonElement item, string? normalizedWorkspacePath)
+    {
+        if (normalizedWorkspacePath is null || item.ValueKind != JsonValueKind.Object)
+        {
+            return true;
+        }
+
+        var workspacePath = GetOptionalString(item, "directory")
+                            ?? GetOptionalString(item, "workspace")
+                            ?? GetOptionalString(item, "workspacePath");
+        return string.IsNullOrWhiteSpace(workspacePath) || PathsEqual(workspacePath, normalizedWorkspacePath);
     }
 
     private static OpenCodeSessionCatalogItem? ParseSessionCatalogItem(

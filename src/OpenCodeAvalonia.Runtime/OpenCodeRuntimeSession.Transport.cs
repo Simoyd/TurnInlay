@@ -8,7 +8,7 @@ namespace OpenCodeAvalonia.Runtime;
 
 public sealed partial class OpenCodeRuntimeSession
 {
-    private HttpClient CreateHttpClient(Uri endpoint)
+    private HttpClient CreateHttpClient(Uri endpoint, OpenCodeSidecarConnectionCredentials? credentials)
     {
         var client = _httpClientFactory?.Invoke(endpoint) ?? new HttpClient
         {
@@ -17,6 +17,7 @@ public sealed partial class OpenCodeRuntimeSession
         };
         client.BaseAddress ??= endpoint;
         client.Timeout = Timeout.InfiniteTimeSpan;
+        OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, credentials);
         client.DefaultRequestHeaders.Add("x-opencode-directory", Uri.EscapeDataString(_normalizedWorkspacePath));
         return client;
     }
@@ -24,7 +25,7 @@ public sealed partial class OpenCodeRuntimeSession
     private async Task EnsureHealthyAsync(CancellationToken cancellationToken)
     {
         using var response = await _httpClient!.GetAsync("/global/health", cancellationToken).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task RecoverFromCommandFailureAsync(
@@ -109,20 +110,25 @@ public sealed partial class OpenCodeRuntimeSession
         return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    private async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         if (response.IsSuccessStatusCode)
         {
             return;
         }
 
-        var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        var body = RedactSensitiveTransportText(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
         throw new InvalidOperationException(
             string.Format(
                 CultureInfo.InvariantCulture,
                 "OpenCode request failed with status {0}: {1}",
                 (int)response.StatusCode,
                 body));
+    }
+
+    private string RedactSensitiveTransportText(string value)
+    {
+        return _sidecarCredentials?.Redact(value) ?? value;
     }
 
     private void RecordDiagnosticEvent(
