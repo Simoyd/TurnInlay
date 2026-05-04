@@ -94,10 +94,11 @@ Advanced or deferred OpenCodeAvalonia work unless separately promoted:
 - host tool override/control mediation;
 - richer Desktop compose semantics such as selected file ranges, comments, synthetic notes, comment metadata, comment mentions, and optimistic message-part projection;
 - command template/side-effect previews beyond runtime discovery/execution;
-- Zellij-parity public sample host work;
 - multi-RID sidecar distribution, package acquisition, signing/checksum policy, release CI evidence, non-Windows validation, and package release readiness;
 - formal accessibility validation;
 - broader stable API minimization.
+
+Zellij-parity public sample-host work is not reusable-control/Desktop-product parity. It is promoted separately as pre-RC sample/starter scope by `plans/2026-05-03-rc-prioritization-plan.md`, and must stay host-owned sample-shell behavior.
 
 ## Rationale
 

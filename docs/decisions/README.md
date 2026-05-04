@@ -38,7 +38,7 @@ This index routes agents to current durable decisions. Decision records are hist
 | Debug host and Zellij sample host split | `docs/decisions/2026-05-02-debug-host-and-zellij-sample-host-split.md` |
 | Sample common code product boundary | `docs/decisions/2026-05-02-sample-common-code-product-boundary.md` |
 | Sample orchestration rejected | `docs/decisions/2026-05-02-sample-orchestration-rejected.md` |
-| Sample host Zellij subset | `docs/decisions/2026-04-23-sample-host-zellij-swap-layout-subset.md`, promoted by the debug-host/sample-host split as the future richer sample-host layout direction; not implemented by current cleanup work |
+| Sample host Zellij subset | `docs/decisions/2026-04-23-sample-host-zellij-swap-layout-subset.md`, promoted by the debug-host/sample-host split and RC prioritization plan as pre-RC richer sample-host layout scope |
 
 ## Agent Rules
 

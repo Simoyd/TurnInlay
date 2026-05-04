@@ -76,7 +76,7 @@ These may become OpenCodeAvalonia work later, but they are not first-release par
 | Host tool override/control mediation | Advanced/deferred | Current parity pass is visibility-only; OpenCode keeps built-in tool execution. |
 | Rich Desktop compose semantics such as file ranges, comments, synthetic notes, comment metadata, comment mentions, optimistic part projection | Deferred until explicitly promoted | If promoted, prefer a generic upstream/runtime compose-resolution seam. |
 | Deeper command preview/template expansion/side-effect preview | Polish/deferred | Runtime command discovery/execution is the parity path for first release. |
-| Zellij-parity public sample host | Future sample-host work | Useful starter material, but not reusable-control release scope. |
+| Zellij-parity public sample host | Superseded by RC prioritization as pre-RC sample/starter work | Useful starter material, but still not reusable-control product scope. |
 | Multi-RID sidecar distribution, package acquisition, signing/checksum policy, CI/release evidence | Future release-readiness work | First RC remains current-RID only. |
 | Formal accessibility validation | Post-RC | Obvious accessibility fixes remain expected when UI is touched. |
 | Stable API minimization beyond already-landed cleanup | Future readiness | Do not block this parity pass unless a touched API would create a false first-release promise. |

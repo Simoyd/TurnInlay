@@ -13,7 +13,9 @@ The split is:
 - Sample host: a richer replaceable sample shell that demonstrates host-owned composition around the reusable control, with Zellij-style layout parity as the promoted sample-layout direction.
 - Sample orchestration: rejected. The split does not require or permit a `SampleOrchestration` project, layer, or shared orchestration engine.
 
-Implementation update, 2026-05-03: the physical rename for the one-control debug/proof implementation has landed at `samples/OpenCodeAvalonia.DebugHost` with tests under `tests/OpenCodeAvalonia.DebugHost.Tests`. Agents must not recreate `samples/OpenCodeAvalonia.SampleHost` as part of the future richer sample-host work.
+Implementation update, 2026-05-03: the physical rename for the one-control debug/proof implementation has landed at `samples/OpenCodeAvalonia.DebugHost` with tests under `tests/OpenCodeAvalonia.DebugHost.Tests`. Agents must not recreate `samples/OpenCodeAvalonia.SampleHost` as part of the richer sample-host work.
+
+RC prioritization update, 2026-05-03: the richer Zellij-parity sample host is promoted into pre-RC sample/starter scope. This does not change the product boundary: the sample remains host-owned shell/layout behavior and must not become reusable-control architecture authority.
 
 ## Boundaries
 - The debug host remains the default place for one-control smoke testing, debug diagnostics, and dev-sidecar workflow proof.
@@ -30,5 +32,5 @@ Keeping these roles separate prevents the debug loop from becoming noisy and pre
 ## Consequences
 - Current docs and plans should route single-control smoke/debug behavior to `samples/OpenCodeAvalonia.DebugHost`.
 - Current docs and plans should route Zellij layout work to the future sample-host role, not to the reusable control.
-- A later implementation plan is still needed for the richer Zellij-parity sample host project name, migration order, tests, and README updates.
+- A pre-RC implementation plan is still needed for the richer Zellij-parity sample host project name, migration order, tests, and README updates.
 - Release and package claims are unchanged: sample hosts remain non-packable samples, and first RC remains single/current-RID for sidecar support.
