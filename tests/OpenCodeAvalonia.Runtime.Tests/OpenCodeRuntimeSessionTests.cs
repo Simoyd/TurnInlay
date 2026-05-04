@@ -257,6 +257,33 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task DiagnosticsOmitRawPayloadForIgnoredSessionMismatchEvenWhenRequested()
+    {
+        await using var session = CreateUninitializedSessionWithCredentials(
+            OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password"));
+        var otherSessionPayload = JsonSerializer.Serialize(new
+        {
+            type = "message.updated",
+            properties = new
+            {
+                sessionID = "ses_other",
+                sentinel = "other-session-diagnostic-payload",
+            },
+        });
+
+        InvokeRecordDiagnosticEvent(
+            session,
+            otherSessionPayload,
+            eventType: "message.updated",
+            sessionMatched: false,
+            action: "ignored-session-mismatch");
+
+        var entry = Assert.Single(session.ExportDiagnosticSnapshot(includeRawPayload: true).Events, item =>
+            item.EventType == "message.updated" && item.Action == "ignored-session-mismatch");
+        Assert.Null(entry.RawPayload);
+    }
+
+    [Fact]
     public async Task PerSessionEventStreamFailureRedactsCredentialsFromReasonPhrase()
     {
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting(
@@ -4739,7 +4766,12 @@ public sealed class OpenCodeRuntimeSessionTests
         return session;
     }
 
-    private static void InvokeRecordDiagnosticEvent(OpenCodeRuntimeSession session, string rawPayload)
+    private static void InvokeRecordDiagnosticEvent(
+        OpenCodeRuntimeSession session,
+        string rawPayload,
+        string eventType = "credential.leaked",
+        bool? sessionMatched = true,
+        string action = "received")
     {
         var method = typeof(OpenCodeRuntimeSession).GetMethod(
             "RecordDiagnosticEvent",
@@ -4748,9 +4780,9 @@ public sealed class OpenCodeRuntimeSessionTests
         method!.Invoke(session, new object?[]
         {
             "sse",
-            "credential.leaked",
-            true,
-            "received",
+            eventType,
+            sessionMatched,
+            action,
             null,
             null,
             null,

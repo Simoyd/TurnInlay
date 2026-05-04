@@ -147,7 +147,12 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             throw new InvalidOperationException("The shared OpenCode sidecar process exited before it could be leased.");
         }
 
-        var globalEventHub = entry.GetOrCreateGlobalEventHub(process.Endpoint);
+        OpenCodeGlobalEventHub globalEventHub;
+        lock (_sync)
+        {
+            globalEventHub = entry.GetOrCreateGlobalEventHub(process.Endpoint);
+        }
+
         return new OpenCodeSidecarLease(
             process.Endpoint,
             () => ReleaseAsync(entry, workspaceState),

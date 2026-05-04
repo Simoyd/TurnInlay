@@ -123,6 +123,8 @@ RC polish promotion: payload-derived tool display cleanup, command badges/hints 
 
 The current first-release implementation route is `plans/2026-05-03-first-release-parity-implementation-plan.md`, with the final Work Unit 1-5 gap closure recorded in `plans/2026-05-03-wu1-5-final-gap-closure-plan.md`. Work Units 1-5, the runtime session-runner foundation, the cross-workspace/WU6 isolation slice, and sidecar startup/connection security are implemented: sidecar truth, shared sidecar leasing, `/global/event` fanout, workspace-scoped bootstrap/capability state, route-backed session lifecycle/catalog/navigation facts, no-active-session catalog invalidation, child-route fail-closed behavior, stale imported model scrubbing, cross-workspace directory/session event isolation, explicit workspace filtering for catalog/get/children rows, active-session pending request scoping for approvals/questions/cancellation, loopback-only built-in launch validation, generated internal Basic auth, endpoint-shape validation, and fail-closed unauthorized responses. Repo-local `AGENTS.md` instruction-context isolation is deliberately not claimed as completed proof until later user manual/live host sample validation. Remaining sequential work is tool/action visibility, broader snapshot truth, provider/account pass-through audit, composer reproof under the shared manager, and Windows/current-RID live validation.
 
+The six-gap shared-topology hardening pass tightened that implemented scope by synchronizing shared global-event hub creation, adding focused concurrent shared-hub, cross-workspace approval/question, shared-session fanout survival, and explicit `403` fail-closed tests, and omitting raw diagnostic payloads for ignored/session-mismatched events.
+
 Each runtime-seam implementation must name the upstream route/event/source of truth, the normalized OpenCodeAvalonia contract, the repo-selected sidecar identity/proof, and the validation that proves delegation rather than app/TUI code porting. Do not introduce temporary product interfaces, placeholder managers, fake capability rows, fake product behavior, or dynamic sidecar negotiation for arbitrary versions; test doubles can prove parser/control behavior but cannot substitute for supported runtime artifact proof.
 
 ## Event Stream Posture
@@ -134,16 +136,16 @@ Current built-in runtime behavior:
 - built-in launched sidecars are loopback-only and use generated internal Basic auth for per-session HTTP requests and the manager-owned `/global/event` stream;
 - generated credential redaction/no-public-leak guarantees apply to OpenCodeAvalonia-owned contracts/APIs, lease identity, resolver/provenance metadata, startup/transport exception text, explicit runtime diagnostics/logs, and OpenCodeAvalonia-owned snapshot metadata; upstream-owned sidecar shell/tool/plugin inherited environment visibility remains Desktop-equivalent runtime behavior;
 - advanced host-supplied `ServerEndpoint` bypasses the shared manager;
-- managed built-in sessions subscribe to one manager-owned `/global/event` stream per lease key/process, and catalog-only invalidation subscribes after route-backed catalog support is proven even when no active session exists;
+- managed built-in sessions subscribe to one synchronized manager-owned `/global/event` hub per lease key/process, and catalog-only invalidation subscribes after route-backed catalog support is proven even when no active session exists;
 - the manager unwraps `{ directory, payload }`, accepts missing directory only for `server.connected`/`server.heartbeat`, dispatches matching directory-bearing events to subscribers by normalized directory and `payload.properties.sessionID`, treats connected as reconciliation or catalog invalidation, treats heartbeat as liveness only, and treats sync variants as diagnostic-only in the current slice;
-- local session-id isolation remains active inside `OpenCodeRuntimeSession` before applying events;
+- local session-id isolation remains active inside `OpenCodeRuntimeSession` before applying events, and ignored/session-mismatched diagnostics omit raw payloads even when raw diagnostics are requested;
 - missing or incompatible `/global/event` fails closed for the managed path instead of falling back to `/event`;
 - advanced `ServerEndpoint`, direct injected `HttpClient`, and non-managed internal test paths retain `/event?sessionID=<active session id>` and the previous plain `/event` fallback for compatibility.
 
 Shared sidecar direction:
 
 - current cross-workspace process leasing and manager-owned event fanout are in place for the built-in managed path;
-- runtime request/event/session/directory isolation is enforced by workspace-scoped HTTP headers, global-event directory demux, explicit catalog/get/children workspace filtering, and active-session approval/question/cancellation request scoping;
+- runtime request/event/session/directory isolation is enforced by workspace-scoped HTTP headers, global-event directory demux, explicit catalog/get/children workspace filtering, active-session approval/question/cancellation request scoping, focused shared-session fanout survival tests, and unsafe diagnostic raw-payload omission;
 - controls receive normalized session-scoped changes, not raw desktop app event envelopes;
 - repo-local `AGENTS.md` instruction-context isolation remains deferred for later user manual/live host sample validation and is not part of the completed request/event/session/directory isolation proof;
 - broader shared-topology safety, tool/action visibility, broader snapshot truth, provider/account, composer reproof, and live Windows/current-RID validation remain later work units;

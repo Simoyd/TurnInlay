@@ -141,6 +141,9 @@ public sealed partial class OpenCodeRuntimeSession
         string? queuedRefreshKind,
         string? rawPayload)
     {
+        var storedRawPayload = ShouldStoreRawDiagnosticPayload(kind, sessionMatched, action)
+            ? rawPayload
+            : null;
         var entry = new OpenCodeRuntimeDiagnosticEvent(
             Interlocked.Increment(ref _diagnosticSequence),
             DateTimeOffset.UtcNow,
@@ -151,7 +154,7 @@ public sealed partial class OpenCodeRuntimeSession
             messageId,
             partId,
             queuedRefreshKind,
-            Truncate(RedactSensitiveTransportText(rawPayload), MaxStoredRawPayloadChars));
+            Truncate(RedactSensitiveTransportText(storedRawPayload), MaxStoredRawPayloadChars));
         lock (_diagnosticSync)
         {
             _diagnosticEvents.Enqueue(entry);
@@ -160,6 +163,13 @@ public sealed partial class OpenCodeRuntimeSession
                 _diagnosticEvents.Dequeue();
             }
         }
+    }
+
+    private static bool ShouldStoreRawDiagnosticPayload(string kind, bool? sessionMatched, string action)
+    {
+        return string.Equals(kind, "sse", StringComparison.Ordinal)
+            && sessionMatched == true
+            && string.Equals(action, "received", StringComparison.Ordinal);
     }
 
     private void RecordDiagnosticRefresh(

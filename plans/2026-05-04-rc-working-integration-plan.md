@@ -18,6 +18,8 @@ Follow-up documentation wording on this same branch keeps the generated sidecar 
 
 Follow-up implementation closure on this same branch closes the two revised xhigh findings after the Desktop-aligned boundary decision: OpenCodeAvalonia-owned diagnostic raw-payload/refresh-error redaction for generated sidecar credentials, and failed-startup cleanup that releases partially acquired built-in sidecar leases before rethrowing startup errors.
 
+Follow-up six-gap closure on this same branch closes the targeted xhigh implementation gap analysis for the original three RC items while excluding host/sample manual validation: synchronized shared global-event hub creation, focused concurrent shared-hub proof, cross-workspace approval/question proof, shared-session reset/dispose survival proof, explicit `403` fail-closed auth proof, and stricter runtime diagnostic raw-payload filtering for ignored/session-mismatched shared events.
+
 ## Branches Consolidated
 
 | Branch | Commit | Integration state | Notes |
@@ -53,6 +55,11 @@ Follow-up implementation closure on this same branch closes the two revised xhig
 | Align generated sidecar credential guardrail wording | Complete | Docs keep the no-public-leak/redaction guardrail for OpenCodeAvalonia-owned surfaces while excluding upstream-owned sidecar shell/tool/plugin inherited environment visibility from OpenCodeAvalonia RC-blocker scope. |
 | Redact generated credentials from runtime diagnostics | Complete | `RecordDiagnosticEvent(...)` and `RecordDiagnosticRefresh(...)` now pass stored raw payload/error text through the existing generated-credential redactor; the legacy per-session SSE reason phrase path uses the same redactor as adjacent hardening. |
 | Release failed-startup sidecar leases | Complete | `InitializeAsync(...)` now cleans partially initialized subscriptions, HTTP client, generated credentials, and acquired sidecar lease before rethrowing startup failures, while preserving `Faulted` state for non-cancellation startup errors. |
+| Run xhigh six-gap implementation plan | Complete | Read-only `investigate` lane `session-id-1138` planned the six scoped closures and recommended smallest-code changes with no public API, upstream, dynamic negotiation, or sample/manual proof scope. |
+| Use general implementation guidance lane | Complete | Read-only `general` lane `session-id-1137` provided file-level guidance while the coordinator retained the exclusive RC write worktree. |
+| Synchronize shared global-event hub creation | Complete | `OpenCodeSharedSidecarLeaseManager.AcquireAsync(...)` now creates/reuses the lease entry's `OpenCodeGlobalEventHub` under the manager lock; focused manager tests assert concurrent same-key acquires share one hub. |
+| Add focused shared-topology safety proof | Complete | Runtime shared-sidecar tests now cover cross-workspace approval/question isolation, global fanout survival after one shared session is disposed, `/new` on one shared session preserving the other's global fanout, and explicit `403` fail-closed/no-fallback auth behavior. |
+| Narrow unsafe diagnostic raw payload retention | Complete | Runtime diagnostics retain raw payloads only for matched current-session SSE `received` events; ignored session-mismatch and diagnostic-only global sync entries keep metadata but omit raw payload even when raw diagnostics are requested. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -74,6 +81,8 @@ Desktop-aligned generated-credential guardrail wording ledger posture: clear for
 
 Diagnostic-redaction and failed-startup lease cleanup ledger posture: clear for this scoped implementation. The auth follow-up stayed inside OpenCodeAvalonia-owned diagnostics and did not introduce upstream source/artifact changes, transcript/tool-output scrubbing, public auth APIs, dynamic negotiation, external mutation, manual QA, or fallback behavior; the lease cleanup stayed inside runtime startup lifecycle and did not introduce public sidecar manager APIs, per-session event fallback, external process/cache mutation, or broad lifecycle redesign. The older cleanup row remains open and non-blocking for broader RC integration branch hygiene only.
 
+Six-gap closure ledger posture: clear for this scoped implementation. The xhigh and general lanes were read-only; implementation stayed inside the assigned RC worktree, runtime/control tests, and durable docs, and did not introduce public APIs, upstream source/artifact changes, dynamic sidecar negotiation, sample orchestration, host/sample manual proof requirements, external mutation, or fallback behavior. The older cleanup row remains open and non-blocking for broader RC integration branch hygiene only.
+
 ## Validation Plan
 
 - `git status --short --branch` after conflict resolution.
@@ -93,6 +102,7 @@ Diagnostic-redaction and failed-startup lease cleanup ledger posture: clear for 
 - Focused WU6 cancellation isolation test.
 - Focused live runtime session-runner smoke with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` pointed at the app-local current-RID native sidecar path.
 - Focused runtime tests for diagnostics redaction and failed-startup lease release.
+- Focused runtime tests for synchronized shared global-event hub creation, cross-workspace approval/question isolation, shared-session fanout survival, explicit `403` fail-closed auth behavior, and unsafe diagnostic raw-payload omission.
 
 ## Validation
 
@@ -140,3 +150,11 @@ Diagnostic-redaction and failed-startup lease cleanup ledger posture: clear for 
 - Diagnostic-redaction/failed-startup detailed `Risk=RuntimeSidecar` rerun: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Risk=RuntimeSidecar" -m:1 --logger "console;verbosity=detailed"` with the app-local runtime asset root passed: 17 passed, 0 failed, total time 56.3228 seconds; the earlier timeout was not reproduced.
 - Diagnostic-redaction/failed-startup solution build: `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 errors and the same `NU1900` warnings; the app-local current-RID dev sidecar remained current.
 - Diagnostic-redaction/failed-startup whitespace check: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only.
+- Six-gap focused runtime test first pass: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~ConcurrentSameKeyAcquire|FullyQualifiedName~CrossWorkspaceManagedApprovalsStaySessionScoped|FullyQualifiedName~CrossWorkspaceManagedQuestionsStaySessionScoped|FullyQualifiedName~StartNewConversationOnOneSharedSessionKeepsOtherSessionGlobalFanoutAlive|FullyQualifiedName~BuiltInRuntimeFailsClosedOnForbiddenWithoutUnauthenticatedRetry|FullyQualifiedName~DiagnosticsOmitRawPayloadForIgnoredSessionMismatchEvenWhenRequested|FullyQualifiedName~GlobalConnectedReconcilesHeartbeatUpdatesLivenessAndSyncVariantsStayDiagnosticOnly|FullyQualifiedName~SharedLeaseUsesOneGlobalEventStreamAndSurvivesOtherSessionDisposal" -m:1` passed: 8 passed, 0 failed, with `NU1900` warnings from the unavailable MyGet vulnerability-data source.
+- Six-gap focused control lifecycle tests: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ResetAsyncDisposesOwnedSessionsAndClearsControlState|FullyQualifiedName~ShutdownAsyncDisposesOwnedSessionsAndClearsControlState" -m:1` passed: 2 passed, 0 failed, with the same `NU1900` warnings.
+- Six-gap shared-manager/session/diagnostics suite: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeRuntimeSessionSharedSidecarTests|FullyQualifiedName~OpenCodeSharedSidecarLeaseManagerTests|FullyQualifiedName~Diagnostics" -m:1` passed: 46 passed, 0 failed, with the same `NU1900` warnings.
+- Six-gap solution build: `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 errors and the same `NU1900` warnings; the DebugHost build confirmed the app-local current-RID dev sidecar was current.
+- Six-gap fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed: Core 15, Runtime 207, Controls 170, DebugHost 20; 412 total passed, 0 failed, with the same `NU1900` warnings.
+- Six-gap `Risk=RuntimePolling`: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling" -m:1` passed: Runtime 2 passed, 0 failed; other projects reported no matching tests, with the same `NU1900` warnings.
+- Six-gap detailed `Risk=RuntimeSidecar`: with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set to `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net8.0/runtimes/win-x64/native` and `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0`, `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Risk=RuntimeSidecar" -m:1 --logger "console;verbosity=detailed"` passed: 17 passed, 0 failed, total time 54.3884 seconds.
+- Six-gap whitespace check: `git diff --check` passed with normal LF-to-CRLF working-tree warnings only.

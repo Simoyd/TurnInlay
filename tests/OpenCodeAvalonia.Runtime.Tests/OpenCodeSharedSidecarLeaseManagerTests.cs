@@ -23,6 +23,8 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
 
         Assert.Equal(firstLease.Endpoint, secondLease.Endpoint);
         Assert.Same(firstLease.Credentials, secondLease.Credentials);
+        Assert.NotNull(firstLease.GlobalEventHub);
+        Assert.Same(firstLease.GlobalEventHub, secondLease.GlobalEventHub);
         Assert.Equal(1, factory.StartCount);
         Assert.Equal(1, manager.ActiveEntryCount);
     }
