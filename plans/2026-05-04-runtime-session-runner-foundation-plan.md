@@ -170,7 +170,7 @@ Implement RC item 3 on the same task branch: harden the built-in sidecar launch 
 | Add focused tests | Complete | Added manager and fake-server tests for hostname/port/endpoint rejection, advanced endpoint shape, auth/header behavior, unauthorized fail-closed behavior, and lease-key secret absence. |
 | Update durable docs/current routing/decision | Complete | Added `docs/decisions/2026-05-04-sidecar-startup-connection-security.md` and updated current state, control contract, desktop parity seams, shared-topology decision, plan index, and `AGENTS.md` current truth. |
 | Run validation | Complete | Focused runtime security tests passed: 37 passed. `dotnet build OpenCodeAvalonia.sln` passed. `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed: Core 15, Runtime 179, DebugHost 20, Controls 170. `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling"` passed: Runtime 2. Strict/live `Risk=RuntimeSidecar` with app-local current-RID dev sidecar passed: Runtime 15. `git diff --check` passed with normal LF-to-CRLF warnings only. |
-| Commit task-branch handoff | Pending | Not started. |
+| Commit task-branch handoff | Complete | Security implementation committed on branch `ai/runtime-session-runner-foundation` at `972a114c8689`; this row is finalized in the follow-up plan-status commit. |
 
 ### Security Validation Results
 
