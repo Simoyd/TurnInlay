@@ -11,6 +11,8 @@ Promotion note, 2026-05-02: `docs/decisions/2026-05-02-debug-host-and-zellij-sam
 
 RC prioritization note, 2026-05-03: `plans/2026-05-03-rc-prioritization-plan.md` promotes the richer Zellij-parity sample host into pre-RC sample/starter scope. This record still governs only the layout subset; it does not authorize sample orchestration, product-control shell ownership, startup command execution, embedded editors/browsers/viewers/terminals, or PTY behavior.
 
+Sample tabs note, 2026-05-03: ordinary host-owned sample tabs are separate sample-shell UI and not Zellij `tab` semantics. Inner Zellij `tab` nodes remain only count-constrained layout variants for `swap_tiled_layout` selection.
+
 ## Context
 The reference integration sample needs a way to rearrange host-owned panels as operators add and remove agents or other auxiliary surfaces. The goal is not to import Zellij startup layouts, launch commands, create tabs, or make the sample host into a canonical ADE shell. The useful part of Zellij for this sample is its dynamic tiled swap-layout concept: selectable layout modes that reshape the currently open panels as panel count changes.
 

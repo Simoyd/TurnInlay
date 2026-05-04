@@ -117,7 +117,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 - Shell command execution remains runtime-owned and is surfaced as user-executed shell/tool output. The control should not become an embedded terminal emulator or a host-side shell executor.
 - Slash command discovery can include runtime commands, MCP prompts, skills, future host commands, and control-local built-ins, but host command execution remains design-only in the current phase and command-file management, MCP/skill/custom-tool configuration, organization policy, and provider/account configuration UI stay outside the control boundary unless a specific behavior is proven to be OpenCode CLI/runtime parity and routed through normalized runtime/host contracts.
 - Subagent and child-session metadata may be displayed or exposed as host navigation requests, but the control should not own multi-session tabs, child-session routing doctrine, or app-level navigation.
-- The sample host may demonstrate real child-session navigation around the reusable single-session control, but that navigation remains host-owned sample shell behavior and must use explicit control lifecycle boundaries rather than turning the control into a tab or router owner.
+- The sample host may demonstrate real child-session navigation and ordinary host-owned sample tabs around reusable single-session controls, but that navigation and tab lifecycle remain host-owned sample shell behavior and must use explicit control lifecycle boundaries rather than turning the control into a tab or router owner.
 - The control should be able to survive explicit reset, unload, and rebind without host-side surgery.
 
 See `docs/reference/control-contract.md` for the contract direction.
@@ -126,6 +126,7 @@ See `docs/reference/control-contract.md` for the contract direction.
 - The accepted sample direction is split-role: keep a separate debug host for the one-control smoke/debug/dev-sidecar proof loop, and make the richer public sample host the Zellij-parity host shell.
 - The landed `samples/OpenCodeAvalonia.DebugHost` implements the one-control debug/proof role. It demonstrates one embedded control, host-owned configuration, host-owned navigation proof, visible-context append, delegated external opens, and optional host approval/question dialogs.
 - The richer Zellij-parity sample host is promoted as pre-RC sample/starter work. It remains host-owned sample behavior, not reusable-control architecture authority.
+- The richer sample host includes ordinary host-owned sample tabs for RC. These are not Zellij `tab` nodes and do not move tab, routing, or workspace ownership into `OpenCodeControl`.
 - `samples/OpenCodeAvalonia.SampleOrchestration` is rejected. Do not create it, its tests, or an equivalent shared sample orchestration engine; reusable runtime/session/control integration belongs under `src/`, while sample-shell/demo convenience stays inside the relevant sample host project.
 - Sample code must not imply a normalized host tool override/control seam in v1; built-in OpenCode tool execution stays runtime-owned on the supported black-box path.
 - The sample host should launch the system browser or default file editor for open requests instead of embedding those surfaces.

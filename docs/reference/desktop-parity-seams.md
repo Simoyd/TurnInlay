@@ -109,12 +109,14 @@ These are possible future OpenCodeAvalonia work items, but they are not first-re
 - host slash command provider/executor contracts;
 - host tool override/control mediation;
 - richer Desktop compose semantics such as selected file ranges, comments, synthetic notes, comment metadata, mentions inside comments, and optimistic message-part projection;
-- deeper command preview/template expansion/side-effect previews;
+- deeper command preview/template expansion/side-effect previews beyond current `GET /command` metadata;
 - multi-RID sidecar distribution, package acquisition, signing/checksum policy, release CI evidence, non-Windows validation, and package release readiness;
 - formal accessibility validation;
 - broader stable API minimization.
 
 Zellij-parity public sample-host work is not reusable-control/Desktop-product parity. It is promoted separately as pre-RC sample/starter scope by `plans/2026-05-03-rc-prioritization-plan.md`, and must stay host-owned sample-shell behavior.
+
+RC polish promotion: payload-derived tool display cleanup, command badges/hints from existing `GET /command`, disabled/unsupported wording, current composer affordance cleanup, sample-host usability/docs polish, and adjacent accessibility names/focus fixes are now pre-RC polish when they use current payloads/routes/contracts and do not create new product seams.
 
 ## Next Parity Plan Shape
 
@@ -159,7 +161,7 @@ Provider/account/config parity follows the same rule but with an additional secu
 
 An optional OpenCodeAvalonia provider/account user control is allowed only as pass-through UI over OpenCode CLI/runtime-owned behavior. It must be replaceable by hosts and must not become a credential store, auth policy engine, organization settings owner, or general app-preferences surface.
 
-Tool parity follows a visibility-first boundary for this pass. The control should show OpenCode-owned tool/action activity and results, but should not add host override/control, custom tool execution, or tool-policy ownership for this parity pass. Host tool override/control remains a later advanced option that requires a separate explicit plan and contract decision before implementation.
+Tool parity follows a visibility-first boundary for this pass. The control should show OpenCode-owned tool/action activity and results, and RC polish may improve labels, status text, detail grouping, parsed metadata, and patch/apply-progress hints when derived from existing payloads. It should not add host override/control, custom tool execution, or tool-policy ownership for this parity pass. Host tool override/control remains a later advanced option that requires a separate explicit plan and contract decision before implementation.
 
 The shared coordinator should be magic and internal. The normal host path should not require a pre-started coordinator or manually supplied endpoint: if a compatible same-workspace control starts and no compatible lease exists, `OpenCodeAvalonia.Runtime` starts one with defaults. Cross-workspace one-process sharing remains out of scope until the runtime proves session/workspace-level isolation across different working directories and repo-local `AGENTS.md` contexts; separate sidecar pools are explicitly out of scope unless the user gives firm confirmation later.
 
@@ -186,7 +188,7 @@ The accepted implementation posture is to keep the current C# composer resolver 
 
 If those richer file-range/comment/context semantics become current product scope, prefer a generic upstream/runtime compose-resolution seam so multiple clients can share semantics. Do not port Desktop's TypeScript/Solid composer internals into Avalonia product code, and do not treat host slash commands or Desktop app-wide command-palette actions as runtime commands. Host command discovery/execution remains design-only until a separate host command contract is explicitly promoted.
 
-Command preview/resolution is not a current parity blocker. Desktop/app currently exposes command names, descriptions, keybinds, command source badges, and runtime-provided hints, while command template expansion, MCP/skill/custom command semantics, subtask behavior, agent/model overrides, and execution remain runtime-owned. OpenCodeAvalonia's existing fail-closed discovery and runtime execution path is the required parity path; deeper previews of expanded templates or side effects are future polish unless separately promoted.
+Command preview/resolution is not a current parity blocker. Desktop/app currently exposes command names, descriptions, keybinds, command source badges, and runtime-provided hints; current command badge/hint polish from existing `GET /command` data is pre-RC polish. Command template expansion, MCP/skill/custom command semantics, subtask behavior, agent/model overrides, and execution remain runtime-owned. OpenCodeAvalonia's existing fail-closed discovery and runtime execution path is the required parity path; deeper previews of expanded templates or side effects remain future polish unless separately promoted.
 
 ## Review Questions
 

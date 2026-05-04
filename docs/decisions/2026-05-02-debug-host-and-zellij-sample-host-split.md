@@ -17,9 +17,12 @@ Implementation update, 2026-05-03: the physical rename for the one-control debug
 
 RC prioritization update, 2026-05-03: the richer Zellij-parity sample host is promoted into pre-RC sample/starter scope. This does not change the product boundary: the sample remains host-owned shell/layout behavior and must not become reusable-control architecture authority.
 
+Sample tabs update, 2026-05-03: ordinary host-owned sample tabs are also pre-RC sample-host scope. They are not Zellij `tab` semantics, do not belong to `OpenCodeControl`, and do not imply cross-workspace one-process sidecar sharing.
+
 ## Boundaries
 - The debug host remains the default place for one-control smoke testing, debug diagnostics, and dev-sidecar workflow proof.
 - The Zellij-parity sample host may demonstrate layout, pane composition, and host-owned shell behavior, but it must not become the product architecture authority.
+- The sample host may demonstrate ordinary host-owned tabs around one or more control/panel compositions. Runtime workspace remains the OpenCode working directory plus launch/provenance context, not the host tab identity.
 - Zellij parity is limited to sample-host shell/layout behavior unless a later plan explicitly expands scope. It does not move editor, browser, terminal, workflow, command execution, provider configuration, or tool-control ownership into the reusable control.
 - Product code under `src/` remains the supported control/runtime/contracts foundation. Reusable runtime startup or adapter behavior belongs under `src/OpenCodeAvalonia.Runtime`, not in sample-only code.
 - `samples/OpenCodeAvalonia.SampleOrchestration` must not be created from historical canonical-layout plans or future sample-host work. Reusable integration belongs under `src/`; sample-shell convenience stays in the relevant sample host project.
