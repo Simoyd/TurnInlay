@@ -14,80 +14,91 @@ This plan starts from the WU1-5 closure baseline where same-workspace shared sid
 | --- | --- | --- | --- |
 | RC prioritization lane A | `session-id-1155` | Reprioritize remaining work before/after RC | Recommended WU6-WU10, sidecar startup/connection security, DebugHost smoke, WU11, and RC packaging evidence as pre-RC; split advanced work after RC. Later user correction promoted the richer Zellij-parity sample host into pre-RC scope. |
 | RC blocker audit lane B | `session-id-1154` | Classify blockers versus nice-to-have/advanced work | Confirmed sidecar startup/connection security can wait until the host/debug shared path is mostly working, but must land before WU11/RC. |
+| Runtime/control consolidation lane | `session-id-1153` | Challenge RC order from runtime/control/session-runner scope | Recommended parity intake first, then a runtime-owned lightweight runner seam and `OpenCodeControl` attach/detach before SampleHost proves hidden panes, off panes, fork targets, and cross-workspace behavior. |
+| SampleHost consolidation lane | `session-id-1152` | Challenge RC order from SampleHost UX/workflow scope | Recommended moving cross-workspace shared-sidecar isolation before final live multi-workspace SampleHost proof; keep tabs/layout/pane/drag/recovery state sample-owned and require a normalized pane-off lifecycle seam. |
+| Integrated RC consolidation lane | `session-id-1151` | Challenge RC order across plan, validation, and release-readiness scope | Recommended broad research next, merging cross-workspace isolation with WU6 safety, merging WU7/WU10 operator parity, moving sidecar security before final smoke/WU11, and treating SampleHost as a late integration proof. |
 
-## Current Priority Order
+## Next Broad Research Before Implementation
+
+The next context should run broad read-only research before final implementation plans:
+
+- CLI/Desktop parity for pane off/close/delete/archive, cancel/abort, persisted session history, resume/catalog behavior, fork-from-selected-turn, and notification semantics.
+- Cross-workspace one-process sidecar behavior for request directory/header scoping, `/global/event` directory delivery, session catalog isolation, tool/file/shell workspace scoping, and repo instruction context isolation.
+- Sidecar startup/connection security for loopback-only binding, endpoint validation, fixed-port behavior, non-loopback hostname treatment, and token/header support or absence.
+- SampleHost architecture for project/path name, tab/pane state, Zellij subset, lightweight runners, recovered/hidden-session UX, notification dots, eager startup, and `SampleOrchestration` avoidance.
+- Provider/account/config pass-through behavior and the manual QA checkpoint needed before any real OAuth/account claim.
+- Transcript layout resilience for dynamic pane resize, layout-aware bottom-follow, off-bottom anchor preservation, and `Risk=TranscriptScroll` coverage.
+
+## Consolidated Current Priority Order
 
 ### Pre-RC Must Do
 
-1. WU6 Safety Semantics Under Shared Topology.
-   - Prove approvals, questions, permissions, cancellation, pending-request reconciliation, and `HostBridge` routing stay session-scoped with same-workspace and cross-workspace sessions sharing one sidecar and one manager-owned `/global/event` stream.
-   - This is the highest remaining runtime safety blocker because shared topology should not be release-claimed if operator decisions can leak across sessions.
+1. Broad Parity And Safety Research.
+   - Run the read-only research lanes above before final implementation plans. The remaining RC depends on exact OpenCode CLI/Desktop and sidecar route truth for pane off, fork/select-turn, session persistence, cross-workspace isolation, and sidecar security.
 
-2. WU7 Tool And Runtime Action Visibility.
+2. Runtime Session Runner Foundation.
+   - Add a lightweight product/runtime runner seam under `src/` before final SampleHost proof. The runner owns session continuity, event flow, resume, hidden-running state, notifications, close/off, and fork while `OpenCodeControl` attaches/detaches as a UI surface.
+   - Keep tabs, panes, layouts, drag/drop, recovered tabs, and workspace chrome out of product contracts; those stay sample-owned unless a minimal generic control-header extension is needed.
+
+3. Cross-Workspace Shared Sidecar Isolation Plus WU6 Safety.
+   - Merge cross-workspace one-process proof with WU6 safety semantics because approvals, questions, permissions, cancellation, pending-request reconciliation, `HostBridge` routing, tools/actions, catalogs, events, shell/file operations, and repo instruction context must stay scoped across both sessions and directories before one-process multi-workspace support is claimed.
+   - Fail closed if the selected sidecar cannot safely isolate multiple directories in one process; do not substitute sidecar pools while claiming one-process cross-workspace support.
+
+4. Sidecar Startup And Connection Security Audit/Hardening.
+   - Harden after the final shared-topology shape is known, but before DebugHost/SampleHost smoke and WU11.
+   - Minimum audit topics: loopback-only built-in binding, validation of the sidecar-reported endpoint before creating `HttpClient`, fixed-port behavior, non-loopback `Hostname` treatment, whether the selected sidecar exposes any launch token/header mechanism, and clear separation of advanced `ServerEndpoint` as host-owned trust boundary.
+   - Treat `x-opencode-directory` as workspace scoping, not authentication.
+
+5. Operator Parity Bundle: WU7 Tool/Action Visibility Plus WU10 Composer/Fork Reproof.
    - Prove OpenCode-owned tool activity, results, and runtime actions render per session and fail closed when unsupported or disabled.
    - Keep this visibility-only for the parity pass; do not add host tool override/control mediation.
    - Pull payload-derived tool display polish into RC when WU7 touches this area: better tool labels, status text, detail grouping, parsed metadata, patch/apply-progress hints, and raw-detail fallback from existing payloads.
    - Do not add a custom host tool-control seam or block RC on descriptors that require a new upstream/current-sidecar descriptor source.
+   - Reprove the current C# composer resolver through the final runner/shared-manager path for text, attachments, `@`, runtime `/`, private runtime-action aliases, `/new`, and one-shot `!`.
+   - Include CLI/Desktop-parity fork/select-turn behavior after research: fork only from stable state, target an off/empty pane or require confirmation before replacing a live runner, and use the upstream selected-turn/message boundary rather than silently forking the wrong point.
+   - Preserve transactional draft/attachment behavior on success and failure, and keep richer Desktop compose semantics, host slash command execution, command template expansion, and side-effect preview out of RC unless explicitly promoted.
 
-3. WU8 Snapshot, Autosave, Import, And Export Truth Under Shared Topology.
+6. Snapshot, Autosave, Import, Export, And Recovery Truth.
    - Prove snapshots and autosave/import/export remain normalized session/operator state only.
    - Do not persist sidecar endpoint, PID, lease id, raw process internals, or host-owned policy.
-   - Recheck stale imported safety, action, catalog, and capability facts after WU6-WU7.
+   - Recheck stale imported safety, action, catalog, capability, runner, and SampleHost binding facts after safety/operator parity work.
+   - Persist sample shell state and session ids/bindings only in the sample host; recovered orphan sessions without known tabs go to one mixed-workspace `Recovered` tab with pane-level workspace overrides.
 
-4. WU9 Provider, Account, And Config CLI Pass-Through Audit.
+7. WU9 Provider, Account, And Config CLI Pass-Through Audit.
    - Audit upstream CLI/runtime provider, account, and config behavior after the shared runtime foundation is stable.
    - Add only minimum pass-through/status/auth-handshake plumbing when OpenCode runtime owns the behavior.
    - Do not add OpenCodeAvalonia credential storage, auth policy, provider policy, organization policy, app settings, or provider settings ownership.
    - Real OAuth/provider/account claims require explicit manual QA acceptance; otherwise keep parser/transport proof and fail-closed or unsupported wording.
 
-5. WU10 Composer Affordance Reproof Under Shared Manager.
-   - Reprove the current C# composer resolver through the final shared manager path for text, attachments, `@`, runtime `/`, private runtime-action aliases, `/new`, and one-shot `!`.
-   - Preserve transactional draft/attachment behavior on success and failure.
-   - Pull current-affordance composer polish into RC when WU10 touches this area: clearer disabled/unsupported wording, command/source badges and hints from existing `GET /command` data, runtime-action alias clarity, attachment/mention suggestion cleanup, and draft-preservation error UX.
-   - Do not promote richer Desktop compose semantics, host slash command execution, command template expansion, or side-effect preview into RC scope.
+8. Layout-Aware Transcript Bottom-Follow Fix.
+   - Fix the latent transcript bottom-lock issue before final SampleHost proof using the layout-aware option from the 2026-05-03 scroll investigation: observe `TranscriptScrollViewer` extent/viewport/layout changes and, while transcript bottom-lock is still active, queue a follow-to-bottom correction after layout settles so normal streaming and compaction-summary streaming stay pinned when content crosses from no-scrollbar to scrollbar-visible.
+   - Preserve intentional user-scroll and detail-inspection pauses; do not solve this as a compaction-only special case or only by adding fixed retry passes.
 
-6. DebugHost/Manual Host Smoke.
-   - Use DebugHost as a smoke/manual validation surface after WU6-WU10 are in shape.
+9. DebugHost Integrated Smoke.
+   - Use DebugHost as a smoke/manual validation surface after runtime/control gates are in shape, not as architecture authority.
    - Cover one-control startup/reset/shutdown, visible context append, external open routing, optional approval/question bridge, child/fork navigation, diagnostics, same-workspace shared sidecar behavior when multiple controls are exercised, and current-RID dev-sidecar proof.
-   - DebugHost remains a proof/debug host, not architecture authority and not the richer Zellij sample host.
 
-7. Zellij-Parity Public Sample Host.
+10. Zellij-Parity Public Sample Host.
    - This is now pre-RC sample/starter work, promoted by user decision after the initial RC prioritization pass.
-   - Implement a separate richer sample host around the reusable control while preserving the landed one-control DebugHost.
+   - Implement a separate richer sample host around the reusable control after runner/control and cross-workspace seams are stable, while preserving the landed one-control DebugHost.
    - Decide the project/path/name in the sample-host implementation plan; do not recreate the old `samples/OpenCodeAvalonia.SampleHost` path by default and do not create `SampleOrchestration`.
-   - Scope first RC sample work to host-owned shell/layout composition: a tolerant, tabless Zellij `swap_tiled_layout` parser, a host-owned panel model, layout cycling/selection, diagnostics for unsupported layout syntax, one or more embedded `OpenCodeControl` panels when useful, and starter docs showing how downstream hosts can compose around the control.
-   - Include ordinary host-owned sample tabs for RC because downstream hosts need to see multiple operator surfaces. These are sample shell tabs, not Zellij `tab` semantics and not `OpenCodeControl`-owned routing.
-   - A sample tab may contain a Zellij-arranged panel set or one focused control/panel; the tab strip, selected tab, tab lifecycle, and any cross-session navigation remain sample-host state.
-   - For RC, sample tabs should prove multi-control behavior across same-workspace tabs and at least one different-workspace tab once the cross-workspace runtime proof lands. A runtime workspace means the normalized OpenCode working directory plus launch/provenance context used by `OpenCodeAvalonia.Runtime`, not the host tab identity.
+   - Scope first RC sample work to host-owned shell/layout composition: ordinary host-owned tabs with top/left/hidden placement, tab workspace path, selected Zellij layout, tolerant tabless `swap_tiled_layout` parsing, deterministic pane indexes, pane workspace overrides that can change only while off, layout overflow hiding rather than closing sessions, warning triangle for hidden active sessions, notification dot when a runner finishes a turn, one mixed-workspace `Recovered` tab for orphan sessions, and starter docs.
+   - Use a lightweight runner per pane assignment. Visible/on panes attach an `OpenCodeControl`; hidden-by-layout and non-selected-tab panes keep runners alive without treating hidden as off. Pane off closes/kills the runner/session according to CLI/Desktop parity after research.
+   - Drag/drop uses a dedicated host-provided control-header/chrome grip/context surface, not the whole control body. Dragging over a tab switches tabs; dropping into a slot swaps assignments, including cross-tab swaps.
+   - Sample tabs should prove multi-control behavior across same-workspace tabs and at least one different-workspace tab after cross-workspace runtime proof lands. A runtime workspace means the normalized OpenCode working directory plus launch/provenance context used by `OpenCodeAvalonia.Runtime`, not the host tab identity.
    - Do not implement Zellij startup pane creation, Zellij app tabs, commands, CWD execution, plugin panes, embedded editors/browsers/viewers/terminals, PTY behavior, provider configuration ownership, host tool mediation, or command execution as part of the reusable product.
    - Any repeated runtime/session/control integration needed by DebugHost and the sample host should be moved to `src/`, not into a sample orchestration layer.
 
-8. RC Polish Bundle.
+11. Final RC Polish Sweep.
    - Treat these as RC pull-ins when adjacent to WU6-WU10 or sample-host work, provided they do not create new product seams: payload-derived tool labels/status/detail cleanup, command badges/hints from existing `GET /command`, disabled/unsupported wording, sample-host UX/docs polish, current composer affordance cleanup for `@`, `/`, `/new`, `!`, and attachments, plus obvious accessibility names/focus fixes on touched UI.
    - These are polish only while they use current payloads, current runtime routes, current control contracts, and sample-owned shell state. If a change requires a new upstream route, public host contract, provider credential proof, host tool mediation, or broad UI architecture change, route it back to a specific pre-RC work unit or post-RC/advanced scope instead of treating it as polish.
-   - Fix the latent transcript bottom-lock issue before RC using the layout-aware option from the 2026-05-03 scroll investigation: observe `TranscriptScrollViewer` extent/viewport/layout changes and, while transcript bottom-lock is still active, queue a follow-to-bottom correction after layout settles so normal streaming and compaction-summary streaming stay pinned when content crosses from no-scrollbar to scrollbar-visible. Preserve intentional user-scroll and detail-inspection pauses; do not solve this as a compaction-only special case or only by adding fixed retry passes.
 
-9. Cross-Workspace Shared Sidecar Isolation.
-   - This is now a pre-RC critical feature, promoted by user decision after the RC polish/sample-tabs pass.
-   - Implement one runtime-owned app/process sidecar lease that can safely serve multiple normalized workspace directories in one host process when launch/provenance settings and selected custom sidecar identity are compatible.
-   - Keep host tabs separate from runtime workspace identity: tabs are sample-shell UI; workspaces are runtime request/event directory contexts.
-   - Required proof: request headers/directories are set per operation, `/global/event` directory filtering isolates events, session catalogs and child-session facts stay workspace-scoped, approvals/questions/permissions/cancellation/tool activity/runtime actions do not cross sessions or directories, shell/file/tool operations use the intended workspace, and repo-local instruction contexts such as `AGENTS.md` do not bleed across folders.
-   - Do not create speculative sidecar pools as the solution. If the selected sidecar cannot safely isolate multiple directories in one process, record a blocker and fail closed rather than quietly reverting to separate processes while claiming cross-workspace support.
-
-10. Sidecar Startup And Connection Security Audit/Hardening.
-   - This is pre-RC release-readiness/security work, not provider/account auth and not advanced host functionality.
-   - It can wait until DebugHost, the Zellij sample host, and the shared built-in path are mostly working, because the audit should evaluate the real startup/connection shape.
-   - It must land before WU11 and before RC.
-   - Minimum audit topics: loopback-only built-in binding, validation of the sidecar-reported endpoint before creating `HttpClient`, fixed-port behavior, non-loopback `Hostname` treatment, whether the selected sidecar exposes any launch token/header mechanism, and clear separation of advanced `ServerEndpoint` as host-owned trust boundary.
-   - Treat `x-opencode-directory` as workspace scoping, not authentication.
-   - If the selected sidecar has no auth token/header mechanism, first RC may document the security posture as repo-selected sidecar identity plus local loopback-only binding, not authenticated remote-server support.
-
-11. WU11 Windows Current-RID Live Validation Closeout.
+12. WU11 Windows Current-RID Live Validation Closeout.
    - This is the final integrated evidence gate, not an implementation bucket.
-   - Run build, fast tests, relevant slow risk groups, fail-closed validation for changed runtime/control seams, strict `Risk=RuntimeSidecar` with absolute `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`, `Risk=TranscriptScroll` after the layout-aware bottom-follow fix, and docs/status reconciliation after WU6-WU10, DebugHost/sample-host work, and sidecar connection security.
+   - Run build, fast tests, relevant slow risk groups, fail-closed validation for changed runtime/control seams, strict `Risk=RuntimeSidecar` with absolute `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`, `Risk=TranscriptScroll` after the layout-aware bottom-follow fix, and docs/status reconciliation after runner, cross-workspace safety, operator parity, DebugHost/sample-host work, and sidecar connection security.
    - Record unavailable provider/manual proof honestly.
 
-12. RC Packaging And Evidence Closeout.
+13. RC Packaging And Evidence Closeout.
    - Run release build/pack smoke and package inspection before any RC claim, including `dotnet pack OpenCodeAvalonia.sln -c Release` and product-only package shape verification.
    - Tie package version, repo-selected sidecar identity, current-RID-only scope, and known unsupported behavior together in release docs/notes.
    - Verify sample/debug projects remain non-packable samples and are not accidentally shipped as product packages.
@@ -134,15 +145,15 @@ This plan starts from the WU1-5 closure baseline where same-workspace shared sid
 
 ## Ordering Rationale
 
-- WU6 must precede broader shared-topology claims because it proves safety isolation for decisions and cancellation.
-- WU7 and WU8 should follow WU6 because tool/action visibility and persisted state depend on correct session scoping.
-- WU9 should wait until the shared runtime foundation is stable because provider/account/config audit can otherwise be confused with startup/security or shell policy.
-- WU10 should reproof composer behavior after runtime safety, action, snapshot, and provider/classification work has settled.
-- DebugHost/manual smoke should confirm the product path after the product gates, not define the product architecture.
-- The Zellij sample host is now pre-RC because the starter story is part of the RC readiness target; it remains sample-shell behavior and must not pull shell doctrine into the reusable control.
-- Host sample tabs are pre-RC sample-shell behavior because they demonstrate multiple operator surfaces; they do not redefine runtime workspace.
-- Cross-workspace one-process sharing is pre-RC because the richer host sample should model Desktop-like app-wide sidecar use across tabs/workspaces, but it must land as runtime isolation proof rather than sample-only orchestration.
-- Sidecar startup/connection security should evaluate the mostly-working built-in/shared/sample path, including same-workspace and cross-workspace sample tabs, but it must land before WU11 because WU11 should validate final security posture rather than discover it.
+- Broad research comes first because pane off, fork/select-turn, cross-workspace isolation, and sidecar security should follow proven OpenCode CLI/Desktop/runtime behavior rather than guessed policy.
+- A lightweight runtime runner must precede the live SampleHost because hidden panes, non-selected tabs, notifications, resume, off semantics, and fork targets should not be implemented as sample-only runtime management.
+- Cross-workspace one-process sharing must move before final live multi-workspace SampleHost proof, and it is merged with WU6 safety because directory, session, event, approval, cancellation, tool, shell/file, and instruction-context isolation are the same release claim.
+- Sidecar startup/connection security should evaluate the finalized shared-topology shape before DebugHost/SampleHost smoke and before WU11 so WU11 validates final security posture rather than discovering it.
+- WU7 and WU10 are consolidated as an operator parity bundle because tool/action visibility, runtime actions, command hints, shell, fork, and composer affordances overlap at the control/operator surface.
+- Snapshot/recovery truth follows the runner and safety foundation because runner bindings and sample recovery must not persist sidecar internals or fake catalog/session facts.
+- DebugHost/manual smoke should confirm the product path after product gates, not define the product architecture.
+- The Zellij sample host remains pre-RC because the starter story is part of RC readiness, but it is a late integration proof around stable product/runtime seams and remains sample-shell behavior rather than reusable-control shell doctrine.
+- The layout-aware transcript bottom-follow fix lands before final SampleHost proof because Zellij tabs/panes create resize and scrollbar-threshold churn that should not mask streaming output.
 - WU11 and RC packaging/evidence closeout happen last because they are claim/evidence gates.
 
 ## Open Decisions And Manual Proof
@@ -152,6 +163,7 @@ This plan starts from the WU1-5 closure baseline where same-workspace shared sid
 - If WU7, WU9, or WU10 require new upstream routes, follow the upstream source/artifact intake gate and prove the repo-selected runnable sidecar before product claims.
 - Duplicate attach policy remains unresolved and should not be advertised as supported before a future decision.
 - Actual RC publication needs package version, release-note wording, and any publishing credentials if release publication is requested.
+- Broad research must resolve exact CLI/Desktop parity for pane off/close/delete/archive and fork/select-turn before the runner/off/fork implementation plan claims behavior.
 
 ## Done Ledger
 
@@ -160,11 +172,12 @@ This plan starts from the WU1-5 closure baseline where same-workspace shared sid
 | Dispatch xhigh prioritization lanes | Complete | `session-id-1155` and `session-id-1154`. |
 | Split pre-RC and post-RC work | Complete | Priority sections above. |
 | Exclude confirmed not-doing work | Complete | Locked-out/rejected section. |
-| Route sidecar startup/connection security | Complete | Pre-RC Must Do item 10; after functional shared/sample path, before WU11/RC. |
+| Route sidecar startup/connection security | Complete | Consolidated Pre-RC Must Do item 4; after shared-topology shape is known, before final DebugHost/SampleHost smoke and WU11/RC. |
 | Promote Zellij sample host to pre-RC | Complete | User correction after initial RC plan; Pre-RC Must Do item 7 records scope and exclusions. |
 | Promote RC polish bundle and sample tabs | Complete | User correction after deferred-item review; Pre-RC Must Do items 7-8 record sample tabs, layout parsing, and polish limits. |
-| Promote cross-workspace shared sidecar to pre-RC | Complete | User correction after workspace discussion; Pre-RC Must Do item 9 records isolation requirements and fail-closed blocker behavior. |
+| Promote cross-workspace shared sidecar to pre-RC | Complete | User correction after workspace discussion; consolidated Pre-RC Must Do item 3 records isolation requirements and fail-closed blocker behavior. |
 | Promote layout-aware transcript bottom-follow fix to pre-RC | Complete | User correction after scroll investigation; Pre-RC Must Do item 8 records the extent/viewport/layout-aware option and rejects compaction-only or fixed-pass-only handling. |
+| Consolidate RC sequence after three xhigh review lanes | Complete | User requested durable lock after `session-id-1153`, `session-id-1152`, and `session-id-1151`; this plan now routes broad research first, runner foundation before SampleHost, cross-workspace safety before live multi-workspace proof, and final SampleHost as late integration proof. |
 | Update plan routing/current docs | Complete | Updated `plans/README.md`, `docs/architecture/current-state.md`, `docs/architecture/product-boundary.md`, sample/Zellij decisions, Desktop parity routing docs, and `AGENTS.md`. |
 | Validate docs-only plan changes | Complete | Validation section records whitespace, conflict-marker, stale-wording, and diff review evidence. |
 | Commit task-branch handoff | Complete | Previous RC prioritization work was pushed to `origin/dev` at `a136b9e`; this follow-up plan update is committed on its task branch after validation. |
@@ -184,5 +197,6 @@ Docs-only validation required for this planning work:
 - Stale/rejected-scope wording search for current Zellij, sample-tab, workspace, cross-workspace, and RC-polish routing: passed for current docs; remaining matches are explicit pre-RC-pending/proof-required wording.
 - Reviewed diff/stat: complete for docs-only routing changes after the RC cross-workspace promotion update.
 - 2026-05-03 scroll-follow RC plan update: `git diff --check` passed with normal LF-to-CRLF warning only; edited-file conflict-marker search passed with no matches.
+- 2026-05-03 consolidated RC sequence lock: `git diff --check` passed with normal LF-to-CRLF warnings only; docs conflict-marker search passed; stale old-order wording search passed after updating historical item-number references.
 
 Product build/test/live sidecar proof is not required for this plan-only change.
