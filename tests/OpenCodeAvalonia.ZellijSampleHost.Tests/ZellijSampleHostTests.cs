@@ -186,4 +186,99 @@ public sealed class ZellijSampleHostTests : IDisposable
             return true;
         }, CancellationToken.None);
     }
+
+    [Fact]
+    public async Task PendingPaneOperationKeepsReRenderedButtonsDisabledAndPreservesFinalStatus()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            window.Show();
+            await Task.Delay(50);
+
+            var pane = window.Tabs[0].Panes[0];
+            var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            pane.ResetControlAsync = (_, _) => Task.CompletedTask;
+            pane.StartControlAsync = (_, _) => startGate.Task;
+
+            var startTask = window.StartPaneAsync("a-1");
+            await Task.Delay(50);
+
+            window.SelectLayout("columns");
+
+            var startButton = FindButton(window, "Start Operator");
+            var resetButton = FindButton(window, "Reset Operator");
+            Assert.False(startButton.IsEnabled);
+            Assert.False(resetButton.IsEnabled);
+
+            startGate.SetResult();
+            await startTask;
+
+            Assert.False(startButton.IsEnabled);
+            Assert.True(resetButton.IsEnabled);
+            Assert.Contains("Started Operator with workspace", window.StatusText, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WindowCloseShutsDownStartedAndPendingPanesIncludingHiddenPanes()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            window.Show();
+            await Task.Delay(50);
+            window.SelectLayout("columns");
+
+            var visibleStartedPane = window.Tabs[0].Panes.Single(pane => pane.Id == "a-1");
+            var pendingPane = window.Tabs[0].Panes.Single(pane => pane.Id == "a-2");
+            var hiddenPane = window.Tabs[1].Panes[0];
+            var untouchedPane = window.Tabs[1].Panes[1];
+            var shutdowns = new List<string>();
+
+            foreach (var pane in new[] { visibleStartedPane, pendingPane, hiddenPane, untouchedPane })
+            {
+                pane.ShutdownControlAsync = (_, _) =>
+                {
+                    shutdowns.Add(pane.Id);
+                    return Task.CompletedTask;
+                };
+            }
+
+            visibleStartedPane.IsStarted = true;
+            pendingPane.IsOperationInProgress = true;
+            hiddenPane.IsStarted = true;
+
+            Assert.DoesNotContain(hiddenPane.Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
+
+            window.Close();
+            await Task.Delay(50);
+
+            Assert.Contains("a-1", shutdowns);
+            Assert.Contains("a-2", shutdowns);
+            Assert.Contains(hiddenPane.Id, shutdowns);
+            Assert.DoesNotContain(untouchedPane.Id, shutdowns);
+            Assert.All(new[] { visibleStartedPane, pendingPane, hiddenPane }, pane =>
+            {
+                Assert.False(pane.IsStarted);
+                Assert.False(pane.IsOperationInProgress);
+            });
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    private static Button FindButton(Window window, string automationName)
+    {
+        return window.GetVisualDescendants()
+            .OfType<Button>()
+            .Single(button => string.Equals(AutomationProperties.GetName(button), automationName, StringComparison.Ordinal));
+    }
 }

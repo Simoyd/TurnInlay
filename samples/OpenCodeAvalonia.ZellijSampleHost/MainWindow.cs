@@ -44,6 +44,8 @@ layout {
     private readonly ListBox _hiddenPaneList = new() { MinHeight = 80 };
     private int _activeTabIndex;
     private bool _rendering;
+    private bool _closeAfterShutdown;
+    private bool _shutdownStarted;
 
     public MainWindow()
         : this(ZellijSampleHostSettings.CreateDefault())
@@ -66,6 +68,7 @@ layout {
         MinHeight = 760;
         Background = Brush.Parse("#070A10");
         Content = BuildShell();
+        Closing += OnClosing;
         RenderActiveTab();
     }
 
@@ -177,6 +180,23 @@ layout {
         return ResetPaneAsync(FindPane(paneId), null, null);
     }
 
+    internal async Task ShutdownStartedPanesAsync(CancellationToken cancellationToken)
+    {
+        var panesToShutdown = _tabs
+            .SelectMany(tab => tab.Panes)
+            .Where(pane => pane.IsStarted || pane.IsOperationInProgress)
+            .ToArray();
+
+        foreach (var pane in panesToShutdown)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await pane.ShutdownControlAsync(pane.Control, cancellationToken).ConfigureAwait(true);
+            pane.IsStarted = false;
+            pane.IsOperationInProgress = false;
+            UpdatePaneButtons(pane);
+        }
+    }
+
     private Control BuildShell()
     {
         var root = new Grid
@@ -214,6 +234,38 @@ layout {
         root.Children.Add(side);
 
         return root;
+    }
+
+    private async void OnClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (_closeAfterShutdown)
+        {
+            Closing -= OnClosing;
+            return;
+        }
+
+        e.Cancel = true;
+        if (_shutdownStarted)
+        {
+            return;
+        }
+
+        _shutdownStarted = true;
+        _statusText.Text = "Shutting down started or pending sample panes...";
+        try
+        {
+            await ShutdownStartedPanesAsync(CancellationToken.None).ConfigureAwait(true);
+            _statusText.Text = "Closed sample host after shutting down started or pending panes.";
+        }
+        catch (Exception ex)
+        {
+            _statusText.Text = $"Sample host close cleanup failed: {ex.Message}";
+        }
+        finally
+        {
+            _closeAfterShutdown = true;
+            Close();
+        }
     }
 
     private Control BuildToolbar()
@@ -455,6 +507,8 @@ layout {
 
         var resetButton = new Button { Content = "Reset", IsEnabled = !pane.IsOperationInProgress };
         AutomationProperties.SetName(resetButton, $"Reset {pane.Title}");
+        pane.CurrentStartButton = startButton;
+        pane.CurrentResetButton = resetButton;
         startButton.Click += async (_, _) => await StartPaneAsync(pane, startButton, resetButton).ConfigureAwait(true);
         resetButton.Click += async (_, _) => await ResetPaneAsync(pane, startButton, resetButton).ConfigureAwait(true);
 
@@ -599,8 +653,11 @@ layout {
         UpdatePaneButtons(pane, startButton, resetButton);
     }
 
-    private static void UpdatePaneButtons(ZellijSamplePane pane, Button? startButton, Button? resetButton)
+    private static void UpdatePaneButtons(ZellijSamplePane pane, Button? startButton = null, Button? resetButton = null)
     {
+        startButton ??= pane.CurrentStartButton;
+        resetButton ??= pane.CurrentResetButton;
+
         if (startButton is not null)
         {
             startButton.IsEnabled = !pane.IsOperationInProgress && !pane.IsStarted;

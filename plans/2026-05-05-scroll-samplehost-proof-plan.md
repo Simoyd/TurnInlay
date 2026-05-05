@@ -31,6 +31,9 @@ This plan follows the optimized order in `plans/2026-05-03-rc-prioritization-pla
 | SampleHost general implementation | `session-id-1128` | General write | Implement first-pass Zellij sample host app/tests | Complete | Added non-packable sample app, parser/engine, shell composition, tests, and solution entries. |
 | SampleHost general hardening | `session-id-1126` | General write | Harden Start/Reset, workspace lifecycle, overflow layout selection, and tests | Complete | Added guarded operations, pending workspace behavior, improved layout selection, and focused tests. |
 | Final gap review | `session-id-1125` | Read-only review | Final completion-gap review | No result | Tool returned an empty result; coordinator completed direct review instead. |
+| Scroll proof correction | `session-id-1124` | General write follow-up | Correct compaction threshold scroll proof so live summary tail growth is exercised | Complete pending final commit | Updated the targeted fixture to use an incomplete running compaction with `msg-summary` as the tail and validated exact plus `Risk=TranscriptScroll` tests. |
+| SampleHost/script xhigh plan | `session-id-1123` | Read-only investigate | Plan remaining SampleHost and run-script fixes | Complete | Routed the top-level `run.bat`/`debug.bat` split, SampleHost dev-sidecar build target, test opt-out, close-time pane shutdown, pending-operation button re-render fix, focused tests, and docs updates without promoting later parity claims. |
+| SampleHost/script implementation follow-up | `session-id-1122` | General write follow-up | Implement remaining SampleHost/run-script fixes | Complete pending final commit | Added scripts, SampleHost MSBuild sidecar target, test opt-out, window-close shutdown seam, button-state fix, focused tests, docs/plan updates, and validation. |
 
 ## Scroll Implementation Plan
 
@@ -58,10 +61,14 @@ This plan follows the optimized order in `plans/2026-05-03-rc-prioritization-pla
 | Xhigh scroll plan | Complete | Read-only lane `session-id-1131`. |
 | Active plan and blocker ledger | Complete | This plan records scope, dispatch, clear ledger, and validation evidence. |
 | Implement scroll fix/proof | Complete | Geometry tracking implemented in `OpenCodeControl` and targeted threshold tests added under `Risk=TranscriptScroll`. |
+| Correct live compaction summary scroll proof | Complete pending final commit | `TranscriptAutoFollowsCompactionSummaryTailGrowthFromNoScrollbarToScrollable` now asserts the projected compaction row and `msg-summary` summary tail before growing that tail with `FakeSession.UpdateTailText`. |
 | Plan and implement early SampleHost proof | Complete | `samples/OpenCodeAvalonia.ZellijSampleHost` and `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` implement the early host-owned shell proof. |
 | Update current docs/routing | Complete | Updated `AGENTS.md`, `README.md`, docs index, current-state, product-boundary note, repo map, debug/sample split decision, and plan index. |
 | Validate | Complete | Final coordinator validation passed for `Risk=TranscriptScroll`, `Speed!=Slow`, and full solution build. |
-| Commit handoff | Pending | Commit local task branch after validation and report branch/commit in final handoff. |
+| Initial commit handoff | Complete | Local task branch commit `ff791a2078a0ea01c99a2850d508e4f958c9452c` captured the initial scroll and SampleHost proof before this follow-up correction pass. |
+| Implement SampleHost/run-script follow-up | Complete pending final commit | `run.bat` now opens ZellijSampleHost and `debug.bat` preserves the DebugHost diagnostics command; SampleHost Debug builds ensure/copy the custom dev sidecar; tests opt out; window close shuts down started/pending panes including nonvisible panes; operation buttons survive mid-operation re-render. |
+| Validate SampleHost/run-script follow-up | Complete | Focused SampleHost tests/build passed with sidecar opt-out; target-enabled SampleHost Debug build passed and refreshed the app-local dev sidecar. |
+| Follow-up commit handoff | Complete | This plan update is included in the follow-up task-branch commit; see the final handoff response or `git log` for the exact commit hash. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -76,6 +83,7 @@ This plan follows the optimized order in `plans/2026-05-03-rc-prioritization-pla
 - Run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` after fixes.
 - Run `dotnet build OpenCodeAvalonia.sln` after SampleHost project changes.
 - Add or run focused SampleHost tests/build checks based on the actual project shape.
+- For SampleHost/run-script follow-up, run the focused SampleHost test project and SampleHost build with `-p:OpenCodeAvaloniaEnsureDevSidecar=false`, then run a target-enabled Debug build if the local custom sidecar toolchain/artifact is available.
 
 ## Validation Evidence
 
@@ -86,3 +94,19 @@ This plan follows the optimized order in `plans/2026-05-03-rc-prioritization-pla
 - Final coordinator `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` passed: 15 passed, 0 failed.
 - Final coordinator `dotnet build OpenCodeAvalonia.sln` passed: 0 warnings, 0 errors.
 - Final coordinator `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed: 431 passed, 0 failed, 0 skipped.
+- Scroll proof correction lane `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptAutoFollowsCompactionSummaryTailGrowthFromNoScrollbarToScrollable"` passed: 1 passed, 0 failed, 0 skipped.
+- Scroll proof correction lane `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` passed: 15 passed, 0 failed, 0 skipped.
+- SampleHost/run-script follow-up first parallel `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" -p:OpenCodeAvaloniaEnsureDevSidecar=false` attempt failed with `CS2012` because the simultaneous SampleHost build held `OpenCodeAvalonia.ZellijSampleHost.dll`; this was a validation-command scheduling issue, not a code failure.
+- SampleHost/run-script follow-up `dotnet build "samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed: 0 warnings, 0 errors.
+- SampleHost/run-script follow-up rerun `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed: 12 passed, 0 failed, 0 skipped.
+- SampleHost/run-script follow-up target-enabled `dotnet build "samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj"` passed: 0 warnings, 0 errors; the ensure target reported the cached `win-x64` dev sidecar current and refreshed `samples/OpenCodeAvalonia.ZellijSampleHost/bin/Debug/net8.0/runtimes/win-x64/native/opencode.exe`.
+- SampleHost/run-script follow-up `git diff --check` passed with normal LF-to-CRLF warnings only, including the pre-existing unstaged scroll-test file.
+- SampleHost/run-script follow-up anchored conflict-marker check over edited SampleHost/script/docs/plan files returned no matches.
+- Coordinator exact corrected compaction scroll rerun `dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --filter "FullyQualifiedName~TranscriptAutoFollowsCompactionSummaryTailGrowthFromNoScrollbarToScrollable"` passed: 1 passed, 0 failed, 0 skipped.
+- Coordinator `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` passed: 15 passed, 0 failed, 0 skipped.
+- Coordinator `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed: 12 passed, 0 failed, 0 skipped.
+- Coordinator `dotnet build "samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed: 0 warnings, 0 errors.
+- Coordinator target-enabled `dotnet build "samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj"` passed: 0 warnings, 0 errors; the ensure target reported the cached `win-x64` dev sidecar current and the app-local Zellij sidecar current.
+- Coordinator `dotnet build OpenCodeAvalonia.sln` passed: 0 warnings, 0 errors; DebugHost and ZellijSampleHost both reported app-local current-RID dev sidecars current.
+- Coordinator first `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` attempt failed in aggregate on `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.ImportedSnapshotMessagesParticipateInRuntimeActionVisibilityAndUndoTargeting`; exact rerun passed and the runtime investigation lane found no safe code patch.
+- Coordinator final `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` rerun passed: 433 passed, 0 failed, 0 skipped.

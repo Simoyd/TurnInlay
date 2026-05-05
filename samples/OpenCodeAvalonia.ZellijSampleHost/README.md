@@ -10,6 +10,9 @@ Current first pass:
 - deterministic pane assignment with an overflow-hidden pane list
 - pane chrome/header and explicit pane `Start` / `Reset` actions
 - built-in runtime configuration with `WorkspacePath` and `ServerEndpoint == null`
+- Debug builds ensure and copy the repo-selected current-RID dev sidecar into the app-local `runtimes/<rid>/native` layout before launch, matching DebugHost behavior
+- window close shuts down started or pending panes through a sample-local delegate seam that defaults to `OpenCodeControl.ShutdownAsync`, including panes that are not visible in the active shell view
+- re-rendered `Start` / `Reset` buttons stay disabled while a pane operation is pending and update when that operation completes without replacing the final operation status text
 
 Deferred and not claimed here:
 
@@ -20,4 +23,4 @@ Deferred and not claimed here:
 - no embedded editor, browser, viewer, or terminal
 - no WU11 Windows/current-RID live-validation claim
 
-Tests instantiate the shell and parser without clicking `Start`, so they do not launch the sidecar.
+Tests instantiate the shell and parser without clicking `Start`, and the test project opts out of the SampleHost Debug sidecar target, so automated shell tests do not launch or provision the sidecar.

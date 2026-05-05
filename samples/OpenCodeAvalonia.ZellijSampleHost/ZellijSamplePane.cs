@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using OpenCodeAvalonia.Controls;
 
 namespace OpenCodeAvalonia.ZellijSampleHost;
@@ -31,11 +32,18 @@ public sealed class ZellijSamplePane
 
     public string? AppliedWorkspacePath { get; set; }
 
+    internal Button? CurrentStartButton { get; set; }
+
+    internal Button? CurrentResetButton { get; set; }
+
     internal Func<OpenCodeControl, CancellationToken, Task> ResetControlAsync { get; set; } =
         static (control, cancellationToken) => control.ResetAsync(cancellationToken);
 
     internal Func<OpenCodeControl, CancellationToken, Task> StartControlAsync { get; set; } =
         static (control, cancellationToken) => control.StartAsync(cancellationToken);
+
+    internal Func<OpenCodeControl, CancellationToken, Task> ShutdownControlAsync { get; set; } =
+        static (control, cancellationToken) => control.ShutdownAsync(cancellationToken);
 
     public ZellijPaneDescriptor ToDescriptor()
     {

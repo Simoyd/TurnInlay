@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <OpenCodeAvaloniaEnsureDevSidecar>false</OpenCodeAvaloniaEnsureDevSidecar>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,7 +25,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\samples\OpenCodeAvalonia.ZellijSampleHost\OpenCodeAvalonia.ZellijSampleHost.csproj" />
+    <ProjectReference Include="..\..\samples\OpenCodeAvalonia.ZellijSampleHost\OpenCodeAvalonia.ZellijSampleHost.csproj" AdditionalProperties="OpenCodeAvaloniaEnsureDevSidecar=false" />
   </ItemGroup>
 
 </Project>

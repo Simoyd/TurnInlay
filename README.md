@@ -24,10 +24,10 @@ The route-first `/turns` seam for authoritative work-boundary collapse is landed
 ```bash
 dotnet build OpenCodeAvalonia.sln
 dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"
-dotnet run --project samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj -- --workspace "<path-to-workspace>"
+run.bat --workspace "<path-to-workspace>"
 ```
 
-The current DebugHost run path is sidecar-aware for the current machine RID in Debug builds. It is the landed one-control debug/proof host, separate from the richer Zellij-style sample shell.
+`run.bat` opens the richer Zellij sample shell. `debug.bat` opens the one-control DebugHost with the local diagnostics endpoint enabled. Both Debug sample-host run paths are sidecar-aware for the current machine RID in Debug builds.
 
 Current docs start at `docs/README.md`. Current gap routing starts at `plans/README.md`.
 
@@ -195,21 +195,21 @@ dotnet test OpenCodeAvalonia.sln
 
 ## Run The Sample Host
 
-Pass `--workspace` to choose the target workspace. A no-argument launch opens the debug host idle with no workspace selected; choose an existing workspace in the UI or pass one on the command line to start the built-in path.
+Pass `--workspace` to choose the target workspace. A no-argument DebugHost launch opens idle with no workspace selected; choose an existing workspace in the UI or pass one on the command line to start the built-in path. A no-argument Zellij sample launch opens the host-owned shell and keeps every pane idle until its explicit `Start` action.
 
-The DebugHost `dotnet run` path ensures the repo-recorded fork sidecar before launch: it initializes/verifies `upstream/opencode`, builds the current-RID dev sidecar with Bun when the cache is missing or stale, writes provenance under ignored `artifacts/opencode-sidecars/dev/`, and copies the executable into the app-local `runtimes/<rid>/native` layout. The built-in runtime now accepts only the repo-selected custom sidecar identity, currently release `1.14.24-avalonia.20260427.1` or stamped dev `1.14.24-avalonia.dev`; official `anomalyco/opencode` binaries, old official caches, ambient `opencode` executables from `PATH`, and arbitrary custom suffixes are rejected instead of used as fallbacks. First-RC sidecar support is current-RID only; multi-RID sidecar publication is future release work.
+The DebugHost and Zellij SampleHost `dotnet run` paths ensure the repo-recorded fork sidecar before launch in Debug builds: they initialize/verify `upstream/opencode`, build the current-RID dev sidecar with Bun when the cache is missing or stale, write provenance under ignored `artifacts/opencode-sidecars/dev/`, and copy the executable into the app-local `runtimes/<rid>/native` layout. The built-in runtime now accepts only the repo-selected custom sidecar identity, currently release `1.14.24-avalonia.20260427.1` or stamped dev `1.14.24-avalonia.dev`; official `anomalyco/opencode` binaries, old official caches, ambient `opencode` executables from `PATH`, and arbitrary custom suffixes are rejected instead of used as fallbacks. First-RC sidecar support is current-RID only; multi-RID sidecar publication is future release work.
 
 ```bash
-dotnet run --project samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj -- --workspace "<path-to-workspace>"
+debug.bat --workspace "<path-to-workspace>"
 ```
 
 Early Zellij-style sample shell:
 
 ```bash
-dotnet run --project samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj -- --workspace "<path-to-workspace>"
+run.bat --workspace "<path-to-workspace>"
 ```
 
-The Zellij sample host keeps pane startup explicit. Its automated tests instantiate the shell without clicking `Start`, so they prove parser/layout/shell composition without launching the sidecar.
+The Zellij sample host keeps pane startup explicit, disables re-rendered `Start` / `Reset` buttons while an operation is pending, and shuts down started or pending panes on window close, including panes not currently visible in the active shell view. Its automated tests instantiate the shell without clicking `Start`, and the test project opts out of the Debug build sidecar ensure target, so parser/layout/shell/lifecycle tests do not launch the sidecar.
 
 Optional autosave smoke path:
 

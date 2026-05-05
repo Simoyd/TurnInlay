@@ -390,17 +390,15 @@ Here is wide code.
                 new OpenCodeMessage("msg-pre", OpenCodeMessageRole.Assistant, now.AddMinutes(-5), [new OpenCodeToolMessagePart("call-pre", "bash", OpenCodeToolStatus.Completed, "pre tool", "pre tool output", null)], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
                 new OpenCodeMessage("msg-compact", OpenCodeMessageRole.User, now.AddMinutes(-4), [new OpenCodeCompactionMessagePart(true, false) { MarkerId = "marker-1", TailStartMessageId = "tail-1" }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
                 new OpenCodeMessage("msg-summary", OpenCodeMessageRole.Assistant, now.AddMinutes(-3), [new OpenCodeTextMessagePart("Summary preview with compacted details")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
-                new OpenCodeMessage("msg-continue", OpenCodeMessageRole.User, now.AddMinutes(-2), [new OpenCodeTextMessagePart("continue") { IsSynthetic = true, Metadata = new Dictionary<string, string> { ["compaction_continue"] = "true" } }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
-                new OpenCodeMessage("msg-final", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("Final compacted answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-continue", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
             };
             var boundaries = new[]
             {
-                new OpenCodeTranscriptWorkBoundary("work-compact", "msg-start", ["msg-pre"], ["msg-compact"], "msg-final", OpenCodeTranscriptWorkBoundaryStatus.Complete)
+                new OpenCodeTranscriptWorkBoundary("work-compact", "msg-start", ["msg-pre"], ["msg-compact"], null, OpenCodeTranscriptWorkBoundaryStatus.Incomplete)
                 {
-                    CompactionCollapse = new OpenCodeTranscriptCompactionCollapse("msg-compact", "msg-summary", "Summary preview", "Summary preview with compacted details", ["msg-pre"], [], ["msg-continue"], [], "marker-1", "tail-1"),
+                    CompactionCollapse = new OpenCodeTranscriptCompactionCollapse("msg-compact", "msg-summary", "Summary preview", "Summary preview with compacted details", ["msg-pre"], [], [], [], "marker-1", "tail-1"),
                 },
             };
-            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Waiting for final response");
             fakeSession.Messages = messages;
             fakeSession.WorkBoundaries = boundaries;
             fakeSession.Capabilities = fakeSession.Capabilities with
@@ -427,10 +425,18 @@ Here is wide code.
             await WaitForLayoutAsync(6);
 
             var scrollViewer = GetTranscriptScrollViewer(control);
+            var projectedMessages = ReadViewModelMessages(control).ToArray();
+            var compactionRow = Assert.Single(projectedMessages.Where(message => ReadProperty<string>(message, "Id").StartsWith("oca-compacted:", StringComparison.Ordinal)));
+            Assert.Equal("CompactionSummary", ReadEnumName(Assert.Single(ReadTranscriptBlocks(compactionRow)), "Kind"));
+            var liveSummaryTail = projectedMessages[^1];
+            Assert.Equal("msg-summary", ReadProperty<string>(liveSummaryTail, "Id"));
+            Assert.True(ReadProperty<bool>(liveSummaryTail, "IsSummaryMessage"));
+
             var initial = ReadScrollState(scrollViewer);
             Assert.True(initial.BottomY <= 1, $"Expected initial compacted transcript to fit without a scrollbar. Offset={initial.OffsetY}, Extent={initial.ExtentHeight}, Viewport={initial.ViewportHeight}");
 
-            fakeSession.UpdateTailText(CreateMultilineText("compacted tail growth", 140));
+            var grownSummary = CreateMultilineText("compacted summary growth", 140);
+            fakeSession.UpdateTailText(grownSummary);
             await WaitUntilAsync(
                 () =>
                 {
@@ -440,6 +446,7 @@ Here is wide code.
                 TimeSpan.FromSeconds(2));
 
             AssertAtBottom(ReadScrollState(scrollViewer));
+            Assert.Equal(grownSummary, ReadFirstStringSegment(ReadViewModelMessages(control).Last(), "TextSegments"));
 
             window.Close();
             await fakeSession.DisposeAsync();
