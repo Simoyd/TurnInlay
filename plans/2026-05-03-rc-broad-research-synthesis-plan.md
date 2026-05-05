@@ -8,6 +8,8 @@ Record the broad read-only parity, safety, sample, transcript, provider, DebugHo
 
 This plan is a synthesis and routing record. It does not implement runtime runner, cross-workspace sharing, sidecar security, operator parity, snapshot truth, provider pass-through, transcript scrolling, DebugHost smoke, Zellij sample host, WU11 validation, or RC packaging.
 
+Supersession note, 2026-05-04: use `plans/2026-05-03-rc-prioritization-plan.md` for the optimized current order. The implemented foundation now covers runner, cross-workspace/WU6 isolation, and sidecar security; the current next slices are transcript bottom-follow fix/proof and early no-workaround SampleHost shell proof before returning to the later parity/recovery/provider validation units.
+
 ## Coordinator Baseline
 
 - Coordinator worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-rc-broad-research`.
@@ -50,7 +52,7 @@ Broad research is complete enough to plan the next implementation wave with high
 
 Implementation confidence distinction:
 
-- Planning confidence for the pre-RC sequence is high: runner foundation, cross-workspace/safety, sidecar security, operator parity, snapshot truth, provider audit, transcript scroll, DebugHost smoke, SampleHost proof, WU11, then packaging/evidence.
+- Planning confidence for the original pre-RC sequence was high, and the current optimized order is maintained by `plans/2026-05-03-rc-prioritization-plan.md` after later implemented foundation work and user-promoted scroll/SampleHost slices.
 - Support confidence for unimplemented features remains gated by implementation, fake-server tests, live current-RID custom sidecar proof, and manual QA where applicable.
 - No first-RC release claim should use this research record alone as validation evidence.
 
@@ -71,7 +73,7 @@ Key evidence from lanes:
 - Current `OpenCodeRuntime.StartSessionAsync` already creates runtime sessions.
 - Current `OpenCodeControl` owns built-in sessions and disposes owned sessions on reset/shutdown, while host-provided sessions are non-owned and require explicit reset/rebind.
 - Visual detach currently stops UI timers but does not itself dispose the session.
-- RC plan requires runner foundation before final SampleHost proof.
+- Current RC plan has runner foundation implemented; early SampleHost shell proof may proceed after transcript bottom-follow fix/proof, while final SampleHost parity/recovery behavior remains later reproof scope.
 
 Validation to add:
 

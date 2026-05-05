@@ -62,7 +62,7 @@ Use the Diataxis split as the default organization guide:
 - First RC is single/current-RID only for runtime sidecar support.
 - Desktop parity is runtime-seam parity, not native IPC, PTY terminal, editor/browser/viewer panes, or full desktop shell parity. First-release parity scope is the reusable operator control/runtime foundation; non-first-release items are split into locked-out product/control features, host-owned responsibilities, and deferred OpenCodeAvalonia work.
 - First RC does not publish, download, bundle, validate, or claim a complete multi-RID custom sidecar matrix.
-- The landed `DebugHost` is the one-control debug/proof host; the accepted direction is to keep that debug role separate and make the richer public sample host a Zellij-parity shell around the reusable control later.
+- The landed `DebugHost` is the one-control debug/proof host; the optimized RC route now makes a richer public Zellij-parity SampleHost shell proof the next slice after transcript bottom-follow fix/proof, while keeping it host-owned sample scope and deferring final parity/recovery/provider/live-validation claims to their owning work units.
 - Obvious accessibility improvements should be included when UI is touched, but formal accessibility validation is post-RC unless a later plan opts in.
 - Historical plans are evidence, not current authority, unless the current-state doc or `plans/README.md` routes to them.
 
