@@ -172,12 +172,12 @@ layout {
 
     internal Task StartPaneAsync(string paneId)
     {
-        return StartPaneAsync(FindPane(paneId), null, null);
+        return StartPaneAsync(FindPane(paneId));
     }
 
     internal Task ResetPaneAsync(string paneId)
     {
-        return ResetPaneAsync(FindPane(paneId), null, null);
+        return ResetPaneAsync(FindPane(paneId));
     }
 
     internal async Task ShutdownStartedPanesAsync(CancellationToken cancellationToken)
@@ -187,13 +187,30 @@ layout {
             .Where(pane => pane.IsStarted || pane.IsOperationInProgress)
             .ToArray();
 
+        var failures = new List<Exception>();
         foreach (var pane in panesToShutdown)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await pane.ShutdownControlAsync(pane.Control, cancellationToken).ConfigureAwait(true);
-            pane.IsStarted = false;
-            pane.IsOperationInProgress = false;
-            UpdatePaneButtons(pane);
+            try
+            {
+                await pane.ShutdownControlAsync(pane.Control, cancellationToken).ConfigureAwait(true);
+                pane.IsStarted = false;
+                pane.IsOperationInProgress = false;
+                UpdatePaneButtons(pane);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                failures.Add(new InvalidOperationException($"Failed to shut down pane {pane.Title} ({pane.Id}).", ex));
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new AggregateException("Failed to shut down one or more sample panes.", failures);
         }
     }
 
@@ -509,8 +526,8 @@ layout {
         AutomationProperties.SetName(resetButton, $"Reset {pane.Title}");
         pane.CurrentStartButton = startButton;
         pane.CurrentResetButton = resetButton;
-        startButton.Click += async (_, _) => await StartPaneAsync(pane, startButton, resetButton).ConfigureAwait(true);
-        resetButton.Click += async (_, _) => await ResetPaneAsync(pane, startButton, resetButton).ConfigureAwait(true);
+        startButton.Click += async (_, _) => await StartPaneAsync(pane).ConfigureAwait(true);
+        resetButton.Click += async (_, _) => await ResetPaneAsync(pane).ConfigureAwait(true);
 
         var header = new Grid
         {
@@ -577,9 +594,9 @@ layout {
         pane.AppliedWorkspacePath = workspacePath;
     }
 
-    private async Task StartPaneAsync(ZellijSamplePane pane, Button? startButton, Button? resetButton)
+    private async Task StartPaneAsync(ZellijSamplePane pane)
     {
-        if (!TryBeginPaneOperation(pane, startButton, resetButton))
+        if (!TryBeginPaneOperation(pane))
         {
             return;
         }
@@ -605,13 +622,13 @@ layout {
         }
         finally
         {
-            EndPaneOperation(pane, startButton, resetButton);
+            EndPaneOperation(pane);
         }
     }
 
-    private async Task ResetPaneAsync(ZellijSamplePane pane, Button? startButton, Button? resetButton)
+    private async Task ResetPaneAsync(ZellijSamplePane pane)
     {
-        if (!TryBeginPaneOperation(pane, startButton, resetButton))
+        if (!TryBeginPaneOperation(pane))
         {
             return;
         }
@@ -630,11 +647,11 @@ layout {
         }
         finally
         {
-            EndPaneOperation(pane, startButton, resetButton);
+            EndPaneOperation(pane);
         }
     }
 
-    private bool TryBeginPaneOperation(ZellijSamplePane pane, Button? startButton, Button? resetButton)
+    private bool TryBeginPaneOperation(ZellijSamplePane pane)
     {
         if (pane.IsOperationInProgress)
         {
@@ -643,20 +660,20 @@ layout {
         }
 
         pane.IsOperationInProgress = true;
-        UpdatePaneButtons(pane, startButton, resetButton);
+        UpdatePaneButtons(pane);
         return true;
     }
 
-    private void EndPaneOperation(ZellijSamplePane pane, Button? startButton, Button? resetButton)
+    private void EndPaneOperation(ZellijSamplePane pane)
     {
         pane.IsOperationInProgress = false;
-        UpdatePaneButtons(pane, startButton, resetButton);
+        UpdatePaneButtons(pane);
     }
 
-    private static void UpdatePaneButtons(ZellijSamplePane pane, Button? startButton = null, Button? resetButton = null)
+    private static void UpdatePaneButtons(ZellijSamplePane pane)
     {
-        startButton ??= pane.CurrentStartButton;
-        resetButton ??= pane.CurrentResetButton;
+        var startButton = pane.CurrentStartButton;
+        var resetButton = pane.CurrentResetButton;
 
         if (startButton is not null)
         {

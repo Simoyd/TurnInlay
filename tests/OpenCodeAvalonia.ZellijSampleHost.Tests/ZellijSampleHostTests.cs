@@ -1,6 +1,7 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 
@@ -188,7 +189,7 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task PendingPaneOperationKeepsReRenderedButtonsDisabledAndPreservesFinalStatus()
+    public async Task ClickedStartAndResetUpdateCurrentlyRenderedButtonsAfterMidOperationRender()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -203,23 +204,107 @@ public sealed class ZellijSampleHostTests : IDisposable
             pane.ResetControlAsync = (_, _) => Task.CompletedTask;
             pane.StartControlAsync = (_, _) => startGate.Task;
 
-            var startTask = window.StartPaneAsync("a-1");
-            await Task.Delay(50);
+            var clickedStartButton = FindButton(window, "Start Operator");
+            clickedStartButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => pane.IsOperationInProgress);
 
             window.SelectLayout("columns");
 
-            var startButton = FindButton(window, "Start Operator");
-            var resetButton = FindButton(window, "Reset Operator");
-            Assert.False(startButton.IsEnabled);
-            Assert.False(resetButton.IsEnabled);
+            var renderedStartButtonDuringStart = FindButton(window, "Start Operator");
+            var renderedResetButtonDuringStart = FindButton(window, "Reset Operator");
+            Assert.NotSame(clickedStartButton, renderedStartButtonDuringStart);
+            Assert.False(renderedStartButtonDuringStart.IsEnabled);
+            Assert.False(renderedResetButtonDuringStart.IsEnabled);
 
             startGate.SetResult();
-            await startTask;
+            await WaitUntilAsync(() => !pane.IsOperationInProgress);
 
-            Assert.False(startButton.IsEnabled);
-            Assert.True(resetButton.IsEnabled);
+            var renderedStartButtonAfterStart = FindButton(window, "Start Operator");
+            var renderedResetButtonAfterStart = FindButton(window, "Reset Operator");
+            Assert.False(renderedStartButtonAfterStart.IsEnabled);
+            Assert.True(renderedResetButtonAfterStart.IsEnabled);
             Assert.Contains("Started Operator with workspace", window.StatusText, StringComparison.Ordinal);
 
+            var resetGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            pane.ResetControlAsync = (_, _) => resetGate.Task;
+
+            renderedResetButtonAfterStart.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => pane.IsOperationInProgress);
+
+            window.SelectLayout("stacked");
+
+            var renderedStartButtonDuringReset = FindButton(window, "Start Operator");
+            var renderedResetButtonDuringReset = FindButton(window, "Reset Operator");
+            Assert.NotSame(renderedResetButtonAfterStart, renderedResetButtonDuringReset);
+            Assert.False(renderedStartButtonDuringReset.IsEnabled);
+            Assert.False(renderedResetButtonDuringReset.IsEnabled);
+
+            resetGate.SetResult();
+            await WaitUntilAsync(() => !pane.IsOperationInProgress);
+
+            var renderedStartButtonAfterReset = FindButton(window, "Start Operator");
+            var renderedResetButtonAfterReset = FindButton(window, "Reset Operator");
+            Assert.True(renderedStartButtonAfterReset.IsEnabled);
+            Assert.True(renderedResetButtonAfterReset.IsEnabled);
+            Assert.Contains("workspace changes are staged for the next Start", window.StatusText, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ShutdownStartedPanesAggregatesFailuresAndContinuesToLaterPendingHiddenPanes()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            window.Show();
+            await Task.Delay(50);
+            window.SelectLayout("columns");
+
+            var failingPane = window.Tabs[0].Panes.Single(pane => pane.Id == "a-1");
+            var laterPendingPane = window.Tabs[0].Panes.Single(pane => pane.Id == "a-2");
+            var hiddenPane = window.Tabs[1].Panes[0];
+            var attempts = new List<string>();
+
+            failingPane.ShutdownControlAsync = (_, _) =>
+            {
+                attempts.Add(failingPane.Id);
+                throw new InvalidOperationException("fake close failure");
+            };
+            laterPendingPane.ShutdownControlAsync = (_, _) =>
+            {
+                attempts.Add(laterPendingPane.Id);
+                return Task.CompletedTask;
+            };
+            hiddenPane.ShutdownControlAsync = (_, _) =>
+            {
+                attempts.Add(hiddenPane.Id);
+                return Task.CompletedTask;
+            };
+
+            failingPane.IsStarted = true;
+            laterPendingPane.IsOperationInProgress = true;
+            hiddenPane.IsStarted = true;
+
+            Assert.DoesNotContain(hiddenPane.Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
+
+            var ex = await Assert.ThrowsAsync<AggregateException>(() => window.ShutdownStartedPanesAsync(CancellationToken.None));
+
+            Assert.Equal(new[] { "a-1", "a-2", hiddenPane.Id }, attempts);
+            var failure = Assert.Single(ex.InnerExceptions);
+            Assert.Contains("Operator (a-1)", failure.Message, StringComparison.Ordinal);
+            Assert.Contains("fake close failure", failure.InnerException?.Message, StringComparison.Ordinal);
+            Assert.True(failingPane.IsStarted);
+            Assert.False(laterPendingPane.IsStarted);
+            Assert.False(laterPendingPane.IsOperationInProgress);
+            Assert.False(hiddenPane.IsStarted);
+            Assert.False(hiddenPane.IsOperationInProgress);
+
+            failingPane.IsStarted = false;
             window.Close();
             return true;
         }, CancellationToken.None);
@@ -280,5 +365,19 @@ public sealed class ZellijSampleHostTests : IDisposable
         return window.GetVisualDescendants()
             .OfType<Button>()
             .Single(button => string.Equals(AutomationProperties.GetName(button), automationName, StringComparison.Ordinal));
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var timeout = DateTimeOffset.UtcNow.AddSeconds(5);
+        while (!condition())
+        {
+            if (DateTimeOffset.UtcNow >= timeout)
+            {
+                throw new TimeoutException("Timed out waiting for SampleHost test condition.");
+            }
+
+            await Task.Delay(10);
+        }
     }
 }
