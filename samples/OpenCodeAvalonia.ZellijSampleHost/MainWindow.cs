@@ -1,0 +1,725 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using OpenCodeAvalonia.Controls;
+using OpenCodeAvalonia.Core;
+
+namespace OpenCodeAvalonia.ZellijSampleHost;
+
+public sealed class MainWindow : Window
+{
+    private const string BuiltInLayoutText = """
+layout {
+  swap_tiled_layout name="columns" {
+    tab max_panes=8 {
+      pane split_direction="vertical" {
+        pane name="Focus" size="50%";
+        pane name="Pair" size="25%";
+        pane name="Notes" size="25%";
+      }
+    }
+  }
+
+  swap_tiled_layout name="stacked" {
+    tab min_panes=1 {
+      pane split_direction="horizontal" {
+        pane name="Lead" size="60%";
+        pane { children; }
+      }
+    }
+  }
+}
+""";
+
+    private readonly ZellijLayoutDocument _layoutDocument;
+    private readonly List<ZellijSampleTab> _tabs;
+    private readonly Grid _paneGrid = new() { RowSpacing = 8, ColumnSpacing = 8 };
+    private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
+    private readonly ComboBox _layoutSelector = new() { MinWidth = 150 };
+    private readonly TextBox _workspacePathBox = new() { MinWidth = 280 };
+    private readonly TextBlock _statusText = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly ListBox _hiddenPaneList = new() { MinHeight = 80 };
+    private int _activeTabIndex;
+    private bool _rendering;
+
+    public MainWindow()
+        : this(ZellijSampleHostSettings.CreateDefault())
+    {
+    }
+
+    public MainWindow(ZellijSampleHostSettings settings)
+    {
+        _layoutDocument = ZellijLayoutParser.Parse(BuiltInLayoutText);
+        _tabs = CreateTabs(settings.WorkspacePath);
+        foreach (var tab in _tabs)
+        {
+            tab.SelectedLayoutName = _layoutDocument.SwapLayouts.FirstOrDefault()?.Name;
+        }
+
+        Title = "OpenCodeAvalonia Zellij Sample Host";
+        Width = 1600;
+        Height = 980;
+        MinWidth = 1180;
+        MinHeight = 760;
+        Background = Brush.Parse("#070A10");
+        Content = BuildShell();
+        RenderActiveTab();
+    }
+
+    public IReadOnlyList<ZellijSampleTab> Tabs => _tabs;
+
+    public ZellijSampleTab ActiveTab => _tabs[_activeTabIndex];
+
+    public ZellijArrangedLayout CurrentArrangement { get; private set; } = null!;
+
+    public IReadOnlyList<OpenCodeControl> VisibleControls => CurrentArrangement.VisiblePanes
+        .Select(assignment => FindPane(assignment.Pane.Id).Control)
+        .ToArray();
+
+    public string StatusText => _statusText.Text ?? string.Empty;
+
+    public void SelectTab(int index)
+    {
+        if (index < 0 || index >= _tabs.Count)
+        {
+            throw new ArgumentOutOfRangeException(nameof(index));
+        }
+
+        _activeTabIndex = index;
+        RenderActiveTab();
+    }
+
+    public void SelectLayout(string layoutName)
+    {
+        ActiveTab.SelectedLayoutName = layoutName;
+        RenderActiveTab();
+    }
+
+    public void CycleLayout(int delta)
+    {
+        if (_layoutDocument.SwapLayouts.Count == 0)
+        {
+            return;
+        }
+
+        var names = _layoutDocument.SwapLayouts.Select(layout => layout.Name).ToArray();
+        var currentIndex = Array.FindIndex(names, name => string.Equals(name, ActiveTab.SelectedLayoutName, StringComparison.OrdinalIgnoreCase));
+        if (currentIndex < 0)
+        {
+            currentIndex = 0;
+        }
+
+        var nextIndex = (currentIndex + delta) % names.Length;
+        if (nextIndex < 0)
+        {
+            nextIndex += names.Length;
+        }
+
+        ActiveTab.SelectedLayoutName = names[nextIndex];
+        RenderActiveTab();
+    }
+
+    public bool ConfigurePaneForStart(string paneId, out string? errorMessage)
+    {
+        var pane = FindPane(paneId);
+        if (pane.IsStarted)
+        {
+            errorMessage = $"{pane.Title} is already running; Reset it before starting again.";
+            return false;
+        }
+
+        var workspacePath = GetEffectiveWorkspacePath(ActiveTab, pane);
+        if (string.IsNullOrWhiteSpace(workspacePath))
+        {
+            errorMessage = "Workspace path is required before starting a pane.";
+            return false;
+        }
+
+        string normalizedWorkspacePath;
+        try
+        {
+            normalizedWorkspacePath = Path.GetFullPath(workspacePath);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Workspace path is invalid: {ex.Message}";
+            return false;
+        }
+
+        if (!Directory.Exists(normalizedWorkspacePath))
+        {
+            errorMessage = "Workspace path must be an existing directory.";
+            return false;
+        }
+
+        pane.Control.RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = normalizedWorkspacePath,
+            ServerEndpoint = null,
+        };
+        pane.AppliedWorkspacePath = normalizedWorkspacePath;
+        pane.Control.HeaderTitle = $"{ActiveTab.Title} / {pane.Title}";
+        pane.Control.PlaceholderText = $"Prompt {pane.Title} in {ActiveTab.Title}";
+        errorMessage = null;
+        return true;
+    }
+
+    internal Task StartPaneAsync(string paneId)
+    {
+        return StartPaneAsync(FindPane(paneId), null, null);
+    }
+
+    internal Task ResetPaneAsync(string paneId)
+    {
+        return ResetPaneAsync(FindPane(paneId), null, null);
+    }
+
+    private Control BuildShell()
+    {
+        var root = new Grid
+        {
+            Margin = new Thickness(12),
+            ColumnDefinitions = new ColumnDefinitions("*,360"),
+            RowDefinitions = new RowDefinitions("Auto,*"),
+            RowSpacing = 10,
+            ColumnSpacing = 10,
+        };
+
+        var toolbar = BuildToolbar();
+        Grid.SetRow(toolbar, 0);
+        Grid.SetColumn(toolbar, 0);
+        Grid.SetColumnSpan(toolbar, 2);
+        root.Children.Add(toolbar);
+
+        var paneFrame = new Border
+        {
+            Background = Brush.Parse("#05080D"),
+            BorderBrush = Brush.Parse("#283241"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(10),
+            ClipToBounds = true,
+            Child = _paneGrid,
+        };
+        Grid.SetRow(paneFrame, 1);
+        Grid.SetColumn(paneFrame, 0);
+        root.Children.Add(paneFrame);
+
+        var side = BuildSidePanel();
+        Grid.SetRow(side, 1);
+        Grid.SetColumn(side, 1);
+        root.Children.Add(side);
+
+        return root;
+    }
+
+    private Control BuildToolbar()
+    {
+        _workspacePathBox.PropertyChanged += (_, args) =>
+        {
+            if (!_rendering && args.Property == TextBox.TextProperty)
+            {
+                ActiveTab.WorkspacePath = _workspacePathBox.Text ?? string.Empty;
+                RenderActiveTab();
+            }
+        };
+        AutomationProperties.SetName(_workspacePathBox, "Active sample tab workspace path");
+
+        _layoutSelector.ItemsSource = _layoutDocument.SwapLayouts.Select(layout => layout.Name).ToArray();
+        _layoutSelector.SelectionChanged += (_, _) =>
+        {
+            if (!_rendering && _layoutSelector.SelectedItem is string selected && !string.Equals(ActiveTab.SelectedLayoutName, selected, StringComparison.Ordinal))
+            {
+                ActiveTab.SelectedLayoutName = selected;
+                RenderActiveTab();
+            }
+        };
+        AutomationProperties.SetName(_layoutSelector, "Zellij swap layout selector");
+
+        var previousButton = new Button { Content = "Previous layout" };
+        previousButton.Click += (_, _) => CycleLayout(-1);
+        AutomationProperties.SetName(previousButton, "Previous Zellij layout");
+
+        var nextButton = new Button { Content = "Next layout" };
+        nextButton.Click += (_, _) => CycleLayout(1);
+        AutomationProperties.SetName(nextButton, "Next Zellij layout");
+
+        return new Border
+        {
+            Background = Brush.Parse("#111925"),
+            BorderBrush = Brush.Parse("#2B3646"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(10),
+            Child = new StackPanel
+            {
+                Spacing = 8,
+                Children =
+                {
+                    new DockPanel
+                    {
+                        LastChildFill = true,
+                        Children =
+                        {
+                            new TextBlock
+                            {
+                                Text = "Zellij sample host",
+                                FontSize = 22,
+                                FontWeight = FontWeight.SemiBold,
+                                VerticalAlignment = VerticalAlignment.Center,
+                            },
+                        },
+                    },
+                    new TextBlock
+                    {
+                        Text = "Host-owned tabs, Zellij-style swap layout cycling, pane chrome, and real OpenCodeControl instances. Starting a pane is always explicit.",
+                        Foreground = Brush.Parse("#B8C2D0"),
+                        TextWrapping = TextWrapping.Wrap,
+                    },
+                    new WrapPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Children =
+                        {
+                            _tabButtons,
+                            new TextBlock { Text = "Workspace", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 4, 0) },
+                            _workspacePathBox,
+                            new TextBlock { Text = "Layout", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 4, 0) },
+                            _layoutSelector,
+                            previousButton,
+                            nextButton,
+                        },
+                    },
+                },
+            },
+        };
+    }
+
+    private Control BuildSidePanel()
+    {
+        AutomationProperties.SetName(_hiddenPaneList, "Overflow hidden panes");
+        return new Border
+        {
+            Background = Brush.Parse("#111925"),
+            BorderBrush = Brush.Parse("#2B3646"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(12),
+            Child = new StackPanel
+            {
+                Spacing = 10,
+                Children =
+                {
+                    new TextBlock { Text = "Sample shell state", FontSize = 16, FontWeight = FontWeight.SemiBold },
+                    _statusText,
+                    new TextBlock { Text = "Overflow-hidden panes", FontWeight = FontWeight.SemiBold },
+                    _hiddenPaneList,
+                    new TextBlock
+                    {
+                        Text = "Deferred: no pane off kill/archive, provider/account UI, persistence/recovery proof, host tool mediation, embedded editor/browser/viewer/terminal, or WU11 live-validation claim.",
+                        Foreground = Brush.Parse("#B8C2D0"),
+                        TextWrapping = TextWrapping.Wrap,
+                    },
+                },
+            },
+        };
+    }
+
+    private void RenderActiveTab()
+    {
+        if (_rendering)
+        {
+            return;
+        }
+
+        _rendering = true;
+        try
+        {
+            _tabButtons.Children.Clear();
+            for (var i = 0; i < _tabs.Count; i++)
+            {
+                var tabIndex = i;
+                var button = new Button
+                {
+                    Content = _tabs[i].Title,
+                    FontWeight = tabIndex == _activeTabIndex ? FontWeight.SemiBold : FontWeight.Normal,
+                };
+                button.Click += (_, _) => SelectTab(tabIndex);
+                AutomationProperties.SetName(button, $"Select sample tab {_tabs[i].Title}");
+                _tabButtons.Children.Add(button);
+            }
+
+            _workspacePathBox.Text = ActiveTab.WorkspacePath;
+            _layoutSelector.SelectedItem = ActiveTab.SelectedLayoutName;
+
+            CurrentArrangement = ZellijLayoutEngine.Arrange(
+                _layoutDocument,
+                ActiveTab.SelectedLayoutName,
+                ActiveTab.Panes.Select(pane => pane.ToDescriptor()).ToArray());
+
+            DetachPaneControls();
+            _paneGrid.Children.Clear();
+            _paneGrid.RowDefinitions.Clear();
+            _paneGrid.ColumnDefinitions.Clear();
+            BuildResolvedNode(CurrentArrangement.Root, _paneGrid);
+            _hiddenPaneList.ItemsSource = CurrentArrangement.HiddenPanes.Select(pane => $"{pane.Title} ({pane.Id})").ToArray();
+            var pendingPanes = ActiveTab.Panes.Where(pane => HasPendingWorkspaceChange(ActiveTab, pane)).Select(pane => pane.Title).ToArray();
+            var pendingText = pendingPanes.Length == 0 ? string.Empty : $" Workspace changes pending after Reset/Start for: {string.Join(", ", pendingPanes)}.";
+            _statusText.Text = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Runtime uses built-in shared sidecar only when a pane Start action is clicked.{pendingText}";
+        }
+        finally
+        {
+            _rendering = false;
+        }
+    }
+
+    private void BuildResolvedNode(ZellijResolvedNode node, Panel parent)
+    {
+        if (node.Assignment is not null)
+        {
+            parent.Children.Add(BuildPaneChrome(node.Assignment));
+            return;
+        }
+
+        if (node.Children.Count == 0)
+        {
+            return;
+        }
+
+        if (parent is Grid grid)
+        {
+            if (node.SplitDirection == ZellijSplitDirection.Horizontal)
+            {
+                grid.RowDefinitions.AddRange(node.Children.Select(child => new RowDefinition(GridLengthFromPercent(child.SizePercent))));
+                grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                for (var i = 0; i < node.Children.Count; i++)
+                {
+                    var childPanel = CreateChildGrid();
+                    Grid.SetRow(childPanel, i);
+                    Grid.SetColumn(childPanel, 0);
+                    grid.Children.Add(childPanel);
+                    BuildResolvedNode(node.Children[i], childPanel);
+                }
+            }
+            else
+            {
+                grid.ColumnDefinitions.AddRange(node.Children.Select(child => new ColumnDefinition(GridLengthFromPercent(child.SizePercent))));
+                grid.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+                for (var i = 0; i < node.Children.Count; i++)
+                {
+                    var childPanel = CreateChildGrid();
+                    Grid.SetColumn(childPanel, i);
+                    Grid.SetRow(childPanel, 0);
+                    grid.Children.Add(childPanel);
+                    BuildResolvedNode(node.Children[i], childPanel);
+                }
+            }
+        }
+    }
+
+    private void DetachPaneControls()
+    {
+        foreach (var pane in _tabs.SelectMany(tab => tab.Panes))
+        {
+            if (pane.Control.GetVisualParent<Panel>() is { } parent)
+            {
+                parent.Children.Remove(pane.Control);
+            }
+        }
+    }
+
+    private Border BuildPaneChrome(ZellijPaneAssignment assignment)
+    {
+        var pane = FindPane(assignment.Pane.Id);
+        ConfigurePaneForDisplay(pane);
+
+        var overrideBox = new TextBox
+        {
+            Text = pane.WorkspaceOverride ?? string.Empty,
+            MinWidth = 180,
+        };
+        AutomationProperties.SetName(overrideBox, $"Workspace override for {pane.Title}");
+        overrideBox.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == TextBox.TextProperty)
+            {
+                UpdatePaneWorkspaceOverride(pane, overrideBox.Text);
+            }
+        };
+
+        var startButton = new Button { Content = "Start", IsEnabled = !pane.IsOperationInProgress && !pane.IsStarted };
+        AutomationProperties.SetName(startButton, $"Start {pane.Title}");
+
+        var resetButton = new Button { Content = "Reset", IsEnabled = !pane.IsOperationInProgress };
+        AutomationProperties.SetName(resetButton, $"Reset {pane.Title}");
+        startButton.Click += async (_, _) => await StartPaneAsync(pane, startButton, resetButton).ConfigureAwait(true);
+        resetButton.Click += async (_, _) => await ResetPaneAsync(pane, startButton, resetButton).ConfigureAwait(true);
+
+        var header = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"),
+            ColumnSpacing = 6,
+        };
+        header.Children.Add(new StackPanel
+        {
+            Spacing = 2,
+            Children =
+            {
+                new TextBlock { Text = $"{assignment.DisplayTitle} - {pane.Title}", FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = GetPaneWorkspaceStatusText(ActiveTab, pane), Foreground = Brush.Parse("#B8C2D0"), TextTrimming = TextTrimming.CharacterEllipsis },
+            },
+        });
+        Grid.SetColumn(overrideBox, 1);
+        Grid.SetColumn(startButton, 2);
+        Grid.SetColumn(resetButton, 3);
+        header.Children.Add(overrideBox);
+        header.Children.Add(startButton);
+        header.Children.Add(resetButton);
+
+        return new Border
+        {
+            BorderBrush = Brush.Parse("#334155"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Background = Brush.Parse("#0B1018"),
+            ClipToBounds = true,
+            Child = new Grid
+            {
+                RowDefinitions = new RowDefinitions("Auto,*"),
+                Children =
+                {
+                    new Border
+                    {
+                        Background = Brush.Parse("#151F2C"),
+                        Padding = new Thickness(8),
+                        Child = header,
+                    },
+                    pane.Control,
+                },
+            },
+        }.Also(border =>
+        {
+            Grid.SetRow(pane.Control, 1);
+            AutomationProperties.SetName(border, $"Pane chrome {pane.Title}");
+        });
+    }
+
+    private void ConfigurePaneForDisplay(ZellijSamplePane pane, bool force = false)
+    {
+        if (!force && (pane.IsStarted || pane.IsOperationInProgress))
+        {
+            return;
+        }
+
+        var workspacePath = NormalizeDisplayWorkspace(GetEffectiveWorkspacePath(ActiveTab, pane));
+        pane.Control.RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspacePath,
+            ServerEndpoint = null,
+        };
+        pane.AppliedWorkspacePath = workspacePath;
+    }
+
+    private async Task StartPaneAsync(ZellijSamplePane pane, Button? startButton, Button? resetButton)
+    {
+        if (!TryBeginPaneOperation(pane, startButton, resetButton))
+        {
+            return;
+        }
+
+        try
+        {
+            if (!ConfigurePaneForStart(pane.Id, out var errorMessage))
+            {
+                _statusText.Text = errorMessage;
+                return;
+            }
+
+            _statusText.Text = $"Starting {pane.Title}...";
+            await pane.ResetControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
+            await pane.StartControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
+            pane.IsStarted = true;
+            _statusText.Text = $"Started {pane.Title} with workspace '{pane.AppliedWorkspacePath}'.";
+        }
+        catch (Exception ex)
+        {
+            pane.IsStarted = false;
+            _statusText.Text = $"Failed to start {pane.Title}: {ex.Message}";
+        }
+        finally
+        {
+            EndPaneOperation(pane, startButton, resetButton);
+        }
+    }
+
+    private async Task ResetPaneAsync(ZellijSamplePane pane, Button? startButton, Button? resetButton)
+    {
+        if (!TryBeginPaneOperation(pane, startButton, resetButton))
+        {
+            return;
+        }
+
+        try
+        {
+            _statusText.Text = $"Resetting {pane.Title}...";
+            await pane.ResetControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
+            pane.IsStarted = false;
+            ConfigurePaneForDisplay(pane, force: true);
+            _statusText.Text = $"Reset {pane.Title}; workspace changes are staged for the next Start and no pane was killed or archived by the sample shell.";
+        }
+        catch (Exception ex)
+        {
+            _statusText.Text = $"Failed to reset {pane.Title}: {ex.Message}";
+        }
+        finally
+        {
+            EndPaneOperation(pane, startButton, resetButton);
+        }
+    }
+
+    private bool TryBeginPaneOperation(ZellijSamplePane pane, Button? startButton, Button? resetButton)
+    {
+        if (pane.IsOperationInProgress)
+        {
+            _statusText.Text = $"{pane.Title} already has a Start or Reset operation in progress.";
+            return false;
+        }
+
+        pane.IsOperationInProgress = true;
+        UpdatePaneButtons(pane, startButton, resetButton);
+        return true;
+    }
+
+    private void EndPaneOperation(ZellijSamplePane pane, Button? startButton, Button? resetButton)
+    {
+        pane.IsOperationInProgress = false;
+        UpdatePaneButtons(pane, startButton, resetButton);
+    }
+
+    private static void UpdatePaneButtons(ZellijSamplePane pane, Button? startButton, Button? resetButton)
+    {
+        if (startButton is not null)
+        {
+            startButton.IsEnabled = !pane.IsOperationInProgress && !pane.IsStarted;
+        }
+
+        if (resetButton is not null)
+        {
+            resetButton.IsEnabled = !pane.IsOperationInProgress;
+        }
+    }
+
+    private void UpdatePaneWorkspaceOverride(ZellijSamplePane pane, string? workspaceOverride)
+    {
+        pane.WorkspaceOverride = string.IsNullOrWhiteSpace(workspaceOverride) ? null : workspaceOverride;
+        if (pane.IsStarted)
+        {
+            _statusText.Text = $"Workspace change for {pane.Title} is pending; Reset then Start the pane to apply it.";
+            RenderActiveTab();
+            _statusText.Text = $"Workspace change for {pane.Title} is pending; Reset then Start the pane to apply it.";
+            return;
+        }
+
+        ConfigurePaneForDisplay(pane);
+    }
+
+    private static Grid CreateChildGrid()
+    {
+        return new Grid { RowSpacing = 8, ColumnSpacing = 8 };
+    }
+
+    private static GridLength GridLengthFromPercent(int? percent)
+    {
+        return percent is > 0 ? new GridLength(percent.Value, GridUnitType.Star) : GridLength.Star;
+    }
+
+    private static List<ZellijSampleTab> CreateTabs(string workspacePath)
+    {
+        return new List<ZellijSampleTab>
+        {
+            new(
+                "tab-a",
+                "Workspace A",
+                workspacePath,
+                new[]
+                {
+                    new ZellijSamplePane("a-1", "Operator"),
+                    new ZellijSamplePane("a-2", "Reviewer"),
+                    new ZellijSamplePane("a-3", "Planner"),
+                    new ZellijSamplePane("a-4", "Verifier"),
+                    new ZellijSamplePane("a-5", "Notes"),
+                }),
+            new(
+                "tab-b",
+                "Workspace B",
+                workspacePath,
+                new[]
+                {
+                    new ZellijSamplePane("b-1", "Primary"),
+                    new ZellijSamplePane("b-2", "Parallel"),
+                    new ZellijSamplePane("b-3", "Follow-up"),
+                }),
+        };
+    }
+
+    private ZellijSamplePane FindPane(string paneId)
+    {
+        return _tabs.SelectMany(tab => tab.Panes).Single(pane => string.Equals(pane.Id, paneId, StringComparison.Ordinal));
+    }
+
+    private static string GetEffectiveWorkspacePath(ZellijSampleTab tab, ZellijSamplePane pane)
+    {
+        return string.IsNullOrWhiteSpace(pane.WorkspaceOverride) ? tab.WorkspacePath : pane.WorkspaceOverride!;
+    }
+
+    private static string GetPaneWorkspaceStatusText(ZellijSampleTab tab, ZellijSamplePane pane)
+    {
+        var desiredWorkspacePath = NormalizeDisplayWorkspace(GetEffectiveWorkspacePath(tab, pane));
+        if (HasPendingWorkspaceChange(tab, pane))
+        {
+            return $"Running workspace: {pane.AppliedWorkspacePath}; pending after Reset/Start: {desiredWorkspacePath}";
+        }
+
+        return desiredWorkspacePath;
+    }
+
+    private static bool HasPendingWorkspaceChange(ZellijSampleTab tab, ZellijSamplePane pane)
+    {
+        return pane.IsStarted
+            && !WorkspacePathsEqual(pane.AppliedWorkspacePath, NormalizeDisplayWorkspace(GetEffectiveWorkspacePath(tab, pane)));
+    }
+
+    private static string NormalizeDisplayWorkspace(string workspacePath)
+    {
+        if (string.IsNullOrWhiteSpace(workspacePath))
+        {
+            return Directory.GetCurrentDirectory();
+        }
+
+        try
+        {
+            return Path.GetFullPath(workspacePath);
+        }
+        catch
+        {
+            return workspacePath;
+        }
+    }
+
+    private static bool WorkspacePathsEqual(string? left, string? right)
+    {
+        return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+file static class ControlExtensions
+{
+    public static T Also<T>(this T value, Action<T> action)
+    {
+        action(value);
+        return value;
+    }
+}

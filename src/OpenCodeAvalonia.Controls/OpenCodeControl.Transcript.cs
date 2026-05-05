@@ -28,15 +28,29 @@ public partial class OpenCodeControl
     private void OnTranscriptLayoutUpdated(object? sender, EventArgs e)
     {
         EnsureTranscriptScrollViewer();
-        if (_transcriptBottomLocked && !_transcriptUserScrollActive && !IsTranscriptPinnedToBottom())
+        var geometryChanged = TrackTranscriptScrollGeometry(_transcriptScrollViewer);
+        if (!_transcriptBottomLocked || _transcriptUserScrollActive)
+        {
+            return;
+        }
+
+        if (!IsTranscriptAtBottom(_transcriptScrollViewer))
         {
             ScrollTranscriptToBottom();
+            QueueTranscriptAutoFollow();
+            return;
+        }
+
+        if (geometryChanged)
+        {
             QueueTranscriptAutoFollow();
         }
     }
 
     private void OnTranscriptSizeChanged(object? sender, SizeChangedEventArgs e)
     {
+        EnsureTranscriptScrollViewer();
+        _ = TrackTranscriptScrollGeometry(_transcriptScrollViewer);
         if (_transcriptBottomLocked)
         {
             QueueTranscriptAutoFollow();
@@ -253,6 +267,8 @@ public partial class OpenCodeControl
             return;
         }
 
+        var geometryChanged = TrackTranscriptScrollGeometry(scrollViewer);
+
         if (_transcriptProgrammaticScroll)
         {
             if (_transcriptBottomLocked && !_transcriptUserScrollActive && !IsTranscriptAtBottom(scrollViewer))
@@ -278,6 +294,11 @@ public partial class OpenCodeControl
         {
             QueueTranscriptAutoFollow();
             return;
+        }
+
+        if (_transcriptBottomLocked && !_transcriptUserScrollActive && geometryChanged)
+        {
+            QueueTranscriptAutoFollow();
         }
 
     }
@@ -363,6 +384,8 @@ public partial class OpenCodeControl
             {
                 _transcriptUserScrollPending = false;
             }
+
+            _ = TrackTranscriptScrollGeometry(_transcriptScrollViewer);
         }
         finally
         {
@@ -523,6 +546,25 @@ public partial class OpenCodeControl
     {
         var bottom = Math.Max(0, scrollViewer.Extent.Height - scrollViewer.Viewport.Height);
         return bottom - scrollViewer.Offset.Y <= TranscriptBottomTolerance;
+    }
+
+    private bool TrackTranscriptScrollGeometry(ScrollViewer scrollViewer)
+    {
+        var extentHeight = scrollViewer.Extent.Height;
+        var viewportHeight = scrollViewer.Viewport.Height;
+        var bottomY = Math.Max(0, extentHeight - viewportHeight);
+        var bottomOffsetY = bottomY - scrollViewer.Offset.Y;
+
+        var changed = !_hasTranscriptScrollGeometry
+            || Math.Abs(_lastTranscriptExtentHeight - extentHeight) > 0.5
+            || Math.Abs(_lastTranscriptViewportHeight - viewportHeight) > 0.5
+            || Math.Abs(_lastTranscriptBottomOffsetY - bottomOffsetY) > 0.5;
+
+        _hasTranscriptScrollGeometry = true;
+        _lastTranscriptExtentHeight = extentHeight;
+        _lastTranscriptViewportHeight = viewportHeight;
+        _lastTranscriptBottomOffsetY = bottomOffsetY;
+        return changed;
     }
 
     private bool IsTranscriptPinnedToBottom()
@@ -731,6 +773,10 @@ public partial class OpenCodeControl
         _transcriptProgrammaticScroll = false;
         _transcriptFollowQueued = false;
         _transcriptFollowGeneration++;
+        _hasTranscriptScrollGeometry = false;
+        _lastTranscriptExtentHeight = 0;
+        _lastTranscriptViewportHeight = 0;
+        _lastTranscriptBottomOffsetY = 0;
         _transcriptUserScrollActive = false;
         _transcriptUserScrollPending = false;
         _transcriptUserScrollGeneration++;

@@ -17,6 +17,8 @@ Implementation update, 2026-05-03: the physical rename for the one-control debug
 
 RC prioritization update, 2026-05-03: the richer Zellij-parity sample host is promoted into pre-RC sample/starter scope. This does not change the product boundary: the sample remains host-owned shell/layout behavior and must not become reusable-control architecture authority.
 
+Implementation update, 2026-05-05: the early richer sample host now lives at `samples/OpenCodeAvalonia.ZellijSampleHost` with tests under `tests/OpenCodeAvalonia.ZellijSampleHost.Tests`. It demonstrates host-owned tabs, panes, Zellij-style swap layout parsing/cycling, workspace path/override shell state, pane chrome, and explicit `OpenCodeControl` start/reset around the built-in runtime path, but it does not claim provider/account, recovery, pane off/archive, host tool mediation, embedded editor/browser/viewer/terminal, or final WU11 live-validation behavior.
+
 Sample tabs update, 2026-05-03: ordinary host-owned sample tabs are also pre-RC sample-host scope. They are not Zellij `tab` semantics, do not belong to `OpenCodeControl`, and do not define runtime workspace identity. Cross-workspace one-process sidecar sharing is promoted separately as pre-RC runtime scope by `plans/2026-05-03-rc-prioritization-plan.md`.
 
 ## Boundaries
@@ -35,5 +37,5 @@ Keeping these roles separate prevents the debug loop from becoming noisy and pre
 ## Consequences
 - Current docs and plans should route single-control smoke/debug behavior to `samples/OpenCodeAvalonia.DebugHost`.
 - Current docs and plans should route Zellij layout work to the future sample-host role, not to the reusable control.
-- A pre-RC implementation plan is still needed for the richer Zellij-parity sample host project name, migration order, tests, and README updates.
+- Later post-parity SampleHost reproof is still needed before claiming tool/action, provider/account, snapshot/recovery, composer/fork, pane off/archive, or final live-validation behavior.
 - Release and package claims are unchanged: sample hosts remain non-packable samples, and first RC remains single/current-RID for sidecar support.

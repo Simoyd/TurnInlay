@@ -1,0 +1,44 @@
+using OpenCodeAvalonia.Controls;
+
+namespace OpenCodeAvalonia.ZellijSampleHost;
+
+public sealed class ZellijSamplePane
+{
+    public ZellijSamplePane(string id, string title, string? workspaceOverride = null)
+    {
+        Id = id;
+        Title = title;
+        WorkspaceOverride = workspaceOverride;
+        Control = new OpenCodeControl
+        {
+            HeaderTitle = title,
+            PlaceholderText = $"Prompt {title}",
+            AllowUserInput = true,
+        };
+    }
+
+    public string Id { get; }
+
+    public string Title { get; }
+
+    public string? WorkspaceOverride { get; set; }
+
+    public OpenCodeControl Control { get; }
+
+    public bool IsStarted { get; set; }
+
+    public bool IsOperationInProgress { get; set; }
+
+    public string? AppliedWorkspacePath { get; set; }
+
+    internal Func<OpenCodeControl, CancellationToken, Task> ResetControlAsync { get; set; } =
+        static (control, cancellationToken) => control.ResetAsync(cancellationToken);
+
+    internal Func<OpenCodeControl, CancellationToken, Task> StartControlAsync { get; set; } =
+        static (control, cancellationToken) => control.StartAsync(cancellationToken);
+
+    public ZellijPaneDescriptor ToDescriptor()
+    {
+        return new ZellijPaneDescriptor(Id, Title, WorkspaceOverride);
+    }
+}

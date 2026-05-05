@@ -336,6 +336,120 @@ Here is wide code.
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "TranscriptScroll")]
+    public async Task TranscriptAutoFollowsTailGrowthFromNoScrollbarToScrollable()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(1);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 640,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            var initial = ReadScrollState(scrollViewer);
+            Assert.True(initial.BottomY <= 1, $"Expected initial transcript to fit without a scrollbar. Offset={initial.OffsetY}, Extent={initial.ExtentHeight}, Viewport={initial.ViewportHeight}");
+
+            fakeSession.UpdateTailText(CreateMultilineText("threshold tail growth", 140));
+            await WaitUntilAsync(
+                () =>
+                {
+                    var current = ReadScrollState(scrollViewer);
+                    return current.BottomY > 16 && IsAtScrollBottom(scrollViewer);
+                },
+                TimeSpan.FromSeconds(2));
+
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task TranscriptAutoFollowsCompactionSummaryTailGrowthFromNoScrollbarToScrollable()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var messages = new[]
+            {
+                new OpenCodeMessage("msg-start", OpenCodeMessageRole.User, now.AddMinutes(-6), [new OpenCodeTextMessagePart("Start compacted work")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-pre", OpenCodeMessageRole.Assistant, now.AddMinutes(-5), [new OpenCodeToolMessagePart("call-pre", "bash", OpenCodeToolStatus.Completed, "pre tool", "pre tool output", null)], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-compact", OpenCodeMessageRole.User, now.AddMinutes(-4), [new OpenCodeCompactionMessagePart(true, false) { MarkerId = "marker-1", TailStartMessageId = "tail-1" }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-summary", OpenCodeMessageRole.Assistant, now.AddMinutes(-3), [new OpenCodeTextMessagePart("Summary preview with compacted details")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage("msg-continue", OpenCodeMessageRole.User, now.AddMinutes(-2), [new OpenCodeTextMessagePart("continue") { IsSynthetic = true, Metadata = new Dictionary<string, string> { ["compaction_continue"] = "true" } }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-final", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("Final compacted answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-continue", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
+            };
+            var boundaries = new[]
+            {
+                new OpenCodeTranscriptWorkBoundary("work-compact", "msg-start", ["msg-pre"], ["msg-compact"], "msg-final", OpenCodeTranscriptWorkBoundaryStatus.Complete)
+                {
+                    CompactionCollapse = new OpenCodeTranscriptCompactionCollapse("msg-compact", "msg-summary", "Summary preview", "Summary preview with compacted details", ["msg-pre"], [], ["msg-continue"], [], "marker-1", "tail-1"),
+                },
+            };
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            fakeSession.Messages = messages;
+            fakeSession.WorkBoundaries = boundaries;
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsAuthoritativeWorkBoundaries = true,
+                SupportsCompactionMarkers = true,
+                SupportsMessageActions = true,
+            };
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 680,
+                Height = 720,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitUntilAsync(
+                () => ReadViewModelMessages(control).Any(message => ReadProperty<string>(message, "Id").StartsWith("oca-compacted:", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(6);
+
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            var initial = ReadScrollState(scrollViewer);
+            Assert.True(initial.BottomY <= 1, $"Expected initial compacted transcript to fit without a scrollbar. Offset={initial.OffsetY}, Extent={initial.ExtentHeight}, Viewport={initial.ViewportHeight}");
+
+            fakeSession.UpdateTailText(CreateMultilineText("compacted tail growth", 140));
+            await WaitUntilAsync(
+                () =>
+                {
+                    var current = ReadScrollState(scrollViewer);
+                    return current.BottomY > 16 && IsAtScrollBottom(scrollViewer);
+                },
+                TimeSpan.FromSeconds(2));
+
+            AssertAtBottom(ReadScrollState(scrollViewer));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptScroll")]
     public async Task TranscriptAutoFollowsWhenTailCodeBlockExpandsAfterLayout()
     {
         await _session.Dispatch(async () =>

@@ -181,6 +181,10 @@ public partial class OpenCodeControl : UserControl
     private bool _transcriptProgrammaticScroll;
     private bool _transcriptFollowQueued;
     private long _transcriptFollowGeneration;
+    private bool _hasTranscriptScrollGeometry;
+    private double _lastTranscriptExtentHeight;
+    private double _lastTranscriptViewportHeight;
+    private double _lastTranscriptBottomOffsetY;
     private bool _transcriptUserScrollActive;
     private bool _transcriptUserScrollPending;
     private long _transcriptUserScrollGeneration;

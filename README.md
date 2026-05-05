@@ -6,7 +6,7 @@
 
 OpenCodeAvalonia is a control-first, Avalonia/.NET, MIT-licensed embeddable AI session framework for OpenCode-backed developer workflow infrastructure and in-app AI integration. Avalonia keeps the control surface cross-platform-capable; current runtime sidecar validation is Windows/current-RID unless a later release record says otherwise.
 
-It provides the reusable layers most teams should not have to rebuild from scratch: an embeddable Avalonia control, a reusable OpenCode-backed runtime adapter, host-facing contracts, persistence and resume mechanics, and a landed debug-container starter host under `samples/`.
+It provides the reusable layers most teams should not have to rebuild from scratch: an embeddable Avalonia control, a reusable OpenCode-backed runtime adapter, host-facing contracts, persistence and resume mechanics, a landed debug-container starter host, and an early Zellij-style sample shell under `samples/`.
 
 The supported product boundary is the foundation itself, not a finished shell product or one required application shape.
 
@@ -16,8 +16,8 @@ The goal is straightforward: become the best open-source foundation for teams th
 
 Pre-release.
 
-Core assemblies, tests, runtime-owned custom sidecar startup with same-workspace shared leasing, explicit markdown/rendering support, the baseline black-box control path, and a polished one-control debug host are already landed.
-The route-first `/turns` seam for authoritative work-boundary collapse is landed for the current-RID dev sidecar path. First RC is single/current-RID only for sidecar support; it will not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Retained host-provided session and direct runtime-session seams are advanced pre-release escape hatches, not the default integration path. Remaining pre-release work includes additional route-first runtime seams, stronger compaction/snapshot proof, release-sidecar integrity posture, accessibility/manual validation, host-session compatibility hardening, deeper API minimization, and any follow-up sample refinement found during manual smoke testing.
+Core assemblies, tests, runtime-owned custom sidecar startup with same-workspace shared leasing, explicit markdown/rendering support, the baseline black-box control path, a polished one-control debug host, layout-aware transcript bottom-follow proof, and an early Zellij-style sample host are already landed.
+The route-first `/turns` seam for authoritative work-boundary collapse is landed for the current-RID dev sidecar path. First RC is single/current-RID only for sidecar support; it will not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Retained host-provided session and direct runtime-session seams are advanced pre-release escape hatches, not the default integration path. Remaining pre-release work includes additional route-first runtime seams, stronger compaction/snapshot proof, release-sidecar integrity posture, accessibility/manual validation, host-session compatibility hardening, deeper API minimization, later SampleHost parity reproof, and any follow-up sample refinement found during manual smoke testing.
 
 ## Quick Start
 
@@ -27,7 +27,7 @@ dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"
 dotnet run --project samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj -- --workspace "<path-to-workspace>"
 ```
 
-The current DebugHost run path is sidecar-aware for the current machine RID in Debug builds. It is the landed one-control debug/proof host, not the future richer Zellij-parity sample shell.
+The current DebugHost run path is sidecar-aware for the current machine RID in Debug builds. It is the landed one-control debug/proof host, separate from the richer Zellij-style sample shell.
 
 Current docs start at `docs/README.md`. Current gap routing starts at `plans/README.md`.
 
@@ -75,7 +75,7 @@ Think of it as a reusable AI operator surface plus runtime/session infrastructur
   Automated coverage around contracts, runtime behavior, lifecycle rules, transcript performance, and control behavior.
 
 - `samples/`
-  A runnable `OpenCodeAvalonia.DebugHost` for smoke testing `OpenCodeControl` in a host. It is intentionally a debug container, not a finished ADE shell. `SampleOrchestration` is rejected; product-worthy integration belongs under `src/`, and sample-shell/demo convenience stays inside sample-host projects.
+  A runnable `OpenCodeAvalonia.DebugHost` for smoke testing `OpenCodeControl` in a host plus `OpenCodeAvalonia.ZellijSampleHost` as an early richer host-owned shell/layout proof. `SampleOrchestration` is rejected; product-worthy integration belongs under `src/`, and sample-shell/demo convenience stays inside sample-host projects.
 
 ## Where It Fits
 
@@ -108,7 +108,7 @@ The host (you) still owns shell composition, workflow doctrine, identity, approv
 - reusable runtime and contract layers under `src/`
 - starter/reference paths under `samples/`
 - landed one-control debug/proof host under `samples/OpenCodeAvalonia.DebugHost`
-- accepted direction to keep that debug host separate and make the richer sample host a Zellij-parity shell later
+- separate early richer Zellij-style sample shell under `samples/OpenCodeAvalonia.ZellijSampleHost`
 - no `SampleOrchestration` project or future sample orchestration layer; common runtime/session/control integration should move into `src/`, while sample-shell/demo convenience stays inside sample-host projects
 - not a finished end-user shell product
 - not one canonical shell or workflow doctrine
@@ -120,7 +120,7 @@ The `samples/` path is intended as a small starter path, not as the public produ
 
 The first landed starter is `samples/OpenCodeAvalonia.DebugHost`, a focused debug container that embeds one `OpenCodeControl`, starts the black-box runtime path from a host-provided workspace, logs control events, and delegates external opens through a debug-host `HostBridge`; approvals/questions remain composer-contained by default unless the host explicitly opts into bridge routing.
 
-The richer public sample-host direction is Zellij parity around host-owned shell composition. `SampleOrchestration` is rejected: if duplicated DebugHost/SampleHost code is product-worthy integration, it belongs in `src/`; sample-shell/demo convenience stays in the relevant sample host project.
+The richer public sample-host direction is represented by `samples/OpenCodeAvalonia.ZellijSampleHost`, an early Zellij-style shell proof around host-owned tabs, panes, workspace paths, and real `OpenCodeControl` instances. `SampleOrchestration` is rejected: if duplicated DebugHost/SampleHost code is product-worthy integration, it belongs in `src/`; sample-shell/demo convenience stays in the relevant sample host project.
 
 That path is there to help teams get moving faster, but it is not meant to define the architecture for everyone.
 
@@ -136,6 +136,7 @@ That path is there to help teams get moving faster, but it is not meant to defin
 - snapshot export/import and opt-in autosave-based stable resume
 - incremental transcript syncing, a measured stable transcript surface, and bounded render caches
 - one-control DebugHost for manual control smoke testing
+- early Zellij-style sample host for host-owned shell/layout proof without provider/account, recovery, pane off/archive, host tool mediation, or WU11 live-validation claims
 - automated build and test validation in the current repo state
 
 This is active pre-release work, but it is already well past the idea stage.
@@ -201,6 +202,14 @@ The DebugHost `dotnet run` path ensures the repo-recorded fork sidecar before la
 ```bash
 dotnet run --project samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj -- --workspace "<path-to-workspace>"
 ```
+
+Early Zellij-style sample shell:
+
+```bash
+dotnet run --project samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj -- --workspace "<path-to-workspace>"
+```
+
+The Zellij sample host keeps pane startup explicit. Its automated tests instantiate the shell without clicking `Start`, so they prove parser/layout/shell composition without launching the sidecar.
 
 Optional autosave smoke path:
 
