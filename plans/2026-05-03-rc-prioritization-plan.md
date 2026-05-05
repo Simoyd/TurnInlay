@@ -33,6 +33,8 @@ The next context should run broad read-only research before final implementation
 
 ## Consolidated Current Priority Order
 
+Current next-slice override, 2026-05-04: after the runtime session-runner foundation, cross-workspace/WU6 isolation, and sidecar startup/connection security landed, the user promoted two practical proof-enablers ahead of the remaining runtime parity feature work: first the layout-aware transcript bottom-follow bug fix, then an early Zellij-parity SampleHost proof slice. This early SampleHost slice is allowed specifically to make the multi-workspace/single-sidecar runtime claim visible in a real host shell before continuing WU7/WU8/WU9. It must not implement sample-only runtime workarounds, fallback sidecar pools, fake product behavior, provider/account UI, WU7 tool/action features, WU9 provider/account features, persistence/recovery, `SampleOrchestration`, or host tool mediation. If the early SampleHost proof exposes a reusable runtime/control gap, fix that gap under `src/` or fail closed and report the blocker instead of hiding it in sample glue. Provider setup may remain manually configured through the OpenCode CLI for this proof slice.
+
 ### Pre-RC Must Do
 
 1. Broad Parity And Safety Research.
@@ -183,6 +185,7 @@ The next context should run broad read-only research before final implementation
 | Update plan routing/current docs | Complete | Updated `plans/README.md`, `docs/architecture/current-state.md`, `docs/architecture/product-boundary.md`, sample/Zellij decisions, Desktop parity routing docs, and `AGENTS.md`. |
 | Validate docs-only plan changes | Complete | Validation section records whitespace, conflict-marker, stale-wording, and diff review evidence. |
 | Commit task-branch handoff | Complete | Previous RC prioritization work was pushed to `origin/dev` at `a136b9e`; this follow-up plan update is committed on its task branch after validation. |
+| Record 2026-05-04 next-slice override | Complete | User promoted layout-aware transcript bottom-follow and an early no-workaround Zellij-parity SampleHost proof slice before WU7/WU8/WU9 so multi-workspace/single-sidecar behavior can be observed in a real host shell. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -200,5 +203,6 @@ Docs-only validation required for this planning work:
 - Reviewed diff/stat: complete for docs-only routing changes after the RC cross-workspace promotion update.
 - 2026-05-03 scroll-follow RC plan update: `git diff --check` passed with normal LF-to-CRLF warning only; edited-file conflict-marker search passed with no matches.
 - 2026-05-03 consolidated RC sequence lock: `git diff --check` passed with normal LF-to-CRLF warnings only; docs conflict-marker search passed; stale old-order wording search passed after updating historical item-number references.
+- 2026-05-04 next-slice override docs update: `git diff --check` passed with normal LF-to-CRLF warnings only; scoped diff review covered `AGENTS.md`, `docs/architecture/current-state.md`, `plans/README.md`, and this plan.
 
 Product build/test/live sidecar proof is not required for this plan-only change.
