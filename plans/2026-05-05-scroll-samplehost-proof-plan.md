@@ -89,6 +89,7 @@ This plan follows the optimized order in `plans/2026-05-03-rc-prioritization-pla
 
 ## Validation Evidence
 
+- User-accepted manual SampleHost screenshot smoke on 2026-05-07: `Workspace A` used `C:\Users\operator\source\repos\chat` and `Workspace B` used `C:\Users\operator\source\repos\chat2`; each visible pane displayed the matching effective workspace path, started through the real built-in `ServerEndpoint == null` path, produced assistant responses, and showed distinct observed conversation state (`bob` vs `ted`). This validates scoped tab-level workspace selection/effective-path/live-pane smoke only; it does not validate provider/account parity, broad runtime isolation internals, WU11, release packaging, CI, or multi-RID claims. Detailed acceptance and exclusions are recorded in `plans/2026-05-07-provider-boundary-samplehost-evidence-plan.md`.
 - `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj"` passed: 9 passed, 0 failed, 0 skipped.
 - `dotnet build "samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj"` passed: 0 warnings, 0 errors.
 - `dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~TranscriptAutoFollowsTailGrowthFromNoScrollbarToScrollable|FullyQualifiedName~TranscriptAutoFollowsCompactionSummaryTailGrowthFromNoScrollbarToScrollable"` passed in the scroll implementation lane: 2 passed.

@@ -72,17 +72,18 @@ The early SampleHost slice must not implement sample-only runtime workarounds, f
    - Preserve transactional draft/attachment behavior on success and failure, and keep richer Desktop compose semantics, host slash command execution, command template expansion, and side-effect preview out of RC unless explicitly promoted.
    - Do not treat the early SampleHost shell proof as evidence for this bundle; reprove these affordances after the sample/runner topology they depend on is stable.
 
-5. WU9 Provider, Account, And Config CLI Pass-Through Audit.
-   - Audit upstream CLI/runtime provider, account, and config behavior after the shared runtime foundation is stable.
-   - Add only minimum pass-through/status/auth-handshake plumbing when OpenCode runtime owns the behavior.
-   - Do not add OpenCodeAvalonia credential storage, auth policy, provider policy, organization policy, app settings, or provider settings ownership.
-   - Real OAuth/provider/account claims require explicit manual QA acceptance; otherwise keep parser/transport proof and fail-closed or unsupported wording.
+5. WU9 Provider, Account, And Config Boundary Audit.
+    - Audit upstream CLI/runtime provider, account, and config behavior after the shared runtime foundation is stable.
+   - Treat credential handling as OpenCode/provider-owned by default. Current OpenCodeAvalonia capability is provider/model status and run-target selection from OpenCode-owned runtime facts; if those facts are enough for the host framework, no provider-auth UI or API is required.
+   - Add only minimum non-secret status/pass-through/auth-handshake plumbing when a concrete CLI/runtime parity gap is proven and OpenCode runtime owns the behavior.
+   - Do not add OpenCodeAvalonia credential storage, auth policy, provider policy, organization policy, account/org policy, token refresh, app settings, or provider settings ownership.
+   - Real OAuth/provider/account claims require explicit manual QA acceptance for the named provider/auth flow; otherwise keep parser/transport proof and fail-closed or unsupported wording.
    - Keep provider setup for the early SampleHost proof manual/CLI-owned unless this WU explicitly promotes a pass-through UI.
 
 6. WU8 Snapshot, Autosave, Import, Export, And Recovery Truth.
    - Prove snapshots and autosave/import/export remain normalized session/operator state only.
    - Do not persist sidecar endpoint, PID, lease id, raw process internals, or host-owned policy.
-   - Recheck stale imported safety, action, catalog, capability, provider/account, runner, and SampleHost binding facts after safety/operator parity and provider/account audit work.
+   - Recheck stale imported safety, action, catalog, capability, provider/account, runner, and SampleHost binding facts after safety/operator parity and provider/account boundary audit work.
    - Persist sample shell state and session ids/bindings only in the sample host; recovered orphan sessions without known tabs go to one mixed-workspace `Recovered` tab with pane-level workspace overrides after this WU proves the owning snapshot/recovery truth.
    - Do not treat early SampleHost layout persistence as proof of runtime-session recovery or orphan-session behavior.
 
@@ -93,7 +94,7 @@ The early SampleHost slice must not implement sample-only runtime workarounds, f
 
 8. Post-Parity SampleHost Reproof And Hardening.
    - Return to the richer sample host after WU7/WU10, WU9, and WU8 to add only the behaviors whose owning product/runtime seams are now proven.
-   - Reprove multi-control behavior across same-workspace tabs and at least one different-workspace tab after the relevant runtime, tool/action, composer/fork, provider/account, and snapshot/recovery gates land. A runtime workspace means the normalized OpenCode working directory plus launch/provenance context used by `OpenCodeAvalonia.Runtime`, not the host tab identity.
+   - Reprove multi-control behavior across same-workspace tabs and at least one different-workspace tab after the relevant runtime, tool/action, composer/fork, provider-boundary, and snapshot/recovery gates land. A runtime workspace means the normalized OpenCode working directory plus launch/provenance context used by `OpenCodeAvalonia.Runtime`, not the host tab identity. The 2026-05-07 user-accepted screenshots already validate scoped SampleHost tab-level workspace selection and distinct live-pane smoke for `chat`/`chat2`; this later reproof is for broader post-parity behavior, not because that narrow UI behavior remains unknown.
    - Add hidden/off notifications, pane off close/kill behavior, recovered/orphan tab behavior, and final fork/select-turn handling only when the owning runtime/control behavior is implemented and validated.
    - Drag/drop uses a dedicated host-provided control-header/chrome grip/context surface, not the whole control body. Dragging over a tab switches tabs; dropping into a slot swaps assignments, including cross-tab swaps.
    - Do not implement Zellij startup pane creation, Zellij app tabs, commands, CWD execution, plugin panes, embedded editors/browsers/viewers/terminals, PTY behavior, provider configuration ownership, host tool mediation, or command execution as part of the reusable product.
@@ -143,7 +144,7 @@ The early SampleHost slice must not implement sample-only runtime workarounds, f
 ### Host-Owned Or Not Product Scope
 
 - Host app routes, tabs, panes, docking, workspace chrome, app preferences, storage policy, approval policy, and surrounding editor/browser/viewer/terminal surfaces.
-- Provider/account UX and credential handling beyond optional OpenCode runtime pass-through/status surfaces.
+- Provider/account UX and credential handling; optional OpenCode-owned non-secret status/pass-through surfaces require explicit promotion and must not make OpenCodeAvalonia a credential/auth-policy owner.
 - Command/MCP/skill/custom-tool configuration UI and organization policy.
 
 ## Locked Out Or Rejected
@@ -164,14 +165,14 @@ The early SampleHost slice must not implement sample-only runtime workarounds, f
 - The early SampleHost shell proof is next after scroll because the user wants current multi-control/multi-workspace behavior observed in a real host shell before more parity features are added.
 - Splitting SampleHost keeps the early slice useful without pretending later runtime parity is done: host-owned shell/layout proof belongs under `samples/`, while reusable runner/lifecycle/session/control gaps belong under `src/` and unproven parity claims stay with their owning WUs.
 - WU7 and WU10 remain consolidated as an operator parity bundle because tool/action visibility, runtime actions, command hints, shell, fork, and composer affordances overlap at the control/operator surface; they now run after the early SampleHost proof so they can reprove the actual shell/runtime topology.
-- WU9 now precedes WU8 so any provider/account pass-through rows or unsupported states are known before snapshot/recovery truth rechecks stale provider/account facts.
+- WU9 now precedes WU8 so provider/model status truth and any explicitly promoted non-secret provider/account pass-through or unsupported states are known before snapshot/recovery truth rechecks stale provider/account facts.
 - Snapshot/recovery truth remains later because runner bindings, sample recovery, imported provider/action/catalog rows, and recovered/orphan tabs must not persist sidecar internals or fake catalog/session facts.
 - DebugHost smoke is split: an early baseline can catch one-control regressions after scroll/SampleHost work, while post-parity smoke confirms the final product path after WU7/WU9/WU8 and SampleHost reproof.
 - WU11 and RC packaging/evidence closeout happen last because they are claim/evidence gates.
 
 ## Open Decisions And Manual Proof
 
-- Provider/account/OAuth claims need explicit manual QA acceptance with covered and uncovered scope.
+- Provider/account/OAuth claims need explicit manual QA acceptance with covered and uncovered scope only if OpenCodeAvalonia claims an auth/account pass-through feature. Basic LLM responses through already-configured OpenCode sidecar state do not by themselves require OpenCodeAvalonia-owned provider auth work.
 - If WU7, WU9, or WU10 require new upstream routes, follow the upstream source/artifact intake gate and prove the repo-selected runnable sidecar before product claims.
 - Duplicate attach policy remains unresolved and should not be advertised as supported before a future decision.
 - Actual RC publication needs package version, release-note wording, and any publishing credentials if release publication is requested.

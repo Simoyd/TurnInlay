@@ -32,7 +32,7 @@ First release should target an honest reusable OpenCode operator framework, not 
 | Approvals, questions, permissions, cancellation, and safety UI | Required | Safety-sensitive runtime semantics need to be visible and host-mediatable before release claims. |
 | Tool/action visibility | Required | OpenCode owns execution, but the control must surface activity/results and fail closed for unsupported actions. |
 | File search, `@` mentions, attachments, runtime `/` commands, `/new`, and one-shot `!` | Required within current supported semantics | These are the power-user composer affordances that belong inside one active session and are already route-backed or contract-backed. |
-| Provider/account/config pass-through audit | Required as an audit and minimum pass-through/status seam, not as settings UI | Provider behavior can be CLI parity hidden behind Desktop settings; OpenCodeAvalonia must not own credentials or auth policy. |
+| Provider/account/config boundary audit | Required as an audit of current provider/model facts and explicitly promoted non-secret pass-through/status seams, not as settings UI | Provider behavior can be CLI parity hidden behind Desktop settings, but OpenCodeAvalonia consumes OpenCode-owned provider/model state by default and must not own credentials, account state, provider settings, or auth policy. |
 | Snapshot/autosave/import/export posture under shared topology | Required | Shared sidecar work must not leak process/runtime internals into persisted snapshots or host-owned storage policy. |
 | Capability/fail-closed truth | Required | Imported snapshots and stale capability rows must not advertise unsupported routes, commands, actions, or sidecar features. |
 | Windows/current-RID validation for touched runtime/control seams | Required | First release is current-RID only, so local proof should be strong on that path instead of broad but unproven. |
@@ -47,7 +47,7 @@ These items are not just deferred first-release work. They are locked out of the
 | Tauri/Electron native IPC bridge as a mechanism | Do not port the native IPC mechanism. | Avalonia/.NET is already native; missing callbacks/routes are blockers to raise, not reasons to recreate web-renderer IPC. |
 | PTY terminal/WebSocket terminal UI inside `OpenCodeControl` | Do not embed an interactive terminal/console in the reusable control. | `!` remains one-shot runtime shell execution rendered as session/tool output. |
 | Embedded editor, browser, or general file-viewer panes inside `OpenCodeControl` | Do not embed these surfaces in the reusable control. | The control raises external-open/navigation requests; surrounding surfaces belong outside the control. |
-| OpenCodeAvalonia-owned credential storage, auth policy, provider policy, or provider settings ownership | Do not make OpenCodeAvalonia the credential store or auth/policy authority. | Provider/account behavior may be pass-through only; hosts/OpenCode own policy and credentials. |
+| OpenCodeAvalonia-owned credential storage, auth policy, provider policy, account/org policy, token refresh, or provider settings ownership | Do not make OpenCodeAvalonia the credential store or auth/policy authority. | Provider/account behavior is OpenCode/provider-owned by default; optional pass-through/status seams require explicit promotion and must stay non-secret unless OpenCode runtime owns the full auth flow. |
 | `SampleOrchestration` or an equivalent sample orchestration engine | Do not create it. | Duplicated integration code belongs under `src/`, not a sample architecture layer. |
 | Speculative separate sidecar pools | Do not use pools as an implementation escape hatch without firm user confirmation. | The locked target is one compatible app/process sidecar; compatibility gaps are blockers to resolve or raise. |
 | Porting Desktop TypeScript/Solid composer internals into product code | Do not copy app UI internals into Avalonia product code. | Desktop/app code is a semantic reference; reusable semantics should live in normalized contracts or generic upstream/runtime seams. |
@@ -63,7 +63,7 @@ These are valid concerns for downstream hosts or sample shells, but they are not
 | Storage location, retention policy, autosave enablement policy, and app-shell persistence | Host app | Provide snapshot/import/export/autosave mechanics inside host-approved storage roots. |
 | Surrounding editor, browser, file viewer, and terminal surfaces | Host app or future sample shell | Raise external-open requests or one-shot runtime shell output; do not embed the surfaces. |
 | Approval policy and optional approval/question dialogs | Host app | Surface pending decisions and route to `HostBridge` only when enabled. |
-| Provider/account UX and credential handling | Host app and OpenCode runtime | OpenCodeAvalonia may provide optional replaceable pass-through/status UI only. |
+| Provider/account UX and credential handling | Host app and OpenCode runtime | OpenCodeAvalonia may provide optional replaceable non-secret pass-through/status UI only after explicit promotion. |
 | Command/MCP/skill/custom-tool configuration UI and organization policy | Host app and OpenCode runtime | Runtime command discovery/execution stays pass-through; OpenCodeAvalonia does not own config policy. |
 
 ## Advanced Or Deferred OpenCodeAvalonia Work
@@ -90,7 +90,7 @@ The detailed implementation route now lives in `plans/2026-05-03-first-release-p
 3. Harden bootstrap/capability state so provider/model/agent/command/action/session facts are loaded through one coherent runtime snapshot and stale imported capabilities cannot advertise unsupported behavior.
 4. Close safety and lifecycle parity: approvals/questions/permissions, cancellation, session list/resume, new conversation, and child/subagent navigation requests.
 5. Prove snapshot/autosave/import/export behavior under shared-sidecar topology without persisting raw sidecar/process internals or host-owned policy.
-6. Audit provider/account/config CLI parity and add only pass-through/status/auth-handshake plumbing that avoids credential storage and auth policy ownership.
+6. Audit provider/account/config CLI parity and add only explicitly promoted non-secret pass-through/status/auth-handshake plumbing that avoids credential storage and auth policy ownership.
 7. Recheck file mention, attachment, runtime command, runtime action, `/new`, and `!` composer paths under the shared manager; keep the C# resolver unless richer file-range/comment/context semantics are explicitly promoted.
 8. Add upstream/current-sidecar tool display descriptors only as visibility metadata; preserve local parser fallbacks and avoid host tool mediation.
 
@@ -102,7 +102,7 @@ The detailed implementation route now lives in `plans/2026-05-03-first-release-p
 | `/global/event` fanout | Fake SSE envelope tests for `{ directory, payload }`, session isolation tests, reconnect/error tests, and live current-RID sidecar proof or fail-closed gating. |
 | Bootstrap/capability truth | Route tests for providers, agents, commands, actions, session lists, permissions/questions, and snapshot import downgrade tests. |
 | Approvals/questions/session lifecycle | Runtime fake-server tests plus control UI tests for pending request display, host bridge routing, reply/reject/cancel, and navigation event emission. |
-| Provider/account pass-through | Fake route parsing tests first; real provider/OAuth behavior requires an explicit manual QA acceptance checkpoint if claimed. |
+| Provider/account boundary audit | Source/route audit and fake route parsing tests first for explicitly promoted status/pass-through seams; real provider/OAuth behavior requires an explicit manual QA acceptance checkpoint only if claimed. |
 | Composer/tool visibility follow-up | Tests proving runtime delegation, fail-closed unsupported behavior, draft preservation on failures, descriptor precedence, and no host tool-control implication. |
 
 ## Done Ledger

@@ -284,13 +284,13 @@ Done when:
 - Import/export/autosave work under shared topology without process leakage or cross-session overwrite.
 - Missing or stale runtime facts fail closed to visible safe state.
 
-### 9. Provider, Account, And Config CLI Pass-Through Audit
+### 9. Provider, Account, And Config Boundary Audit
 
-Goal: audit upstream CLI/runtime provider/account/config behavior and land only minimum pass-through/status plumbing that does not transfer credential or policy ownership.
+Goal: audit upstream CLI/runtime provider/account/config behavior, confirm whether current provider/model status and run-target selection are sufficient for the host-framework surface, and land only explicitly promoted non-secret pass-through/status plumbing that does not transfer credential or policy ownership.
 
 Touched areas:
-- Runtime provider/account/config route parsing or upstream seam plan.
-- Optional replaceable pass-through UI only if the runtime contract exists and stays policy-neutral.
+- Runtime provider/model status parsing, provider/account/config route parsing only when a concrete gap is promoted, or upstream seam plan.
+- Optional replaceable pass-through/status UI only if the runtime contract exists, stays policy-neutral, and does not make OpenCodeAvalonia the credential handler.
 - Docs/decision updates for any discovered CLI parity blocker.
 
 Upstream source of truth:
@@ -298,17 +298,18 @@ Upstream source of truth:
 - Not Desktop settings UI by itself.
 
 Product contract to land:
-- Replaceable pass-through/status contract only.
-- No credential storage, auth policy, organization policy, app settings, or provider settings ownership in OpenCodeAvalonia.
+- Existing provider/model status and run-target selection remain the default product surface when sufficient.
+- Replaceable non-secret pass-through/status contract only if explicitly promoted.
+- No credential storage, auth policy, provider policy, account/org policy, token refresh, app settings, or provider settings ownership in OpenCodeAvalonia.
 
 Validation gate:
 - Route/source audit notes.
-- Parser/transport tests for provider/account status when routes exist.
-- Explicit manual QA acceptance checkpoint before claiming real OAuth/account behavior.
+- Parser/transport tests for explicitly promoted provider/account status/pass-through routes when routes exist.
+- Explicit manual QA acceptance checkpoint before claiming real OAuth/account behavior; no checkpoint is required merely to use already-configured OpenCode/provider credentials for ordinary LLM responses.
 - Upstream source plus runnable sidecar artifact proof if a new route is required.
 
 Done when:
-- CLI-equivalent behavior is passed through, explicitly unsupported/fail-closed, or blocked with named upstream/artifact work.
+- CLI-equivalent behavior is covered by current provider/model facts, passed through through an explicitly promoted non-secret seam, explicitly unsupported/fail-closed, or blocked with named upstream/artifact work.
 - No OpenCodeAvalonia credential or auth responsibility is introduced.
 
 ### 10. Composer Affordance Reproof Under Shared Manager
