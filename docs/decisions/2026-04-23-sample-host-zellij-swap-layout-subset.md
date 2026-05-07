@@ -71,6 +71,8 @@ The initial sample-host subset should focus on:
 
 For orientation compatibility, preserve Zellij's meaning: `split_direction="vertical"` arranges child panes side-by-side in columns, while `split_direction="horizontal"` arranges child panes in stacked rows.
 
+Percent-sizing clarification, 2026-05-07: in this sample-local subset, `size="N%"` is interpreted as a sibling-local percentage hint for the immediate split. Explicit percent siblings claim their stated share, unsized siblings divide the remaining share when the explicit total is below 100, all-unsized siblings stay equal, all-explicit siblings keep their explicit weights, and over-constrained mixed sizing keeps unsized panes visible with deterministic `1*` fallback sizing.
+
 ## Deliberate Non-Scope
 The sample host should not implement these as part of this decision:
 
