@@ -3,7 +3,8 @@
 Date: 2026-05-08
 
 ## Status
-- Status: drafted for future implementation
+- Status: RC planning baseline; implementation follow-up recorded separately
+- Implementation follow-up: `plans/2026-05-08-agent-docs-optimization-implementation-plan.md`
 - Owner: current coordinating agent thread
 - Branch: `ai/agent-docs-optimization-rc`
 - Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-agent-docs-optimization-rc`
@@ -302,7 +303,7 @@ This ledger applies to the current task of creating this plan file.
 | Record manual decision rows for future implementation | Complete | Future Implementation Manual Decision Ledger. |
 | Update plan index if this becomes current routing | Complete | `plans/README.md` routes to this plan. |
 | Validate docs-only change | Complete | `git diff --check` passed with line-ending normalization warnings only; conflict-marker search found no matches. |
-| Commit local task branch | Pending | Commit after validation. |
+| Commit local task branch | Complete | RC planning artifact was committed before this implementation follow-up; active implementation status now lives in `plans/2026-05-08-agent-docs-optimization-implementation-plan.md`. |
 
 ## Validation Plan For This Plan Task
 - Review `git diff --stat` and `git diff --name-only` to confirm docs-only changes.

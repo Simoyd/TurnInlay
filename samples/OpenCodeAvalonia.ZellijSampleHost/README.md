@@ -17,6 +17,8 @@ Current first pass:
 - window close shuts down started or pending panes through a sample-local delegate seam that defaults to `OpenCodeControl.ShutdownAsync`, including panes that are not visible in the active shell view
 - re-rendered `Start` / `Reset` buttons stay disabled while a pane operation is pending and update when that operation completes without replacing the final operation status text
 
+Agent mode note: launching this sample host is side-effecting in Debug builds because it can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar, and copy app-local runtime assets. Do not run it in read-only investigation mode.
+
 Deferred and not claimed here:
 
 - no pane off kill/archive behavior

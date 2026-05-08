@@ -17,6 +17,14 @@ The currently measured slow tests are tagged with:
 - `Risk=RuntimePolling`: event-stream disconnect, fallback polling, and active-run settling.
 - `Risk=ControlRichSurface`: rich control capability/toggle surface rendering.
 
+## When Adding Or Retagging Tests
+
+- Keep the default suite fast. Do not add `Speed=Slow` unless the test has a measured or obvious slow/runtime/UI-layout cost.
+- Add exactly the matching `Risk=<area>` trait when a slow test protects a named risk group. If a test spans multiple risk groups, either tag all relevant risks or split the test so future agents can run focused validation honestly.
+- Use `Risk=RuntimeSidecar` only for tests that need the supported runnable current-RID custom sidecar path or prove fail-closed behavior around that artifact. Fake-server tests for parser/control behavior should not be tagged as live artifact proof.
+- Prefer behavior-focused test names that identify the expected contract, not the implementation helper being exercised.
+- When retagging, update this playbook if the available risk groups or timing expectations change. Do not silently move coverage out of a risk group to make validation cheaper.
+
 ## Fast Iteration
 
 Run the current sub-1s/default suite during normal edit loops:
@@ -77,6 +85,12 @@ Last measured: 2026-04-26 on a Windows task worktree after the working-block ori
 
 These timings are local observations, not hard limits. Runtime sidecar and headless Avalonia UI tests can vary by machine load, local custom sidecar artifact state, network conditions, and display/layout timing.
 
+## Docs-Only Validation
+
+Docs-only changes normally do not require product build or test commands. Use `docs/playbooks/docs-maintenance.md` for the repeatable docs validation command set.
+
+Run product build/tests only when a docs change affects command semantics, workflow policy, public contracts, build/test files, runtime behavior, sidecar expectations, or validation obligations. If you do not run product tests for a docs-only change, report them as `not applicable` with that reason rather than implying they passed.
+
 ## Timeout Budget Rules
 
 - Do not use the default shell/tool timeout for slow suites or broad risk groups; in this environment that default has been too small for meaningful slow validation.
@@ -112,6 +126,14 @@ Also run:
 - The full suite only when the change spans multiple slow risk groups, changes shared test/product infrastructure, or the user explicitly asks for full validation.
 
 Do not use `Speed!=Slow` as the only validation when the touched code can affect one of the tagged slow risk groups.
+
+## Flaky Or Intermittent Failures
+
+- Treat an intermittent-looking failure as a real validation result until investigated. Do not dismiss it because a later broad run happens to pass.
+- First rerun the exact failing test by fully qualified name after checking whether the failure has an obvious environment blocker, timeout, or missing sidecar artifact.
+- If the exact rerun passes, record both the original failure and the rerun evidence in the active plan or final response, and run any matching risk group when the touched code overlaps that area.
+- If the exact rerun fails again, investigate and fix when in scope; otherwise report `failed` or `blocked` with the exact blocker.
+- Do not quarantine, retag, skip, or delete flaky tests as part of a feature/docs task unless the user explicitly requested test-governance work and the active plan records that scope.
 
 ## Upstream Runtime Artifact Gate
 

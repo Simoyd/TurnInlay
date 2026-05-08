@@ -29,6 +29,8 @@ run.bat --workspace "<path-to-workspace>"
 
 `run.bat` opens the richer Zellij sample shell. `debug.bat` opens the one-control DebugHost with the local diagnostics endpoint enabled. Both Debug sample-host run paths are sidecar-aware for the current machine RID in Debug builds.
 
+Agent note: build, test, `run.bat`, `debug.bat`, and `dotnet run` commands are side-effecting and are not allowed in read-only investigation mode. Debug sample-host run paths can initialize/verify the upstream submodule, build/cache the dev sidecar under ignored repo-local artifacts, and copy app-local runtime assets.
+
 Current docs start at `docs/README.md`. Current gap routing starts at `plans/README.md`.
 
 ## Why This Exists
@@ -199,6 +201,8 @@ Pass `--workspace` to choose the target workspace. A no-argument DebugHost launc
 
 The DebugHost and Zellij SampleHost `dotnet run` paths ensure the repo-recorded fork sidecar before launch in Debug builds: they initialize/verify `upstream/opencode`, build the current-RID dev sidecar with Bun when the cache is missing or stale, write provenance under ignored `artifacts/opencode-sidecars/dev/`, and copy the executable into the app-local `runtimes/<rid>/native` layout. The built-in runtime now accepts only the repo-selected custom sidecar identity, currently release `1.14.24-avalonia.20260427.1` or stamped dev `1.14.24-avalonia.dev`; official `anomalyco/opencode` binaries, old official caches, ambient `opencode` executables from `PATH`, and arbitrary custom suffixes are rejected instead of used as fallbacks. First-RC sidecar support is current-RID only; multi-RID sidecar publication is future release work.
 
+Agent note: these launch paths are implementation/write-mode smoke commands, not read-only checks. Use them only from the assigned task worktree when the active plan calls for sample/runtime validation.
+
 ```bash
 debug.bat --workspace "<path-to-workspace>"
 ```
@@ -226,6 +230,8 @@ The debug host owns workspace and storage choices for this smoke loop. Explicit 
 - `docs/architecture/product-boundary.md`
 - `docs/reference/control-contract.md`
 - `docs/architecture/repo-map.md`
+- `docs/playbooks/test-selection.md`
+- `docs/playbooks/code-style.md`
 - `docs/reference/release-readiness.md`
 - `docs/reference/compatibility-versioning.md`
 - `docs/reference/accessibility-acceptance.md`

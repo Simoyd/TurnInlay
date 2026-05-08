@@ -11,6 +11,11 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `README.md` | Public front door and quick build/run path |
 | `LICENSE` | MIT license |
 | `NOTICE` | Upstream OpenCode attribution and non-affiliation notice |
+| `Directory.Build.props` | Shared .NET build properties for repo projects |
+| `.gitignore` | Ignored build, tooling, and local artifact outputs |
+| `.gitmodules` | Records the `upstream/opencode` submodule path and remote |
+| `run.bat` | Convenience launcher for the Zellij sample host; side-effecting for agents because Debug builds can ensure/copy the dev sidecar |
+| `debug.bat` | Convenience launcher for DebugHost with diagnostics enabled; side-effecting for agents because Debug builds can ensure/copy the dev sidecar |
 | `.github/copilot-instructions.md` | Thin pointer back to `AGENTS.md` |
 | `docs/architecture/` | Current truth, product boundary, repo wayfinding, and explanatory architecture notes |
 | `docs/decisions/` | Durable decisions and policy records |
@@ -22,6 +27,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `samples/` | Debug/proof and sample-host code; the landed DebugHost is separate from the early richer Zellij sample host |
 | `tests/` | Automated verification |
 | `upstream/opencode/` | Forked OpenCode submodule used for inspection and additive generic runtime seams |
+| `artifacts/` | Ignored repo-local generated sidecar/cache outputs; not a source or handoff directory |
 
 ## Project Map
 
@@ -39,6 +45,23 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` | Headless parser, layout-engine, settings, sample-shell composition, close-shutdown, and pending-operation button proof for the early Zellij sample host without launching or provisioning the sidecar |
 
 Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleHost`, `samples/OpenCodeAvalonia.SampleOrchestration`, `tests/OpenCodeAvalonia.SampleHost.Tests`, and `tests/OpenCodeAvalonia.SampleOrchestration.Tests` are not current projects or path-map entries. Do not recreate the old `SampleHost` path, and do not create sample orchestration from historical canonical-layout plans or future sample-host work. Common runtime/session/control integration belongs under `src/`, not a layered sample project. Sample-shell/demo convenience stays inside the relevant sample host project.
+
+## Placement Table
+
+| If changing or adding | Put it here | Do not put it here |
+| --- | --- | --- |
+| Public normalized contracts and host-facing DTOs | `src/OpenCodeAvalonia.Core` | Samples or raw upstream-specific UI code |
+| Reusable Avalonia control UI | `src/OpenCodeAvalonia.Controls` | Sample shell projects |
+| Runtime startup, sidecar, session, HTTP/SSE, snapshots, catalog integration | `src/OpenCodeAvalonia.Runtime` | Sample orchestration or sample-only managers |
+| One-control smoke/debug behavior | `samples/OpenCodeAvalonia.DebugHost` | Product assemblies unless reusable |
+| Zellij-style host-owned layout sample behavior | `samples/OpenCodeAvalonia.ZellijSampleHost` | `OpenCodeControl` or product contracts |
+| Product/runtime/control/debug/sample host tests | `tests/OpenCodeAvalonia.*.Tests` | Product assemblies or sample runtime code |
+| Shared reusable DebugHost/SampleHost integration | `src/` | `samples/OpenCodeAvalonia.SampleOrchestration` |
+| Sample-only display/demo helpers | Owning sample project | Product assemblies |
+| Durable policy | `docs/decisions/` | Dated plans only |
+| Repeatable procedure | `docs/playbooks/` | Long examples in `AGENTS.md` |
+| Current implementation truth | `docs/architecture/current-state.md` | `AGENTS.md` chronology |
+| Historical execution record | `plans/` | Current authority docs |
 
 ## Docs Map
 
@@ -61,6 +84,7 @@ Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleHost`, `samples/Open
 | `docs/decisions/` | ADRs and locked policy; `docs/decisions/README.md` routes current process/product decisions |
 | `docs/playbooks/` | Operating playbooks, including docs maintenance, test selection, dispatch prompts, and Codex workflow summaries |
 | `docs/playbooks/agent-workflow-scripts.md` | Script-backed task worktree, commit, upstream submodule, full merge-to-dev, and fast prepared-branch closeout guide |
+| `docs/playbooks/code-style.md` | C#/.NET/Avalonia code style guidance without formatter/analyzer enforcement |
 | `docs/playbooks/debug-host-live-diagnostics.md` | Debug-only loopback diagnostics usage for DebugHost |
 | `plans/README.md` | Current plan authority index, area routing, and high-risk historical-plan warnings |
 
@@ -77,13 +101,4 @@ Do not use this repo map as a dated-plan catalog. The plan archive is intentiona
 
 ## Fresh Reading Order
 
-1. `AGENTS.md`
-2. `docs/README.md`
-3. `docs/architecture/current-state.md`
-4. `docs/architecture/product-boundary.md`
-5. `docs/reference/control-contract.md`
-6. `docs/reference/desktop-parity-seams.md`
-7. `docs/reference/transcript-projection.md`
-8. `docs/decisions/README.md`
-9. `docs/architecture/upstream-opencode-investigation.md`
-10. `plans/README.md`
+Use `docs/README.md` as the canonical reading-order index after reading `AGENTS.md` in full. This repo map stays focused on path wayfinding and placement.

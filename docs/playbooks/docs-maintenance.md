@@ -46,6 +46,38 @@ Use this canonical wording when relevant:
 First RC is single/current-RID only: it supports the repo-selected validated custom sidecar identity supplied through the app-local or override path for the host's current RID, currently release `1.14.24-avalonia.20260427.1` or stamped dev `1.14.24-avalonia.dev`; it preserves RID-aware resolver/provenance seams for future multi-RID packaging and does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix.
 ```
 
+## Docs-Only Validation Commands
+
+Use these checks for docs-only edits that do not change command semantics, workflow policy, public contracts, build/test files, runtime behavior, sidecar expectations, or validation obligations. Run them from the assigned task worktree for write work.
+
+```powershell
+git diff --check
+```
+
+Search edited Markdown for unresolved conflict markers. In PowerShell, prefer `rg` when available:
+
+```powershell
+rg "^(<<<<<<<|=======|>>>>>>>)" AGENTS.md README.md docs plans samples -g "*.md"
+```
+
+Run targeted stale-wording scans that match the touched docs. Common examples:
+
+```powershell
+rg "SampleOrchestration|OpenCodeAvalonia\.SampleHost|tests/OpenCodeAvalonia\.SampleHost" AGENTS.md README.md docs plans samples -g "*.md"
+rg "push it|task branch|protected root|read-only|worktree" AGENTS.md docs/playbooks docs/decisions plans/README.md -g "*.md"
+rg "official sidecar|ambient .*PATH|multi-RID|dynamic sidecar" AGENTS.md README.md docs plans -g "*.md"
+```
+
+Review the changed-file list and diff/stat before committing:
+
+```powershell
+git status --short
+git diff --name-only
+git diff --stat
+```
+
+Product build/tests are `not applicable` for wording-only docs updates unless the docs edit changes behavior, commands, contracts, build/test files, or validation requirements. If a stale-wording scan returns intentional historical matches, confirm the surrounding text labels them as historical, superseded, rejected, or future-only.
+
 ## Review Checklist
 - Does the doc describe current behavior, future work, or historical evidence?
 - Is the sidecar/RID claim current-RID, release-grade, or explicitly future work?

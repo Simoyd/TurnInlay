@@ -16,6 +16,8 @@ Use this playbook to inspect the live `DebugHost` debug/proof app when transcrip
 dotnet run --project samples/OpenCodeAvalonia.DebugHost -- --workspace "<path-to-workspace>" --diagnostics-http true
 ```
 
+Agent mode note: launching DebugHost is side-effecting. In Debug builds it can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar under ignored repo-local artifacts, and copy app-local runtime assets. Do not run this command in read-only investigation mode.
+
 Optional flags:
 
 - `--diagnostics-port <port>`: use a fixed loopback port; omitted or `0` chooses a random port.

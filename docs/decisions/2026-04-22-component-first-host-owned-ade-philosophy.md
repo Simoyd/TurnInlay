@@ -4,9 +4,11 @@
 Accepted
 
 ## Supersession Note
-The control remains the anchor artifact, but the current public/product positioning is the broader control-first ADE framework foundation: reusable control plus reusable runtime/contracts, with `SampleHost` as a secondary debug/proof starter artifact. Current product boundary authority is `docs/architecture/product-boundary.md` and `docs/decisions/2026-04-22-control-first-ade-framework-foundation-positioning.md`.
+The control remains the anchor artifact, but the current public/product positioning is the broader control-first ADE framework foundation: reusable control plus reusable runtime/contracts, with `DebugHost` as the one-control debug/proof starter artifact and `ZellijSampleHost` as the richer host-owned sample shell. Current product boundary authority is `docs/architecture/product-boundary.md` and `docs/decisions/2026-04-22-control-first-ade-framework-foundation-positioning.md`.
 
 Supersession note, 2026-05-02: initial references to a sample orchestration engine are superseded. `SampleOrchestration` is rejected by `docs/decisions/2026-05-02-sample-orchestration-rejected.md`.
+
+Supersession note, 2026-05-08: Decision rows below that say a sample orchestration engine exists are historical only. Current starter paths are `samples/OpenCodeAvalonia.DebugHost` and `samples/OpenCodeAvalonia.ZellijSampleHost`; reusable integration belongs under `src/` rather than a sample orchestration layer.
 
 ## Context
 The repo was already locked around a control-first boundary, but the philosophy needed to be stated more explicitly:

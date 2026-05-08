@@ -2,6 +2,25 @@
 
 Use these scripts for the repeatable Git workflow operations that agents otherwise perform by hand. They are intentionally conservative: a blocked output means stop, fix the named state, or report the blocker.
 
+## Script Mode And Side-Effect Table
+
+These scripts are never read-only investigation tools. They inspect and mutate Git/worktree/submodule state, run validation, or remove completed task worktrees according to the workflow in `AGENTS.md`.
+
+| Script or route | Purpose | Allowed mode | Required working directory | Main side effects | Do not run when |
+| --- | --- | --- | --- | --- | --- |
+| `scripts/agent-start-task-worktree.ps1` | Create the thread's exclusive task worktree and branch from `origin/dev` | Write task start only | Protected root checkout, only when the thread has no assigned task worktree | Fetches remote refs, creates branch/worktree under `C:\Users\operator\source\repos\worktrees` | Read-only mode, existing assigned task worktree, dirty/root-unsafe state, or wrong parent path |
+| `scripts/agent-commit-task.ps1` | Commit completed task work to the local task branch | Write task handoff | Assigned task worktree | Stages requested paths or all changes and creates a local commit | Read-only mode, protected root, `dev`/`main`, unresolved conflicts, unrelated changes, secrets, or missing validation review |
+| `scripts/agent-opencode-submodule.ps1 -Action Init` | Initialize/verify `upstream/opencode` in the assigned task worktree | Upstream write task only | Assigned parent task worktree | Initializes or updates submodule working tree | Read-only mode, protected root upstream checkout, another agent's worktree, or non-upstream task without need |
+| `scripts/agent-opencode-submodule.ps1 -Action PrepareBranch` | Prepare a task-scoped upstream branch before upstream source edits | Upstream write task only | Assigned parent task worktree with initialized submodule | Creates/checks upstream `avalonia/...` branch state | Read-only mode, unsafe submodule state, or missing upstream-source edit need |
+| `scripts/agent-opencode-submodule.ps1 -Action PublishCurrent` | Publish safe upstream source branch for gitlink fetchability | Upstream source handoff only | Assigned parent task worktree with clean committed submodule branch | Pushes the upstream `avalonia/...` branch to `Simoyd/opencode` | Read-only mode, detached `HEAD`, dirty/uncommitted submodule state, wrong branch, or unsafe content |
+| `scripts/agent-opencode-submodule.ps1 -Action VerifyGitlink` | Verify changed gitlink reachability before parent merge | Upstream parent handoff/merge | Assigned parent task worktree | Queries submodule remote reachability | Read-only mode; also not a substitute for sidecar artifact proof |
+| `scripts/agent-merge-to-dev.ps1` | Full safe merge-to-`origin/dev` closeout | Authorized merge/push closeout only | Assigned task worktree while invoking protected-root script copy | Fetches, integrates `origin/dev`, validates unless skipped with evidence, pushes `HEAD:dev`, root-syncs if safe, cleans completed worktree | No explicit merge/push authorization, dirty worktree, missing commit, missing validation evidence, read-only mode, or task branch push request ambiguity |
+| `scripts/agent-merge-to-dev-fastpath.ps1` | Strict prepared-branch merge closeout | Authorized fast-path closeout only | Prefer protected root working directory with `-TaskWorktree <path>` | Fast-forward pushes already-integrated branch, root-syncs if safe, cleans completed worktree | Branch not clean/current/integrated, validation did not run after integration, changed gitlink proof missing, or launched from a deletable task script copy |
+| `scripts/agent-recover-merge-closeout.ps1` | Recover root sync/cleanup after a successful push | Interrupted merge-closeout recovery only | Protected root or other allowed checkout with explicit task path | Completes safe root sync/worktree cleanup after proving pushed commit | Push did not succeed, expected commit is unknown, task branch not reachable, or read-only mode |
+| `scripts/dotnet-test-measured.ps1` | Measure `dotnet test` elapsed time | Write-mode validation only | Assigned task worktree | Runs tests and writes normal build/test outputs | Read-only mode or when the matching validation scope is not justified |
+
+If a script reports `[agent-workflow:blocked]`, treat that as an authoritative workflow blocker. Do not continue manually around the guard unless you are fixing the named state inside the assigned task worktree and rerunning the script.
+
 ## Start A Write Task
 
 Run from the protected root checkout only when the thread does not already have an assigned task worktree. The script blocks when launched from a task-worktree copy because one thread must not bootstrap a second sibling task worktree.

@@ -14,6 +14,7 @@ This index routes agents to current durable decisions. Decision records are hist
 | Manual QA acceptance checkpoints | `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md` |
 | Agent workflow scripts | `docs/decisions/2026-04-28-agent-workflow-scripts.md` |
 | Windows task-worktree cleanup | `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` |
+| Upstream submodule task-branch publication process | `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` |
 | Baseline agent policy tweaks | `docs/decisions/2026-04-30-agent-baseline-policy-tweaks.md` |
 | Philosophy and workflow hardening | `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md` |
 | Future-consideration promotion gate | `docs/decisions/2026-05-02-future-consideration-promotion-gate.md` |
@@ -40,6 +41,17 @@ This index routes agents to current durable decisions. Decision records are hist
 | Sample common code product boundary | `docs/decisions/2026-05-02-sample-common-code-product-boundary.md` |
 | Sample orchestration rejected | `docs/decisions/2026-05-02-sample-orchestration-rejected.md` |
 | Sample host Zellij subset | `docs/decisions/2026-04-23-sample-host-zellij-swap-layout-subset.md`, promoted by the debug-host/sample-host split and RC prioritization plan as pre-RC richer sample-host layout scope |
+
+## Boundary Decision Route
+
+| Question | Read |
+| --- | --- |
+| What is the supported product boundary? | `docs/architecture/product-boundary.md`, `docs/decisions/2026-04-22-control-first-ade-framework-foundation-positioning.md`, and `docs/decisions/2026-04-22-component-first-host-owned-ade-philosophy.md` |
+| Does code belong under `src/`, `samples/`, tests, docs, or plans? | `docs/architecture/repo-map.md` placement table plus `docs/architecture/product-boundary.md` |
+| Is sample orchestration allowed? | No; use `docs/decisions/2026-05-02-sample-orchestration-rejected.md` and `docs/decisions/2026-05-02-sample-common-code-product-boundary.md` |
+| Which starter host owns a behavior? | `docs/decisions/2026-05-02-debug-host-and-zellij-sample-host-split.md` and current sample-host plans routed by `plans/README.md` |
+| Is a Desktop/TUI feature product scope or host shell scope? | `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md` and `docs/reference/desktop-parity-seams.md` |
+| Does an upstream OpenCode source edit need process publication and runtime artifact proof? | `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` for process reachability plus `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md` for runtime-consuming seams |
 
 ## Agent Rules
 

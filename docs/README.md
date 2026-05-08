@@ -6,13 +6,17 @@ This index is the agent-facing entry point for repo docs. It keeps current autho
 | Need | Read |
 | --- | --- |
 | Agent/contributor workflow | `AGENTS.md` |
+| Agent workflow scripts and command side effects | `docs/playbooks/agent-workflow-scripts.md` |
 | Build, test, and sample run path | `README.md` |
+| Test selection and timing | `docs/playbooks/test-selection.md` |
+| Docs-only validation and maintenance | `docs/playbooks/docs-maintenance.md` |
+| C#/.NET/Avalonia code style guidance | `docs/playbooks/code-style.md` |
 | Current repo truth | `docs/architecture/current-state.md` |
 | Product boundary | `docs/architecture/product-boundary.md` |
 | Public control/runtime contract | `docs/reference/control-contract.md` |
 | Desktop parity seam decisions | `docs/reference/desktop-parity-seams.md` |
 | Transcript and compaction projection rules | `docs/reference/transcript-projection.md` |
-| Repo layout and wayfinding | `docs/architecture/repo-map.md` |
+| Repo layout, path placement, and where-code-goes wayfinding | `docs/architecture/repo-map.md` |
 | Release/RC posture | `docs/reference/release-readiness.md` |
 | Compatibility posture | `docs/reference/compatibility-versioning.md` |
 | Accessibility acceptance | `docs/reference/accessibility-acceptance.md` |

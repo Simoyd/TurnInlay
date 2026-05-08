@@ -8,6 +8,8 @@ This remains the bootstrap decision for the repo layout and initial control-firs
 
 Supersession note, 2026-05-02: initial references to sample orchestration are superseded. `SampleOrchestration` is rejected by `docs/decisions/2026-05-02-sample-orchestration-rejected.md`.
 
+Supersession note, 2026-05-08: Decision rows below that place sample orchestration second or describe a sample orchestration layer are historical only. Current starter paths are the one-control DebugHost and the Zellij sample host; common runtime/session/control integration belongs under `src/`.
+
 ## Context
 The repository started empty but the product direction was already clear:
 

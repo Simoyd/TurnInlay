@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-05-07
+Last updated: 2026-05-08
 
 This note is the shortest durable answer to "what is true right now?" Use it as a live agent dashboard, not as a changelog. Historical implementation detail belongs in dated plans under `plans/`.
 
@@ -44,6 +44,7 @@ See `docs/architecture/product-boundary.md` for the normative product/sample spl
 - Nontrivial write or durable handoff work units must record missing manual decisions/resources and any bypass/fallback behavior in the active plan's `Manual Blocker And Bypass Ledger`; clean completion requires that ledger to be clear or explicitly resolved.
 - Read-only investigations and reviews do not require task-worktree, plan-file, docs-update, commit, or mutation mechanics; they must stay non-mutating and report stale docs or recommended edits unless the user explicitly asks for implementation.
 - Routine agent workflow operations are script-backed: task worktree creation, local task commits, `upstream/opencode` publication/reachability checks, full merge-to-`origin/dev` closeout, and strict fast-path prepared-branch closeout should use the `scripts/agent-*.ps1` entrypoints and `docs/playbooks/agent-workflow-scripts.md` unless a script blocker is being fixed or reported.
+- `AGENTS.md` now keeps quick-scan sections for first-60-seconds mode choice, common commands, testing, boundary, project structure, and where-code-goes routing while preserving the detailed workflow policy in the same file. Detailed command side effects live in `docs/playbooks/agent-workflow-scripts.md`; docs-only validation lives in `docs/playbooks/docs-maintenance.md`; C#/.NET/Avalonia style guidance lives in `docs/playbooks/code-style.md` without `.editorconfig` or analyzer enforcement.
 - Foundational workflow-policy changes require `2` to `3` read-only `gpt-5.5`/`xhigh` investigate lanes before implementation unless the user explicitly scopes a smaller emergency fix.
 - User shorthand such as `xhigh agent` or `xhigh review lane` means a read-only `investigate` subagent by default, with the requested `gpt-5.5`/`xhigh` intent included in the prompt when the tool does not expose explicit model/reasoning selectors.
 - DayTrading, BurnWindow, and PnL-Drive are historical source inspirations already incorporated into current docs; they do not override OpenCodeAvalonia's current authority stack.
@@ -104,14 +105,4 @@ The current post-route gap ledger is `plans/2026-04-28-post-route-boundary-gap-c
 
 ## Current Reading Order
 
-1. `AGENTS.md`
-2. `docs/README.md`
-3. `docs/architecture/current-state.md`
-4. `docs/architecture/product-boundary.md`
-5. `docs/reference/control-contract.md`
-6. `docs/reference/desktop-parity-seams.md`
-7. `docs/reference/transcript-projection.md`
-8. `docs/architecture/repo-map.md`
-9. `docs/decisions/README.md`
-10. `docs/architecture/upstream-opencode-investigation.md`
-11. `plans/README.md`
+Read `AGENTS.md` in full first, then use `docs/README.md` as the canonical reading-order and mode-routing index. This file stays the short live-state dashboard; `plans/README.md` remains the plan archive and historical-hazard route.
