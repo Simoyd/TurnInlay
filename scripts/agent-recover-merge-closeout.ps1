@@ -141,6 +141,9 @@ function Remove-RecoveryResidualDirectory {
         }
     }
 
+    $artifactSummary = Assert-WorkflowResidualDirectoryArtifactsSafe $Root "recovery-residual-artifacts"
+    Write-WorkflowStep "Residual cleanup artifact classification: $artifactSummary"
+
     $normalizedTaskRoot = (ConvertTo-FullPath $Root).Replace('/', '\')
     Invoke-WorkflowNative "cmd" @("/c", "rmdir", "/s", "/q", "\\?\$normalizedTaskRoot") $CoordinatorRoot "recovery-residual-remove" "Unable to remove residual completed task directory with Windows long-path-safe fallback." | Out-Null
     Invoke-WorkflowGit @("worktree", "prune") $CoordinatorRoot "recovery-prune" "Unable to prune worktree metadata." | Out-Null
@@ -199,6 +202,9 @@ function Remove-RecoveryWorktree {
             branch = $Branch
         }
     }
+
+    $artifactSummary = Assert-WorkflowCleanupArtifactsSafe $Root "recovery-artifacts"
+    Write-WorkflowStep "Recovery cleanup artifact classification: $artifactSummary"
 
     $submoduleRoot = Get-WorkflowSubmodulePath $Root
     if (Test-Path -LiteralPath (Join-Path $submoduleRoot ".git")) {

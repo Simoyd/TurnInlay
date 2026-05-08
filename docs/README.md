@@ -5,7 +5,7 @@ This index is the agent-facing entry point for repo docs. It keeps current autho
 ## Start Here
 | Need | Read |
 | --- | --- |
-| Agent/contributor workflow | `AGENTS.md` |
+| Compact agent/contributor operating contract | `AGENTS.md` |
 | Agent Git preflight workflow, helper scripts, and command side effects | `docs/playbooks/agent-workflow-scripts.md` |
 | Build, test, and sample run path | `README.md` |
 | Test selection and timing | `docs/playbooks/test-selection.md` |
@@ -30,7 +30,7 @@ This index is the agent-facing entry point for repo docs. It keeps current autho
 ## Authority Hierarchy
 When docs disagree, use this order:
 
-1. `AGENTS.md` for workflow mechanics, preflight-first Git handoff, write boundaries, branch authority, completion integrity, and final handoff rules.
+1. `AGENTS.md` for the compact operating contract: mode choice, write boundaries, branch/worktree authority, non-negotiable workflow gates, completion integrity, and final handoff rules.
 2. `docs/decisions/` for locked product, runtime, sidecar, and process policy.
 3. `docs/architecture/product-boundary.md` for the normative product-vs-sample and host-vs-control split.
 4. `docs/architecture/current-state.md` for live implementation truth and current gaps.
@@ -43,7 +43,7 @@ When docs disagree, use this order:
 | Mode | Read first | Then read | Mutation allowed |
 | --- | --- | --- | --- |
 | Read-only review or investigation | `AGENTS.md`, then this file | Area docs plus `plans/README.md` for historical cautions | No |
-| Normal write task | `AGENTS.md`, `docs/architecture/current-state.md` | Relevant architecture/reference docs, active plan, and `docs/playbooks/docs-maintenance.md` for docs edits | Only in the assigned task worktree |
+| Normal write task | `AGENTS.md`, `docs/architecture/current-state.md` | Relevant architecture/reference docs, active plan when required by `AGENTS.md`, and `docs/playbooks/docs-maintenance.md` for docs edits | Only in the assigned task worktree |
 | Upstream OpenCode task | `AGENTS.md`, `docs/architecture/current-state.md` | `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md`, `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`, and `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` | Only in the task worktree and its initialized submodule checkout |
 | Merge or push closeout | `AGENTS.md` merge section | `docs/playbooks/agent-workflow-scripts.md`, `docs/decisions/2026-05-08-preflight-first-agent-workflow.md`, and the active plan validation evidence | Only through the documented preflight closeout workflow |
 | Product-boundary review | `docs/architecture/product-boundary.md` | `docs/reference/control-contract.md`, `docs/reference/transcript-projection.md`, and `docs/architecture/current-state.md` | No unless implementation was requested |
@@ -52,7 +52,7 @@ When docs disagree, use this order:
 ## Documentation Shape
 The repo follows a lightweight docs-as-code model: docs live in Git, change with the code they describe, and should be reviewed as part of implementation work.
 
-For agent-only use, optimize docs for exact routing, small authority surfaces, explicit state, and reusable checklists. Avoid duplicating long current-behavior paragraphs across multiple front-door docs; prefer one authoritative reference plus short links from dashboards and indexes.
+For agent-only use, optimize docs for exact routing, small authority surfaces, explicit state, and reusable checklists. Keep `AGENTS.md` compact; put detailed procedure, command side effects, validation command selection, and maintenance checklists in playbooks. Avoid duplicating long current-behavior paragraphs across multiple front-door docs; prefer one authoritative reference plus short links from dashboards and indexes.
 
 Use the Diataxis split as the default organization guide:
 
@@ -77,6 +77,6 @@ Use the Diataxis split as the default organization guide:
 - Do not pre-announce future features as shipped behavior.
 - Keep release claims tied to recorded validation evidence.
 - Keep `repo-map.md` as path wayfinding; do not duplicate the full plan archive outside `plans/README.md`.
-- For nontrivial write or durable handoff work, keep manual blockers, unavailable resources, product decisions, and bypass/fallback use in the active plan's `Manual Blocker And Bypass Ledger`; read-only reviews report recommended ledger rows without creating plans.
+- For nontrivial write work, durable handoff work, semantic workflow/product/contract/validation changes, upstream/runtime sidecar work, multi-agent work, merge/recovery closeout, or tasks with manual blockers/bypasses, keep manual blockers, unavailable resources, product decisions, and bypass/fallback use in the active plan's `Manual Blocker And Bypass Ledger`; read-only reviews report recommended ledger rows without creating plans.
 - Do not promote future-looking, deferred, speculative, research-only, historical, external/upstream-owned, or transient conversational items into current scope, route, validation, API promises, or completion criteria without the explicit gate in `docs/playbooks/future-consideration-promotion-gate.md`.
 - Keep historical plans readable as evidence, but make current authority discoverable before an agent reaches stale implementation text.

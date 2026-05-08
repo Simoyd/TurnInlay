@@ -39,6 +39,12 @@ Use this playbook when repo docs become noisy, stale, or contradictory.
 - Never delete historical ADRs just because later decisions changed the current procedure.
 - Name the current authority files in supersession notes, usually `AGENTS.md`, a newer ADR, `docs/architecture/current-state.md`, or `plans/README.md`.
 
+## Semantic Workflow-Policy Edits
+- Semantic changes to agent workflow, reasoning policy, filesystem boundaries, worktree or branch authority, merge/cleanup procedure, completion integrity, or subagent dispatch policy are not routine docs-only cleanup.
+- Before implementation, run the foundational workflow-policy gate in `AGENTS.md`: `2` to `3` read-only `gpt-5.5`/`xhigh` investigate lanes unless the user explicitly narrows an emergency fix.
+- Record the lane count, scopes, task/session identifiers when available, synthesis, flat done ledger, and `Manual Blocker And Bypass Ledger` in the active dated plan before editing.
+- Preserve the merge-conflict branch-intent investigation requirement and the foundational gate unless the user explicitly narrows the current task as an emergency fix.
+
 ## First-RC Sidecar Wording
 Use this canonical wording when relevant:
 
@@ -48,7 +54,7 @@ First RC is single/current-RID only: it supports the repo-selected validated cus
 
 ## Docs-Only Validation Commands
 
-Use these checks for docs-only edits that do not change command semantics, workflow policy, public contracts, build/test files, runtime behavior, sidecar expectations, or validation obligations. Run them from the assigned task worktree for write work.
+Use these checks for docs-only edits, then add the relevant gate/review/parser/agreement checks when the docs edit changes command semantics, workflow policy, public contracts, build/test files, runtime behavior, sidecar expectations, or validation obligations. Run them from the assigned task worktree for write work.
 
 ```powershell
 git diff --check
@@ -76,7 +82,7 @@ git diff --name-only
 git diff --stat
 ```
 
-Product build/tests are `not applicable` for wording-only docs updates unless the docs edit changes behavior, commands, contracts, build/test files, or validation requirements. If a stale-wording scan returns intentional historical matches, confirm the surrounding text labels them as historical, superseded, rejected, or future-only.
+Product build/tests are `not applicable` for wording-only docs updates when product code/contracts/build/test/runtime behavior are untouched. Workflow-policy or validation-guidance docs changes need the matching gate/agreement checks, and script changes need parser checks. If a stale-wording scan returns intentional historical matches, confirm the surrounding text labels them as historical, superseded, rejected, or future-only.
 
 ## Review Checklist
 - Does the doc describe current behavior, future work, or historical evidence?

@@ -5,7 +5,7 @@ Date: 2026-04-28
 Status: Accepted
 
 ## Decision
-Every nontrivial write or durable handoff work unit must make manual decisions, unavailable resources, policy blockers, and bypass/fallback behavior explicit in the active dated plan.
+Every work unit that requires an active dated plan under the Planning Default in `AGENTS.md` must make manual decisions, unavailable resources, policy blockers, and bypass/fallback behavior explicit in that plan.
 
 Agents must not quietly route around a requested requirement because a credential, tool, sidecar artifact, provider account, manual validation step, external mutation, or user decision is missing. If the agent cannot satisfy a write/handoff requirement exactly, it must record that fact in a `Manual Blocker And Bypass Ledger` before reporting status. Read-only investigations should report recommended ledger rows in the response instead of creating or editing plans.
 
@@ -14,7 +14,7 @@ The ledger is mandatory even when the agent believes a fallback is reasonable. A
 Manual QA from the user can resolve a ledger item only through the explicit checkpoint protocol in `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md`. Casual conversation is not enough; direct acceptance of the named claim and scope is required.
 
 ## Required Ledger Shape
-Active plans for nontrivial write or durable handoff work must include this table, even when it is empty:
+Active plans required by `AGENTS.md` must include this table, even when it is empty:
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -33,7 +33,7 @@ If any row is not `None`, the coordinator must carry it into every substantive w
 - If a required sidecar artifact is missing, build or refresh the supported current-RID custom sidecar through the repo workflow when possible. If that fails, record the failure instead of accepting official sidecars or ambient executables.
 
 ## Status Reporting Rule
-Every substantive status report for a nontrivial write or durable handoff work unit must include one of these statements:
+Every substantive status report for a work unit with a required active plan must include one of these statements:
 
 - `Manual blocker/bypass ledger: clear.`
 - `Manual blocker/bypass ledger: <N> open item(s).` followed by the concrete resource/decision and whether any fallback was used.
@@ -43,7 +43,7 @@ Clean completion wording is allowed only when the ledger is clear or every non-c
 ## Parallel Implementation Rule
 Read-only subagents may share the coordinator's current repo state for audits.
 
-Write-capable implementation agents must not share a worktree. Real parallel implementation requires separate agent threads, each with its own task worktree and task branch from `origin/dev`, a bounded file scope, a required active-plan ledger entry, validation expectations, and a local commit. Those branches may be temporarily broken while the agent works, but the handoff must not claim completion until the branch is validated, documented, and committed or explicitly reported as incomplete/blocked.
+Write-capable implementation agents must not share a worktree. Real parallel implementation requires separate agent threads, each with its own task worktree and task branch from fetched `origin/dev`, a bounded file scope, a required active-plan ledger entry, validation expectations, and a local commit. Those branches may be temporarily broken while the agent works, but the handoff must not claim completion until the branch is validated, documented, and committed or explicitly reported as incomplete/blocked.
 
 The coordinator owns integration. It must review each implementation branch, reconcile conflicts, rerun required validation, and update the manual blocker/bypass ledger before any merge-to-`origin/dev`.
 

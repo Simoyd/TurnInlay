@@ -26,7 +26,7 @@ The secondary artifacts are sample/debug starter paths that demonstrate integrat
    - **Write or durable handoff work:** use the current thread's exclusive task worktree under `C:\Users\operator\source\repos\worktrees`, created from fetched `origin/dev` if this thread does not already have one.
 3. For normal write work, never edit the protected root checkout `C:\Users\operator\source\repos\OpenCodeAvalonia`; verify the assigned task worktree with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short` before editing.
 4. Keep all writes inside this repo's authorized checkout, the assigned task worktree, or that worktree's initialized `upstream/opencode` submodule when the upstream policy applies. User permission does not override the out-of-repo write ban.
-5. For nontrivial write or durable handoff work, create or update an active dated plan, include a flat done ledger plus `Manual Blocker And Bypass Ledger`, update relevant docs, validate honestly, and commit completed work locally to the task branch.
+5. For nontrivial write, durable handoff, semantic workflow/product/contract/validation changes, multi-agent work, merge/recovery handoff, or any task with manual blockers/bypasses, create or update an active dated plan with a flat done ledger plus `Manual Blocker And Bypass Ledger`; small mechanical multi-file edits that do not change semantics, commands, contracts, validation obligations, build/test files, runtime behavior, or product boundaries may use a lightweight done ledger instead.
 6. If the user says `push it` after a task-branch commit, run the documented merge-to-`origin/dev` closeout; do not push the task branch unless the user explicitly asks to push that specific branch.
 
 ## Common Agent Commands
@@ -43,13 +43,13 @@ Commands below are routes, not permission to bypass the mode rules. Anything tha
 | Merge recovery after interrupted closeout | `scripts/agent-recover-merge-closeout.ps1 -TaskWorktree <path> -TaskBranch <branch> -ExpectedOriginDevCommit <hash>` | Only when push succeeded but root-sync/cleanup was interrupted. |
 | Fast test suite | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` | Write-mode validation only; use wide timeouts from `docs/playbooks/test-selection.md`. |
 | Risk-targeted tests | `dotnet test OpenCodeAvalonia.sln --filter "Risk=<area>"` | Run matching slow/risk group when touched code can affect it. |
-| Docs-only validation | `git diff --check`, conflict-marker scan, targeted stale-wording scans | Use `docs/playbooks/docs-maintenance.md`; product tests are not required for wording-only changes unless semantics/contracts/build/test files changed. |
+| Docs-only validation | `git diff --check`, conflict-marker scan, targeted stale-wording scans | Use `docs/playbooks/docs-maintenance.md`; product tests are not required when product code/contracts/build/test/runtime behavior are untouched. |
 
 Detailed preflight steps, script behavior, and side effects live in `docs/playbooks/agent-workflow-scripts.md`; test selection lives in `docs/playbooks/test-selection.md`.
 
 ## Testing Quick Reference
 - Read-only investigations do not run build, test, restore, sidecar setup, submodule init, fetch, or worktree-creation commands.
-- Docs-only writes run docs validation from `docs/playbooks/docs-maintenance.md` unless the edit changes commands, workflow semantics, contracts, build/test files, runtime behavior, or validation requirements.
+- Docs-only writes run docs validation from `docs/playbooks/docs-maintenance.md`; when the edit changes commands, workflow semantics, contracts, build/test files, runtime behavior, sidecar expectations, or validation requirements, also satisfy the matching gate/review/parser/agreement checks and report product tests as `not applicable` only when product behavior is untouched.
 - Normal code writes use the gated test-selection workflow: build when appropriate, run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`, rerun every failed test by exact name after fixing it, and run every matching `Risk=<area>` slow group or exact slow test.
 - Runtime route/event/sidecar claims require live proof against the repo-selected current-RID custom sidecar path, or explicit capability-gated/fail-closed behavior; fake servers and source tests are supplemental only.
 - Report validation exactly as passed, failed, timed out, not run, blocked, or not applicable. Do not imply skipped validation passed.
@@ -98,8 +98,8 @@ Use `docs/architecture/repo-map.md` for current path wayfinding.
 - The product boundary is a control-first ADE framework foundation: reusable contracts/runtime/control under `src/`, DebugHost and Zellij SampleHost under `samples/`, and no `SampleOrchestration`.
 - Built-in runtime support is custom-sidecar-only, 1:1 repo-selected-version-locked, and first-RC current-RID only. Official sidecars, old caches, ambient `PATH`, arbitrary custom suffixes, dynamic sidecar negotiation, and multi-RID first-RC claims are rejected.
 - Shared built-in sidecar leasing, manager-owned `/global/event`, coherent provider/agent/command bootstrap facts, route-backed session catalog/navigation facts, cross-workspace isolation hardening, sidecar startup/connection security, layout-aware transcript bottom-follow proof, and the early Zellij sample shell proof are implemented. Broader WU7/WU10 operator parity, WU9 provider/account boundary audit, WU8 snapshot/recovery truth, post-parity smoke/reproof, WU11 Windows/current-RID validation, and RC packaging/evidence remain routed through current plans.
-- The active first-release/RC route is `plans/2026-05-03-first-release-parity-implementation-plan.md` plus `plans/2026-05-03-rc-prioritization-plan.md`; the agent-doc optimization implementation records are `plans/2026-05-08-agent-docs-optimization-implementation-plan.md` and `plans/2026-05-08-preflight-first-agent-workflow-doc-cleanup-plan.md`.
-- Agent-only docs should keep `AGENTS.md` as the compact operating contract, `docs/playbooks/` as procedure detail, `docs/architecture/current-state.md` as current truth, and `plans/README.md` as historical routing. Git handoff is now preflight-first: inspect state and satisfy known preconditions before choosing a native command or helper script.
+- The active first-release/RC route is `plans/2026-05-03-first-release-parity-implementation-plan.md` plus `plans/2026-05-03-rc-prioritization-plan.md`; agent-doc optimization implementation records include `plans/2026-05-08-agent-docs-optimization-implementation-plan.md`, `plans/2026-05-08-preflight-first-agent-workflow-doc-cleanup-plan.md`, and `plans/2026-05-08-accepted-agent-workflow-doc-cleanup-plan.md`.
+- Agent-only docs keep `AGENTS.md` as the compact operating contract, `docs/playbooks/` as detailed procedure, `docs/architecture/current-state.md` as current truth, and `plans/README.md` as historical routing. Git handoff is preflight-first: inspect state and satisfy known preconditions before choosing a native command or helper script.
 
 ## Fundamental Guardrails
 1. Docs must stay current on every substantive response.
@@ -135,7 +135,7 @@ Use `docs/architecture/repo-map.md` for current path wayfinding.
 11. Incomplete requested work is a problem state.
     Moving in the right direction, scaffolding part of a solution, or finishing branch mechanics does not make a task complete when requested scope, docs, validation, or safe handoff remains unfinished.
 
-12. Manual blockers and bypasses must be durable for nontrivial write or durable handoff work.
+12. Manual blockers and bypasses must be durable for nontrivial write, durable handoff, semantic workflow/product/contract/validation changes, multi-agent work, merge/recovery handoff, or any task whose completion could be ambiguous without a recorded resource/decision/fallback.
     If a required credential, tool, sidecar artifact, provider account, manual validation step, external mutation, product decision, or policy change is missing, record it in the active plan's `Manual Blocker And Bypass Ledger` and carry it into status/final reporting until resolved or explicitly accepted as changed scope.
 
 13. Future-consideration promotion must be explicit.
@@ -230,7 +230,7 @@ Before any agent reports `complete`, `done`, `No problems`, or equivalent clean 
 - Never use `No problems` when any requested scope remains incomplete, any required validation is missing without an explicit acceptable reason, docs are stale for a substantive change, or the work cannot be safely committed/pushed according to the active workflow.
 
 ### 1C. Manual Blocker And Bypass Ledger
-Every nontrivial active plan for write or durable handoff work must include this table, even when clear:
+Every active plan required by the Planning Default must include this table, even when clear:
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -269,44 +269,16 @@ Future-looking, deferred, maybe-someday, research-only, historical, external/ups
 ### 3. Merge To Remote Dev And Close Worktree
 When the user says “merge to dev”, says `push it` with no other context after this agent has created a task-branch commit, or otherwise clearly asks to integrate the task branch into `dev`, treat `dev` as remote `origin/dev` unless the user explicitly says otherwise:
 
-- Use a preflight-first closeout. Do not run merge/fast-path scripts as probes for expected failure. Verify the relevant preconditions first, then either use the documented native Git sequence or an optional helper script whose preconditions are already true.
-
-- Helper scripts remain useful guardrails, but they are not the policy authority. If a script reports `[agent-workflow:blocked]` because it found a real policy violation, stop, record the stage/reason/details, and fix the state inside the assigned task worktree or report the blocker. If a script is too coarse after all documented preflight checks are satisfied, use the documented native sequence without skipping protected-root, worktree, ancestry, validation, sidecar-proof, ledger, or cleanup guards.
-
-- Fast-path closeout is only for a branch that is already clean, already contains current `origin/dev`, and already has validation evidence after that integration point. If any of those facts are not true, do not run fastpath to discover the failure; integrate, revalidate, and then run fastpath or use the native closeout sequence.
-
-- Perform merge and conflict-resolution work from inside the thread's existing task worktree.
-- Do not edit, patch, resolve conflicts, or commit from the root checkout.
-- Do not check out local `dev` in the task worktree and do not switch branches in the root checkout or another workspace.
-- Verify task worktree location first with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`.
-- Ensure all task work is committed before merging.
-- Fetch the latest remote refs for `origin/dev`.
-- Record task `HEAD`, `origin/dev`, changed-file scope, validation evidence, and any changed `upstream/opencode` gitlink/sidecar proof state before push.
-- Merge or rebase the latest `origin/dev` into the task branch first if needed, resolving conflicts inside the task worktree and committing the integration result after validation.
-- If the integration is not clean, investigate both lines with two high-reasoning subagents: one for `origin/dev`, one for the task branch.
-- Have the subagents summarize intent, changed files, behavioral risks, and likely conflict causes.
-- Create a structured conflict-resolution plan from those findings.
-- Implement the plan in the task worktree, run verification, and commit the conflict-resolution result.
-- Before updating remote `dev`, verify `origin/dev` is an ancestor of the finalized task branch, such as with `git merge-base --is-ancestor origin/dev HEAD`. If it is not, fetch again and reintegrate; do not force-push or overwrite remote `dev`.
-- Update remote `dev` from inside the task worktree only by fast-forward push of the finalized task branch to `origin/dev`, for example `git push origin HEAD:dev`.
-- Do not push the task branch itself to the server as part of this flow.
-- Auto-complete the remote `dev` update only if verification passes, `origin/dev` is an ancestor of the finalized task branch, and confidence is high.
-- Stop and report only if there are significant problems, failing verification, risky deletions, or unresolved uncertainty.
-- After a successful update to remote `dev`, report the final remote `dev` commit hash.
-- After a successful update to remote `dev`, inspect the root checkout only with status, branch, fetch, ancestry, fast-forward checks, and submodule working-tree synchronization to the recorded gitlinks when needed. Do not switch branches or make feature/fix edits in the root checkout.
-- For root-checkout inspection, use the exact protected root checkout path from the environment or this file (`C:\Users\operator\source\repos\OpenCodeAvalonia` in the current setup). Do not derive this path by trimming a task worktree path, and never target the parent repo container `C:\Users\operator\source\repos`.
-- If the root checkout is clean, already on local `dev`, and local `dev` is an ancestor of `origin/dev` such as verified with `git merge-base --is-ancestor dev origin/dev`, fast-forward local `dev` to the latest `origin/dev`.
-- After fast-forwarding the protected root, if `git submodule status` or `git status` shows an initialized submodule working tree out of sync with the recorded parent gitlink, run `git submodule update --init <path>` for the changed submodule path so the root checkout actually matches the pushed commit. This is an allowed root-sync operation only for recorded gitlink alignment; do not edit submodule source, switch submodule branches, resolve conflicts, or commit from the root checkout.
-- If the root checkout is dirty, not on local `dev`, or local `dev` is not an ancestor of `origin/dev`, do not touch it. Report that remote `dev` was updated but the root checkout was not fast-forwarded, including the exact branch/status/divergence state.
-- After the remote `origin/dev` update and root checkout review/sync decision are complete, close the completed task workspace by removing the thread's task worktree. This cleanup is part of an authorized merge-to-dev flow, not a separate optional step.
-- Before removing the task worktree, verify there are no uncommitted changes in that worktree and that the finalized task branch commit is reachable from `origin/dev`. If either check fails, do not remove the worktree; stop and report the exact blocker.
-- If the completed task worktree has an initialized `upstream/opencode` submodule, perform task-worktree submodule cleanup against the task worktree path, such as `git -C <task-worktree> submodule deinit -f -- upstream/opencode`; do not run task-worktree submodule cleanup with the protected root checkout as the Git target because it can disturb root submodule registration.
-- Repo-local closeout scripts may coordinate cleanup from an allowed checkout only when every task-worktree Git operation is explicitly targeted at the completed task worktree, for example with `git -C <task-worktree>`.
-- On Windows, if `upstream/opencode/node_modules` or other initialized submodule content prevents normal `git worktree remove`, first confirm the task branch tip is reachable from `origin/dev` and the task worktree has no uncommitted parent or tracked submodule source changes, then remove only the completed task worktree or its dependency tree with a long-path-safe command such as `cmd /c rmdir /s /q "\\?\<task-worktree>"`; this does not authorize deleting global package caches, user-profile folders, sibling repos, runtime sidecar caches, manually preserved artifacts, or another agent's worktree.
-- After removing the task worktree, run the appropriate Git worktree prune or list check so stale worktree metadata is not left behind.
-- Deleting the local task branch is allowed only after the task worktree is removed and the task branch tip is confirmed reachable from `origin/dev`; otherwise leave the branch and report why.
-- After any fallback submodule/worktree cleanup, verify the protected root checkout's `git status --short` and `git submodule status` for changed gitlinks; if root submodule registration or checkout state was disturbed during cleanup, restore recorded-gitlink alignment with `git submodule update --init <path>` from the protected root checkout and report that recovery.
-- For any handoff other than merge back to remote `origin/dev`, including an explicit merge to another target, an explicitly branch-targeted task-branch push, a local-only handoff, or an ambiguous merge request, do not clean up the task worktree unless the user explicitly confirms cleanup. In that case, ask for cleanup confirmation when needed and explicitly say that the task worktree has not been cleaned up.
+- Detailed command sequences, helper-script arguments, recovery shapes, and final-report fields live in `docs/playbooks/agent-workflow-scripts.md`; this section keeps the non-negotiable closeout contract.
+- Use a preflight-first closeout. Do not run merge/fast-path scripts as probes for expected failure. If a script reports `[agent-workflow:blocked]`, record the stage/reason/details and fix the named state inside the assigned task worktree or report the blocker.
+- Perform all integration and conflict-resolution work inside the thread's existing task worktree. Do not edit, resolve conflicts, commit, switch branches, or check out local `dev` in the protected root or another workspace.
+- Verify the task worktree root/branch/status, ensure all task work is committed, fetch latest `origin/dev`, record task `HEAD`, `origin/dev`, changed-file scope, validation evidence, and any changed `upstream/opencode` gitlink/sidecar proof posture before push.
+- Integrate latest `origin/dev` into the task branch when needed and validate after the final integration point. If integration is not clean, investigate both lines with two high-reasoning/xhigh subagents, one for `origin/dev` and one for the task branch, then resolve from a structured plan inside the task worktree, validate, and commit the conflict-resolution result.
+- Before updating remote `dev`, verify `origin/dev` is an ancestor of the finalized task branch. Update remote `dev` only by fast-forward push from the task worktree, for example `git push origin HEAD:dev`; never force-push or push the task branch itself for a bare `push it`.
+- Fast-path closeout is optional and only for branches already clean, already containing current `origin/dev`, and already validated after that point. It requires an explicit `-TaskWorktree <path>` and should be launched from the protected-root script copy; if any fast-path precondition is unknown or false, integrate/revalidate first or use the native sequence.
+- After a successful `origin/dev` update, inspect the protected root only for status, branch, fetch, ancestry, fast-forward eligibility, and recorded-gitlink submodule alignment. Do not switch branches or make feature/fix edits in the protected root. Use the exact protected root path, not a path inferred by trimming a worktree path.
+- After remote update and root-sync review, remove the completed task worktree only after proving the task branch tip is reachable from `origin/dev`, the task worktree is clean, and unknown ignored/untracked artifacts have been classified. Deinitialize task-worktree submodules by explicitly targeting the task worktree; Windows long-path deletion is allowed only for the completed task worktree or known disposable dependency/generated artifacts after the cleanup policy checks in `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md`.
+- Prune worktree metadata after removal, delete the local task branch only after the worktree is removed and reachability is proven, and verify the protected root status/submodule state after fallback cleanup. For any non-`origin/dev` handoff, do not clean up the task worktree unless the user explicitly confirms cleanup.
 - Never merge `dev` into `main` unless explicitly asked.
 
 ## Fresh Agent Start Here
@@ -369,23 +341,13 @@ See `docs/architecture/product-boundary.md` and `docs/reference/control-contract
 Use `docs/architecture/repo-map.md` for the current path map. Do not create rejected paths such as `samples/OpenCodeAvalonia.SampleOrchestration` or its tests from an old canonical-layout block or future sample-host work.
 
 ## Planning Default
-Before any multi-file write task or any task that changes product boundaries:
-
 This default applies to write work. Pure read-only investigation or review mode follows the exception above and reports stale docs or recommended edits without mutating files unless the user asks for implementation.
 
-1. enter the thread's assigned exclusive task worktree, or fetch and create one under `C:\Users\operator\source\repos\worktrees` from `origin/dev` only if this thread does not already have one
-   Prefer the narrow `scripts/agent-start-task-worktree.ps1` helper for this step.
-2. inspect current repo truth
-3. create or update a dated plan in `plans/YYYY-MM-DD-<slug>.md`
-   Any plan that claims OpenCode CLI/TUI parity must include a short parity-intake section before implementation, naming the upstream route/event/source of truth, the normalized OpenCodeAvalonia contract, the capability/toggle gate, the app/TUI code that must not be copied, and the tests that prove delegation rather than porting.
-4. list assumptions and unknowns
-5. record a flat done ledger or checklist for the requested scope, including docs, validation, and handoff requirements
-   Also add the `Manual Blocker And Bypass Ledger` from `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` and keep it current through every status report.
-   If manual QA is proposed as validation evidence, add an explicit checkpoint following `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md` before treating that proof as accepted.
-6. implement or investigate
-7. update durable docs in the same turn
-8. validate and commit completed work to the task branch without pushing that task branch; the local task-branch commit is part of completing the write task
-9. run the Completion Integrity Gate before final reporting
+Create or update a dated plan under `plans/` for nontrivial write work, durable handoff work, semantic workflow/product/contract/validation changes, upstream/runtime sidecar work, multi-agent work, merge/recovery closeout, or any task with missing manual resources, product decisions, external blockers, or bypass/fallback behavior. The plan should record assumptions, unknowns, a flat done ledger, validation and handoff expectations, and the `Manual Blocker And Bypass Ledger`; if manual QA is validation evidence, record the explicit checkpoint from `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md`.
+
+Small mechanical multi-file edits that do not change semantics, commands, workflow policy, public contracts, validation requirements, build/test files, runtime behavior, sidecar expectations, or product boundaries do not require a dated plan or blocker ledger. They still require the assigned task worktree, scoped diff review, appropriate validation, safe local commit, and completion-integrity audit.
+
+Any plan that claims OpenCode CLI/TUI parity must include a short parity-intake section before implementation, naming the upstream route/event/source of truth, the normalized OpenCodeAvalonia contract, the capability/toggle gate, the app/TUI code that must not be copied, and the tests that prove delegation rather than porting.
 
 When more than one task worktree or agent is active, keep a flat checklist in the active dated plan with:
 
@@ -405,26 +367,13 @@ Do not leave important multi-agent state only in chat.
 Historical plans are execution records, not workflow authority. If an older plan uses pre-worktree owner labels, follow the current worktree-first workflow instead.
 
 ## Dispatch Prompt Standard
-Sub-agent prompts are procedural scaffolding, not new product authority.
+Sub-agent prompts are procedural scaffolding, not new product authority. Prompts should point to durable files rather than copying detailed plans, findings, acceptance criteria, or product decisions into the prompt body; the referenced files are the authority.
 
-Every real dispatch should:
+Every real dispatch names the mode and owned scope, tells the assignee to read `AGENTS.md` in full, points to current authority docs, assigns one bounded work unit, requires evidence/blocker/risk reporting, and forbids clean completion wording unless the owned unit is actually implemented, validated, documented, safely handed off, explicitly out of scope, and free of unresolved blocker/bypass rows.
 
-1. tell the assignee to read `AGENTS.md` in full first and reread it in full after every compact, compaction, resume, or context loss
-2. point the assignee to the current repo authority docs for that area
-3. tell the assignee to derive implementation and validation details from current repo state
-4. for read-only investigation or review work, forbid mutation and do not require a task worktree, plan file, docs update, ledger update, or commit unless the user explicitly asks for implementation
-5. for write work, require the thread's exclusive task worktree, creating one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev` only if the thread does not already have one, prohibit edits in the protected root checkout, other workspaces, or directly on `main`/`dev`, and forbid all out-of-repo file mutations even when requested by the user
-6. assign one owned work unit with a clear boundary
-7. require end-to-end completion inside that boundary, including docs, validation, and a task-branch commit for write work
-8. require an explicit done ledger or acceptance check for that owned unit
-9. require the `Manual Blocker And Bypass Ledger` for nontrivial write work, including an explicit `clear` statement or concrete open items in status/final reporting
-10. leave blockers, incomplete work, bypass/fallback use, and residual risk explicit if the unit cannot close fully
-11. require a clear `Blocked` report plus a prompt for a separate outside-repo agent or operator when the requested work requires mutation outside this repo's allowed boundary
-12. forbid `No problems`, `complete`, `done`, or equivalent clean wording unless every requested item is implemented, validated, documented, safely handed off, explicitly out of scope, and has no unresolved manual blocker/bypass ledger row
+Read-only dispatches must explicitly forbid mutation, including fetch/build/test/restore/submodule init/sidecar setup/worktree creation/plan or docs edits/staging/commit/push/merge/cleanup, and must not require a task worktree, plan, ledger update, docs update, validation-for-commit, or commit. Write dispatches must require the thread's assigned exclusive task worktree from fetched `origin/dev`, prohibit protected-root/other-workspace/direct-`main`/`dev` edits and out-of-repo mutation, scope plan/ledger ceremony to the planning default above, require honest validation and local task-branch commit for completed work, and preserve the final one-sentence state-line rule.
 
-Prompts should point to durable files rather than copying detailed plans, findings, acceptance criteria, or product decisions into the prompt body. The referenced files are the authority; the prompt is only the routing slip.
-
-See `docs/playbooks/agent-dispatch-prompt-standard.md`.
+Use the split read-only and write templates in `docs/playbooks/agent-dispatch-prompt-standard.md` for concrete prompt text.
 
 ## Avalonia Implementation Rules
 - The main UI artifact should start as one embeddable `UserControl`.
@@ -461,24 +410,14 @@ See `docs/playbooks/agent-dispatch-prompt-standard.md`.
 - Do not let sample-only types leak into product assemblies.
 
 ## Validation Expectations
-Once code exists, the standard validation path should be:
+Use `docs/playbooks/test-selection.md` as the command-selection authority and `docs/playbooks/docs-maintenance.md` for docs-only validation.
 
-```text
-dotnet build OpenCodeAvalonia.sln
-dotnet test OpenCodeAvalonia.sln
-```
-
-Add stronger targeted validation when it becomes available, especially for:
-
-- core contract invariants
-- control state transitions
-- streaming and cancellation behavior
-- approval and tool-mediation behavior
-- sample host smoke flow
-
-If validation is blocked, document the exact blocker honestly in the final response and relevant docs.
-
-For normal iteration, use the gated test-selection workflow in `docs/playbooks/test-selection.md`: run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` for the fast suite, run only the exact slow test or `Risk=<area>` slow-test group that matches the changed code, and rerun every test that failed at any point in the session by exact test name after fixing it. Do not make `Speed!=Slow` the only validation when touched code can affect a tagged slow risk group. Set tool timeouts with the playbook's measured timeout guidance; do not cut off slow tests near expected completion just because the default command timeout is smaller than the slow-suite runtime.
+- Read-only investigations do not run build/test/restore or other commands that write outputs.
+- Docs-only changes use docs-maintenance checks; semantic workflow-policy docs changes also require the foundational xhigh review gate above, and script changes require parser checks. Product tests are not applicable when product code/contracts/build/test/runtime behavior are untouched.
+- Normal code changes build when appropriate, run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`, rerun every failed test by exact name after fixing it, and run the matching `Risk=<area>` slow group or exact slow test when touched code can affect a tagged risk area.
+- Full `dotnet test OpenCodeAvalonia.sln` is for broad/shared infrastructure changes, multiple slow-risk areas, release evidence, or explicit user request; do not treat it as the default iteration command.
+- Runtime route/event/sidecar claims require live proof against the repo-selected current-RID custom sidecar path or explicit capability-gated/fail-closed behavior.
+- Set tool timeouts with the measured guidance in `docs/playbooks/test-selection.md`; report validation exactly as passed, failed, timed out, not run, blocked, or not applicable.
 
 ## Update Guidance
 - Update `docs/architecture/current-state.md` when live repo truth changes.

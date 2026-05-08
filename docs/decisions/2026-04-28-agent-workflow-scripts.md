@@ -24,7 +24,7 @@ The scripts are helper tooling for the existing policy. They do not expand permi
 
 ## Operating Rules
 
-- Use these scripts with the assigned task worktree as the current working directory after it exists, except fast-path merge closeout should run from the protected root working directory with `-TaskWorktree <task-worktree>` so cleanup is not trying to delete its own executing task-worktree script file or the process current directory. Use `agent-start-task-worktree.ps1` only for initial task-worktree creation.
+- Use these scripts with the assigned task worktree as the current working directory after it exists, except fast-path merge closeout must run from the protected root working directory with explicit `-TaskWorktree <task-worktree>` so cleanup is not trying to delete its own executing task-worktree script file or the process current directory. Use `agent-start-task-worktree.ps1` only for initial task-worktree creation.
 - `agent-start-task-worktree.ps1` must be launched from the protected root checkout's script copy and must not be used by an existing task worktree to create a second sibling task worktree.
 - Treat script failures as workflow blockers or script defects to report, not as permission to bypass policy manually. Do not run a script when preflight already proves that it will block on a known missing precondition.
 - If a script reports `[agent-workflow:blocked]`, preserve the stage, reason, command, working directory, branch, commit, remote, and next-action details in the plan/final response.
@@ -33,7 +33,7 @@ The scripts are helper tooling for the existing policy. They do not expand permi
 - For upstream runtime-consuming source changes, `agent-opencode-submodule.ps1 -Action PublishCurrent` proves source commit fetchability only; sidecar artifact proof or capability-gated fail-closed behavior is still required.
 - `PublishCurrent` must publish the currently checked-out `avalonia/...` submodule branch without resetting it to the parent gitlink.
 - `agent-merge-to-dev.ps1 -SkipValidation` requires explicit prior validation evidence, and changed-gitlink merges require an explicit sidecar proof posture.
-- `agent-merge-to-dev-fastpath.ps1` requires explicit prior validation evidence, refuses to integrate `origin/dev`, refuses missing changed-gitlink sidecar proof posture, accepts `-TaskWorktree` for root-launched closeout, blocks before push when executed from inside the task worktree it will delete, and is only for already-prepared task branches. If preflight shows its ancestry, script-location, or expected-commit guards would fail, do not run it; reintegrate and revalidate before using fast path from the protected-root script copy, or use the documented native closeout sequence.
+- `agent-merge-to-dev-fastpath.ps1` requires explicit `-TaskWorktree`, requires explicit prior validation evidence, refuses to integrate `origin/dev`, refuses missing changed-gitlink sidecar proof posture, classifies ignored/untracked cleanup artifacts, blocks before push when executed from inside the task worktree it will delete, and is only for already-prepared task branches. If preflight shows its ancestry, script-location, cleanup-artifact, or expected-commit guards would fail, do not run it; reintegrate/revalidate or review artifacts before using fast path from the protected-root script copy, or use the documented native closeout sequence.
 
 ## Why Guard Scripts Still Exist
 
@@ -58,7 +58,7 @@ The stage names are intended to be durable enough for final status lines, plans,
 - No automatic force-push, branch deletion from remotes, tag push, release creation, or history rewrite.
 - No automatic conflict resolution.
 - No global Git config writes.
-- No mutation outside this repo, the current task worktree, the authorized worktree parent, or the task worktree's initialized submodule.
+- No mutation outside the assigned task worktree, the task worktree's initialized submodule when upstream policy applies, the configured worktree parent only for creating/removing/pruning this thread's task worktree, and the documented protected-root root-sync operations only when merge closeout authorizes them.
 - No claim that source-level upstream publication proves runtime artifact availability.
 
 ## Playbook

@@ -180,6 +180,216 @@ function Get-WorkflowStatusShort {
     return Invoke-WorkflowGit @("status", "--short") $RepoRoot "status" "Unable to inspect Git status."
 }
 
+function ConvertTo-WorkflowStatusRelativePath {
+    param([string]$Path)
+
+    $trimmed = $Path.Trim()
+    if ($trimmed.StartsWith('"') -and $trimmed.EndsWith('"') -and $trimmed.Length -ge 2) {
+        $trimmed = $trimmed.Substring(1, $trimmed.Length - 2)
+    }
+
+    return $trimmed.Replace('\', '/').TrimStart('/')
+}
+
+function Get-WorkflowCleanupArtifacts {
+    param(
+        [string]$RepoRoot,
+        [string]$PathPrefix = "",
+        [string]$Stage = "cleanup-artifacts",
+        [switch]$IgnoreSubmodules
+    )
+
+    $arguments = @("status", "--short", "--ignored", "--untracked-files=normal")
+    if ($IgnoreSubmodules) {
+        $arguments += "--ignore-submodules=all"
+    }
+
+    $status = Invoke-WorkflowGit $arguments $RepoRoot $Stage "Unable to inspect ignored/untracked cleanup artifacts."
+    if ([string]::IsNullOrWhiteSpace($status)) {
+        return @()
+    }
+
+    $prefix = ConvertTo-WorkflowStatusRelativePath $PathPrefix
+    if (-not [string]::IsNullOrWhiteSpace($prefix) -and -not $prefix.EndsWith('/')) {
+        $prefix = "$prefix/"
+    }
+
+    $artifacts = @()
+    foreach ($line in ($status -split "`r?`n")) {
+        if ($line.Length -lt 4) {
+            continue
+        }
+
+        $code = $line.Substring(0, 2)
+        if ($code -ne "??" -and $code -ne "!!") {
+            continue
+        }
+
+        $relative = ConvertTo-WorkflowStatusRelativePath $line.Substring(3)
+        if ([string]::IsNullOrWhiteSpace($relative)) {
+            continue
+        }
+
+        $artifacts += "$prefix$relative"
+    }
+
+    return $artifacts
+}
+
+function Test-WorkflowKnownDisposableArtifact {
+    param([string]$RelativePath)
+
+    $path = (ConvertTo-WorkflowStatusRelativePath $RelativePath).TrimEnd('/')
+    if ([string]::IsNullOrWhiteSpace($path)) {
+        return $true
+    }
+
+    $exactOrPrefix = @(
+        "artifacts",
+        "TestResults",
+        ".vs",
+        ".idea",
+        "coverage",
+        "upstream/opencode/node_modules",
+        "upstream/opencode/.bun",
+        "upstream/opencode/.turbo",
+        "upstream/opencode/.cache",
+        "upstream/opencode/dist"
+    )
+
+    foreach ($allowed in $exactOrPrefix) {
+        if ($path -eq $allowed -or $path.StartsWith("$allowed/", [System.StringComparison]::OrdinalIgnoreCase)) {
+            return $true
+        }
+    }
+
+    if ($path -match '(^|/)bin(/|$)' -or $path -match '(^|/)obj(/|$)') {
+        return $true
+    }
+
+    return $false
+}
+
+function Test-WorkflowAllowedArtifactAncestor {
+    param([string]$RelativePath)
+
+    $path = (ConvertTo-WorkflowStatusRelativePath $RelativePath).TrimEnd('/')
+    if ([string]::IsNullOrWhiteSpace($path)) {
+        return $true
+    }
+
+    $allowedPrefixes = @(
+        "artifacts",
+        "TestResults",
+        ".vs",
+        ".idea",
+        "coverage",
+        "upstream/opencode/node_modules",
+        "upstream/opencode/.bun",
+        "upstream/opencode/.turbo",
+        "upstream/opencode/.cache",
+        "upstream/opencode/dist"
+    )
+
+    foreach ($allowed in $allowedPrefixes) {
+        if ($allowed.StartsWith("$path/", [System.StringComparison]::OrdinalIgnoreCase)) {
+            return $true
+        }
+    }
+
+    return $false
+}
+
+function Assert-WorkflowCleanupArtifactsSafe {
+    param(
+        [string]$TaskRoot,
+        [string]$Stage = "cleanup-artifacts"
+    )
+
+    $artifacts = @(Get-WorkflowCleanupArtifacts $TaskRoot "" $Stage -IgnoreSubmodules)
+    $submoduleRoot = Get-WorkflowSubmodulePath $TaskRoot
+    if (Test-Path -LiteralPath (Join-Path $submoduleRoot ".git")) {
+        $artifacts += @(Get-WorkflowCleanupArtifacts $submoduleRoot "upstream/opencode" $Stage)
+    }
+
+    $unknown = @()
+    $known = @()
+    foreach ($artifact in $artifacts) {
+        if (Test-WorkflowKnownDisposableArtifact $artifact) {
+            $known += $artifact
+        }
+        else {
+            $unknown += $artifact
+        }
+    }
+
+    if ($unknown.Count -gt 0) {
+        Stop-Workflow $Stage "Unknown untracked or ignored artifacts are present; refusing task-worktree deletion until they are reviewed." @{
+            taskRoot = $TaskRoot
+            unknownArtifacts = ($unknown -join ", ")
+            knownDisposableArtifacts = if ($known.Count -gt 0) { ($known -join ", ") } else { "<none>" }
+            next = "Review the artifacts inside the assigned task worktree, commit/remove intentional files, or update cleanup policy before retrying closeout/recovery."
+        }
+    }
+
+    if ($known.Count -gt 0) {
+        return "known disposable artifacts: $($known -join ', ')"
+    }
+
+    return "none"
+}
+
+function Assert-WorkflowResidualDirectoryArtifactsSafe {
+    param(
+        [string]$TaskRoot,
+        [string]$Stage = "cleanup-residual-artifacts"
+    )
+
+    $root = ConvertTo-FullPath $TaskRoot
+    if (-not (Test-Path -LiteralPath $root -PathType Container)) {
+        return "absent"
+    }
+
+    $unknown = @()
+    $known = @()
+    $queue = New-Object System.Collections.Queue
+    $queue.Enqueue($root)
+
+    while ($queue.Count -gt 0 -and $unknown.Count -lt 50) {
+        $current = [string]$queue.Dequeue()
+        foreach ($child in Get-ChildItem -LiteralPath $current -Force) {
+            $childPath = ConvertTo-FullPath $child.FullName
+            $relative = $childPath.Substring($root.TrimEnd('\').Length).TrimStart('\').Replace('\', '/')
+            if (Test-WorkflowKnownDisposableArtifact $relative) {
+                $known += $relative
+                continue
+            }
+
+            if ($child.PSIsContainer -and (Test-WorkflowAllowedArtifactAncestor $relative)) {
+                $queue.Enqueue($childPath)
+                continue
+            }
+
+            $unknown += $relative
+        }
+    }
+
+    if ($unknown.Count -gt 0) {
+        Stop-Workflow $Stage "Residual non-Git task directory contains unknown artifacts; refusing long-path deletion until they are reviewed." @{
+            taskRoot = $TaskRoot
+            unknownArtifacts = ($unknown -join ", ")
+            knownDisposableArtifacts = if ($known.Count -gt 0) { ($known -join ", ") } else { "<none>" }
+            next = "Review the residual directory manually, preserve/remove intentional files, or update cleanup policy before retrying recovery."
+        }
+    }
+
+    if ($known.Count -gt 0) {
+        return "known disposable residual artifacts: $($known -join ', ')"
+    }
+
+    return "none"
+}
+
 function Assert-WorkflowTaskWorktree {
     param(
         [string]$WorkingDirectory,

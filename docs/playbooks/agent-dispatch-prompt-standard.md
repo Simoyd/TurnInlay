@@ -17,9 +17,9 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 5. for write work, require the thread's exclusive task worktree, creating one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev` when the thread does not already have one, prohibit edits in the protected root checkout, other workspaces, or directly on `main`/`dev`, and forbid all out-of-repo file mutations even when the user requests or authorizes them
 6. require the thread to keep using its assigned task worktree until the user asks to merge, end, or explicitly switch
 7. require one owned work unit with a clear boundary
-8. require end-to-end completion inside that boundary, including docs, validation, and a commit to the task branch for write work
+8. require end-to-end completion inside that boundary, including docs when behavior/policy changes, validation, and a commit to the task branch for write work
 9. require a flat done ledger or acceptance check for the owned unit before final reporting
-10. require a `Manual Blocker And Bypass Ledger` for nontrivial write work, with either `clear` status or concrete open resource/decision/fallback rows in every substantive status/final report
+10. require a `Manual Blocker And Bypass Ledger` for nontrivial write work, durable handoff work, semantic workflow/product/contract/validation changes, upstream/runtime sidecar work, multi-agent work, merge/recovery closeout, or tasks with manual blockers/bypasses, with either `clear` status or concrete open resource/decision/fallback rows in every substantive status/final report
 11. require explicit blocker, bypass/fallback, and incomplete-work notes if the unit cannot close fully
 12. require the final response to end with one single-sentence state line naming the quality/state and where the work lives when reporting branch, worktree, commit, push, merge, cleanup, blocked, incomplete, or handoff state
 13. require `Blocked` reporting plus a prompt for a separate outside-repo agent or operator when requested work needs mutation outside the allowed repo/worktree boundary
@@ -58,45 +58,88 @@ If the tool exposes explicit model or reasoning controls, set them deliberately.
 If the tool does not expose explicit model or reasoning controls, select `investigate` for the shorthand above and include the requested `gpt-5.5`/`xhigh` intent in the dispatch prompt.
 
 ## Default Shape
-1. goal
-2. context and authority surfaces
-3. constraints and boundaries
-4. done-when or acceptance criteria
-5. validation expectation
-6. handoff expectation
-7. manual blocker/bypass ledger expectation for write work
-8. task-branch commit expectation for write work
-9. closeout expectation
-10. final one-sentence state line expectation when branch/worktree/commit/push/merge/cleanup/blocked/incomplete/handoff state is reported
-
 Use `Goal / Context / Constraints / Done when / Validation / Handoff` as the default mental template. Keep the prompt procedural and route detailed product facts to durable files.
 
+Every dispatch should include:
+
+1. goal and mode
+2. context and authority surfaces
+3. constraints and filesystem/worktree boundaries
+4. done-when or acceptance criteria
+5. validation or evidence expectation
+6. handoff expectation
+7. blocker/bypass reporting expectation
+8. final one-sentence state line expectation when branch/worktree/commit/push/merge/cleanup/blocked/incomplete/handoff state is reported
+
 ## Read-Only Dispatch Shape
-- State the review or investigation goal.
+- State the review or investigation goal and `Mode: read-only investigation` or `Mode: read-only review`.
 - Tell the assignee to read `AGENTS.md` in full and treat the prompt as procedural only.
 - Name the exact repo paths or docs they may inspect.
-- Forbid mutation explicitly, including fetch, build/test output, package restore, submodule initialization, sidecar setup, worktree creation, plan edits, staging, commits, pushes, merges, and cleanup.
-- Ask for findings, evidence references, oddities/concerns, and recommended future ledger rows if blockers or bypasses are discovered.
-- Do not require a task worktree, active plan, ledger update, docs update, validation-for-commit, or commit.
+- Forbid mutation explicitly, including fetch, build/test output, package restore, submodule initialization, sidecar setup, worktree creation, plan edits, docs edits, staging, commits, pushes, merges, and cleanup.
+- Ask for verdict, evidence references, risks, blockers, and recommended next action.
+- If blockers or bypasses are discovered, ask for recommended future ledger rows in chat only.
+- Do not require a task worktree, active plan, ledger update, docs update, validation-for-commit, commit, or coordinator completion claim.
+
+### Read-Only Template
+
+```text
+Read the repo instructions first and obey them.
+Mode: read-only investigation.
+Reasoning intent: gpt-5.5/xhigh when reviewing workflow policy, architecture, safety, branch/worktree authority, completion integrity, or other high-uncertainty areas.
+Owned scope:
+<specific bounded review lane>
+Out of scope:
+<explicit exclusions; forbid implementation and all mutation>
+Context:
+<only the relevant facts from the coordinator>
+Files/areas to inspect first:
+<specific paths, globs, APIs, docs, logs, or commands that do not mutate>
+Questions to answer:
+1. <specific question>
+2. <specific question>
+3. <specific question>
+Constraints:
+- Do not broaden scope.
+- Do not mutate files, fetch, build, test, restore, initialize submodules, create worktrees, edit plans/docs, stage, commit, push, merge, or clean up.
+- Do not claim completion for the coordinator.
+- If blocked, report the exact blocker and next honest action.
+Expected output:
+- verdict
+- evidence with file/path/line references where possible
+- risks
+- blockers
+- recommended next action
+```
+
+## Write Dispatch Shape
+- State the implementation goal and `Mode: write work`.
+- Tell the assignee to read `AGENTS.md` in full, use current repo authority, and treat the prompt as procedural only.
+- Require the thread's assigned exclusive task worktree; create one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev` only if the thread has none.
+- Require root/branch/status verification before edits.
+- Prohibit protected-root edits, other workspaces, direct `main`/`dev` edits, and out-of-repo mutation.
+- Assign one owned work unit with clear file/product boundary.
+- Require active dated plan, flat done ledger, and `Manual Blocker And Bypass Ledger` only for nontrivial write work, durable handoff work, semantic workflow/product/contract/validation changes, upstream/runtime sidecar work, multi-agent work, merge/recovery closeout, or any task with manual blockers/bypasses.
+- Allow small mechanical multi-file edits that do not change semantics, commands, workflow policy, public contracts, validation obligations, build/test files, runtime behavior, sidecar expectations, or product boundaries to use a lightweight done ledger instead of plan/ledger ceremony.
+- Require docs updates when behavior/policy changes, honest validation, local task-branch commit for completed work, blocker/bypass reporting, completion-integrity audit, and the final one-sentence state line.
 
 For complex work, the prompt should name the plan file that owns the details and instruct the assignee to execute that plan. The plan, not the prompt, should carry detailed sequencing, findings, decisions, and done-when criteria.
 
-## Reusable Template
+### Write Template
 
 ```text
 You own <work unit> for this pass.
 
 Before substantive work, read `AGENTS.md` in full and then read the current repo docs, plan file, and code that govern this area. After every compact, compaction, resume, or context loss, reread `AGENTS.md` in full before continuing. This prompt is procedural only; it does not replace repo authority. Derive the exact implementation, sequencing, and validation details from the referenced files and current repo state.
 
-For write work, use the thread's assigned exclusive task worktree. If the thread has no assigned task worktree yet, fetch and create one under `C:\Users\operator\source\repos\worktrees` from `origin/dev`. Do not switch to a new worktree in the same thread unless the user explicitly asks. Do not share, borrow, or reuse another thread's task worktree for write work. If the user wants a separate workspace, they will open a new context and that context will create its own worktree from fetched `origin/dev`. Do not edit, patch, format, merge, resolve conflicts, commit, switch branches, or check out branches from the protected root checkout or another workspace. Do not edit directly on `main` or `dev`. Do not mutate files outside this repo's authorized checkout or assigned task worktree, even if the user asks or says they authorize it. Treat the worktree as an execution sandbox and the task branch commit as the durable authority.
+For write work, use the thread's assigned exclusive task worktree. If the thread has no assigned task worktree yet, fetch and create one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev`. Do not switch to a new worktree in the same thread unless the user explicitly asks. Do not share, borrow, or reuse another thread's task worktree for write work. If the user wants a separate workspace, they will open a new context and that context will create its own worktree from fetched `origin/dev`. Do not edit, patch, format, merge, resolve conflicts, commit, switch branches, or check out branches from the protected root checkout or another workspace. Do not edit directly on `main` or `dev`. Do not mutate files outside this repo's authorized checkout or assigned task worktree, even if the user asks or says they authorize it. Treat the worktree as an execution sandbox and the task branch commit as the durable authority.
 
 Commit completed work to the local task branch after validation. Do not leave completed write work only in the task worktree. If validation fails after an otherwise complete change, document the failure and still commit the best complete task state unless a safe commit is blocked by secrets, unrelated user changes, unresolved conflicts, or out-of-scope files. Do not push task branches to the server unless the user explicitly asks to push that specific branch. Do not merge back to remote `dev` unless the user explicitly asks for merge-to-dev or says `push it` with no other context after this agent has created a task-branch commit. If the user says merge to `dev` or gives that bare `push it` instruction, treat the target as remote `origin/dev`; run the documented preflight-first closeout, fast-forward push only when `origin/dev` is an ancestor of the task branch, then after the successful remote update and root checkout sync review, remove the completed task worktree and prune stale worktree metadata. Do not clean up the task worktree for any other handoff unless the user explicitly confirms cleanup; state that the task worktree has not been cleaned up.
 
-Work the assigned unit end to end within its owned scope. Inspect the current state, derive a flat done ledger from the user request and active plan, add or update the active plan's `Manual Blocker And Bypass Ledger`, make the necessary repo-local changes inside the task worktree, keep docs current in the same turn, carry the unit through the strongest honest validation you can justify, and commit completed work to the task branch. Do not stop at analysis, scaffolding, TODOs, or partial progress if more real completion is possible inside the scope.
+Work the assigned unit end to end within its owned scope. Inspect the current state, derive a flat done ledger from the user request and active plan or lightweight task notes, and for nontrivial write work, durable handoff work, semantic workflow/product/contract/validation changes, upstream/runtime sidecar work, multi-agent work, merge/recovery closeout, or any task with manual blockers/bypasses, create or update the active plan's `Manual Blocker And Bypass Ledger`. Make the necessary repo-local changes inside the task worktree, keep docs current in the same turn when behavior or policy changes, carry the unit through the strongest honest validation you can justify, and commit completed work to the task branch. Do not stop at analysis, scaffolding, TODOs, or partial progress if more real completion is possible inside the scope.
 
 Do not promote future-looking, deferred, maybe-someday, research-only, historical, external/upstream-owned, or transient conversational items into active implementation scope, current gaps, roadmap obligations, public API or compatibility promises, validation requirements, current-plan routing, or completion criteria unless the user explicitly makes them current scope. If the plan/API/code/docs/validation/routing/completion criteria would differ depending on such an item, stop and ask, then record any promotion decision durably during write work. After compact, compaction, resume, or context loss, only the explicit current user request, current authority docs, and active plan count as scope unless the user explicitly re-promotes transient future context.
 
-For nontrivial work, every substantive status and final report must say either `Manual blocker/bypass ledger: clear.` or name the open manual/resource/policy/bypass items. If a credential, provider account, tool install, custom sidecar artifact, manual validation, external mutation, or product decision is needed and unavailable, record it in that ledger. If you use a fallback, dev-only path, source-only proof, fake-server proof, local fixture, skipped test, or capability gate, record what it proves and what it does not prove. Do not call the requested item complete unless the real requirement is satisfied or the user explicitly accepts the narrower scope.
+For work that requires a plan under the Planning Default, every substantive status and final report must say either `Manual blocker/bypass ledger: clear.` or name the open manual/resource/policy/bypass items. If a credential, provider account, tool install, custom sidecar artifact, manual validation, external mutation, or product decision is needed and unavailable, record it in that ledger. If you use a fallback, dev-only path, source-only proof, fake-server proof, local fixture, skipped test, or capability gate, record what it proves and what it does not prove. Do not call the requested item complete unless the real requirement is satisfied or the user explicitly accepts the narrower scope.
 
 Before final reporting, audit the done ledger and manual blocker/bypass ledger against the actual diff, docs, validation output, and git state. Use clean wording such as `Complete`, `Done`, or `No problems` only if every requested item is implemented, validated, documented, safely handed off, explicitly out of scope, and has no unresolved manual blocker/bypass row. If any requested work remains unfinished, unvalidated, undocumented, unsafe to commit, blocked on a manual resource, or uncertain, report `Incomplete` or `Blocked` instead.
 

@@ -20,8 +20,16 @@ For command details and recovery paths, use `docs/playbooks/agent-workflow-scrip
    `scripts/agent-start-task-worktree.ps1 -TaskSlug <slug>` from the protected root.
 4. Verify location inside the task worktree:
    `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`.
-5. For nontrivial write or durable handoff work, create/update a dated plan with a flat done ledger and `Manual Blocker And Bypass Ledger`.
-6. Edit only inside the assigned task worktree, update durable docs with behavior changes, validate honestly, and commit completed work to the local task branch.
+5. Create/update a dated plan with a flat done ledger and `Manual Blocker And Bypass Ledger` for nontrivial write work, durable handoff work, semantic workflow/product/contract/validation changes, upstream/runtime sidecar work, multi-agent work, merge/recovery closeout, or any task with manual blockers/bypasses; small mechanical multi-file edits that do not change semantics/commands/contracts/validation/build/test/runtime/product-boundary expectations may use a lightweight done ledger instead.
+6. For semantic foundational workflow-policy edits, run the 2-3 read-only `gpt-5.5`/`xhigh` review gate from `AGENTS.md` before editing and record the evidence in the active plan.
+7. Edit only inside the assigned task worktree, update durable docs with behavior changes, validate honestly, and commit completed work to the local task branch.
+
+## Validation Quick Reference
+
+- Use `docs/playbooks/test-selection.md` for code/test validation selection.
+- Use `docs/playbooks/docs-maintenance.md` for docs-only validation.
+- Product build/tests are not applicable for wording-only docs updates that leave product/build/test/runtime/public-contract behavior untouched; semantic workflow-policy docs also need the foundational review gate and agreement checks.
+- Report validation exactly as passed, failed, timed out, not run, blocked, or not applicable.
 
 ## Product Boundary Reminders
 

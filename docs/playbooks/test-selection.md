@@ -1,6 +1,6 @@
 # Test Selection
 
-This playbook records the current slow-test gating workflow for the tests measured over `1s` in the 2026-04-25 timing pass.
+This playbook records the current slow-test gating workflow for the measured local timing snapshot below.
 
 The goal is faster iteration without hiding relevant regressions. Do not treat this as permission to skip risky coverage when the touched code can affect it.
 
@@ -27,7 +27,7 @@ The currently measured slow tests are tagged with:
 
 ## Fast Iteration
 
-Run the current sub-1s/default suite during normal edit loops:
+Run the default fast suite during normal edit loops:
 
 ```powershell
 dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"
@@ -89,13 +89,14 @@ These timings are local observations, not hard limits. Runtime sidecar and headl
 
 Docs-only changes normally do not require product build or test commands. Use `docs/playbooks/docs-maintenance.md` for the repeatable docs validation command set.
 
-Run product build/tests only when a docs change affects command semantics, workflow policy, public contracts, build/test files, runtime behavior, sidecar expectations, or validation obligations. If you do not run product tests for a docs-only change, report them as `not applicable` with that reason rather than implying they passed.
+Run product build/tests only when a docs change affects product code, public contracts, build/test files, runtime behavior, or sidecar expectations. Workflow-policy or validation-guidance docs changes need the appropriate review gate, agreement scans, and script parser checks when scripts change; if product tests are not run for a docs/script-policy change, report them as `not applicable` with that reason rather than implying they passed.
 
 ## Timeout Budget Rules
 
 - Do not use the default shell/tool timeout for slow suites or broad risk groups; in this environment that default has been too small for meaningful slow validation.
 - For exact focused tests and fast-suite runs, use at least `600000ms` (`10m`) unless the command is known to be trivial.
-- For any `Speed=Slow`, full-suite, `Risk=TranscriptScroll`, combined UI-risk, live runtime, or otherwise broad/uncertain command, use at least `1800000ms` (`30m`).
+- For focused risk-group commands, use the table guidance above unless the run is exploratory, unclear, or broader than the named group.
+- For all-slow, full-suite, `Risk=TranscriptScroll`, combined UI-risk, broad live-runtime, or otherwise broad/uncertain commands, use at least `1800000ms` (`30m`).
 - For exploratory timing runs, first runs after major test infrastructure changes, or commands whose scope is unclear, use `3600000ms` (`1h`).
 - If a command times out, report it as a timeout with the configured budget and rerun with a wider budget before treating it as a product or test failure, unless there is clear evidence of a deadlock or runaway process.
 - A timeout should be wide enough that stopping the command saves the repo from a likely hang, not so tight that it cuts off a run near expected completion.

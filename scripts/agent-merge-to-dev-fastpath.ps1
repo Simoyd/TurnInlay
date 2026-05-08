@@ -211,6 +211,9 @@ function Remove-FastPathWorktree {
         }
     }
 
+    $artifactSummary = Assert-WorkflowCleanupArtifactsSafe $TaskRoot "cleanup-artifacts"
+    Write-WorkflowStep "Cleanup artifact classification: $artifactSummary"
+
     $submoduleRoot = Get-WorkflowSubmodulePath $TaskRoot
     if (Test-Path -LiteralPath (Join-Path $submoduleRoot ".git")) {
         $submoduleTracked = Invoke-WorkflowGit @("status", "--short", "--untracked-files=no") $submoduleRoot "cleanup-submodule-status" "Unable to inspect upstream/opencode tracked source status before cleanup."
@@ -261,11 +264,11 @@ function Remove-FastPathWorktree {
     return "task worktree removed with fallback; metadata pruned"
 }
 
-$taskWorktreeLocation = if ([string]::IsNullOrWhiteSpace($TaskWorktree)) {
-    (Get-Location).Path
-}
-else {
-    $TaskWorktree
+$taskWorktreeLocation = $TaskWorktree
+if ([string]::IsNullOrWhiteSpace($taskWorktreeLocation)) {
+    Stop-FastPath "argument-validation" "Fast-path closeout requires -TaskWorktree; it must not infer the task worktree from the current directory." @{
+        resume = "Run from the protected root script copy and pass -TaskWorktree with the completed task worktree path."
+    }
 }
 $context = Assert-WorkflowTaskWorktree $taskWorktreeLocation $WorktreeParent $ProtectedRoot
 $script:FastPathState.taskBranch = $context.Branch

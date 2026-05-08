@@ -26,7 +26,7 @@ Before any mutating workflow phase, an agent must answer the relevant preflight 
 - If `upstream/opencode` changed, is gitlink reachability plus runtime sidecar proof/capability-gating posture recorded where required?
 - Is remote update a fast-forward-safe `git push origin HEAD:dev` with no force push and no task-branch push unless explicitly requested?
 - Is protected-root sync limited to clean local `dev` fast-forward and recorded-gitlink submodule alignment?
-- Is cleanup delayed until the remote update succeeded, the task branch tip is reachable from `origin/dev`, and the task worktree is clean?
+- Is cleanup delayed until the remote update succeeded, the task branch tip is reachable from `origin/dev`, the task worktree is clean, and ignored/untracked artifacts have been classified so unknown artifacts block deletion?
 
 ## Script Posture
 
@@ -36,7 +36,7 @@ Before any mutating workflow phase, an agent must answer the relevant preflight 
 | Local commit | `scripts/agent-commit-task.ps1` is an optional guard helper after manual status/diff/validation review; native `git add`/`git commit` is acceptable only when the same guards are explicitly satisfied. |
 | Upstream submodule publication | `scripts/agent-opencode-submodule.ps1` remains preferred for specialized publication/reachability checks, but actions that initialize/update/fetch are write-mode only and not read-only queries. |
 | Merge-to-`origin/dev` | Native preflight/integration/push/root-sync/cleanup phases are the default mental model. Full merge scripts are optional convenience helpers for clean, non-conflict-prone paths. |
-| Fast-path closeout | Run only after preflight proves the branch is clean, current, already integrated, and already validated. Do not run it to discover those facts. |
+| Fast-path closeout | Run only after preflight proves the branch is clean, current, already integrated, already validated, and the explicit `-TaskWorktree` is known. Do not run it to discover those facts. |
 | Recovery | Recovery scripts are post-push helpers only after the remote update is known to have succeeded. |
 
 ## Failure Contract
@@ -52,7 +52,7 @@ A script failure is not normal planned control flow. If a script reports `[agent
 - No permission to edit the protected root for normal work.
 - No permission for out-of-repo writes.
 - No force push, history rewrite, remote branch deletion, or task-branch push for a bare `push it`.
-- No weakening of validation, manual blocker/bypass ledgers, completion integrity, sidecar proof, or cleanup reachability requirements.
+- No weakening of validation, manual blocker/bypass ledgers, completion integrity, sidecar proof, cleanup reachability, or cleanup artifact-classification requirements.
 - No requirement in this decision to immediately rewrite existing scripts; future script splitting can follow this policy.
 
 ## Future Tooling Gap

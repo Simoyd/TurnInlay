@@ -5,7 +5,7 @@ Date: 2026-04-23
 ## Decision
 Normal write work uses one assigned exclusive task worktree per agent thread, and that thread keeps using the same task worktree until the user asks to merge, end, or explicitly switch. Task worktrees for this repo must be created under `C:\Users\operator\source\repos\worktrees`, and directory checks for task-worktree creation must target that exact worktree parent rather than the parent repository container.
 
-If the user wants another independent workspace, they will open a new context. That new context creates its own task worktree from `dev`; it does not share, borrow, or reuse another thread's task worktree.
+If the user wants another independent workspace, they will open a new context. That new context creates its own task worktree from fetched `origin/dev`; it does not share, borrow, or reuse another thread's task worktree.
 
 The worktree directory is only the execution sandbox. The task branch commit is the durable authority and the handoff surface.
 
@@ -58,7 +58,7 @@ Explicit root-checkout path handling avoids accidental permission prompts or ope
 - During root-sync review, use only the exact protected root checkout path, the current environment's exact workspace root folder, or a verified `git rev-parse --show-toplevel` result from an already-authorized checkout.
 - Do not compute the protected root checkout by trimming `worktrees\<task-name>` from a task worktree path, and do not use the parent repository container `C:\Users\operator\source\repos` as a Git command workdir for root-sync checks.
 - After the remote `origin/dev` update and root checkout review/sync decision, remove the completed task worktree and prune stale worktree metadata.
-- Before removing the task worktree, verify it has no uncommitted changes and its finalized branch tip is reachable from `origin/dev`; if not, leave the worktree in place and report the blocker.
+- Before removing the task worktree, verify it has no uncommitted changes, ignored/untracked artifacts have been classified so unknown artifacts block deletion, and its finalized branch tip is reachable from `origin/dev`; if not, leave the worktree in place and report the blocker.
 - Delete the local task branch only after the worktree is removed and the branch tip is confirmed reachable from `origin/dev`.
 - Do not clean up the task worktree for a non-`origin/dev` handoff or ambiguous merge request unless the user explicitly confirms cleanup; explicitly state that cleanup was not performed.
 - End every branch/worktree closeout response with a single-sentence final state line that names the current quality/state and location, such as committed local task branch plus worktree or commit, pushed `origin/dev` plus remote commit, or blocked/incomplete state plus where the partial work lives.

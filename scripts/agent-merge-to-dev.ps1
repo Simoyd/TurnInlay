@@ -169,6 +169,9 @@ function Remove-CompletedTaskWorktree {
         }
     }
 
+    $artifactSummary = Assert-WorkflowCleanupArtifactsSafe $TaskRoot "cleanup-artifacts"
+    Write-WorkflowStep "Cleanup artifact classification: $artifactSummary"
+
     $submoduleRoot = Get-WorkflowSubmodulePath $TaskRoot
     if (Test-Path -LiteralPath (Join-Path $submoduleRoot ".git")) {
         $submoduleTracked = Invoke-WorkflowGit @("status", "--short", "--untracked-files=no") $submoduleRoot "cleanup-submodule-status" "Unable to inspect upstream/opencode tracked source status before cleanup."

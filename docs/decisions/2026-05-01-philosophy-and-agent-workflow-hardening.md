@@ -28,6 +28,6 @@ The repository was initially transcribed from prior repo patterns with weaker re
 ## Consequences
 - Future agents should not treat older sibling repos as live authority when they conflict with this repo.
 - Read-only review playbooks must not ask agents to fetch or run commands that write outputs.
-- Active-plan blocker ledgers are required for nontrivial write or durable handoff work; read-only reviews report recommended ledger rows in the response.
+- Active-plan blocker ledgers are required when the Planning Default in `AGENTS.md` requires an active plan; read-only reviews report recommended ledger rows in the response.
 - Larger user-requested audits may use more than the normal agent count, but lanes must remain bounded and run in waves when needed.
 - Docs should keep current truth compact and route detailed chronology to dated plans.
