@@ -74,6 +74,7 @@ These may become OpenCodeAvalonia work later, but they are not first-release par
 | --- | --- | --- |
 | Host slash command provider/executor contract | Design-only | Add only after a separate host command contract is promoted. |
 | Host tool override/control mediation | Advanced/deferred | Current parity pass is visibility-only; OpenCode keeps built-in tool execution. |
+| Advanced OpenCode route clients/playbooks | Advanced/deferred | Do not wrap every OpenCode route by default; add typed host-builder clients only for promoted route families and otherwise teach downstream fork/extension patterns. |
 | Rich Desktop compose semantics such as file ranges, comments, synthetic notes, comment metadata, comment mentions, optimistic part projection | Deferred until explicitly promoted | If promoted, prefer a generic upstream/runtime compose-resolution seam. |
 | Deeper command preview/template expansion/side-effect preview | Polish/deferred | Runtime command discovery/execution is the parity path for first release. |
 | Zellij-parity public sample host | Superseded by RC prioritization as pre-RC sample/starter work | Useful starter material, but still not reusable-control product scope. |
@@ -93,6 +94,8 @@ The detailed implementation route now lives in `plans/2026-05-03-first-release-p
 6. Audit provider/account/config CLI parity and add only explicitly promoted non-secret pass-through/status/auth-handshake plumbing that avoids credential storage and auth policy ownership.
 7. Recheck file mention, attachment, runtime command, runtime action, `/new`, and `!` composer paths under the shared manager; keep the C# resolver unless richer file-range/comment/context semantics are explicitly promoted.
 8. Add upstream/current-sidecar tool display descriptors only as visibility metadata; preserve local parser fallbacks and avoid host tool mediation.
+
+Advanced samples/playbooks are the sustainability escape hatch for obscure OpenCode features that are not part of the reusable operator foundation. They may show how an ADE implementer classifies a feature, forks or extends `src`, validates a selected sidecar artifact, or uses host-owned external `ServerEndpoint` mode, but they must stay non-authoritative and must not create `SampleOrchestration` or imply a standing obligation to wrap every upstream API.
 
 ## Validation Expectations For Future Implementation
 

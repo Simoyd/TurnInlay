@@ -123,6 +123,7 @@ The early SampleHost slice must not implement sample-only runtime workarounds, f
 
 - Add direct live smoke for representative runtime actions and one-shot `!` shell where feasible.
 - Add extra sample-host tabs/layout examples if they clarify host-owned shell composition without becoming architecture authority.
+- Add small advanced sample/playbook notes only when they teach a downstream host-owned extension pattern without creating new product support claims or a shared sample orchestration layer.
 - Clean stale historical-plan wording when it risks reopening rejected or deferred work.
 
 ### Post-RC Or Advanced
@@ -132,6 +133,7 @@ The early SampleHost slice must not implement sample-only runtime workarounds, f
 - Stable `1.0` API minimization and hardened third-party host-provided session compatibility suite.
 - Host slash command provider/executor contracts.
 - Host tool override/control mediation.
+- Advanced typed pass-through clients or implementer playbooks for niche OpenCode route families, only after a concrete host-framework need is promoted and without exposing the managed built-in sidecar endpoint/auth/process internals.
 - Tool display descriptors that require a new upstream/current-sidecar descriptor source beyond current payload rendering; payload-derived display polish is RC scope.
 - Richer Desktop compose semantics such as file ranges, comments, synthetic notes, comment mentions, and optimistic part projection, preferably through a generic upstream/runtime compose seam.
 - Command template expansion, side-effect previews, and MCP/skill/custom command preview behavior beyond current `GET /command` metadata; current command badge/hint polish is RC scope.
@@ -146,10 +148,13 @@ The early SampleHost slice must not implement sample-only runtime workarounds, f
 - Host app routes, tabs, panes, docking, workspace chrome, app preferences, storage policy, approval policy, and surrounding editor/browser/viewer/terminal surfaces.
 - Provider/account UX and credential handling; optional OpenCode-owned non-secret status/pass-through surfaces require explicit promotion and must not make OpenCodeAvalonia a credential/auth-policy owner.
 - Command/MCP/skill/custom-tool configuration UI and organization policy.
+- Obscure OpenCode features that are not needed for the reusable single-session operator foundation; these should be taught through advanced samples/playbooks or downstream forks rather than becoming permanent OpenCodeAvalonia wrappers by default.
 
 ## Locked Out Or Rejected
 
 - `SampleOrchestration` or equivalent sample orchestration engine.
+- A maintained one-to-one wrapper surface for every upstream OpenCode API or feature.
+- Raw public access to the managed built-in sidecar endpoint, generated auth, PID, lease identity, process path, cache path, or manager-owned event hub.
 - Embedded PTY terminal, editor, browser, or file viewer inside `OpenCodeControl`.
 - Arbitrary dynamic sidecar-version support or `/global/capabilities` for unknown sidecars.
 - Full OpenCode Desktop shell clone.
@@ -164,6 +169,7 @@ The early SampleHost slice must not implement sample-only runtime workarounds, f
 - The layout-aware transcript bottom-follow fix/proof is next because Zellij tabs/panes create resize and scrollbar-threshold churn that should not mask streaming output.
 - The early SampleHost shell proof is next after scroll because the user wants current multi-control/multi-workspace behavior observed in a real host shell before more parity features are added.
 - Splitting SampleHost keeps the early slice useful without pretending later runtime parity is done: host-owned shell/layout proof belongs under `samples/`, while reusable runner/lifecycle/session/control gaps belong under `src/` and unproven parity claims stay with their owning WUs.
+- Advanced samples and playbooks are the selected sustainability model for niche ADE-builder extension patterns: core operator/runtime seams get supported wrappers under `src`, host-shell examples stay illustrative and non-packable, and obscure OpenCode-specific features are downstream-owned unless explicitly promoted into the reusable foundation.
 - WU7 and WU10 remain consolidated as an operator parity bundle because tool/action visibility, runtime actions, command hints, shell, fork, and composer affordances overlap at the control/operator surface; they now run after the early SampleHost proof so they can reprove the actual shell/runtime topology.
 - WU9 now precedes WU8 so provider/model status truth and any explicitly promoted non-secret provider/account pass-through or unsupported states are known before snapshot/recovery truth rechecks stale provider/account facts.
 - Snapshot/recovery truth remains later because runner bindings, sample recovery, imported provider/action/catalog rows, and recovered/orphan tabs must not persist sidecar internals or fake catalog/session facts.

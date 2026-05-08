@@ -127,6 +127,7 @@ See `docs/reference/control-contract.md` for the contract direction.
 - The landed `samples/OpenCodeAvalonia.DebugHost` implements the one-control debug/proof role. It demonstrates one embedded control, host-owned configuration, host-owned navigation proof, visible-context append, delegated external opens, and optional host approval/question dialogs.
 - The early richer Zellij-parity sample host is implemented at `samples/OpenCodeAvalonia.ZellijSampleHost`. It remains host-owned sample behavior, not reusable-control architecture authority.
 - The richer sample host includes ordinary host-owned sample tabs for RC. These are not Zellij `tab` nodes and do not move tab, routing, or workspace ownership into `OpenCodeControl`.
+- Advanced sample/playbook material is allowed as implementer guidance for downstream ADE builders, but it must stay scenario-specific, non-packable, and non-authoritative. It should teach how to classify, fork, extend, or host-own niche OpenCode features rather than turning this repo into a permanent wrapper for every upstream route.
 - `samples/OpenCodeAvalonia.SampleOrchestration` is rejected. Do not create it, its tests, or an equivalent shared sample orchestration engine; reusable runtime/session/control integration belongs under `src/`, while sample-shell/demo convenience stays inside the relevant sample host project.
 - Sample code must not imply a normalized host tool override/control seam in v1; built-in OpenCode tool execution stays runtime-owned on the supported black-box path.
 - The sample host should launch the system browser or default file editor for open requests instead of embedding those surfaces.
@@ -143,6 +144,7 @@ See `docs/reference/control-contract.md` for the contract direction.
 - freezing one company-specific workflow into the public API
 - embedding a code editor, browser, general file viewer, PTY terminal, or console pane into the supported component
 - exposing every internal OpenCode concept through the first public control surface
+- maintaining one-to-one OpenCodeAvalonia wrappers for every upstream OpenCode route or obscure feature indefinitely
 - turning OpenCode power-user composer parity into a full upstream TUI/app shell clone
 - copying upstream CLI/TUI/app feature logic into product code when a server/runtime seam or a small generic upstream seam can own the behavior instead
 - embedding an interactive terminal for `!` shell commands or upstream PTY WebSocket routes

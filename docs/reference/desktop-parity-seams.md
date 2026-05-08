@@ -64,6 +64,8 @@ This ledger tracks the current user walkthrough state. Rows marked `Locked` are 
 
 First release should target a reusable OpenCode operator control/runtime foundation, not an Avalonia clone of OpenCode Desktop. CLI/TUI/Desktop parity is current scope only when it strengthens the embedded single-session operator surface or the reusable runtime foundation behind it.
 
+Support tier rule: product-supported wrappers belong under `src` only for the reusable operator/runtime foundation. Host shell, settings, and niche ADE behaviors should be handled through illustrative samples or implementer playbooks, and obscure upstream OpenCode route families should become OpenCodeAvalonia contracts only after explicit promotion. This repo must not promise a permanent one-to-one wrapper for every OpenCode API.
+
 Do now for first release:
 
 - preserve custom current-RID sidecar validation and fail-closed unsupported-artifact behavior;
@@ -109,6 +111,7 @@ These are possible future OpenCodeAvalonia work items, but they are not first-re
 
 - host slash command provider/executor contracts;
 - host tool override/control mediation;
+- advanced typed clients or implementer playbooks for niche OpenCode route families;
 - richer Desktop compose semantics such as selected file ranges, comments, synthetic notes, comment metadata, mentions inside comments, and optimistic message-part projection;
 - deeper command preview/template expansion/side-effect previews beyond current `GET /command` metadata;
 - multi-RID sidecar distribution, package acquisition, signing/checksum policy, release CI evidence, non-Windows validation, and package release readiness;
