@@ -120,7 +120,7 @@ The `samples/` path is intended as a small starter path, not as the public produ
 
 The first landed starter is `samples/OpenCodeAvalonia.DebugHost`, a focused debug container that embeds one `OpenCodeControl`, starts the black-box runtime path from a host-provided workspace, logs control events, and delegates external opens through a debug-host `HostBridge`; approvals/questions remain composer-contained by default unless the host explicitly opts into bridge routing.
 
-The richer public sample-host direction is represented by `samples/OpenCodeAvalonia.ZellijSampleHost`, an early Zellij-style shell proof around host-owned tabs, panes, workspace paths, and real `OpenCodeControl` instances. `SampleOrchestration` is rejected: if duplicated DebugHost/SampleHost code is product-worthy integration, it belongs in `src/`; sample-shell/demo convenience stays in the relevant sample host project.
+The richer public sample-host direction is represented by `samples/OpenCodeAvalonia.ZellijSampleHost`, an early Zellij-style shell proof around host-owned tabs, panes, workspace paths, dynamic sample-owned pane add/remove for layout testing, and real `OpenCodeControl` instances. It does not implement archive/delete/runtime-kill behavior. `SampleOrchestration` is rejected: if duplicated DebugHost/SampleHost code is product-worthy integration, it belongs in `src/`; sample-shell/demo convenience stays in the relevant sample host project.
 
 That path is there to help teams get moving faster, but it is not meant to define the architecture for everyone.
 
@@ -136,7 +136,7 @@ That path is there to help teams get moving faster, but it is not meant to defin
 - snapshot export/import and opt-in autosave-based stable resume
 - incremental transcript syncing, a measured stable transcript surface, and bounded render caches
 - one-control DebugHost for manual control smoke testing
-- early Zellij-style sample host for host-owned shell/layout proof without provider/account, recovery, pane off/archive, host tool mediation, or WU11 live-validation claims
+- early Zellij-style sample host for host-owned shell/layout proof, including dynamic sample-owned pane add and hold-to-close visible pane removal, without archive/delete/runtime-kill, provider/account, recovery, pane off, host tool mediation, or WU11 live-validation claims
 - automated build and test validation in the current repo state
 
 This is active pre-release work, but it is already well past the idea stage.
@@ -209,7 +209,7 @@ Early Zellij-style sample shell:
 run.bat --workspace "<path-to-workspace>"
 ```
 
-The Zellij sample host keeps pane startup explicit, disables re-rendered `Start` / `Reset` buttons while an operation is pending, and shuts down started or pending panes on window close, including panes not currently visible in the active shell view. Its automated tests instantiate the shell without clicking `Start`, and the test project opts out of the Debug build sidecar ensure target, so parser/layout/shell/lifecycle tests do not launch the sidecar.
+The Zellij sample host keeps pane startup explicit, supports sample-owned `+ Pane` add and hold-to-close visible pane removal for layout testing, disables re-rendered `Start` / `Reset` buttons while an operation is pending, and shuts down started or pending panes on window close, including panes not currently visible in the active shell view. Visible pane removal is not archive/delete/runtime-kill behavior; started idle panes first attempt graceful control shutdown and remain visible if shutdown fails. Its automated tests instantiate the shell without clicking `Start`, and the test project opts out of the Debug build sidecar ensure target, so parser/layout/shell/lifecycle tests do not launch the sidecar.
 
 Optional autosave smoke path:
 

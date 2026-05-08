@@ -30,8 +30,8 @@
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Final technical plan | Complete | xhigh investigate lane `session-id-1115` | SampleHost code/tests/docs | Stage A implementation plan plus future archive/retention routing | Read-only report | None | Plan captured here | None | Not needed |
 | Stage A implementation | Complete | general implementation lane | `samples/OpenCodeAvalonia.ZellijSampleHost`, SampleHost tests | Add pane button, hold-to-close button, safe close methods, tests | Focused and project validation passed on 2026-05-07 | None | Dynamic panes work without runtime archive/delete | None | Not needed |
-| Future archive/retention docs locking | Pending | general docs lane | `plans/`, `docs/`, sample/root README as needed | Record Stage B/C direction without current destructive claims | Diff review and documentation grep | None | Current routing captures future direction and Stage A truth | None | Not needed |
-| Coordinator validation and commit | Pending | coordinator | Full task branch | Reviewed diff, validation, local task-branch commit | Validation commands below | None | Commit exists on `ai/zellij-dynamic-pane-stage-a` | None | Not needed |
+| Future archive/retention docs locking | Complete | general docs lane | `plans/`, `docs/`, sample/root README as needed | Recorded Stage A dynamic pane truth plus Stage B/C archive/retention direction without current destructive claims | `git diff --check`, conflict-marker grep, scoped docs routing grep | None | Current routing captures future direction and Stage A truth | None | Not needed |
+| Coordinator validation and commit | Complete | coordinator | Full task branch | Reviewed docs-only diff, recorded validation, and prepared local task-branch commit handoff | Validation commands below and final commit reported in response | None | Commit exists on `ai/zellij-dynamic-pane-stage-a` | None | Not needed |
 
 ## Manual Blocker And Bypass Ledger
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
@@ -50,3 +50,7 @@
 - 2026-05-07 Stage A implementation lane: `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" --filter "FullyQualifiedName~AddPane|FullyQualifiedName~Close" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed: 7 passed, 0 failed, 0 skipped.
 - 2026-05-07 Stage A implementation lane: `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed: 25 passed, 0 failed, 0 skipped.
 - 2026-05-07 Stage A implementation lane: `git diff --check` passed with Git line-ending normalization warnings only and no whitespace errors.
+- 2026-05-07 docs routing lane: `git diff --check` passed with Git line-ending normalization warnings only and no whitespace errors.
+- 2026-05-07 docs routing lane: conflict-marker grep for `^(<<<<<<<|=======|>>>>>>>)` across Markdown returned no files.
+- 2026-05-07 docs routing lane: scoped docs routing grep found the expected Stage A dynamic pane, no-current-archive/delete/runtime-kill, Stage B/C, and future retention-default wording across the active plan, RC plan, plans index, current docs, split decision, sample README, root README, and `AGENTS.md`.
+- Product build/test validation was not rerun for this docs-only routing update; no code or public control/runtime contract changed.
