@@ -40,10 +40,6 @@ Current next-slice override, 2026-05-04: after the runtime session-runner founda
 
 The early SampleHost slice must not implement sample-only runtime workarounds, fallback sidecar pools, fake product behavior, provider/account UI, WU7 tool/action features, WU9 provider/account features, persistence/recovery, final composer/fork parity, `SampleOrchestration`, or host tool mediation. If the early SampleHost proof exposes a reusable runtime/control gap, fix that gap under `src/` or fail closed and report the blocker instead of hiding it in sample glue. Provider setup may remain manually configured through the OpenCode CLI for this proof slice.
 
-Stage A dynamic-pane update, 2026-05-07: the Zellij SampleHost now includes sample-owned `+ Pane` add and hold-to-close visible pane removal for layout testing. This is a host-shell/sample behavior only: adding a pane creates a not-started sample pane and does not start a sidecar/session; removing a started idle visible pane first attempts graceful `OpenCodeControl` shutdown and keeps the pane if shutdown fails. It does not implement or claim runtime archive, delete, retention cleanup, force-kill, pane-off persistence, recovered/orphan session truth, provider/account UI, host tool mediation, product `OpenCodeControl` contract changes, or final live-validation behavior.
-
-Future archive/retention direction, 2026-05-07: Stage B is host/sample-owned archived pane/session metadata and reopen UX after sample shell state requirements are explicit, with no runtime deletion. Stage C is real runtime archive/delete/retention only after normalized runtime APIs, catalog archived-state fields, sidecar proof, safety policy, and snapshot/recovery truth are implemented. Future automatic destructive deletion is disabled unless explicitly enabled; if enabled, the default retention rule keeps the most recent `100` archived root sessions or all archived root sessions from the last `30 days`, whichever keeps more, and deletes only archived inactive candidates outside both rules.
-
 ### Pre-RC Must Do
 
 1. Completed Foundation Baseline To Preserve.
@@ -63,7 +59,7 @@ Future archive/retention direction, 2026-05-07: Stage B is host/sample-owned arc
    - Decide the project/path/name in the sample-host implementation plan; do not recreate rejected `SampleOrchestration`, do not make DebugHost the richer shell, and do not let sample-only types leak into product assemblies.
    - Allowed under `samples/`: host-owned tabs, tab placement, tab workspace path, pane assignment state, selected Zellij `swap_tiled_layout` subset parsing, deterministic pane indexes, overflow hiding, pane header/chrome grip UX, visible/on-pane `OpenCodeControl` startup, same-workspace multi-control composition, different-workspace shell modeling, and starter docs/tests.
    - Required under `src/` instead of `samples/`: any reusable runner/lifecycle/session/catalog/control attachment seam needed by both DebugHost and SampleHost, hidden-running notification behavior meant as a product capability, runtime workspace isolation fixes, approval/question/cancellation fixes, and any reusable control chrome hook not already covered by existing host extension points.
-   - Explicitly deferred from this early proof: pane off kill/archive/delete/retention semantics, recovered/orphan runtime-session truth, final fork/select-turn policy, WU7 tool/action parity polish, WU9 provider/account UI or claims, WU8 snapshot/recovery truth, final WU10 composer/fork reproof, host tool mediation, and final WU11 live validation.
+   - Explicitly deferred from this early proof: pane off kill/archive semantics, recovered/orphan runtime-session truth, final fork/select-turn policy, WU7 tool/action parity polish, WU9 provider/account UI or claims, WU8 snapshot/recovery truth, final WU10 composer/fork reproof, host tool mediation, and final WU11 live validation.
    - The early proof may expose multi-workspace/single-sidecar behavior, but it must label any unproven runtime/control gap honestly. It may not hide a failed reusable seam behind sample fallback sidecar pools or fake catalog/provider/session rows.
 
 4. Post-SampleHost Operator Parity Bundle: WU7 Tool/Action Visibility Plus WU10 Composer/Fork Reproof.
@@ -98,7 +94,7 @@ Future archive/retention direction, 2026-05-07: Stage B is host/sample-owned arc
 8. Post-Parity SampleHost Reproof And Hardening.
    - Return to the richer sample host after WU7/WU10, WU9, and WU8 to add only the behaviors whose owning product/runtime seams are now proven.
    - Reprove multi-control behavior across same-workspace tabs and at least one different-workspace tab after the relevant runtime, tool/action, composer/fork, provider/account, and snapshot/recovery gates land. A runtime workspace means the normalized OpenCode working directory plus launch/provenance context used by `OpenCodeAvalonia.Runtime`, not the host tab identity.
-   - Add hidden/off notifications, pane off close/kill/archive/delete/retention behavior, recovered/orphan tab behavior, and final fork/select-turn handling only when the owning runtime/control behavior is implemented and validated. Stage B sample archive metadata/reopen UX may precede runtime deletion only after sample shell persistence/state requirements are explicit and must stay host/sample-owned.
+   - Add hidden/off notifications, pane off close/kill behavior, recovered/orphan tab behavior, and final fork/select-turn handling only when the owning runtime/control behavior is implemented and validated.
    - Drag/drop uses a dedicated host-provided control-header/chrome grip/context surface, not the whole control body. Dragging over a tab switches tabs; dropping into a slot swaps assignments, including cross-tab swaps.
    - Do not implement Zellij startup pane creation, Zellij app tabs, commands, CWD execution, plugin panes, embedded editors/browsers/viewers/terminals, PTY behavior, provider configuration ownership, host tool mediation, or command execution as part of the reusable product.
    - Any repeated runtime/session/control integration needed by DebugHost and the sample host should be moved to `src/`, not into a sample orchestration layer.
@@ -139,7 +135,6 @@ Future archive/retention direction, 2026-05-07: Stage B is host/sample-owned arc
 - Richer Desktop compose semantics such as file ranges, comments, synthetic notes, comment mentions, and optimistic part projection, preferably through a generic upstream/runtime compose seam.
 - Command template expansion, side-effect previews, and MCP/skill/custom command preview behavior beyond current `GET /command` metadata; current command badge/hint polish is RC scope.
 - Future standalone or multi-version sidecar compatibility, only if explicitly promoted with a compatibility/version policy.
-- Real runtime archive/delete/retention behavior for sessions, including any automatic destructive cleanup, until normalized runtime APIs, catalog archive fields, sidecar proof, safety policy, and snapshot/recovery truth exist.
 - Duplicate-controls-attached-to-one-upstream-session policy.
 - Speech features.
 - Provider-overflow live compaction proof.
@@ -148,7 +143,6 @@ Future archive/retention direction, 2026-05-07: Stage B is host/sample-owned arc
 ### Host-Owned Or Not Product Scope
 
 - Host app routes, tabs, panes, docking, workspace chrome, app preferences, storage policy, approval policy, and surrounding editor/browser/viewer/terminal surfaces.
-- Host/sample-owned pane archival metadata, reopen UX, and retention settings for shell state, provided they do not claim runtime deletion before Stage C.
 - Provider/account UX and credential handling beyond optional OpenCode runtime pass-through/status surfaces.
 - Command/MCP/skill/custom-tool configuration UI and organization policy.
 
@@ -182,7 +176,7 @@ Future archive/retention direction, 2026-05-07: Stage B is host/sample-owned arc
 - Duplicate attach policy remains unresolved and should not be advertised as supported before a future decision.
 - Actual RC publication needs package version, release-note wording, and any publishing credentials if release publication is requested.
 - Early SampleHost project/path/name should be decided in its implementation plan; recommended direction is a separate non-packable Zellij sample host path, not the rejected `SampleOrchestration` path and not the one-control DebugHost.
-- Exact CLI/Desktop parity for pane off/close/delete/archive/retention, hidden-running notification claims, and fork/select-turn replacement behavior must be resolved before post-parity SampleHost reproof claims those runtime behaviors.
+- Exact CLI/Desktop parity for pane off/close/delete/archive, hidden-running notification claims, and fork/select-turn replacement behavior must be resolved before post-parity SampleHost reproof claims those behaviors.
 - Early SampleHost may show different-workspace shell state and current runtime behavior, but any failed cross-workspace reusable-runtime claim must block or be fixed under `src/`; do not add fallback sidecar pools while claiming one-process sharing.
 
 ## Done Ledger
@@ -212,7 +206,7 @@ These are not blockers for this docs-only replan, but they are required before t
 | Item | Requirement at risk | Needed proof or decision | Owning future unit | Bypass/fallback allowed before proof |
 | --- | --- | --- | --- | --- |
 | SampleHost project/path name | Avoid making the old sample path or DebugHost the richer shell authority | Pick a separate non-packable Zellij sample host path/name in the SampleHost implementation plan | Early SampleHost shell proof | None needed for this replan; do not create `SampleOrchestration`. |
-| Pane off/close/archive/delete/retention semantics | Avoid destructive or fake session lifecycle behavior | CLI/Desktop parity research, normalized runtime APIs, catalog archived-state fields, sidecar proof, safety policy, and snapshot/recovery truth before claiming runtime archive/delete/retention | Stage B sample metadata/reopen UX, then Stage C runtime archive/delete/retention | Early SampleHost may model layout visibility only and must not kill/archive/delete live sessions as a claimed parity feature. Automatic destructive deletion stays disabled unless explicitly enabled in a future Stage C policy. |
+| Pane off/close/archive semantics | Avoid destructive or fake session lifecycle behavior | CLI/Desktop parity research or explicit blocked behavior before claiming off/close/archive | Post-parity SampleHost reproof and WU10/fork work | Early SampleHost may model layout visibility only and must not kill/archive live sessions as a claimed parity feature. |
 | Provider/account/OAuth claims | Avoid implying credential/auth ownership | Explicit manual QA acceptance with covered/uncovered scope before real provider/account claims | WU9 | Early SampleHost uses CLI/manual provider setup and makes no provider/account UI claim. |
 | Runtime recovery/orphan sessions | Avoid fake catalog/session recovery | WU8 snapshot/recovery validation after provider/action/catalog state is known | WU8 and post-parity SampleHost reproof | Early SampleHost may persist shell layout only, not recovered runtime sessions. |
 | Final live RC evidence | Avoid treating early smoke as release proof | WU11 current-RID live validation and RC packaging evidence | WU11 and packaging closeout | Earlier fake/headless/sample smoke is supplemental only. |
