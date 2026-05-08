@@ -3,7 +3,7 @@
 Date: 2026-05-08
 
 ## Status
-- Status: validation complete; pending local task-branch commit
+- Status: complete; local task-branch handoff committed
 - Owner: current coordinating agent thread
 - Branch: `ai/agent-docs-implementation`
 - Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-agent-docs-implementation`
@@ -50,7 +50,7 @@ The prior six lanes are source evidence. This implementation will add bounded re
 | Implement structure/style/boundary/index updates | Complete | Added repo-map top-level omissions and placement table, code-style playbook, control-contract boundary summary, decision boundary route, derivative Codex workflow quick reference, and narrow historical sample-orchestration supersession notes. |
 | Run post-implementation read-only review lane | Complete | Review lane `session-id-1104` confirmed the implementation stayed within the frozen baseline and safety invariants remained in `AGENTS.md`; it found one stale `SampleHost` wording issue in an older decision, which was fixed before validation. |
 | Validate docs-only changes | Complete | Validation results below: docs-only diff review, `git diff --check`, conflict-marker scan, targeted stale/supersession scans, and status/diff/stat review completed. |
-| Commit local task branch | Pending | Commit after validation and ledger update. |
+| Commit local task branch | Complete | Local task-branch handoff commit created; final response records the latest task-branch commit hash because that hash is produced after this plan file is committed. |
 
 ## Manual Blocker And Bypass Ledger
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
