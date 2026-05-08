@@ -47,6 +47,21 @@ internal sealed class HoldToCloseButton : Button
 
     public event EventHandler? HoldCompleted;
 
+    internal void BeginHoldForTesting()
+    {
+        BeginHold();
+    }
+
+    internal void CancelHoldForTesting()
+    {
+        CancelHold();
+    }
+
+    internal void SimulatePointerExitForTesting()
+    {
+        KeepCapturedHoldAfterPointerExit();
+    }
+
     public override void Render(DrawingContext context)
     {
         base.Render(context);
@@ -85,11 +100,8 @@ internal sealed class HoldToCloseButton : Button
             return;
         }
 
-        _isHolding = true;
-        _holdStopwatch.Restart();
+        BeginHold();
         e.Pointer.Capture(this);
-        UpdateHoldProgress();
-        _timer.Start();
         e.Handled = true;
     }
 
@@ -108,8 +120,21 @@ internal sealed class HoldToCloseButton : Button
 
     protected override void OnPointerExited(PointerEventArgs e)
     {
-        CancelHold();
+        KeepCapturedHoldAfterPointerExit();
         base.OnPointerExited(e);
+    }
+
+    private void BeginHold()
+    {
+        _isHolding = true;
+        _holdStopwatch.Restart();
+        UpdateHoldProgress();
+        _timer.Start();
+    }
+
+    private static void KeepCapturedHoldAfterPointerExit()
+    {
+        // Pointer capture keeps the deliberate hold alive even if the pointer drifts outside the small chrome button.
     }
 
     private void UpdateHoldProgress()

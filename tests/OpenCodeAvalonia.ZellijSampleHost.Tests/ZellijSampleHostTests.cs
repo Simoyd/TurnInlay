@@ -481,6 +481,47 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
+    public async Task HoldToCloseButtonContinuesActiveHoldAfterPointerExitAndCompletesOnce()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var completionCount = 0;
+            var button = new HoldToCloseButton(TimeSpan.FromMilliseconds(80));
+            button.HoldCompleted += (_, _) => completionCount++;
+
+            button.BeginHoldForTesting();
+            button.SimulatePointerExitForTesting();
+
+            await WaitUntilAsync(() => completionCount == 1);
+
+            button.CancelHoldForTesting();
+            await Task.Delay(120);
+
+            Assert.Equal(1, completionCount);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HoldToCloseButtonReleaseBeforeDurationCancelsHold()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var completionCount = 0;
+            var button = new HoldToCloseButton(TimeSpan.FromMilliseconds(120));
+            button.HoldCompleted += (_, _) => completionCount++;
+
+            button.BeginHoldForTesting();
+            await Task.Delay(40);
+            button.CancelHoldForTesting();
+            await Task.Delay(150);
+
+            Assert.Equal(0, completionCount);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ShutdownStartedPanesAggregatesFailuresAndContinuesToLaterPendingHiddenPanes()
     {
         using var workspace = TemporaryDirectory.Create();
