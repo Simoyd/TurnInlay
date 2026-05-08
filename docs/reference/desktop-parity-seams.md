@@ -38,7 +38,7 @@ OpenCode Desktop and OpenCodeAvalonia both talk to OpenCode runtime state throug
 | One-shot `!` shell command | Yes | This is runtime-owned session behavior through `/session/{sessionID}/shell`, not a terminal emulator. |
 | Desktop app command palette implementation | No | OpenCodeAvalonia may provide control-local actions, but should delegate runtime commands/actions through normalized contracts rather than porting app shell code. |
 | External open behavior | Same split, different mechanism | Desktop uses `Platform.openLink/openPath`; OpenCodeAvalonia raises contextual open requests to the host. |
-| Provider/auth/config UI | Split | Desktop-shell settings UI is not core control parity, but any upstream CLI provider/account/config behavior is a CLI-parity requirement to audit and route through normalized runtime/host contracts where applicable. |
+| Provider/auth/config UI | Split | Desktop-shell settings UI is not core control parity. Upstream CLI/server provider/account/config behavior is a CLI-parity audit item, but the default OpenCodeAvalonia boundary is hands-off credential handling: consume OpenCode-owned provider/model facts, and add only optional non-secret status/pass-through seams when current runtime facts are insufficient. |
 | Full desktop shell parity | No | This repo ships a reusable control-first ADE framework foundation, not OpenCode Desktop in Avalonia. |
 
 ## Interactive Decision Ledger
@@ -53,16 +53,18 @@ This ledger tracks the current user walkthrough state. Rows marked `Locked` are 
 | 4 | Native IPC/Tauri/Electron bridge | Locked with parity blocker | Do not port Desktop native IPC as a mechanism while Avalonia/.NET has equivalent native capability. If parity requires a missing Avalonia/.NET host callback or runtime seam, raise that gap to the user as a blocker. |
 | 5 | Desktop shell surfaces | Partially locked with CLI audit | Editor panes, browser panes, file viewers, updater UI, window controls, and terminal panes are not reusable-control requirements. Provider/account/config behavior must be audited against OpenCode CLI/runtime parity before exclusion; CLI-parity gaps are blockers. |
 | 6 | Composer command parity | Locked | Keep CLI/runtime composer parity in scope through normalized prompt parts, `@` mentions, runtime `/` commands, private control-local runtime-action aliases, `/new`, and one-shot `!` shell commands. Keep the current C# composer resolver as the supported implementation, use Desktop/app behavior as a semantic reference, and promote an upstream generic compose-resolution seam only if richer file-range/comment/context semantics become current scope. Command preview/resolution is polish, not a current Desktop parity blocker. |
-| 7 | Provider/account/config CLI parity | Locked pass-through only | Pass provider/account/config behavior through OpenCode CLI/runtime however upstream owns it. OpenCodeAvalonia must not add credential storage, auth policy, or extra security responsibility; missing pass-through parity is a blocker. |
+| 7 | Provider/account/config CLI parity | Locked audit/status/pass-through only | Provider credentials, account state, auth policy, provider policy, and provider settings remain OpenCode/provider/host-owned. OpenCodeAvalonia consumes OpenCode-owned provider/model facts and may add optional replaceable non-secret status/pass-through seams only when a concrete CLI/runtime parity gap is proven; missing credential UI is not a blocker by itself. |
 | 8 | Session lifecycle/navigation parity | Locked with CLI-gap escalation | Keep one active session per control while exposing CLI-equivalent new/resume/session-list/child-session facts through normalized contracts and host navigation requests. Subagent/child-session navigation parity is required; any CLI-supported session list/resume flow not exposed by the control/runtime is a parity blocker, not a shell-only dismissal. |
 | 9 | Approval/question/permission parity | Locked | Match upstream CLI runtime approval/question/permission semantics while keeping final policy and optional dialogs host-mediated. |
 | 10 | Tool/action visibility parity | Locked for parity pass; advanced override deferred | CLI-equivalent tool/action activity and results are in scope for visibility. Host tool override/control is a later advanced option to keep in the roadmap, not part of this desktop/CLI parity pass. |
 | 11 | File/mention/attachment parity | Locked | Preserve CLI-equivalent file search, `@` mentions, and prompt attachments through upstream-compatible prompt parts or a future compose seam, without embedding a file browser/editor. |
-| 12 | Persistence/settings/auth/storage boundary | Locked | Host app preferences/settings, storage location, retention policy, workspace identity, app-shell persistence, and native storage mechanisms are host-owned. OpenCodeAvalonia may provide optional provider/account pass-through UI over OpenCode CLI/runtime behavior, but must not own credential storage, auth policy, or app settings. |
+| 12 | Persistence/settings/auth/storage boundary | Locked | Host app preferences/settings, storage location, retention policy, workspace identity, app-shell persistence, and native storage mechanisms are host-owned. Provider/account UI is not required for first RC; optional provider/account pass-through/status UI may be promoted later only over OpenCode CLI/runtime-owned behavior and must not own secrets, credential storage, auth policy, provider policy, account/org policy, or app settings. |
 
 ## First-Release Parity Scope
 
 First release should target a reusable OpenCode operator control/runtime foundation, not an Avalonia clone of OpenCode Desktop. CLI/TUI/Desktop parity is current scope only when it strengthens the embedded single-session operator surface or the reusable runtime foundation behind it.
+
+Support tier rule: product-supported wrappers belong under `src` only for the reusable operator/runtime foundation. Host shell, settings, and niche ADE behaviors should be handled through illustrative samples or implementer playbooks, and obscure upstream OpenCode route families should become OpenCodeAvalonia contracts only after explicit promotion. This repo must not promise a permanent one-to-one wrapper for every OpenCode API.
 
 Do now for first release:
 
@@ -74,7 +76,7 @@ Do now for first release:
 - match upstream runtime approval, question, permission, cancellation, and safety semantics while keeping policy/dialog ownership host-mediated;
 - surface OpenCode-owned tool/action activity and results without adding host tool mediation;
 - preserve file search, `@` mentions, prompt attachments, runtime `/` commands, private runtime-action aliases, `/new`, and one-shot `!` within the current C# composer resolver;
-- audit provider/account/config CLI parity and add pass-through/status plumbing only where OpenCode runtime owns the behavior;
+- audit provider/account/config CLI parity and add non-secret status/pass-through plumbing only where OpenCode runtime owns the behavior and current provider/model facts are insufficient;
 - keep snapshot/autosave/import/export truthful under shared topology without persisting raw sidecar/process internals;
 - validate changed runtime/control seams with current-RID Windows proof against the repo-selected custom sidecar and fail-closed tests for operational route failures.
 
@@ -100,7 +102,7 @@ These may exist in downstream hosts or future sample shells, but they are not Op
 - storage location, retention policy, autosave enablement policy, and app-shell persistence;
 - surrounding editor, browser, file viewer, and terminal surfaces;
 - approval policy and optional approval/question dialogs;
-- provider/account UX and credential handling, except optional replaceable pass-through/status UI;
+- provider/account UX and credential handling; optional replaceable OpenCode-owned non-secret status/pass-through UI may exist only after a concrete host-framework need is promoted;
 - command/MCP/skill/custom-tool configuration UI and organization policy.
 
 ## Advanced Or Deferred OpenCodeAvalonia Work
@@ -109,6 +111,7 @@ These are possible future OpenCodeAvalonia work items, but they are not first-re
 
 - host slash command provider/executor contracts;
 - host tool override/control mediation;
+- advanced typed clients or implementer playbooks for niche OpenCode route families;
 - richer Desktop compose semantics such as selected file ranges, comments, synthetic notes, comment metadata, mentions inside comments, and optimistic message-part projection;
 - deeper command preview/template expansion/side-effect previews beyond current `GET /command` metadata;
 - multi-RID sidecar distribution, package acquisition, signing/checksum policy, release CI evidence, non-Windows validation, and package release readiness;
@@ -121,7 +124,7 @@ RC polish promotion: payload-derived tool display cleanup, command badges/hints 
 
 ## Next Parity Plan Shape
 
-The current first-release implementation route is `plans/2026-05-03-first-release-parity-implementation-plan.md`, with the final Work Unit 1-5 gap closure recorded in `plans/2026-05-03-wu1-5-final-gap-closure-plan.md`. Work Units 1-5, the runtime session-runner foundation, the cross-workspace/WU6 isolation slice, and sidecar startup/connection security are implemented: sidecar truth, shared sidecar leasing, `/global/event` fanout, workspace-scoped bootstrap/capability state, route-backed session lifecycle/catalog/navigation facts, no-active-session catalog invalidation, child-route fail-closed behavior, stale imported model scrubbing, cross-workspace directory/session event isolation, explicit workspace filtering for catalog/get/children rows, active-session pending request scoping for approvals/questions/cancellation, loopback-only built-in launch validation, generated internal Basic auth, endpoint-shape validation, and fail-closed unauthorized responses. Repo-local `AGENTS.md` instruction-context isolation is deliberately not claimed as completed proof until later user manual/live host sample validation. The optimized RC route now fixes or proves layout-aware transcript bottom-follow, builds an early no-workaround SampleHost shell proof, then returns to post-SampleHost tool/action visibility plus composer/fork reproof, provider/account pass-through audit, broader snapshot/recovery truth, post-parity sample/smoke reproof, and Windows/current-RID live validation.
+The current first-release implementation route is `plans/2026-05-03-first-release-parity-implementation-plan.md`, with the final Work Unit 1-5 gap closure recorded in `plans/2026-05-03-wu1-5-final-gap-closure-plan.md`. Work Units 1-5, the runtime session-runner foundation, the cross-workspace/WU6 isolation slice, and sidecar startup/connection security are implemented: sidecar truth, shared sidecar leasing, `/global/event` fanout, workspace-scoped bootstrap/capability state, route-backed session lifecycle/catalog/navigation facts, no-active-session catalog invalidation, child-route fail-closed behavior, stale imported model scrubbing, cross-workspace directory/session event isolation, explicit workspace filtering for catalog/get/children rows, active-session pending request scoping for approvals/questions/cancellation, loopback-only built-in launch validation, generated internal Basic auth, endpoint-shape validation, and fail-closed unauthorized responses. Repo-local `AGENTS.md` instruction-context isolation is deliberately not claimed as completed proof until later user manual/live host sample validation. The optimized RC route now fixes or proves layout-aware transcript bottom-follow, builds an early no-workaround SampleHost shell proof, then returns to post-SampleHost tool/action visibility plus composer/fork reproof, provider/account boundary audit, broader snapshot/recovery truth, post-parity sample/smoke reproof, and Windows/current-RID live validation.
 
 The six-gap shared-topology hardening pass tightened that implemented scope by synchronizing shared global-event hub creation, adding focused concurrent shared-hub, cross-workspace approval/question, shared-session fanout survival, and explicit `403` fail-closed tests, and omitting raw diagnostic payloads for ignored/session-mismatched events.
 
@@ -164,9 +167,9 @@ OpenCodeAvalonia does not need an equivalent IPC layer because Avalonia/.NET is 
 
 If a Desktop native-bridge operation corresponds to a missing Avalonia/.NET host callback or runtime route that is needed for OpenCode CLI parity, that missing seam is a planning blocker rather than a reason to port Tauri/Electron IPC.
 
-Provider/account/config parity follows the same rule but with an additional security boundary: OpenCodeAvalonia should pass through the OpenCode-owned CLI/runtime mechanism and must not add credential storage, auth policy, or broader security responsibility of its own.
+Provider/account/config parity follows the same rule but with an additional security boundary: OpenCodeAvalonia should normally stay hands-off for provider credentials and consume OpenCode-owned provider/model state. It may pass through OpenCode-owned CLI/runtime auth/config mechanisms only when a concrete host-framework need is promoted, and must not add credential storage, auth policy, provider policy, account/org policy, token refresh, or broader security responsibility of its own.
 
-An optional OpenCodeAvalonia provider/account user control is allowed only as pass-through UI over OpenCode CLI/runtime-owned behavior. It must be replaceable by hosts and must not become a credential store, auth policy engine, organization settings owner, or general app-preferences surface.
+An optional OpenCodeAvalonia provider/account user control is not required for first RC. If later promoted, it must be replaceable host-framework UI over OpenCode CLI/runtime-owned behavior, keep secrets in OpenCode/provider-owned flows, and avoid becoming a credential store, auth policy engine, organization settings owner, or general app-preferences surface.
 
 Tool parity follows a visibility-first boundary for this pass. The control should show OpenCode-owned tool/action activity and results, and RC polish may improve labels, status text, detail grouping, parsed metadata, and patch/apply-progress hints when derived from existing payloads. It should not add host override/control, custom tool execution, or tool-policy ownership for this parity pass. Host tool override/control remains a later advanced option that requires a separate explicit plan and contract decision before implementation.
 

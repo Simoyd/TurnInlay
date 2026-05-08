@@ -529,7 +529,7 @@ Defer these until the basic boundary is proven:
 - embedded code editing, web browsing, or general file viewing surfaces
 - multi-session management inside the control
 - docked IDE shell behavior
-- provider-specific settings UI inside the control, except that CLI-equivalent provider/account/config behavior still needs a separate parity audit and normalized runtime/host contract decision before exclusion
+- provider-specific settings or credential UI inside the control; CLI-equivalent provider/account/config behavior is an audit/status/pass-through boundary only, and any future auth/config seam must stay OpenCode/provider-owned, optional, replaceable, non-secret by default, and explicitly promoted before implementation
 - persistent storage owned by the control itself
 - exact continuation of arbitrary in-flight runtime state after restore
 - plugin architecture or general extension marketplace concepts
