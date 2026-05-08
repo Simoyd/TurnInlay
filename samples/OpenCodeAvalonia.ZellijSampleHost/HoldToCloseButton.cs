@@ -129,6 +129,8 @@ internal sealed class HoldToCloseButton : Button
         _timer.Stop();
         _holdStopwatch.Reset();
         _isHolding = false;
+        _progress = 0;
+        InvalidateVisual();
         HoldCompleted?.Invoke(this, EventArgs.Empty);
     }
 

@@ -57,3 +57,4 @@
 - Coordinator rerun passed: `dotnet build "samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj" -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`0` warnings, `0` errors).
 - Coordinator rerun passed: `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`0` warnings, `0` errors).
 - Coordinator rerun passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`446` passed).
+- Pre-push xhigh review lanes `session-id-1114` and `session-id-1113` found no merge-closeout blockers; coordinator fixed the non-blocking hold-ring reset issue noted by the task-branch diff lane before push.
