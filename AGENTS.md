@@ -30,22 +30,22 @@ The secondary artifacts are sample/debug starter paths that demonstrate integrat
 6. If the user says `push it` after a task-branch commit, run the documented merge-to-`origin/dev` closeout; do not push the task branch unless the user explicitly asks to push that specific branch.
 
 ## Common Agent Commands
-Commands below are routes, not permission to bypass the mode rules. Anything that writes files, initializes dependencies, builds, tests, fetches, creates worktrees, or sets up sidecars is forbidden in read-only mode.
+Commands below are routes, not permission to bypass the mode rules. Anything that writes files, initializes dependencies, builds, tests, fetches, creates worktrees, or sets up sidecars is forbidden in read-only mode. Evaluate known preconditions before choosing a command: workflow scripts are helper/guard wrappers, not probes to run when failure is already expected.
 
 | Situation | Preferred command or route | Mode and notes |
 | --- | --- | --- |
-| Start write work when this thread has no task worktree | `scripts/agent-start-task-worktree.ps1 -TaskSlug <slug>` from the protected root | Write-mode only; first verify only `C:\Users\operator\source\repos\worktrees` as the parent. |
+| Start write work when this thread has no task worktree | `scripts/agent-start-task-worktree.ps1 -TaskSlug <slug>` from the protected root | Write-mode only; first verify only `C:\Users\operator\source\repos\worktrees` as the parent. This narrow helper remains preferred for task-worktree creation. |
 | Verify task worktree before edits or after context loss | `git rev-parse --show-toplevel`; `git branch --show-current`; `git status --short` | Run inside the assigned task worktree. |
-| Commit completed task work | `scripts/agent-commit-task.ps1 -Message "<message>" -All` or explicit `-Paths @(...)` | Write-mode only; review status/diff and validation first. |
+| Commit completed task work | `scripts/agent-commit-task.ps1 -Message "<message>" -All` or explicit `-Paths @(...)`, or equivalent native `git add`/`git commit` after the same guards | Write-mode only; review status/diff, staged scope, secret-looking files, conflicts, and validation first. |
 | Upstream submodule work | `scripts/agent-opencode-submodule.ps1 -Action Init`, `PrepareBranch`, `PublishCurrent`, `VerifyGitlink` | Write-mode only inside the assigned parent task worktree; source proof is not sidecar artifact proof. |
-| Authorized merge to `origin/dev` | Protected-root script copy of `scripts/agent-merge-to-dev.ps1` | Only after explicit merge/push closeout authorization; do not push the task branch itself. |
-| Prepared fast-path closeout | `scripts/agent-merge-to-dev-fastpath.ps1 -TaskWorktree <path> -PriorValidationEvidence <evidence>` | Only for clean, already-integrated, already-validated task branches. |
+| Authorized merge to `origin/dev` | Preflight-driven native Git sequence in the task worktree; optional protected-root helper scripts only when their preconditions are true | Only after explicit merge/push closeout authorization; do not push the task branch itself. |
+| Prepared fast-path closeout | `scripts/agent-merge-to-dev-fastpath.ps1 -TaskWorktree <path> -PriorValidationEvidence <evidence>` | Optional helper only for clean, already-integrated, already-validated task branches; do not run it to discover known-missing preconditions. |
 | Merge recovery after interrupted closeout | `scripts/agent-recover-merge-closeout.ps1 -TaskWorktree <path> -TaskBranch <branch> -ExpectedOriginDevCommit <hash>` | Only when push succeeded but root-sync/cleanup was interrupted. |
 | Fast test suite | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` | Write-mode validation only; use wide timeouts from `docs/playbooks/test-selection.md`. |
 | Risk-targeted tests | `dotnet test OpenCodeAvalonia.sln --filter "Risk=<area>"` | Run matching slow/risk group when touched code can affect it. |
 | Docs-only validation | `git diff --check`, conflict-marker scan, targeted stale-wording scans | Use `docs/playbooks/docs-maintenance.md`; product tests are not required for wording-only changes unless semantics/contracts/build/test files changed. |
 
-Detailed script behavior and side effects live in `docs/playbooks/agent-workflow-scripts.md`; test selection lives in `docs/playbooks/test-selection.md`.
+Detailed preflight steps, script behavior, and side effects live in `docs/playbooks/agent-workflow-scripts.md`; test selection lives in `docs/playbooks/test-selection.md`.
 
 ## Testing Quick Reference
 - Read-only investigations do not run build, test, restore, sidecar setup, submodule init, fetch, or worktree-creation commands.
@@ -98,8 +98,8 @@ Use `docs/architecture/repo-map.md` for current path wayfinding.
 - The product boundary is a control-first ADE framework foundation: reusable contracts/runtime/control under `src/`, DebugHost and Zellij SampleHost under `samples/`, and no `SampleOrchestration`.
 - Built-in runtime support is custom-sidecar-only, 1:1 repo-selected-version-locked, and first-RC current-RID only. Official sidecars, old caches, ambient `PATH`, arbitrary custom suffixes, dynamic sidecar negotiation, and multi-RID first-RC claims are rejected.
 - Shared built-in sidecar leasing, manager-owned `/global/event`, coherent provider/agent/command bootstrap facts, route-backed session catalog/navigation facts, cross-workspace isolation hardening, sidecar startup/connection security, layout-aware transcript bottom-follow proof, and the early Zellij sample shell proof are implemented. Broader WU7/WU10 operator parity, WU9 provider/account boundary audit, WU8 snapshot/recovery truth, post-parity smoke/reproof, WU11 Windows/current-RID validation, and RC packaging/evidence remain routed through current plans.
-- The active first-release/RC route is `plans/2026-05-03-first-release-parity-implementation-plan.md` plus `plans/2026-05-03-rc-prioritization-plan.md`; the agent-doc optimization implementation record is `plans/2026-05-08-agent-docs-optimization-implementation-plan.md`.
-- Agent-only docs should keep `AGENTS.md` as the compact operating contract, `docs/playbooks/` as procedure detail, `docs/architecture/current-state.md` as current truth, and `plans/README.md` as historical routing.
+- The active first-release/RC route is `plans/2026-05-03-first-release-parity-implementation-plan.md` plus `plans/2026-05-03-rc-prioritization-plan.md`; the agent-doc optimization implementation records are `plans/2026-05-08-agent-docs-optimization-implementation-plan.md` and `plans/2026-05-08-preflight-first-agent-workflow-doc-cleanup-plan.md`.
+- Agent-only docs should keep `AGENTS.md` as the compact operating contract, `docs/playbooks/` as procedure detail, `docs/architecture/current-state.md` as current truth, and `plans/README.md` as historical routing. Git handoff is now preflight-first: inspect state and satisfy known preconditions before choosing a native command or helper script.
 
 ## Fundamental Guardrails
 1. Docs must stay current on every substantive response.
@@ -173,7 +173,7 @@ Use `docs/architecture/repo-map.md` for current path wayfinding.
 - The only routine cross-workspace exceptions are the post-merge root synchronization check and completed task-worktree removal described below. Root synchronization is limited to status, branch, fetch, ancestry, fast-forward, and recorded-gitlink submodule update operations and must not include checkout, edits, conflict resolution, or normal commits.
 - Never make feature or fix edits directly on `main` or `dev`.
 - For every write task, fetch remote refs and create a dedicated Git worktree under `C:\Users\operator\source\repos\worktrees` from the latest `origin/dev` only when the current thread does not already have an assigned task worktree.
-- Prefer `scripts/agent-start-task-worktree.ps1 -TaskSlug <slug>` from the protected root checkout for task-worktree creation so the exact parent, branch name, fetch, base ref, and clean-state checks run consistently. The script must not be used from an existing task worktree to create a second sibling task worktree.
+- Prefer `scripts/agent-start-task-worktree.ps1 -TaskSlug <slug>` from the protected root checkout for task-worktree creation so the exact parent, branch name, fetch, base ref, and clean-state checks run consistently. This start helper is intentionally narrow. The script must not be used from an existing task worktree to create a second sibling task worktree.
 - When verifying the parent directory for task-worktree creation, verify only `C:\Users\operator\source\repos\worktrees`. Do not request, read, list, or use `C:\Users\operator\source\repos` for this purpose.
 - A task worktree is exclusive to the agent thread that created or was assigned it. No other thread should enter it for write work or use it as a scratch workspace.
 - Once a thread has an assigned task worktree, continue all follow-up reads, edits, patches, shell commands, tests, docs updates, and commits for that thread inside that same worktree until the user asks to merge, end, or explicitly switch.
@@ -184,7 +184,7 @@ Use `docs/architecture/repo-map.md` for current path wayfinding.
 - Use a short task branch name such as `ai/<task-name>`.
 - The worktree directory is an execution sandbox, not the authority. The task branch commit is the authority and handoff surface.
 - Normal write tasks end with a local commit on the task branch after validation. Do not leave completed write work only in the task worktree.
-- Prefer `scripts/agent-commit-task.ps1` for local task-branch commits after reviewing status/diff; it applies root/branch/conflict/staged-secret-name guards and prints the commit/worktree summary agents must report.
+- `scripts/agent-commit-task.ps1` is an optional guard helper for local task-branch commits after reviewing status/diff; native `git add`/`git commit` is acceptable only when the same root, branch, conflict, staged-scope, secret-name, validation, and reporting checks are explicitly satisfied.
 - Do not ask whether routine completed write work should be committed. Commit it locally to the task branch as part of completion.
 - Do not push task branches to the server. Keep task-branch commits local unless the user explicitly asks to push that specific task branch. A bare `push it` is not explicit branch-push permission; it means merge the committed task branch to `origin/dev` through the normal documented merge-to-dev procedure.
 - If a safe task-branch commit cannot be made because the worktree contains secrets, unrelated user changes, unresolved conflicts, or out-of-scope files, stop and report the blocker instead of committing those changes.
@@ -269,7 +269,11 @@ Future-looking, deferred, maybe-someday, research-only, historical, external/ups
 ### 3. Merge To Remote Dev And Close Worktree
 When the user says “merge to dev”, says `push it` with no other context after this agent has created a task-branch commit, or otherwise clearly asks to integrate the task branch into `dev`, treat `dev` as remote `origin/dev` unless the user explicitly says otherwise:
 
-- Prefer `scripts/agent-merge-to-dev.ps1` for the safe-path closeout. It performs the standard preflight, optional `origin/dev` integration, changed-gitlink reachability check, validation or explicit prior-validation evidence capture, fast-forward push to `origin/dev`, protected-root sync when safe, task-worktree cleanup, worktree prune, and local task-branch deletion. If the task branch is already clean, already contains current `origin/dev`, and validation already ran after that integration point, `scripts/agent-merge-to-dev-fastpath.ps1 -PriorValidationEvidence "<evidence>"` may be used for a shorter prepared-branch closeout; it never auto-integrates or validates and must block with resume instructions when preconditions fail. For fast-path closeout, run the protected-root script copy from the protected-root working directory and pass the task path explicitly, for example `& "C:\Users\operator\source\repos\OpenCodeAvalonia\scripts\agent-merge-to-dev-fastpath.ps1" -TaskWorktree "<task-worktree>" ...`, so Windows cleanup does not have to remove the script file currently being executed or the process current directory. If either script reports `[agent-workflow:blocked]`, stop, record the stage/reason/details, and fix or report the blocker instead of bypassing the guard manually.
+- Use a preflight-first closeout. Do not run merge/fast-path scripts as probes for expected failure. Verify the relevant preconditions first, then either use the documented native Git sequence or an optional helper script whose preconditions are already true.
+
+- Helper scripts remain useful guardrails, but they are not the policy authority. If a script reports `[agent-workflow:blocked]` because it found a real policy violation, stop, record the stage/reason/details, and fix the state inside the assigned task worktree or report the blocker. If a script is too coarse after all documented preflight checks are satisfied, use the documented native sequence without skipping protected-root, worktree, ancestry, validation, sidecar-proof, ledger, or cleanup guards.
+
+- Fast-path closeout is only for a branch that is already clean, already contains current `origin/dev`, and already has validation evidence after that integration point. If any of those facts are not true, do not run fastpath to discover the failure; integrate, revalidate, and then run fastpath or use the native closeout sequence.
 
 - Perform merge and conflict-resolution work from inside the thread's existing task worktree.
 - Do not edit, patch, resolve conflicts, or commit from the root checkout.
@@ -277,6 +281,7 @@ When the user says “merge to dev”, says `push it` with no other context afte
 - Verify task worktree location first with `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`.
 - Ensure all task work is committed before merging.
 - Fetch the latest remote refs for `origin/dev`.
+- Record task `HEAD`, `origin/dev`, changed-file scope, validation evidence, and any changed `upstream/opencode` gitlink/sidecar proof state before push.
 - Merge or rebase the latest `origin/dev` into the task branch first if needed, resolving conflicts inside the task worktree and committing the integration result after validation.
 - If the integration is not clean, investigate both lines with two high-reasoning subagents: one for `origin/dev`, one for the task branch.
 - Have the subagents summarize intent, changed files, behavioral risks, and likely conflict causes.
@@ -369,7 +374,7 @@ Before any multi-file write task or any task that changes product boundaries:
 This default applies to write work. Pure read-only investigation or review mode follows the exception above and reports stale docs or recommended edits without mutating files unless the user asks for implementation.
 
 1. enter the thread's assigned exclusive task worktree, or fetch and create one under `C:\Users\operator\source\repos\worktrees` from `origin/dev` only if this thread does not already have one
-   Prefer `scripts/agent-start-task-worktree.ps1` for this step.
+   Prefer the narrow `scripts/agent-start-task-worktree.ps1` helper for this step.
 2. inspect current repo truth
 3. create or update a dated plan in `plans/YYYY-MM-DD-<slug>.md`
    Any plan that claims OpenCode CLI/TUI parity must include a short parity-intake section before implementation, naming the upstream route/event/source of truth, the normalized OpenCodeAvalonia contract, the capability/toggle gate, the app/TUI code that must not be copied, and the tests that prove delegation rather than porting.
@@ -432,7 +437,7 @@ See `docs/playbooks/agent-dispatch-prompt-standard.md`.
 - Those built-ins must be disableable and replaceable so hosts can move parts of the experience outside the control if they want.
 - The control should own local presentation state such as draft input, selection, focus, scroll state, and visual status.
 - The host should own workspace identity, persistence location, shell layout, auth, secrets, and cross-session management.
-- Multiple compatible built-in controls in one host process should eventually share one validated custom sidecar automatically through `OpenCodeAvalonia.Runtime`; each control still presents one active session and hosts still own tabs, panes, and navigation.
+- Multiple compatible built-in controls in one host process now share one validated custom sidecar automatically through `OpenCodeAvalonia.Runtime`; each control still presents one active session and hosts still own tabs, panes, and navigation.
 - Do not embed code editors, browsers, or general file viewers into the supported control boundary.
 - Do not embed PTY terminal/WebSocket UI or a general console surface into the supported control boundary; `!` remains one-shot runtime-owned shell execution.
 - Transcript rendering must stay high-performance: prefer virtualization, bounded caches, and compaction-aware rendering so long sessions do not blow up memory.

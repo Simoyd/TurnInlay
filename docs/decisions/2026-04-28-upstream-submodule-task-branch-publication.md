@@ -102,7 +102,7 @@ tmp
 ## Required End-To-End Flow
 Run this flow only from the assigned OpenCodeAvalonia task worktree, never from the protected root checkout.
 
-The scripted path in `docs/playbooks/agent-workflow-scripts.md` is now preferred for routine checks and publication. The manual commands below remain diagnostic equivalents and fallback wayfinding for cases where a script reports a blocker that must be understood, not a reason to bypass script guards silently.
+Use the preflight-first workflow in `docs/decisions/2026-05-08-preflight-first-agent-workflow.md` and `docs/playbooks/agent-workflow-scripts.md`. The helper script is preferred for specialized upstream publication/reachability phases when its preconditions are true; the manual commands below are documented native equivalents for satisfying preconditions and understanding state, not a reason to bypass guards silently.
 
 1. Verify the parent task worktree.
 

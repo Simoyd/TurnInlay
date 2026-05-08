@@ -22,7 +22,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `docs/playbooks/` | Repeatable operating procedures |
 | `docs/reference/` | Host-facing contracts, release posture, compatibility, and acceptance criteria |
 | `plans/` | Dated execution records and gap ledgers; see `plans/README.md` before relying on an old plan |
-| `scripts/` | Repo-local helper scripts, including measured tests, current-RID dev sidecar preparation, agent workflow automation, and merge-closeout recovery |
+| `scripts/` | Repo-local helper scripts, including measured tests, current-RID dev sidecar preparation, guarded agent workflow phases, and merge-closeout recovery |
 | `src/` | Product code |
 | `samples/` | Debug/proof and sample-host code; the landed DebugHost is separate from the early richer Zellij sample host |
 | `tests/` | Automated verification |
@@ -82,8 +82,8 @@ Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleHost`, `samples/Open
 | `docs/reference/accessibility-acceptance.md` | Accessibility criteria, current evidence status, and manual-validation expectations |
 | `docs/reference/website-content-and-seo-handoff.md` | Website/content strategy handoff; not product contract authority |
 | `docs/decisions/` | ADRs and locked policy; `docs/decisions/README.md` routes current process/product decisions |
-| `docs/playbooks/` | Operating playbooks, including docs maintenance, test selection, dispatch prompts, and Codex workflow summaries |
-| `docs/playbooks/agent-workflow-scripts.md` | Script-backed task worktree, commit, upstream submodule, full merge-to-dev, and fast prepared-branch closeout guide |
+| `docs/playbooks/` | Operating playbooks, including docs maintenance, test selection, dispatch prompts, preflight workflow, and Codex workflow summaries |
+| `docs/playbooks/agent-workflow-scripts.md` | Preflight-first Git workflow plus helper-script side effects for task worktree, commit, upstream submodule, merge-to-dev, fast prepared-branch closeout, and recovery |
 | `docs/playbooks/code-style.md` | C#/.NET/Avalonia code style guidance without formatter/analyzer enforcement |
 | `docs/playbooks/debug-host-live-diagnostics.md` | Debug-only loopback diagnostics usage for DebugHost |
 | `plans/README.md` | Current plan authority index, area routing, and high-risk historical-plan warnings |

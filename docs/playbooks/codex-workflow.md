@@ -10,7 +10,7 @@ For command details and recovery paths, use `docs/playbooks/agent-workflow-scrip
 | --- | --- | --- |
 | Read-only investigation/review | File inspection and read-only Git status/diff style checks from an authorized checkout | Fetch, build, test, restore, submodule init, sidecar setup, worktree creation, docs edits, plan writes, staging, commit, push, merge, cleanup |
 | Normal write task | Use this thread's assigned task worktree under `C:\Users\operator\source\repos\worktrees`, update code/docs/plans, validate, commit locally | Editing protected root, sharing another task worktree, writing outside repo/worktree, pushing task branch by default |
-| Merge/push closeout | After explicit user authorization, fast-forward push finalized task branch to `origin/dev` through the documented scripts | Force push, pushing task branch for a bare `push it`, resolving conflicts in protected root, cleanup before reachability/cleanliness checks |
+| Merge/push closeout | After explicit user authorization, run the documented preflight workflow and fast-forward push finalized task branch to `origin/dev`; helper scripts are optional when their preconditions are true | Force push, pushing task branch for a bare `push it`, resolving conflicts in protected root, cleanup before reachability/cleanliness checks, or running scripts as expected-failure probes |
 
 ## First Steps For Write Work
 
@@ -36,7 +36,7 @@ For command details and recovery paths, use `docs/playbooks/agent-workflow-scrip
 
 - Completed write work is committed locally to the task branch without asking; the task branch is the durable handoff.
 - Do not push task branches unless the user explicitly asks to push that specific branch.
-- A bare `push it` after this agent has created a task-branch commit means merge the task branch to `origin/dev` through `AGENTS.md` and `docs/playbooks/agent-workflow-scripts.md`, not push the task branch itself.
+- A bare `push it` after this agent has created a task-branch commit means merge the task branch to `origin/dev` through the preflight workflow in `AGENTS.md` and `docs/playbooks/agent-workflow-scripts.md`, not push the task branch itself.
 - Clean completion wording is allowed only after requested scope, docs, validation, blocker ledger, and local commit/handoff evidence are complete or explicitly out of scope.
 
 ## When In Doubt

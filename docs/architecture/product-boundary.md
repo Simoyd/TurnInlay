@@ -80,7 +80,7 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 
 ## Control Boundary
 - The control should present one active session at a time.
-- The normal built-in path should eventually acquire a shared app/process-level custom sidecar lease automatically when multiple compatible controls exist in one host process. This must stay encapsulated in the runtime/control path and must not require hosts to pass endpoints or manage a sidecar singleton.
+- The normal built-in path now acquires a shared app/process-level custom sidecar lease automatically when multiple compatible controls exist in one host process. This stays encapsulated in the runtime/control path and does not require hosts to pass endpoints or manage a sidecar singleton.
 - Shared sidecar topology must not change the one-active-session-per-control contract: each control owns one operator surface, while any tabs, panes, session lists, and cross-session navigation remain host-owned shell behavior.
 - The control should render transcript, status, progress, approvals, errors, and prompt input.
 - The control should not assume a top-level `Window`, navigation shell, or DI container.

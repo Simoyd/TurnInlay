@@ -3,8 +3,9 @@
 Date: 2026-05-08
 
 ## Status
-- Status: RC planning baseline; implementation follow-up recorded separately
+- Status: RC planning baseline; implementation follow-ups recorded separately
 - Implementation follow-up: `plans/2026-05-08-agent-docs-optimization-implementation-plan.md`
+- Preflight workflow follow-up: `plans/2026-05-08-preflight-first-agent-workflow-doc-cleanup-plan.md`
 - Owner: current coordinating agent thread
 - Branch: `ai/agent-docs-optimization-rc`
 - Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-agent-docs-optimization-rc`
@@ -63,7 +64,7 @@ That makes the file powerful but expensive to read. Because agents must read it 
 ## What The Repo Already Has
 | Area | Existing strengths |
 | --- | --- |
-| Commands | Script-backed workflow exists for task worktree creation, commits, upstream submodule handling, merge-to-dev, fast-path closeout, and recovery. Script blockers are authoritative. `docs/playbooks/agent-workflow-scripts.md` is detailed and useful. |
+| Commands | Historical script-backed workflow exists for task worktree creation, commits, upstream submodule handling, merge-to-dev, fast-path closeout, and recovery. The later preflight-first workflow narrows this: scripts are helper guardrails, not probes for expected failure. `docs/playbooks/agent-workflow-scripts.md` is detailed and useful. |
 | Testing | `docs/playbooks/test-selection.md` has fast suite, slow-risk traits, timeout budgets, failed-test rerun rules, and runtime artifact proof rules. `AGENTS.md` distinguishes failed, timed out, blocked, not run, and not applicable validation. |
 | Project structure | The product/sample split is clear. `docs/architecture/repo-map.md` gives path wayfinding. `docs/README.md` and `plans/README.md` route current authority away from stale historical plans. |
 | Code style | Avalonia and UI design-level rules are strong: `UserControl` first, no top-level `Window` or app shell assumptions, dense transcript rules, accessibility affordances, resource/style preference, and control-first boundaries. |
@@ -177,8 +178,8 @@ These are not new commands. They are the commands that should be visible from qu
 | Start write work | `scripts/agent-start-task-worktree.ps1 -TaskSlug <slug>` | Run from protected root only when the thread has no task worktree. Side-effecting; forbidden in read-only lanes. |
 | Verify task worktree | `git rev-parse --show-toplevel`; `git branch --show-current`; `git status --short` | Run in assigned task worktree before editing and after context loss. |
 | Commit task branch | `scripts/agent-commit-task.ps1 -Message "<message>" -Paths @(...)` or `-All` | Run from task worktree after status/diff review and validation. |
-| Merge to `origin/dev` | Protected-root script copy of `scripts/agent-merge-to-dev.ps1` from the assigned task worktree context | Only after user asks to merge/push; do not push task branch. |
-| Fast-path merge closeout | `scripts/agent-merge-to-dev-fastpath.ps1 -TaskWorktree <path> -PriorValidationEvidence <evidence>` | Only for already-clean, already-integrated, already-validated branches. |
+| Merge to `origin/dev` | Preflight-first native closeout in the assigned task worktree; helper scripts optional only when their preconditions are true | Only after user asks to merge/push; do not push task branch or run scripts as expected-failure probes. |
+| Fast-path merge closeout | `scripts/agent-merge-to-dev-fastpath.ps1 -TaskWorktree <path> -PriorValidationEvidence <evidence>` | Optional only for already-clean, already-integrated, already-validated branches. |
 | Merge recovery | `scripts/agent-recover-merge-closeout.ps1 -TaskWorktree <path> -TaskBranch <branch> -ExpectedOriginDevCommit <hash>` | Only when push succeeded but closeout was interrupted. |
 | Upstream submodule init | `scripts/agent-opencode-submodule.ps1 -Action Init` | Side-effecting; only in assigned task worktree for upstream work. |
 | Fast tests | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` | Side-effecting; not allowed in read-only lanes. |

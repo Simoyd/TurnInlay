@@ -9,7 +9,7 @@ This cleanup is allowed only after the remote `origin/dev` update succeeds, the 
 
 Agents must run task-worktree cleanup and Git operations against the task worktree path, not the protected root checkout. In particular, do not run a task-worktree cleanup `git submodule deinit` with the protected root checkout as the Git target, because it can disturb root submodule registration. Repo-local closeout scripts may coordinate cleanup safely only when they pass explicit task-worktree targets such as `git -C <task-worktree>` for task-worktree operations.
 
-On Windows, if initialized submodule dependency trees prevent normal `git worktree remove`, agents may use long-path-safe removal for the completed task worktree path after Git metadata cleanup or after normal removal fails. This remains inside the authorized task-worktree boundary; it does not authorize deleting package caches, user-profile folders, sibling repos, or arbitrary external directories.
+On Windows, if preflight shows initialized submodule dependency trees are likely to prevent normal `git worktree remove`, agents should follow the documented cleanup sequence instead of intentionally running a removal step expected to fail. Long-path-safe removal for the completed task worktree path is allowed after Git metadata cleanup or after a genuine unexpected normal-removal failure. This remains inside the authorized task-worktree boundary; it does not authorize deleting package caches, user-profile folders, sibling repos, or arbitrary external directories.
 
 ## Rationale
 The repo's upstream submodule can contain deep `node_modules` trees after sidecar builds or upstream validation. Git and PowerShell cleanup paths can fail on Windows even when the branch is safely merged and no durable work remains in the worktree.
@@ -19,6 +19,7 @@ Without a written sequence, agents may run cleanup commands from the wrong check
 ## Rules
 - Before cleanup, verify the completed task branch tip is reachable from `origin/dev`.
 - Before cleanup, verify the task worktree has no uncommitted parent-repo changes.
+- Before normal removal, check whether initialized submodule dependency trees are present; when they are known cleanup blockers, deinitialize/remove only the documented in-task-worktree paths rather than using expected failure as control flow.
 - If `upstream/opencode` is initialized inside the task worktree, inspect that exact submodule path for uncommitted tracked source changes before deleting dependency trees.
 - Run task-worktree submodule cleanup with the task worktree as the Git target, for example `git -C <task-worktree> submodule deinit -f -- upstream/opencode`, not with the protected root checkout as the target.
 - Repo-local scripts may orchestrate the sequence from an allowed checkout, but they must pass explicit task-worktree targets for task-worktree Git operations and must not infer or mutate the protected root checkout except for the documented post-cleanup root-status/submodule verification.
