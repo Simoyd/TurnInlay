@@ -1,7 +1,7 @@
 # Accepted Agent Workflow Documentation Cleanup Plan
 
 Date: 2026-05-08
-Status: Implementation complete; validation passed; awaiting local task-branch commit
+Status: Complete; validation passed; local task-branch handoff committed
 Branch: `ai/agent-docs-cleanup`
 Worktree: `C:\Users\operator\source\repos\worktrees\OpenCodeAvalonia-agent-docs-cleanup`
 
@@ -56,8 +56,8 @@ Coordinator synthesis: implement a targeted docs/script cleanup without protecte
 | Update dispatch/docs-maintenance/test-selection/codex/docs index/current-state/plans index | Complete | Read-only/write templates split; semantic workflow-policy gate reminder added; stale timing/timeout wording fixed; current authority separated from historical implementation records. |
 | Update script behavior for mandatory `-TaskWorktree` and cleanup classification | Complete | `agent-merge-to-dev-fastpath.ps1` no longer infers task worktree from current directory; shared cleanup helpers classify ignored/untracked artifacts and block unknown artifacts before task-worktree deletion paths. |
 | Validate docs/script changes | Complete | Validation evidence recorded below. Product .NET build/tests are not applicable because product code/contracts/build/test/runtime behavior were untouched. |
-| Commit local task branch handoff | Pending | Completed scoped changes need local task-branch commit; no push. |
-| Completion integrity gate | Pending | Final audit after commit must verify every requested item complete or explicitly out of scope, blocker ledger clear, and handoff evidence present. |
+| Commit local task branch handoff | Complete | Completed scoped changes committed locally on task branch; no push. |
+| Completion integrity gate | Complete | Every requested item is complete or explicitly out of scope; blocker ledger is clear; validation and local handoff evidence are present. |
 
 ## Manual Blocker And Bypass Ledger
 
