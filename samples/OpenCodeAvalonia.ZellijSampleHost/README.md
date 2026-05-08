@@ -8,6 +8,8 @@ Current first pass:
 - pane-level workspace override display/configuration
 - sample-local `swap_tiled_layout` parser and layout cycling
 - percent-aware sibling split sizing for `size="N%"` hints, including unsized panes sharing the remaining space
+- `+ Pane` for adding not-started sample panes to the active workspace so layouts can be tested with changing pane counts
+- hold-to-close visible pane removal from pane chrome; idle started panes shut down gracefully before removal, but no archive/delete/runtime kill is claimed
 - deterministic pane assignment with an overflow-hidden pane list
 - pane chrome/header and explicit pane `Start` / `Reset` actions
 - built-in runtime configuration with `WorkspacePath` and `ServerEndpoint == null`
@@ -18,6 +20,7 @@ Current first pass:
 Deferred and not claimed here:
 
 - no pane off kill/archive behavior
+- no persisted archived-pane list or retention cleanup
 - no provider/account UI
 - no persistence/recovery proof
 - no host tool mediation

@@ -30,8 +30,8 @@
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Final technical plan | Complete | xhigh investigate lane `session-id-1115` | SampleHost code/tests/docs | Stage A implementation plan plus future archive/retention routing | Read-only report | None | Plan captured here | None | Not needed |
 | Stage A implementation | Complete | general implementation lane | `samples/OpenCodeAvalonia.ZellijSampleHost`, SampleHost tests | Add pane button, hold-to-close button, safe close methods, tests | Focused and project validation passed on 2026-05-07 | None | Dynamic panes work without runtime archive/delete | None | Not needed |
-| Future archive/retention docs locking | Pending | general docs lane | `plans/`, `docs/`, sample/root README as needed | Record Stage B/C direction without current destructive claims | Diff review and documentation grep | None | Current routing captures future direction and Stage A truth | None | Not needed |
-| Coordinator validation and commit | Pending | coordinator | Full task branch | Reviewed diff, validation, local task-branch commit | Validation commands below | None | Commit exists on `ai/zellij-dynamic-pane-stage-a` | None | Not needed |
+| Future archive/retention docs locking | Complete | coordinator after docs-lane correction | `plans/`, `docs/`, sample/root README as needed | Record Stage B/C direction without current destructive claims | Diff review and documentation grep | None | Current routing captures future direction and Stage A truth | None | Not needed |
+| Coordinator validation and commit | Complete | coordinator | Full task branch | Reviewed diff, validation, local task-branch commit | Validation commands below passed | None | Commit exists on `ai/zellij-dynamic-pane-stage-a` | None | Not needed |
 
 ## Manual Blocker And Bypass Ledger
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
@@ -50,3 +50,10 @@
 - 2026-05-07 Stage A implementation lane: `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" --filter "FullyQualifiedName~AddPane|FullyQualifiedName~Close" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed: 7 passed, 0 failed, 0 skipped.
 - 2026-05-07 Stage A implementation lane: `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed: 25 passed, 0 failed, 0 skipped.
 - 2026-05-07 Stage A implementation lane: `git diff --check` passed with Git line-ending normalization warnings only and no whitespace errors.
+- Docs lane overreached into out-of-scope provider-boundary wording and was reverted by coordinator commit `e5d73cd`; latest `origin/dev` was then integrated before applying the narrower scoped docs update.
+- Coordinator fixed the hold affordance from a horizontal fill strip to a circular progress ring around the `X`, matching the requested UX more closely.
+- Coordinator rerun passed after the circular-ring fix: `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" --filter "FullyQualifiedName~AddPane|FullyQualifiedName~Close" -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`7` passed).
+- Coordinator rerun passed: `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`25` passed).
+- Coordinator rerun passed: `dotnet build "samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj" -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`0` warnings, `0` errors).
+- Coordinator rerun passed: `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`0` warnings, `0` errors).
+- Coordinator rerun passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`446` passed).

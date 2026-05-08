@@ -16,7 +16,7 @@ The goal is straightforward: become the best open-source foundation for teams th
 
 Pre-release.
 
-Core assemblies, tests, runtime-owned custom sidecar startup with same-workspace shared leasing, explicit markdown/rendering support, the baseline black-box control path, a polished one-control debug host, layout-aware transcript bottom-follow proof, and an early Zellij-style sample host are already landed.
+Core assemblies, tests, runtime-owned custom sidecar startup with same-workspace shared leasing, explicit markdown/rendering support, the baseline black-box control path, a polished one-control debug host, layout-aware transcript bottom-follow proof, and an early Zellij-style sample host with sample-owned dynamic pane add/close controls for layout testing are already landed.
 The route-first `/turns` seam for authoritative work-boundary collapse is landed for the current-RID dev sidecar path. First RC is single/current-RID only for sidecar support; it will not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix. Retained host-provided session and direct runtime-session seams are advanced pre-release escape hatches, not the default integration path. Remaining pre-release work includes additional route-first runtime seams, stronger compaction/snapshot proof, release-sidecar integrity posture, accessibility/manual validation, host-session compatibility hardening, deeper API minimization, later SampleHost parity reproof, and any follow-up sample refinement found during manual smoke testing.
 
 ## Quick Start
@@ -75,7 +75,7 @@ Think of it as a reusable AI operator surface plus runtime/session infrastructur
   Automated coverage around contracts, runtime behavior, lifecycle rules, transcript performance, and control behavior.
 
 - `samples/`
-  A runnable `OpenCodeAvalonia.DebugHost` for smoke testing `OpenCodeControl` in a host plus `OpenCodeAvalonia.ZellijSampleHost` as an early richer host-owned shell/layout proof. `SampleOrchestration` is rejected; product-worthy integration belongs under `src/`, and sample-shell/demo convenience stays inside sample-host projects.
+  A runnable `OpenCodeAvalonia.DebugHost` for smoke testing `OpenCodeControl` in a host plus `OpenCodeAvalonia.ZellijSampleHost` as an early richer host-owned shell/layout proof with dynamic sample panes. `SampleOrchestration` is rejected; product-worthy integration belongs under `src/`, and sample-shell/demo convenience stays inside sample-host projects.
 
 ## Where It Fits
 

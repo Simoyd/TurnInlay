@@ -12,10 +12,10 @@ internal sealed class HoldToCloseButton : Button
 {
     internal static readonly TimeSpan DefaultHoldDuration = TimeSpan.FromMilliseconds(900);
 
-    private readonly Border _progressFill;
     private readonly DispatcherTimer _timer;
     private readonly Stopwatch _holdStopwatch = new();
     private bool _isHolding;
+    private double _progress;
 
     public HoldToCloseButton()
         : this(DefaultHoldDuration)
@@ -27,36 +27,17 @@ internal sealed class HoldToCloseButton : Button
         HoldDuration = holdDuration;
         Width = 30;
         MinWidth = 30;
-        Height = 26;
+        Height = 30;
         Padding = new Thickness(0);
-        HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        VerticalContentAlignment = VerticalAlignment.Stretch;
+        HorizontalContentAlignment = HorizontalAlignment.Center;
+        VerticalContentAlignment = VerticalAlignment.Center;
 
-        _progressFill = new Border
+        Content = new TextBlock
         {
-            Width = 0,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Background = Brush.Parse("#3B82F6"),
-            Opacity = 0.65,
-            CornerRadius = new CornerRadius(5),
-        };
-
-        Content = new Grid
-        {
-            Width = 24,
-            Height = 20,
-            ClipToBounds = true,
-            Children =
-            {
-                _progressFill,
-                new TextBlock
-                {
-                    Text = "X",
-                    FontWeight = FontWeight.Bold,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                },
-            },
+            Text = "X",
+            FontWeight = FontWeight.Bold,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
         };
 
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(30), DispatcherPriority.Normal, (_, _) => UpdateHoldProgress());
@@ -65,6 +46,36 @@ internal sealed class HoldToCloseButton : Button
     public TimeSpan HoldDuration { get; }
 
     public event EventHandler? HoldCompleted;
+
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+
+        var center = new Point(Bounds.Width / 2, Bounds.Height / 2);
+        const double radius = 11;
+        context.DrawEllipse(null, new Pen(Brush.Parse("#64748B"), 1.2), center, radius, radius);
+        if (_progress <= 0)
+        {
+            return;
+        }
+
+        if (_progress >= 0.999)
+        {
+            context.DrawEllipse(null, new Pen(Brush.Parse("#93C5FD"), 2.4), center, radius, radius);
+            return;
+        }
+
+        var geometry = new StreamGeometry();
+        using (var stream = geometry.Open())
+        {
+            var start = PointOnCircle(center, radius, -90);
+            var end = PointOnCircle(center, radius, -90 + (360 * _progress));
+            stream.BeginFigure(start, isFilled: false);
+            stream.ArcTo(end, new Size(radius, radius), rotationAngle: 0, isLargeArc: _progress > 0.5, SweepDirection.Clockwise);
+        }
+
+        context.DrawGeometry(null, new Pen(Brush.Parse("#93C5FD"), 2.4), geometry);
+    }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
@@ -108,9 +119,9 @@ internal sealed class HoldToCloseButton : Button
             return;
         }
 
-        var progress = Math.Clamp(_holdStopwatch.Elapsed.TotalMilliseconds / HoldDuration.TotalMilliseconds, 0, 1);
-        _progressFill.Width = 24 * progress;
-        if (progress < 1)
+        _progress = Math.Clamp(_holdStopwatch.Elapsed.TotalMilliseconds / HoldDuration.TotalMilliseconds, 0, 1);
+        InvalidateVisual();
+        if (_progress < 1)
         {
             return;
         }
@@ -131,6 +142,13 @@ internal sealed class HoldToCloseButton : Button
         _timer.Stop();
         _holdStopwatch.Reset();
         _isHolding = false;
-        _progressFill.Width = 0;
+        _progress = 0;
+        InvalidateVisual();
+    }
+
+    private static Point PointOnCircle(Point center, double radius, double degrees)
+    {
+        var radians = degrees * Math.PI / 180;
+        return new Point(center.X + (radius * Math.Cos(radians)), center.Y + (radius * Math.Sin(radians)));
     }
 }

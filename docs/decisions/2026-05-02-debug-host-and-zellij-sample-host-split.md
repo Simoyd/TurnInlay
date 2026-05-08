@@ -19,6 +19,8 @@ RC prioritization update, 2026-05-03: the richer Zellij-parity sample host is pr
 
 Implementation update, 2026-05-05: the early richer sample host now lives at `samples/OpenCodeAvalonia.ZellijSampleHost` with tests under `tests/OpenCodeAvalonia.ZellijSampleHost.Tests`. It demonstrates host-owned tabs, panes, Zellij-style swap layout parsing/cycling, workspace path/override shell state, pane chrome, explicit `OpenCodeControl` start/reset around the built-in runtime path, Debug current-RID dev-sidecar ensure/copy behavior matching DebugHost, close-time shutdown of started or pending panes through a sample-local `OpenCodeControl.ShutdownAsync` delegate seam, and async operation button state across shell re-render, but it does not claim provider/account, recovery, pane off/archive, host tool mediation, embedded editor/browser/viewer/terminal, or final WU11 live-validation behavior.
 
+Dynamic pane update, 2026-05-07: the sample host now includes sample-owned `+ Pane` and hold-to-close visible pane removal so layout modes can be exercised with changing pane counts. This is shell/layout state only; pane archive/reopen and destructive archive-retention cleanup remain future staged work and are not runtime archive/delete/kill claims.
+
 Sample tabs update, 2026-05-03: ordinary host-owned sample tabs are also pre-RC sample-host scope. They are not Zellij `tab` semantics, do not belong to `OpenCodeControl`, and do not define runtime workspace identity. Cross-workspace one-process sidecar sharing is promoted separately as pre-RC runtime scope by `plans/2026-05-03-rc-prioritization-plan.md`.
 
 ## Boundaries

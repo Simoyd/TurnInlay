@@ -408,7 +408,7 @@ layout {
                     _hiddenPaneList,
                     new TextBlock
                     {
-                        Text = "Deferred: no pane off kill/archive, provider/account UI, persistence/recovery proof, host tool mediation, embedded editor/browser/viewer/terminal, or WU11 live-validation claim.",
+                        Text = "Deferred: no persisted pane archive/retention, runtime delete/kill, provider/account UI, persistence/recovery proof, host tool mediation, embedded editor/browser/viewer/terminal, or WU11 live-validation claim.",
                         Foreground = Brush.Parse("#B8C2D0"),
                         TextWrapping = TextWrapping.Wrap,
                     },
