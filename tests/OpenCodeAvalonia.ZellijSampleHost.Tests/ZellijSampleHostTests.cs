@@ -208,8 +208,174 @@ public sealed class ZellijSampleHostTests : IDisposable
             pane.IsOperationInProgress = true;
             await window.StartPaneAsync("a-1");
 
-            Assert.Contains("already has a Start or Reset operation in progress", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("already has a Start, Reset, or Close operation in progress", window.StatusText, StringComparison.Ordinal);
 
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AddPaneAppendsNotStartedPaneAndDoesNotStartSidecarOrSession()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            window.Show();
+            await Task.Delay(50);
+
+            var pane = window.AddPaneToActiveTab();
+
+            Assert.Equal(6, window.ActiveTab.Panes.Count);
+            Assert.Equal("tab-a-dynamic-6", pane.Id);
+            Assert.Equal("Pane 6", pane.Title);
+            Assert.False(pane.IsStarted);
+            Assert.False(pane.IsOperationInProgress);
+            Assert.Null(pane.Control.Session);
+            Assert.Contains(pane.Control, window.VisibleControls);
+            Assert.Contains("It is not started", window.StatusText, StringComparison.Ordinal);
+
+            await window.ClosePaneAsync(pane.Id);
+            var nextPane = window.AddPaneToActiveTab();
+
+            Assert.Equal("tab-a-dynamic-7", nextPane.Id);
+            Assert.Equal("Pane 7", nextPane.Title);
+            Assert.False(nextPane.IsStarted);
+            Assert.Null(nextPane.Control.Session);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CloseNotStartedPaneRemovesOnlySamplePaneAndDoesNotShutdownControl()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            var pane = window.Tabs[0].Panes[0];
+            var shutdowns = 0;
+            pane.ShutdownControlAsync = (_, _) =>
+            {
+                shutdowns++;
+                return Task.CompletedTask;
+            };
+
+            await window.ClosePaneAsync("a-1");
+
+            Assert.Equal(0, shutdowns);
+            Assert.DoesNotContain(pane, window.Tabs[0].Panes);
+            Assert.Contains("Closed not-started sample pane Operator", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("No runtime shutdown, archive, or delete", window.StatusText, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CloseStartedIdlePaneCallsShutdownThenRemovesPane()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            window.Show();
+            await Task.Delay(50);
+            var pane = window.Tabs[0].Panes[0];
+            var shutdowns = 0;
+            var shutdownGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            pane.IsStarted = true;
+            pane.ShutdownControlAsync = (_, _) =>
+            {
+                shutdowns++;
+                return shutdownGate.Task;
+            };
+
+            var closeTask = window.ClosePaneAsync("a-1");
+            await WaitUntilAsync(() => pane.IsOperationInProgress);
+
+            Assert.False(FindButton(window, "Start Operator").IsEnabled);
+            Assert.False(FindButton(window, "Reset Operator").IsEnabled);
+            Assert.False(FindButton(window, "Hold to close sample pane Operator").IsEnabled);
+
+            shutdownGate.SetResult();
+            await closeTask;
+
+            Assert.Equal(1, shutdowns);
+            Assert.False(pane.IsStarted);
+            Assert.False(pane.IsOperationInProgress);
+            Assert.DoesNotContain(pane, window.Tabs[0].Panes);
+            Assert.Contains("Closed Operator after successful control shutdown", window.StatusText, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CloseStartedPaneShutdownFailureKeepsPaneVisibleStartedAndReportsStatus()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            window.Show();
+            await Task.Delay(50);
+            var pane = window.Tabs[0].Panes[0];
+            pane.IsStarted = true;
+            pane.ShutdownControlAsync = (_, _) => throw new InvalidOperationException("fake shutdown failure");
+
+            await window.ClosePaneAsync("a-1");
+
+            Assert.True(pane.IsStarted);
+            Assert.False(pane.IsOperationInProgress);
+            Assert.Contains(pane, window.Tabs[0].Panes);
+            Assert.Contains(pane.Control, window.VisibleControls);
+            Assert.Contains("shutdown failed and the pane was kept", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("fake shutdown failure", window.StatusText, StringComparison.Ordinal);
+
+            pane.IsStarted = false;
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ClosePaneOperationInProgressIsRejectedAndKeepsPane()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            var pane = window.Tabs[0].Panes[0];
+            var shutdowns = 0;
+            pane.IsStarted = true;
+            pane.IsOperationInProgress = true;
+            pane.ShutdownControlAsync = (_, _) =>
+            {
+                shutdowns++;
+                return Task.CompletedTask;
+            };
+
+            await window.ClosePaneAsync("a-1");
+
+            Assert.Equal(0, shutdowns);
+            Assert.True(pane.IsStarted);
+            Assert.True(pane.IsOperationInProgress);
+            Assert.Contains(pane, window.Tabs[0].Panes);
+            Assert.Contains("Close blocked for Operator", window.StatusText, StringComparison.Ordinal);
+
+            pane.IsStarted = false;
+            pane.IsOperationInProgress = false;
             window.Close();
             return true;
         }, CancellationToken.None);
@@ -239,17 +405,21 @@ public sealed class ZellijSampleHostTests : IDisposable
 
             var renderedStartButtonDuringStart = FindButton(window, "Start Operator");
             var renderedResetButtonDuringStart = FindButton(window, "Reset Operator");
+            var renderedCloseButtonDuringStart = FindButton(window, "Hold to close sample pane Operator");
             Assert.NotSame(clickedStartButton, renderedStartButtonDuringStart);
             Assert.False(renderedStartButtonDuringStart.IsEnabled);
             Assert.False(renderedResetButtonDuringStart.IsEnabled);
+            Assert.False(renderedCloseButtonDuringStart.IsEnabled);
 
             startGate.SetResult();
             await WaitUntilAsync(() => !pane.IsOperationInProgress);
 
             var renderedStartButtonAfterStart = FindButton(window, "Start Operator");
             var renderedResetButtonAfterStart = FindButton(window, "Reset Operator");
+            var renderedCloseButtonAfterStart = FindButton(window, "Hold to close sample pane Operator");
             Assert.False(renderedStartButtonAfterStart.IsEnabled);
             Assert.True(renderedResetButtonAfterStart.IsEnabled);
+            Assert.True(renderedCloseButtonAfterStart.IsEnabled);
             Assert.Contains("Started Operator with workspace", window.StatusText, StringComparison.Ordinal);
 
             var resetGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -262,18 +432,48 @@ public sealed class ZellijSampleHostTests : IDisposable
 
             var renderedStartButtonDuringReset = FindButton(window, "Start Operator");
             var renderedResetButtonDuringReset = FindButton(window, "Reset Operator");
+            var renderedCloseButtonDuringReset = FindButton(window, "Hold to close sample pane Operator");
             Assert.NotSame(renderedResetButtonAfterStart, renderedResetButtonDuringReset);
             Assert.False(renderedStartButtonDuringReset.IsEnabled);
             Assert.False(renderedResetButtonDuringReset.IsEnabled);
+            Assert.False(renderedCloseButtonDuringReset.IsEnabled);
 
             resetGate.SetResult();
             await WaitUntilAsync(() => !pane.IsOperationInProgress);
 
             var renderedStartButtonAfterReset = FindButton(window, "Start Operator");
             var renderedResetButtonAfterReset = FindButton(window, "Reset Operator");
+            var renderedCloseButtonAfterReset = FindButton(window, "Hold to close sample pane Operator");
             Assert.True(renderedStartButtonAfterReset.IsEnabled);
             Assert.True(renderedResetButtonAfterReset.IsEnabled);
+            Assert.True(renderedCloseButtonAfterReset.IsEnabled);
             Assert.Contains("workspace changes are staged for the next Start", window.StatusText, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HoldToCloseButtonHasAutomationNameDurationAndNormalClickDoesNotClose()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            window.Show();
+            await Task.Delay(50);
+
+            var pane = window.Tabs[0].Panes[0];
+            var closeButton = Assert.IsType<HoldToCloseButton>(FindButton(window, "Hold to close sample pane Operator"));
+
+            Assert.Equal(TimeSpan.FromMilliseconds(900), closeButton.HoldDuration);
+
+            closeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            Assert.Contains(pane, window.Tabs[0].Panes);
+            Assert.Contains(pane.Control, window.VisibleControls);
 
             window.Close();
             return true;

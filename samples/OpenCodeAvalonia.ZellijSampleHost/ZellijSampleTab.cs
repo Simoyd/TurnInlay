@@ -8,6 +8,7 @@ public sealed class ZellijSampleTab
         Title = title;
         WorkspacePath = workspacePath;
         Panes = panes.ToList();
+        NextPaneOrdinal = Panes.Count + 1;
     }
 
     public string Id { get; }
@@ -19,4 +20,12 @@ public sealed class ZellijSampleTab
     public string? SelectedLayoutName { get; set; }
 
     public List<ZellijSamplePane> Panes { get; }
+
+    public int NextPaneOrdinal { get; private set; }
+
+    public ZellijSamplePane CreateNextPane()
+    {
+        var ordinal = NextPaneOrdinal++;
+        return new ZellijSamplePane($"{Id}-dynamic-{ordinal}", $"Pane {ordinal}");
+    }
 }

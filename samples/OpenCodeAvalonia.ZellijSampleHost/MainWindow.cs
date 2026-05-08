@@ -180,6 +180,21 @@ layout {
         return ResetPaneAsync(FindPane(paneId));
     }
 
+    internal ZellijSamplePane AddPaneToActiveTab()
+    {
+        var tab = ActiveTab;
+        var pane = tab.CreateNextPane();
+        tab.Panes.Add(pane);
+        RenderActiveTab();
+        _statusText.Text = $"Added {pane.Title} to {tab.Title}. It is not started; click Start to create a runtime session.";
+        return pane;
+    }
+
+    internal Task ClosePaneAsync(string paneId)
+    {
+        return ClosePaneAsync(FindPane(paneId));
+    }
+
     internal async Task ShutdownStartedPanesAsync(CancellationToken cancellationToken)
     {
         var panesToShutdown = _tabs
@@ -316,6 +331,10 @@ layout {
         nextButton.Click += (_, _) => CycleLayout(1);
         AutomationProperties.SetName(nextButton, "Next Zellij layout");
 
+        var addPaneButton = new Button { Content = "+ Pane" };
+        addPaneButton.Click += (_, _) => AddPaneToActiveTab();
+        AutomationProperties.SetName(addPaneButton, "Add pane to active sample tab");
+
         return new Border
         {
             Background = Brush.Parse("#111925"),
@@ -360,6 +379,7 @@ layout {
                             _layoutSelector,
                             previousButton,
                             nextButton,
+                            addPaneButton,
                         },
                     },
                 },
@@ -526,14 +546,18 @@ layout {
 
         var resetButton = new Button { Content = "Reset", IsEnabled = !pane.IsOperationInProgress };
         AutomationProperties.SetName(resetButton, $"Reset {pane.Title}");
+        var closeButton = new HoldToCloseButton { IsEnabled = !pane.IsOperationInProgress };
+        AutomationProperties.SetName(closeButton, $"Hold to close sample pane {pane.Title}");
         pane.CurrentStartButton = startButton;
         pane.CurrentResetButton = resetButton;
+        pane.CurrentCloseButton = closeButton;
         startButton.Click += async (_, _) => await StartPaneAsync(pane).ConfigureAwait(true);
         resetButton.Click += async (_, _) => await ResetPaneAsync(pane).ConfigureAwait(true);
+        closeButton.HoldCompleted += async (_, _) => await ClosePaneAsync(pane).ConfigureAwait(true);
 
         var header = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto,Auto"),
             ColumnSpacing = 6,
         };
         header.Children.Add(new StackPanel
@@ -548,9 +572,11 @@ layout {
         Grid.SetColumn(overrideBox, 1);
         Grid.SetColumn(startButton, 2);
         Grid.SetColumn(resetButton, 3);
+        Grid.SetColumn(closeButton, 4);
         header.Children.Add(overrideBox);
         header.Children.Add(startButton);
         header.Children.Add(resetButton);
+        header.Children.Add(closeButton);
 
         return new Border
         {
@@ -653,11 +679,49 @@ layout {
         }
     }
 
+    private async Task ClosePaneAsync(ZellijSamplePane pane)
+    {
+        if (pane.IsOperationInProgress)
+        {
+            _statusText.Text = $"Close blocked for {pane.Title}; a Start, Reset, or Close operation is in progress.";
+            UpdatePaneButtons(pane);
+            return;
+        }
+
+        var tab = FindPaneOwner(pane);
+        if (!pane.IsStarted)
+        {
+            tab.Panes.Remove(pane);
+            RenderActiveTab();
+            _statusText.Text = $"Closed not-started sample pane {pane.Title}. No runtime shutdown, archive, or delete was performed.";
+            return;
+        }
+
+        pane.IsOperationInProgress = true;
+        UpdatePaneButtons(pane);
+        try
+        {
+            _statusText.Text = $"Closing {pane.Title}; gracefully shutting down the started control first.";
+            await pane.ShutdownControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
+            pane.IsStarted = false;
+            pane.IsOperationInProgress = false;
+            tab.Panes.Remove(pane);
+            RenderActiveTab();
+            _statusText.Text = $"Closed {pane.Title} after successful control shutdown. No archive, delete, or runtime kill was performed.";
+        }
+        catch (Exception ex)
+        {
+            pane.IsOperationInProgress = false;
+            UpdatePaneButtons(pane);
+            _statusText.Text = $"Failed to close {pane.Title}: shutdown failed and the pane was kept. No archive, delete, or runtime kill was performed. {ex.Message}";
+        }
+    }
+
     private bool TryBeginPaneOperation(ZellijSamplePane pane)
     {
         if (pane.IsOperationInProgress)
         {
-            _statusText.Text = $"{pane.Title} already has a Start or Reset operation in progress.";
+            _statusText.Text = $"{pane.Title} already has a Start, Reset, or Close operation in progress.";
             return false;
         }
 
@@ -676,6 +740,7 @@ layout {
     {
         var startButton = pane.CurrentStartButton;
         var resetButton = pane.CurrentResetButton;
+        var closeButton = pane.CurrentCloseButton;
 
         if (startButton is not null)
         {
@@ -685,6 +750,11 @@ layout {
         if (resetButton is not null)
         {
             resetButton.IsEnabled = !pane.IsOperationInProgress;
+        }
+
+        if (closeButton is not null)
+        {
+            closeButton.IsEnabled = !pane.IsOperationInProgress;
         }
     }
 
@@ -739,6 +809,11 @@ layout {
     private ZellijSamplePane FindPane(string paneId)
     {
         return _tabs.SelectMany(tab => tab.Panes).Single(pane => string.Equals(pane.Id, paneId, StringComparison.Ordinal));
+    }
+
+    private ZellijSampleTab FindPaneOwner(ZellijSamplePane pane)
+    {
+        return _tabs.Single(tab => tab.Panes.Contains(pane));
     }
 
     private static string GetEffectiveWorkspacePath(ZellijSampleTab tab, ZellijSamplePane pane)
