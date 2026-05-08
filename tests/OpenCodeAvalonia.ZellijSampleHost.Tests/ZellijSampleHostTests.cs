@@ -60,6 +60,33 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
+    public async Task MainWindowRendersStackedLayoutAsSixtyFortyRowsWithoutStartingSidecar()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            window.Show();
+            await Task.Delay(50);
+
+            var splitGrid = window.GetVisualDescendants()
+                .OfType<Grid>()
+                .Single(grid => grid.RowDefinitions.Count == 2
+                    && grid.RowDefinitions.All(row => row.Height.GridUnitType == GridUnitType.Star)
+                    && grid.RowDefinitions[0].Height.Value == 60d
+                    && grid.RowDefinitions[1].Height.Value == 40d);
+
+            Assert.Equal(60d, splitGrid.RowDefinitions[0].Height.Value);
+            Assert.Equal(40d, splitGrid.RowDefinitions[1].Height.Value);
+            Assert.All(window.VisibleControls, control => Assert.Null(control.Session));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task MainWindowCyclesLayoutsAndKeepsStartExplicit()
     {
         using var workspace = TemporaryDirectory.Create();

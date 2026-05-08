@@ -462,7 +462,8 @@ layout {
         {
             if (node.SplitDirection == ZellijSplitDirection.Horizontal)
             {
-                grid.RowDefinitions.AddRange(node.Children.Select(child => new RowDefinition(GridLengthFromPercent(child.SizePercent))));
+                var rowLengths = ZellijLayoutSizing.CreateSiblingGridLengths(node.Children.Select(child => child.SizePercent).ToArray());
+                grid.RowDefinitions.AddRange(rowLengths.Select(length => new RowDefinition(length)));
                 grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
                 for (var i = 0; i < node.Children.Count; i++)
                 {
@@ -475,7 +476,8 @@ layout {
             }
             else
             {
-                grid.ColumnDefinitions.AddRange(node.Children.Select(child => new ColumnDefinition(GridLengthFromPercent(child.SizePercent))));
+                var columnLengths = ZellijLayoutSizing.CreateSiblingGridLengths(node.Children.Select(child => child.SizePercent).ToArray());
+                grid.ColumnDefinitions.AddRange(columnLengths.Select(length => new ColumnDefinition(length)));
                 grid.RowDefinitions.Add(new RowDefinition(GridLength.Star));
                 for (var i = 0; i < node.Children.Count; i++)
                 {
@@ -703,11 +705,6 @@ layout {
     private static Grid CreateChildGrid()
     {
         return new Grid { RowSpacing = 8, ColumnSpacing = 8 };
-    }
-
-    private static GridLength GridLengthFromPercent(int? percent)
-    {
-        return percent is > 0 ? new GridLength(percent.Value, GridUnitType.Star) : GridLength.Star;
     }
 
     private static List<ZellijSampleTab> CreateTabs(string workspacePath)

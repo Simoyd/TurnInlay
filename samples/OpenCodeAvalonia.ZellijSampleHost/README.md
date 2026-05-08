@@ -7,6 +7,7 @@ Current first pass:
 - ordinary sample tabs with per-tab workspace paths
 - pane-level workspace override display/configuration
 - sample-local `swap_tiled_layout` parser and layout cycling
+- percent-aware sibling split sizing for `size="N%"` hints, including unsized panes sharing the remaining space
 - deterministic pane assignment with an overflow-hidden pane list
 - pane chrome/header and explicit pane `Start` / `Reset` actions
 - built-in runtime configuration with `WorkspacePath` and `ServerEndpoint == null`
