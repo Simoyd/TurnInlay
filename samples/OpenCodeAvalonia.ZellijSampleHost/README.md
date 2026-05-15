@@ -19,6 +19,12 @@ Current first pass:
 
 Agent mode note: launching this sample host is side-effecting in Debug builds because it can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar, and copy app-local runtime assets. Do not run it in read-only investigation mode.
 
+From Windows PowerShell against the WSL checkout, launch this sample with the repo-local UNC-safe command wrapper:
+
+```powershell
+& "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\run-windows.cmd" --workspace "<path-to-workspace>"
+```
+
 Deferred and not claimed here:
 
 - no pane off kill/archive behavior

@@ -2,8 +2,10 @@
 
 Date: 2026-04-23
 
+Supersession note, 2026-05-15: the reusable protected-root/task-worktree/merge/cleanup procedure now lives in the `worktree-flow` skill. Current OpenCodeAvalonia WSL-specific parameters live in `AGENTS.md`: protected root `/home/operator/source/repos/OpenCodeAvalonia`, task worktree parent `/home/operator/source/repos/worktrees`, integration authority `origin/dev`, and task branches `ai/<slug>`. Windows paths below are historical for the earlier Windows-hosted workflow unless explicitly called out as Windows-only cleanup context.
+
 ## Decision
-Normal write work uses one assigned exclusive task worktree per agent thread, and that thread keeps using the same task worktree until the user asks to merge, end, or explicitly switch. Task worktrees for this repo must be created under `C:\Users\operator\source\repos\worktrees`, and directory checks for task-worktree creation must target that exact worktree parent rather than the parent repository container.
+Normal write work uses one assigned exclusive task worktree per agent thread, and that thread keeps using the same task worktree until the user asks to merge, end, or explicitly switch. Current WSL task worktrees for this repo must be created under `/home/operator/source/repos/worktrees`, and directory checks for task-worktree creation must target that exact worktree parent rather than the parent repository container.
 
 If the user wants another independent workspace, they will open a new context. That new context creates its own task worktree from fetched `origin/dev`; it does not share, borrow, or reuse another thread's task worktree.
 
@@ -15,7 +17,7 @@ Task branches stay local by default. Agents must not push task branches to the s
 
 When the user says `merge to dev` or says `push it` with no other context after the agent has created a task-branch commit, `dev` means remote `origin/dev` unless the user explicitly says otherwise. After successfully fast-forward-pushing the finalized task branch to `origin/dev`, the agent must review the protected root checkout under the root-sync policy, fast-forward clean local `dev` when allowed, synchronize initialized submodule working trees to any changed recorded gitlinks, then close the completed task workspace by removing the task worktree and pruning stale worktree metadata.
 
-For this repo, the protected root checkout is `C:\Users\operator\source\repos\OpenCodeAvalonia`. Agents must use that exact checkout path, the current environment's exact workspace root folder, or a verified `git rev-parse --show-toplevel` result from an already-authorized checkout for post-merge root sync. Agents must not infer the root checkout by truncating a task worktree path, and must not target the parent repository container `C:\Users\operator\source\repos` for root status, branch, fetch, ancestry, or fast-forward checks.
+For this repo's WSL workflow, the protected root checkout is `/home/operator/source/repos/OpenCodeAvalonia`. Agents must use that exact checkout path, the current environment's exact workspace root folder, or a verified `git rev-parse --show-toplevel` result from an already-authorized checkout for post-merge root sync. Agents must not infer the root checkout by truncating a task worktree path, and must not target the parent repository container `/home/operator/source/repos` for root status, branch, fetch, ancestry, or fast-forward checks.
 
 Worktree cleanup is only automatic for an authorized merge back to remote `origin/dev`, including the implied `origin/dev` target when the user says `dev`. For any other handoff or merge target, agents must not clean up the task worktree unless the user explicitly confirms cleanup, and must explicitly state that the task worktree has not been cleaned up.
 
@@ -36,8 +38,8 @@ Explicit root-checkout path handling avoids accidental permission prompts or ope
 
 ## Rules
 - Do not create a second task worktree in the same thread because scope changes, a follow-up request arrives, or documentation needs updating.
-- Create task worktrees for this repo under `C:\Users\operator\source\repos\worktrees`.
-- For worktree creation, verify only `C:\Users\operator\source\repos\worktrees`; do not request, read, list, or otherwise probe `C:\Users\operator\source\repos` merely to create or verify a task worktree.
+- Create task worktrees for this repo under `/home/operator/source/repos/worktrees`.
+- For worktree creation, verify only `/home/operator/source/repos/worktrees`; do not request, read, list, or otherwise probe `/home/operator/source/repos` merely to create or verify a task worktree.
 - Do not share, borrow, or reuse another thread's task worktree for write work.
 - Do not create a new independent workspace inside an existing thread; separate workspace ownership requires a separate user-created context with its own worktree.
 - Do not treat an initialized `upstream/opencode` submodule checkout inside the assigned task worktree as a second OpenCodeAvalonia task worktree; it is the upstream workspace for that same coordinated task.
@@ -56,7 +58,7 @@ Explicit root-checkout path handling avoids accidental permission prompts or ope
 - After fast-forwarding the protected root checkout, run submodule status checks when the pushed parent commit records submodule gitlinks. If an initialized submodule working tree is out of sync with the recorded gitlink, run `git submodule update --init <path>` for that path so the root checkout matches the committed parent tree.
 - Root submodule sync is limited to recorded gitlink alignment. It must not include source edits, branch switching, conflict resolution, normal commits, or exploratory upstream work inside the protected root checkout.
 - During root-sync review, use only the exact protected root checkout path, the current environment's exact workspace root folder, or a verified `git rev-parse --show-toplevel` result from an already-authorized checkout.
-- Do not compute the protected root checkout by trimming `worktrees\<task-name>` from a task worktree path, and do not use the parent repository container `C:\Users\operator\source\repos` as a Git command workdir for root-sync checks.
+- Do not compute the protected root checkout by trimming `worktrees/<task-name>` from a task worktree path, and do not use the parent repository container `/home/operator/source/repos` as a Git command workdir for root-sync checks.
 - After the remote `origin/dev` update and root checkout review/sync decision, remove the completed task worktree and prune stale worktree metadata.
 - Before removing the task worktree, verify it has no uncommitted changes, ignored/untracked artifacts have been classified so unknown artifacts block deletion, and its finalized branch tip is reachable from `origin/dev`; if not, leave the worktree in place and report the blocker.
 - Delete the local task branch only after the worktree is removed and the branch tip is confirmed reachable from `origin/dev`.

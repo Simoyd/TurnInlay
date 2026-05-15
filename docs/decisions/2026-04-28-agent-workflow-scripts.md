@@ -4,6 +4,8 @@ Date: 2026-04-28
 
 Supersession note, 2026-05-08: this decision is narrowed by `docs/decisions/2026-05-08-preflight-first-agent-workflow.md`. Scripts remain supported guard helpers, but agents should evaluate documented preconditions before invoking them and must not run monolithic scripts as probes for expected failure.
 
+WSL migration note, 2026-05-15: reusable protected-root/task-worktree/merge/cleanup procedure now lives in the `worktree-flow` skill, and current WSL repo parameters live in `AGENTS.md`. Historical helper-script behavior may still reflect Windows-path assumptions; WSL agents should prefer native `worktree-flow` Git steps unless a helper has been validated for the current path model.
+
 ## Decision
 
 Agents may use the repo-local workflow scripts as guard helpers for routine worktree, commit, upstream submodule publication, and merge-to-`origin/dev` phases when their documented preconditions are true, rather than manually re-deriving every guard from scratch.

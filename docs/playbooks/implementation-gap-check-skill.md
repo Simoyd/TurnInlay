@@ -13,7 +13,7 @@ This is a prompting skill, not product authority. Repo docs, plans, code, tests,
 
 ## Modes
 - Read-only review mode is for investigation, diagnosis, audit, or review requests where the user has not asked for durable documentation changes. It may inspect files and git state, but it must not create a task worktree, create or update a plan, edit docs, initialize submodules, stage, commit, push, merge, or otherwise mutate files. Report stale docs, missing evidence, and recommended edits in the response.
-- Durable gap-ledger mode is for requests that explicitly ask to write findings into `plans/` or `docs/`, implement recommended documentation changes, or otherwise create a handoff artifact. It is write work and must follow the normal worktree-first workflow, including an active dated plan, manual blocker/bypass ledger, validation, and a local task-branch commit.
+- Durable gap-ledger mode is for requests that explicitly ask to write findings into `plans/` or `docs/`, implement recommended documentation changes, or otherwise create a handoff artifact. It is write work and must follow `AGENTS.md` plus `worktree-flow`, including an active dated plan, manual blocker/bypass ledger, validation, and a local task-branch commit.
 - If read-only review mode discovers that the next honest step is a durable ledger or docs correction, stop at recommendations unless the user explicitly asks for implementation.
 
 ## Required Style
@@ -27,7 +27,7 @@ This is a prompting skill, not product authority. Repo docs, plans, code, tests,
 ## Required Repo Guardrails
 - Read `AGENTS.md` in full first and reread it after every compact, compaction, resume, or context loss.
 - In read-only review mode, do not mutate files and do not create a task worktree solely for the review.
-- In durable gap-ledger mode, use the thread's assigned exclusive task worktree. If none exists, create one under `C:\Users\operator\source\repos\worktrees` from fetched `origin/dev`.
+- In durable gap-ledger mode, load `worktree-flow` and use the thread's assigned exclusive WSL task worktree. If none exists, create one under `/home/operator/source/repos/worktrees` from fetched `origin/dev`.
 - Do not edit in the protected root checkout, another agent's worktree, or directly on `main`/`dev` when in durable gap-ledger mode.
 - Do not mutate files outside the repo or assigned worktree.
 - In read-only review mode, do not fetch; state the reviewed checkout/ref if known and call out freshness as a residual risk. In durable gap-ledger mode, fetch latest `origin/dev` when feasible and integrate it into the assigned task branch before reviewing landed work when the task branch needs to carry the resulting docs.
@@ -72,7 +72,7 @@ Get latest code in this thread's assigned task worktree only if this is durable 
 - <plan-or-doc-1>
 - <plan-or-doc-2>
 
-Before substantive work, read AGENTS.md in full and follow it. After every compact, compaction, resume, or context loss, reread AGENTS.md in full. This prompt is procedural only and does not replace repo authority.
+Before substantive work, read AGENTS.md in full, load `worktree-flow`, and follow repo authority. After every compact, compaction, resume, or context loss, reread AGENTS.md in full. This prompt is procedural only and does not replace repo authority.
 
 Fetch latest origin/dev and integrate it into the assigned task branch before reviewing only in durable gap-ledger/write mode. In read-only mode, do not fetch; inspect the current checkout and report freshness risk. Do not edit in the protected root checkout, another workspace, main, or dev. Do not mutate files outside the repo or assigned worktree. If external mutation is required, report Blocked and provide a prompt for a separate outside-repo operator.
 

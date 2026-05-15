@@ -21,7 +21,9 @@
   </ItemGroup>
 
   <Target Name="EnsureOpenCodeDevSidecar" AfterTargets="Build" Condition="'$(OpenCodeAvaloniaEnsureDevSidecar)' == 'true' And '$(DesignTimeBuild)' != 'true' And '$(Configuration)' == 'Debug'">
-    <Exec Command="&quot;$(OpenCodeAvaloniaPowerShellHost)&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\scripts\ensure-opencode-dev-sidecar.ps1&quot; -TargetDir &quot;$(TargetDir).&quot; -Configuration &quot;$(Configuration)&quot;" />
+    <Exec Command="&quot;$(OpenCodeAvaloniaPowerShellHost)&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\scripts\ensure-opencode-dev-sidecar.ps1&quot; -TargetDir &quot;$(TargetDir).&quot; -Configuration &quot;$(Configuration)&quot;"
+          StandardOutputImportance="High"
+          StandardErrorImportance="High" />
   </Target>
 
 </Project>

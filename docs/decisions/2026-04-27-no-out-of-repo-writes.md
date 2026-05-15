@@ -2,12 +2,14 @@
 
 Date: 2026-04-27
 
+Supersession note, 2026-05-15: current WSL task worktrees for this environment live under `/home/operator/source/repos/worktrees`. The Windows paths retained below are historical cleanup context, not current WSL workflow authority.
+
 ## Decision
 Agents working in this repository must not mutate files outside this repository's authorized checkout or the current thread's assigned task worktree.
 
 The old user-permission override is removed. A user request, approval, or instruction is not sufficient authorization for this repo's agents to create, edit, delete, move, format, chmod, rename, or otherwise mutate files outside the allowed repo/worktree boundary.
 
-Allowed mutation targets are limited to this repository's authorized checkout, the current thread's assigned task worktree, and submodule checkouts under that assigned worktree when the upstream-update workflow explicitly applies. Creating, using, and removing the current thread's assigned Git worktree under `C:\Users\operator\source\repos\worktrees` remains allowed because that directory is the repo's task-worktree boundary.
+Allowed mutation targets are limited to this repository's authorized checkout, the current thread's assigned task worktree, and submodule checkouts under that assigned worktree when the upstream-update workflow explicitly applies. Creating, using, and removing the current thread's assigned Git worktree under `/home/operator/source/repos/worktrees` remains allowed because that directory is the repo's WSL task-worktree boundary.
 
 The protected root checkout may only be mutated by the narrow root-sync operations already listed in the merge-to-`origin/dev` workflow. It must not be used for normal feature or fix edits.
 

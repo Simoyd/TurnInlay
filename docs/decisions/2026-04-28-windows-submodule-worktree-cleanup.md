@@ -2,6 +2,8 @@
 
 Date: 2026-04-28
 
+WSL migration note, 2026-05-15: this decision is Windows-only cleanup guidance for historical/platform-specific task worktrees. It is not the default WSL workflow. Current WSL procedure uses `worktree-flow` plus OpenCodeAvalonia parameters in `AGENTS.md`.
+
 ## Decision
 Completed task worktrees that contain initialized submodules, especially `upstream/opencode` with Bun `node_modules`, need an explicit Windows-safe cleanup sequence during authorized merge-to-`origin/dev` closeout.
 

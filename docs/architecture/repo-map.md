@@ -7,15 +7,17 @@ This note is the short wayfinding guide for the current repository layout. It is
 | Area | Purpose |
 | --- | --- |
 | `OpenCodeAvalonia.sln` | Root solution for product, sample, and test projects |
-| `AGENTS.md` | Canonical agent workflow, worktree, write-boundary, and completion-integrity policy |
+| `AGENTS.md` | Canonical agent operating contract with WSL workflow parameters, write-boundary, and completion-integrity policy |
 | `README.md` | Public front door and quick build/run path |
 | `LICENSE` | MIT license |
 | `NOTICE` | Upstream OpenCode attribution and non-affiliation notice |
 | `Directory.Build.props` | Shared .NET build properties for repo projects |
+| `.gitattributes` | WSL-first line-ending and binary-file policy |
 | `.gitignore` | Ignored build, tooling, and local artifact outputs |
 | `.gitmodules` | Records the `upstream/opencode` submodule path and remote |
-| `run.bat` | Convenience launcher for the Zellij sample host; side-effecting for agents because Debug builds can ensure/copy the dev sidecar |
-| `debug.bat` | Convenience launcher for DebugHost with diagnostics enabled; side-effecting for agents because Debug builds can ensure/copy the dev sidecar |
+| `run-windows.cmd` | Windows launcher for the Zellij sample host from the WSL checkout; side-effecting because Debug builds can ensure/copy the dev sidecar |
+| `debug-windows.cmd` | Windows launcher for DebugHost with diagnostics enabled from the WSL checkout; side-effecting because Debug builds can ensure/copy the dev sidecar |
+| `run.bat` / `debug.bat` | Older simple local pass-through launchers |
 | `.github/copilot-instructions.md` | Thin pointer back to `AGENTS.md` |
 | `docs/architecture/` | Current truth, product boundary, repo wayfinding, and explanatory architecture notes |
 | `docs/decisions/` | Durable decisions and policy records |
@@ -83,7 +85,7 @@ Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleHost`, `samples/Open
 | `docs/reference/website-content-and-seo-handoff.md` | Website/content strategy handoff; not product contract authority |
 | `docs/decisions/` | ADRs and locked policy; `docs/decisions/README.md` routes current process/product decisions |
 | `docs/playbooks/` | Operating playbooks, including docs maintenance, test selection, dispatch prompts, preflight workflow, and Codex workflow summaries |
-| `docs/playbooks/agent-workflow-scripts.md` | Preflight-first Git workflow plus helper-script side effects for task worktree, commit, upstream submodule, merge-to-dev, fast prepared-branch closeout, and recovery |
+| `docs/playbooks/agent-workflow-scripts.md` | Repo helper-script side effects, WSL workflow parameters, Windows launcher notes, and blocked-output reporting; reusable Git procedure lives in `worktree-flow` |
 | `docs/playbooks/code-style.md` | C#/.NET/Avalonia code style guidance without formatter/analyzer enforcement |
 | `docs/playbooks/debug-host-live-diagnostics.md` | Debug-only loopback diagnostics usage for DebugHost |
 | `plans/README.md` | Current plan authority index, area routing, and high-risk historical-plan warnings |

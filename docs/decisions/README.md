@@ -6,14 +6,14 @@ This index routes agents to current durable decisions. Decision records are hist
 
 | Area | Current decision |
 | --- | --- |
-| Worktree and branch authority | `docs/decisions/2026-04-23-worktree-branch-authority.md`, narrowed by the preflight-first workflow, workflow-script, and cleanup decisions |
+| Worktree and branch authority | Current WSL repo parameters in `AGENTS.md` plus reusable procedure in the `worktree-flow` skill; durable policy record in `docs/decisions/2026-04-23-worktree-branch-authority.md`, narrowed by the preflight-first workflow and this WSL migration |
 | Remote `dev` and protected root sync | `docs/decisions/2026-04-23-remote-dev-and-root-fast-forward.md` plus `AGENTS.md` merge rules |
 | No out-of-repo writes | `docs/decisions/2026-04-27-no-out-of-repo-writes.md` |
 | Completion integrity | `docs/decisions/2026-04-27-agent-completion-integrity-gate.md`, implemented by `AGENTS.md` |
 | Manual blocker and bypass ledger | `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` |
 | Manual QA acceptance checkpoints | `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md` |
 | Agent workflow preflight and helper scripts | `docs/decisions/2026-05-08-preflight-first-agent-workflow.md`, narrowing `docs/decisions/2026-04-28-agent-workflow-scripts.md` |
-| Windows task-worktree cleanup | `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` |
+| Windows task-worktree cleanup | `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` as Windows-only historical/platform cleanup guidance, not the WSL default workflow |
 | Upstream submodule task-branch publication process | `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` |
 | Baseline agent policy tweaks | `docs/decisions/2026-04-30-agent-baseline-policy-tweaks.md` |
 | Philosophy and workflow hardening | `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md` |

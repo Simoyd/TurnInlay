@@ -32,6 +32,120 @@ function Resolve-CommandPath {
     return $command.Source
 }
 
+function Get-GitFailureHint {
+    param(
+        [string]$Output,
+        [string]$WorkingDirectory
+    )
+
+    if ($Output -notmatch "detected dubious ownership") {
+        return ""
+    }
+
+    $suggestedPath = [regex]::Match($Output, "safe\.directory ['\`"](?<path>[^'\`"]+)['\`"]")
+    $safePath = if ($suggestedPath.Success) {
+        $suggestedPath.Groups["path"].Value
+    }
+    else {
+        [System.IO.Path]::GetFullPath($WorkingDirectory).Replace("\", "/")
+    }
+
+    return "`nGit rejected this WSL checkout as dubious ownership from the current host. If you trust this checkout, run:`n  git config --global --add safe.directory `"$safePath`""
+}
+
+function Fail-ToolText {
+    param(
+        [string]$FailureMessage,
+        [string]$FilePath,
+        [string[]]$Arguments,
+        [string]$WorkingDirectory,
+        [object[]]$Output
+    )
+
+    $text = ($Output -join [Environment]::NewLine)
+    $hint = if ([System.IO.Path]::GetFileNameWithoutExtension($FilePath) -eq "git") {
+        Get-GitFailureHint $text $WorkingDirectory
+    }
+    else {
+        ""
+    }
+
+    Fail "$FailureMessage Exit code: $LASTEXITCODE. Command: $FilePath $($Arguments -join ' '). Output: $text$hint"
+}
+
+function ConvertTo-ComparablePath {
+    param([string]$Path)
+
+    $fullPath = [System.IO.Path]::GetFullPath($Path)
+    $root = [System.IO.Path]::GetPathRoot($fullPath)
+    if ($root -match "^[A-Za-z]:\\") {
+        $driveName = $root.Substring(0, 1)
+        $drive = Get-PSDrive -Name $driveName -PSProvider FileSystem -ErrorAction SilentlyContinue
+        if ($null -ne $drive -and -not [string]::IsNullOrWhiteSpace($drive.DisplayRoot)) {
+            $fullPath = Join-Path $drive.DisplayRoot $fullPath.Substring($root.Length)
+        }
+    }
+
+    return $fullPath.Replace("\", "/").TrimEnd("/").ToLowerInvariant()
+}
+
+function Copy-DirectoryContents {
+    param(
+        [string]$SourceRoot,
+        [string]$DestinationRoot,
+        [string[]]$ExcludedNames
+    )
+
+    foreach ($item in Get-ChildItem -LiteralPath $SourceRoot -Force) {
+        if ($ExcludedNames -contains $item.Name) {
+            continue
+        }
+
+        $destination = Join-Path $DestinationRoot $item.Name
+        if ($item.PSIsContainer) {
+            New-Item -ItemType Directory -Force -Path $destination | Out-Null
+            Copy-DirectoryContents $item.FullName $destination $ExcludedNames
+            continue
+        }
+
+        Copy-Item -LiteralPath $item.FullName -Destination $destination -Force
+    }
+}
+
+function Copy-UpstreamForWindowsBunBuild {
+    param(
+        [string]$SourceRoot,
+        [string]$IdentityHash
+    )
+
+    if (-not [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
+        return $SourceRoot
+    }
+
+    $tempRoot = $env:TEMP
+    if ([string]::IsNullOrWhiteSpace($tempRoot)) {
+        $tempRoot = $env:TMP
+    }
+
+    if ([string]::IsNullOrWhiteSpace($tempRoot)) {
+        $tempRoot = Join-Path $env:USERPROFILE "AppData/Local/Temp"
+    }
+
+    $shortHash = $IdentityHash.Substring(0, [Math]::Min(16, $IdentityHash.Length))
+    $buildRoot = Join-Path (Join-Path (Join-Path $tempRoot "oca-b") $shortHash) "s"
+    Write-Step "Copying upstream/opencode to Windows-local Bun build workspace: $buildRoot"
+
+    if (Test-Path -LiteralPath $buildRoot) {
+        Remove-Item -LiteralPath $buildRoot -Recurse -Force
+    }
+
+    New-Item -ItemType Directory -Force -Path $buildRoot | Out-Null
+
+    Copy-DirectoryContents $SourceRoot $buildRoot @(".git", "node_modules", "dist", ".turbo", ".sst", ".artifacts")
+
+    return $buildRoot
+}
+
 function Invoke-Tool {
     param(
         [string]$FilePath,
@@ -77,7 +191,7 @@ function Invoke-ToolText {
         Set-Location $WorkingDirectory
         $output = & $FilePath @Arguments 2>&1
         if ($LASTEXITCODE -ne 0) {
-            Fail "$FailureMessage Exit code: $LASTEXITCODE. Command: $FilePath $($Arguments -join ' '). Output: $($output -join [Environment]::NewLine)"
+            Fail-ToolText -FailureMessage $FailureMessage -FilePath $FilePath -Arguments $Arguments -WorkingDirectory $WorkingDirectory -Output $output
         }
 
         return ($output -join [Environment]::NewLine).Trim()
@@ -241,7 +355,7 @@ $targetDirectory = [System.IO.Path]::GetFullPath($normalizedTargetDir)
 $gitPath = Resolve-CommandPath "git"
 
 $actualRepoRoot = Invoke-ToolText $gitPath @("rev-parse", "--show-toplevel") $repoRoot "Unable to verify the OpenCodeAvalonia repository root."
-if ([System.IO.Path]::GetFullPath($actualRepoRoot) -ne [System.IO.Path]::GetFullPath($repoRoot)) {
+if ((ConvertTo-ComparablePath $actualRepoRoot) -ne (ConvertTo-ComparablePath $repoRoot)) {
     Fail "Script resolved repo root '$repoRoot', but git reported '$actualRepoRoot'."
 }
 
@@ -315,14 +429,16 @@ if (-not $Force -and (Test-StampCurrent $stampPath $cacheExecutable $identityHas
     return
 }
 
+$bunBuildRoot = Copy-UpstreamForWindowsBunBuild $upstreamRoot $identityHash
+$bunPackageRoot = Join-Path $bunBuildRoot "packages/opencode"
 $bunPath = Resolve-CommandPath "bun"
 $bunVersion = Invoke-ToolText $bunPath @("--version") $repoRoot "Unable to run bun --version."
 Write-Step "Building dev sidecar for $rid from upstream commit $upstreamCommit with Bun $bunVersion."
 
-Invoke-Tool $bunPath @("install", "--frozen-lockfile", "--ignore-scripts") $upstreamRoot @{} "Bun dependency install failed."
-Invoke-Tool $bunPath @("run", "build", "--single", "--baseline", "--skip-install") (Join-Path $upstreamRoot "packages/opencode") @{ OPENCODE_VERSION = $devVersion } "OpenCode sidecar build failed."
+Invoke-Tool $bunPath @("install", "--frozen-lockfile", "--ignore-scripts") $bunBuildRoot @{} "Bun dependency install failed."
+Invoke-Tool $bunPath @("run", "build", "--single", "--baseline", "--skip-install") $bunPackageRoot @{ OPENCODE_VERSION = $devVersion } "OpenCode sidecar build failed."
 
-$builtExecutable = Join-Path (Join-Path (Join-Path $upstreamRoot "packages/opencode/dist") $layout.DistName) (Join-Path "bin" $layout.ExecutableName)
+$builtExecutable = Join-Path (Join-Path (Join-Path $bunPackageRoot "dist") $layout.DistName) (Join-Path "bin" $layout.ExecutableName)
 if (-not (Test-Path -LiteralPath $builtExecutable -PathType Leaf)) {
     Fail "The OpenCode build completed but did not produce the exact expected current-RID custom sidecar executable '$builtExecutable'. Official or wrong-RID sidecars are not accepted as fallbacks."
 }

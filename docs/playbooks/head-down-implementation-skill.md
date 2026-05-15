@@ -17,7 +17,7 @@ This is a prompting skill, not new product authority. Repo files remain the sour
 ## Required Repo Guardrails
 - Tell the assignee to read `AGENTS.md` in full first and reread it after every compact, compaction, resume, or context loss.
 - Tell the assignee that the prompt is procedural only and does not replace repo authority.
-- For write work, require the thread's exclusive task worktree under `C:\Users\operator\source\repos\worktrees`, created from fetched `origin/dev` when needed.
+- For write work, require the assignee to load `worktree-flow` and use the thread's exclusive WSL task worktree under `/home/operator/source/repos/worktrees`, created from fetched `origin/dev` when needed.
 - Forbid edits in the protected root checkout, another workspace, `main`, or `dev`.
 - Forbid out-of-repo mutations even if the user authorizes them.
 - Require docs updates in the same turn when repo truth changes.
@@ -50,11 +50,11 @@ You are the coordinating implementation agent for the work governed by:
 - <plan-or-doc-2>
 - <additional-authority-files-if-needed>
 
-Before substantive work, read AGENTS.md in full, then read docs/playbooks/agent-dispatch-prompt-standard.md, docs/playbooks/test-selection.md, the current architecture/reference docs that govern this area, and the plan files above. After every compact, compaction, resume, or context loss, reread AGENTS.md in full before continuing.
+Before substantive work, read AGENTS.md in full, load `worktree-flow`, then read docs/playbooks/agent-dispatch-prompt-standard.md, docs/playbooks/test-selection.md, the current architecture/reference docs that govern this area, and the plan files above. After every compact, compaction, resume, or context loss, reread AGENTS.md in full before continuing.
 
 This prompt is procedural only. It does not replace repo authority. Derive exact implementation details, sequencing, acceptance criteria, validation, docs updates, and deferrals from current repo state and the referenced files.
 
-Use the thread's assigned exclusive task worktree. If this thread has no assigned task worktree yet, fetch and create one under C:\Users\operator\source\repos\worktrees from fetched origin/dev. Do not edit in the protected root checkout, another agent's worktree, or directly on main/dev. Do not mutate files outside this repo's authorized checkout or the assigned task worktree, even if asked. If external mutation is required, report Blocked and provide a prompt for a separate outside-repo operator.
+Use the thread's assigned exclusive WSL task worktree. If this thread has no assigned task worktree yet, fetch and create one under /home/operator/source/repos/worktrees from fetched origin/dev using `worktree-flow`. Do not edit in the protected root checkout, another agent's worktree, or directly on main/dev. Do not mutate files outside this repo's authorized checkout or the assigned task worktree, even if asked. If external mutation is required, report Blocked and provide a prompt for a separate outside-repo operator.
 
 For nontrivial write work, durable handoff work, semantic workflow/product/contract/validation changes, upstream/runtime sidecar work, multi-agent work, merge/recovery closeout, or tasks with manual blockers/bypasses, create or update a dated active implementation plan under plans/ with a flat done ledger covering requested scope, docs, validation, and task-branch handoff, plus a Manual Blocker And Bypass Ledger. Keep required ledgers current through every phase. Every substantive status report must say whether the manual blocker/bypass ledger is clear or name the open resource/decision/fallback items. Do not report Complete, Done, or No problems unless the Completion Integrity Gate passes against the user request, active plans or lightweight ledger, docs, validation output, git state, and manual blocker/bypass ledger when required.
 
