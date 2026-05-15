@@ -131,7 +131,8 @@ function Copy-UpstreamForWindowsBunBuild {
         $tempRoot = Join-Path $env:USERPROFILE "AppData/Local/Temp"
     }
 
-    $buildRoot = Join-Path (Join-Path (Join-Path $tempRoot "OpenCodeAvalonia") "opencode-sidecar-build") (Join-Path $IdentityHash "source")
+    $shortHash = $IdentityHash.Substring(0, [Math]::Min(16, $IdentityHash.Length))
+    $buildRoot = Join-Path (Join-Path (Join-Path $tempRoot "oca-b") $shortHash) "s"
     Write-Step "Copying upstream/opencode to Windows-local Bun build workspace: $buildRoot"
 
     if (Test-Path -LiteralPath $buildRoot) {
