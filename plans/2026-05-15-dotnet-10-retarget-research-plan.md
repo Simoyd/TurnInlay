@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Capture the read-only research on whether OpenCodeAvalonia should move from `net8.0` to `net10.0`, the user's selected `.NET 10`-only decision, the implementation-lane results, and the merge-conflict resolution status.
+Capture the read-only research on whether OpenCodeAvalonia should move from `net8.0` to `net10.0`, the user's selected `.NET 10`-only decision, the implementation-lane results, the coordinator merge commit, and the final post-merge validation status.
 
 The immediate user context was a Windows manual smoke failure before implementation: `run-windows.cmd` successfully built the custom Windows sidecar, but the launched SampleHost displayed a framework prompt because the app then targeted `net8.0` and the Windows machine did not have the .NET 8 runtime installed. The user stated that a prior agent was expected to use the newest LTS supported by Avalonia and asked for xhigh-agent research before changing the target framework.
 
@@ -12,7 +12,8 @@ The immediate user context was a Windows manual smoke failure before implementat
 - User decision: Option A, `.NET 10` minimum baseline only. Remove active `.NET 8` target frameworks completely; do not multi-target.
 - Preserve custom-sidecar-only/current-RID sidecar policy. This migration does not add official sidecars, ambient sidecars, dynamic negotiation, multi-RID publication, or fake sidecar behavior.
 - Preserve local `dev` setup-phase content, including WSL launcher/docs history, rather than replacing it with the abbreviated task-branch plan.
-- Do not commit, push, merge further, rebase, reset, clean, create branches, or create worktrees from this conflict-resolution lane; coordinator will complete the merge commit if accepted.
+- Coordinator created merge commit `d5c788f` (`Merge local dev setup into .NET 10 task`) on `ai/dotnet10` after accepting the conflict-resolution work.
+- Do not push, merge to `origin/dev`, rebase, reset, clean, create branches, or create worktrees from this plan-update lane. This plan update is the final local handoff record for the coordinator-owned task-branch commit; the coordinator final response records the resulting commit hash.
 
 ## Research Snapshot Before Implementation
 
@@ -62,7 +63,8 @@ The user selected Option A after research: implement a deliberate `net10.0` mini
 | Done | Preserve sidecar policy | No resolver, runtime sidecar policy, launcher behavior, or sidecar identity changes were made. |
 | Done | Preserve local `dev` setup history during conflict resolution | This plan keeps the detailed research and WSL launcher/setup context from local `dev`; `docs/playbooks/test-selection.md` keeps the app-local and Windows-from-WSL artifact guidance while updating the default TFM path to `net10.0`. |
 | Done | Resolve merge conflicts | Conflicts in `docs/playbooks/test-selection.md` and this plan were resolved without changing sidecar policy or reintroducing active `.NET 8` support. |
-| Blocked by user instruction | Local merge commit | User explicitly instructed this conflict-resolution lane not to commit; coordinator will review and commit the merge if accepted. |
+| Done | Coordinator merge commit | Coordinator created merge commit `d5c788f` (`Merge local dev setup into .NET 10 task`) after accepting the conflict-resolution result. |
+| Done | Final local handoff record | This plan update records the completed merge commit and final post-merge validation as the final local handoff record for `ai/dotnet10`; the coordinator final response records the resulting task-branch commit hash. No push, merge-to-`origin/dev`, cleanup, rebase, reset, or branch/worktree creation is claimed here. |
 
 ## Validation Results
 
@@ -80,6 +82,19 @@ The user selected Option A after research: implement a deliberate `net10.0` mini
 | Conflict-resolution `git diff --check` | passed | No whitespace errors reported after resolving conflicts. |
 | Conflict-resolution marker scan | passed | `git grep -n -E '^(<<<<<<<|=======$|>>>>>>>)' -- . ':!upstream/opencode/node_modules' ':!**/bin/**' ':!**/obj/**'` returned no matches after resolving conflicts. |
 | Conflict-resolution `git status --short` | passed | Final status showed the two conflict paths staged as resolved and no `UU`/`AA` entries. |
+| Coordinator pre-validation `git status --short` after merge commit `d5c788f` | passed | Status was clean before final post-merge validation. |
+| Coordinator post-merge `dotnet --info` | passed | SDK `10.0.107`, runtime `10.0.7`, and no `global.json`. |
+| Coordinator post-merge active TFM scans | passed | Active scans under `src`, `samples`, `tests`, `docs`, and `.github` found no active `net8.0`, `.NET 8`, `NET 8`, or `8.0.x` matches. |
+| Coordinator post-merge `dotnet restore OpenCodeAvalonia.sln` | passed | Restore succeeded after merge commit `d5c788f`. |
+| Coordinator post-merge `dotnet build OpenCodeAvalonia.sln --configuration Release --no-restore -p:OpenCodeAvaloniaEnsureDevSidecar=false` | passed | Release build succeeded with 0 warnings and 0 errors after merge commit `d5c788f`. |
+| Coordinator post-merge `dotnet test OpenCodeAvalonia.sln --configuration Release --no-build --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false` | passed | Fast tests passed after merge commit `d5c788f`: Core 15, DebugHost 20, ZellijSampleHost 27, Runtime 216, Controls 170. |
+| Coordinator post-merge `dotnet pack OpenCodeAvalonia.sln --configuration Release --no-build --output artifacts/packages -p:OpenCodeAvaloniaEnsureDevSidecar=false` | passed | Pack succeeded after merge commit `d5c788f`. |
+| Coordinator post-merge product package content inspection | passed | Python `zipfile` inspection of product `.nupkg` files showed Core, Runtime, and Controls contain `lib/net10.0` only. |
+| Coordinator post-merge `git diff --check` | passed | No whitespace errors reported after merge commit `d5c788f`. |
+| Coordinator post-merge conflict-marker scan | passed | No conflict markers were found after merge commit `d5c788f`. |
+| Coordinator final post-validation `git status --short` | passed | Final status was clean after post-merge validation. |
+| Windows launcher smoke after retarget | not run | `run-windows.cmd` and `debug-windows.cmd` were not rerun from Windows after the retarget. |
+| Live `Risk=RuntimeSidecar` validation after retarget | not run | Live runtime sidecar tests were not rerun after the retarget; this is not required unless making a runtime sidecar claim. |
 
 ## Research Findings And Implementation Follow-Through
 
@@ -281,15 +296,16 @@ Validation notes:
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Product compatibility policy | Whether product packages may drop previous consumers | User/product owner decision: `.NET 10` only vs multi-target | This is a support policy decision, not just a code fact | Present options A/B/C from this plan | User selected Option A, `.NET 10` only | Closed | No further compatibility-policy decision needed for this migration |
-| Windows .NET runtime/SDK | Windows launcher smoke after retarget | Install or verify .NET 10 SDK/runtime | Agent cannot install Windows machine-wide runtime from WSL without operator approval | User can install with `winget` or official installer | User indicated .NET 10 may already be installed | Open | Verify `dotnet --list-runtimes` / `dotnet --list-sdks` on Windows, then rerun `run-windows.cmd` and `debug-windows.cmd` if smoke is in scope |
-| Windows sidecar build environment | Windows launcher smoke and RuntimeSidecar proof | Windows Git safe.directory, Bun, long-path support if needed | Some settings are user-global or machine-global | Current launcher scripts expose failures; sidecar temp path shortened | User iterated through failures manually | Open until smoke completes | Rerun Windows launchers after retarget/sidecar changes |
-| CI SDK update | CI restore/build/test/pack for `net10.0` | Update GitHub Actions SDK version | Requires repo workflow edit and validation | Install .NET 10 SDK in CI | Option A selected | Closed by implementation lane | Coordinator reviews `.github/workflows/ci.yml` and CI result after push if available |
-| Sidecar live proof | Runtime sidecar tests after retarget | Current-RID custom sidecar artifact and env var | Fake servers/source proof do not replace artifact proof | Use DebugHost/app-local sidecar output and set `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` | Required by repo policy when touching runtime/sidecar seams or validation docs | Open if coordinator requires live sidecar validation | Run exact `Risk=RuntimeSidecar` route or record it as out of scope for this merge-conflict-only lane |
-| Merge commit | Completed integration of local `dev` setup history into the `.NET 10` task branch | Coordinator review/commit | User explicitly forbade this conflict-resolution lane from committing | Leave resolved files staged for coordinator | Confirmed by current user prompt | Open until coordinator commits | Coordinator reviews diff/status and creates the merge commit if accepted |
+| Windows .NET runtime/SDK | Windows launcher smoke after retarget | Install or verify .NET 10 SDK/runtime | Agent cannot install Windows machine-wide runtime from WSL without operator approval | User can install with `winget` or official installer | User indicated .NET 10 may already be installed | Open/not run | Verify `dotnet --list-runtimes` / `dotnet --list-sdks` on Windows, then rerun `run-windows.cmd` and `debug-windows.cmd` if smoke is in scope |
+| Windows sidecar build environment | Windows launcher smoke and RuntimeSidecar proof | Windows Git safe.directory, Bun, long-path support if needed | Some settings are user-global or machine-global | Current launcher scripts expose failures; sidecar temp path shortened | User iterated through failures manually | Open/not run | Rerun Windows launchers after retarget/sidecar changes if manual smoke is in scope |
+| CI SDK update | CI restore/build/test/pack for `net10.0` | Update GitHub Actions SDK version and observe remote CI | Requires repo workflow edit plus remote CI after push | Install .NET 10 SDK in CI | Option A selected | Closed locally; remote CI not run | Coordinator reviews `.github/workflows/ci.yml` and CI result after push if available; no remote CI result is claimed here |
+| Sidecar live proof | Runtime sidecar tests after retarget | Current-RID custom sidecar artifact and env var | Fake servers/source proof do not replace artifact proof | Use DebugHost/app-local sidecar output and set `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` | Required by repo policy when touching runtime/sidecar seams or making runtime sidecar claims | Not run; not required for this retarget unless making a runtime sidecar claim | Run exact `Risk=RuntimeSidecar` route only if the coordinator expands scope to runtime sidecar proof, otherwise keep it recorded as not run |
+| Merge commit | Completed integration of local `dev` setup history into the `.NET 10` task branch | Coordinator review/commit | Conflict-resolution lane was not allowed to commit; coordinator owned the merge commit | Coordinator accepted the resolved conflicts and committed them | Confirmed by coordinator context | Closed | Merge commit `d5c788f` is complete; do not claim push/merge-to-`origin/dev`/cleanup |
+| Final local handoff record | Durable local task-branch handoff after recording final validation | Coordinator-owned final task-branch commit and final-response hash | Current user explicitly forbids this plan-update lane from committing | This plan update is the final local handoff record; the coordinator final response records the resulting commit hash | Confirmed by current user prompt | Closed for this plan-update lane | Coordinator records the resulting `ai/dotnet10` task-branch commit hash in the final response |
 
 ## Coordinator Next Action
 
-Review the resolved conflicts, decide whether the implementation-lane validation plus conflict-resolution checks are sufficient, and create the merge commit on `ai/dotnet10` if accepted. If Windows launcher smoke or live `Risk=RuntimeSidecar` proof is required before closeout, run it after the merge conflict is committed or record the blocker explicitly.
+Use this final plan update as the local handoff record for `ai/dotnet10`; if the coordinator-owned final task-branch commit has not already been created, create it and record the resulting commit hash in the final response. Do not claim push, merge-to-`origin/dev`, or cleanup until explicitly authorized and performed. If Windows launcher smoke or live `Risk=RuntimeSidecar` proof is required before any later closeout, run it then or keep it recorded as not run/out of scope.
 
 ## Current Status
 
@@ -297,3 +313,7 @@ Review the resolved conflicts, decide whether the implementation-lane validation
 - User selected Option A, `.NET 10` minimum baseline only.
 - Implementation lane completed retargeting and recorded restore/build/fast-test/pack validation above.
 - Conflict-resolution lane resolved the local `dev` merge conflicts in this plan and `docs/playbooks/test-selection.md` without committing, pushing, merging further, rebasing, resetting, cleaning, or creating branches/worktrees.
+- Coordinator accepted that result and created merge commit `d5c788f` (`Merge local dev setup into .NET 10 task`).
+- Coordinator reran final post-merge validation after `d5c788f`; restore/build/fast-test/pack/package inspection/diff/conflict/status checks passed as recorded above.
+- Windows launcher smoke and live `Risk=RuntimeSidecar` validation were not rerun after retarget and remain not run unless a later coordinator step makes them in scope.
+- This plan update is the final local handoff record for the coordinator-owned task-branch commit; the coordinator final response records the resulting commit hash. No push, merge-to-`origin/dev`, cleanup, rebase, reset, or branch/worktree creation is claimed.
