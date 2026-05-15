@@ -2,11 +2,13 @@
 
 Date: 2026-05-08
 
+WSL migration note, 2026-05-15: this decision remains the safety rationale for preflight-first operation. The reusable operational procedure now lives in the `worktree-flow` skill, and current OpenCodeAvalonia WSL parameters live in `AGENTS.md`.
+
 ## Decision
 
 OpenCodeAvalonia agent Git workflow is preflight-first and safety-invariant-first. Agents must inspect observable state before choosing a mutation step, then use either native Git commands or a helper script only when the relevant preconditions are already true.
 
-Workflow scripts remain supported guard helpers, but they are not probes for expected failure and not substitutes for judgment, diff review, validation selection, or completion integrity.
+Workflow scripts remain supported guard helpers when their preconditions are true for the current environment, but they are not probes for expected failure and not substitutes for judgment, diff review, validation selection, or completion integrity.
 
 ## Supersedes And Narrows
 
@@ -32,7 +34,7 @@ Before any mutating workflow phase, an agent must answer the relevant preflight 
 
 | Phase | Script posture |
 | --- | --- |
-| Task worktree creation | `scripts/agent-start-task-worktree.ps1` remains preferred because it is narrow and enforces exact parent/root/branch checks. |
+| Task worktree creation | Use `worktree-flow` with the WSL parameters in `AGENTS.md`. `scripts/agent-start-task-worktree.ps1` is only preferred when validated for the current path model. |
 | Local commit | `scripts/agent-commit-task.ps1` is an optional guard helper after manual status/diff/validation review; native `git add`/`git commit` is acceptable only when the same guards are explicitly satisfied. |
 | Upstream submodule publication | `scripts/agent-opencode-submodule.ps1` remains preferred for specialized publication/reachability checks, but actions that initialize/update/fetch are write-mode only and not read-only queries. |
 | Merge-to-`origin/dev` | Native preflight/integration/push/root-sync/cleanup phases are the default mental model. Full merge scripts are optional convenience helpers for clean, non-conflict-prone paths. |

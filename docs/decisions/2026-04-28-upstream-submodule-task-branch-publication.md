@@ -102,7 +102,7 @@ tmp
 ## Required End-To-End Flow
 Run this flow only from the assigned OpenCodeAvalonia task worktree, never from the protected root checkout.
 
-Use the preflight-first workflow in `docs/decisions/2026-05-08-preflight-first-agent-workflow.md` and `docs/playbooks/agent-workflow-scripts.md`. The helper script is preferred for specialized upstream publication/reachability phases when its preconditions are true; the manual commands below are documented native equivalents for satisfying preconditions and understanding state, not a reason to bypass guards silently.
+Use the reusable `worktree-flow` procedure, current WSL parameters in `AGENTS.md`, and the preflight-first policy in `docs/decisions/2026-05-08-preflight-first-agent-workflow.md`. The helper script is usable for specialized upstream publication/reachability phases only when its preconditions are true for the current environment; the manual commands below are documented native equivalents for satisfying preconditions and understanding state, not a reason to bypass guards silently.
 
 1. Verify the parent task worktree.
 
@@ -114,7 +114,7 @@ git status --short
 
 Expected state:
 
-- top level is the assigned task worktree under `C:\Users\operator\source\repos\worktrees`
+- top level is the assigned task worktree under `/home/operator/source/repos/worktrees`
 - branch is a task branch such as `ai/<task>`
 - no unrelated, unsafe, or secret changes are present
 

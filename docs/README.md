@@ -6,7 +6,8 @@ This index is the agent-facing entry point for repo docs. It keeps current autho
 | Need | Read |
 | --- | --- |
 | Compact agent/contributor operating contract | `AGENTS.md` |
-| Agent Git preflight workflow, helper scripts, and command side effects | `docs/playbooks/agent-workflow-scripts.md` |
+| Reusable protected-root/task-worktree/merge workflow | `worktree-flow` skill plus repo-specific parameters in `AGENTS.md` |
+| Repo helper-script caveats and command side effects | `docs/playbooks/agent-workflow-scripts.md` |
 | Build, test, and sample run path | `README.md` |
 | Test selection and timing | `docs/playbooks/test-selection.md` |
 | Docs-only validation and maintenance | `docs/playbooks/docs-maintenance.md` |
@@ -24,13 +25,13 @@ This index is the agent-facing entry point for repo docs. It keeps current autho
 | Current plan index | `plans/README.md` |
 | Manual blocker/bypass workflow | `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` |
 | Accessibility validation policy | `docs/decisions/2026-04-28-accessibility-post-rc-validation-policy.md` |
-| Windows worktree/submodule cleanup | `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` |
+| Windows-only historical worktree/submodule cleanup | `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` |
 | Future-consideration promotion gate | `docs/decisions/2026-05-02-future-consideration-promotion-gate.md` and `docs/playbooks/future-consideration-promotion-gate.md` |
 
 ## Authority Hierarchy
 When docs disagree, use this order:
 
-1. `AGENTS.md` for the compact operating contract: mode choice, write boundaries, branch/worktree authority, non-negotiable workflow gates, completion integrity, and final handoff rules.
+1. `AGENTS.md` for the compact operating contract: mode choice, WSL repo parameters, write boundaries, branch/worktree authority, non-negotiable workflow gates, completion integrity, and final handoff rules. Use the `worktree-flow` skill for reusable Git procedure.
 2. `docs/decisions/` for locked product, runtime, sidecar, and process policy.
 3. `docs/architecture/product-boundary.md` for the normative product-vs-sample and host-vs-control split.
 4. `docs/architecture/current-state.md` for live implementation truth and current gaps.
@@ -43,9 +44,9 @@ When docs disagree, use this order:
 | Mode | Read first | Then read | Mutation allowed |
 | --- | --- | --- | --- |
 | Read-only review or investigation | `AGENTS.md`, then this file | Area docs plus `plans/README.md` for historical cautions | No |
-| Normal write task | `AGENTS.md`, `docs/architecture/current-state.md` | Relevant architecture/reference docs, active plan when required by `AGENTS.md`, and `docs/playbooks/docs-maintenance.md` for docs edits | Only in the assigned task worktree |
-| Upstream OpenCode task | `AGENTS.md`, `docs/architecture/current-state.md` | `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md`, `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`, and `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` | Only in the task worktree and its initialized submodule checkout |
-| Merge or push closeout | `AGENTS.md` merge section | `docs/playbooks/agent-workflow-scripts.md`, `docs/decisions/2026-05-08-preflight-first-agent-workflow.md`, and the active plan validation evidence | Only through the documented preflight closeout workflow |
+| Normal write task | `AGENTS.md`, load `worktree-flow`, `docs/architecture/current-state.md` | Relevant architecture/reference docs, active plan when required by `AGENTS.md`, and `docs/playbooks/docs-maintenance.md` for docs edits | Only in the assigned WSL task worktree |
+| Upstream OpenCode task | `AGENTS.md`, load `worktree-flow`, `docs/architecture/current-state.md` | `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md`, `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`, and `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` | Only in the task worktree and its initialized submodule checkout |
+| Merge or push closeout | `AGENTS.md` and `worktree-flow` | `docs/playbooks/agent-workflow-scripts.md`, `docs/decisions/2026-05-08-preflight-first-agent-workflow.md`, and the active plan validation evidence | Only through the preflight closeout workflow |
 | Product-boundary review | `docs/architecture/product-boundary.md` | `docs/reference/control-contract.md`, `docs/reference/transcript-projection.md`, and `docs/architecture/current-state.md` | No unless implementation was requested |
 | Historical plan lookup | `plans/README.md` | The dated plan only after checking current route and hazard notes | No unless implementation was requested |
 

@@ -24,12 +24,17 @@ The route-first `/turns` seam for authoritative work-boundary collapse is landed
 ```bash
 dotnet build OpenCodeAvalonia.sln
 dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"
-run.bat --workspace "<path-to-workspace>"
 ```
 
-`run.bat` opens the richer Zellij sample shell. `debug.bat` opens the one-control DebugHost with the local diagnostics endpoint enabled. Both Debug sample-host run paths are sidecar-aware for the current machine RID in Debug builds.
+From Windows PowerShell, when running the WSL checkout through its UNC path:
 
-Agent note: build, test, `run.bat`, `debug.bat`, and `dotnet run` commands are side-effecting and are not allowed in read-only investigation mode. Debug sample-host run paths can initialize/verify the upstream submodule, build/cache the dev sidecar under ignored repo-local artifacts, and copy app-local runtime assets.
+```powershell
+& "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\run-windows.cmd" --workspace "<path-to-workspace>"
+```
+
+`run-windows.cmd` opens the richer Zellij sample shell from Windows against the WSL checkout. `debug-windows.cmd` opens the one-control DebugHost with the local diagnostics endpoint enabled. Both Windows launchers map the WSL UNC path through `pushd`, use Windows `dotnet`, route .NET artifacts under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\...`, and keep the current-RID Debug sidecar ensure path enabled.
+
+Agent note: build, test, `run.bat`, `debug.bat`, `run-windows.cmd`, `debug-windows.cmd`, and `dotnet run` commands are side-effecting and are not allowed in read-only investigation mode. Debug sample-host run paths can initialize/verify the upstream submodule, build/cache the dev sidecar under ignored repo-local artifacts, and copy app-local runtime assets.
 
 Current docs start at `docs/README.md`. Current gap routing starts at `plans/README.md`.
 
@@ -203,15 +208,17 @@ The DebugHost and Zellij SampleHost `dotnet run` paths ensure the repo-recorded 
 
 Agent note: these launch paths are implementation/write-mode smoke commands, not read-only checks. Use them only from the assigned task worktree when the active plan calls for sample/runtime validation.
 
-```bash
-debug.bat --workspace "<path-to-workspace>"
+```powershell
+.\debug-windows.cmd --workspace "<path-to-workspace>"
 ```
 
 Early Zellij-style sample shell:
 
-```bash
-run.bat --workspace "<path-to-workspace>"
+```powershell
+.\run-windows.cmd --workspace "<path-to-workspace>"
 ```
+
+Use the `*-windows.cmd` launchers from Windows PowerShell when running this repo from the WSL UNC path. From the repo root, invoke them as `./run-windows.cmd` or `./debug-windows.cmd` in PowerShell form (`.\...`); from elsewhere, use the full UNC path with `& "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\run-windows.cmd"`. They avoid direct `.ps1` execution from UNC, preserve the app arguments, and return the underlying `dotnet run` exit code. The older `run.bat` and `debug.bat` remain simple local pass-through launchers for environments where direct `.bat` execution is already known to work.
 
 The Zellij sample host keeps pane startup explicit, disables re-rendered `Start` / `Reset` buttons while an operation is pending, and shuts down started or pending panes on window close, including panes not currently visible in the active shell view. Its automated tests instantiate the shell without clicking `Start`, and the test project opts out of the Debug build sidecar ensure target, so parser/layout/shell/lifecycle tests do not launch the sidecar.
 
