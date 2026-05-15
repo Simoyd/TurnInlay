@@ -89,6 +89,29 @@ function ConvertTo-ComparablePath {
     return $fullPath.Replace("\", "/").TrimEnd("/").ToLowerInvariant()
 }
 
+function Copy-DirectoryContents {
+    param(
+        [string]$SourceRoot,
+        [string]$DestinationRoot,
+        [string[]]$ExcludedNames
+    )
+
+    foreach ($item in Get-ChildItem -LiteralPath $SourceRoot -Force) {
+        if ($ExcludedNames -contains $item.Name) {
+            continue
+        }
+
+        $destination = Join-Path $DestinationRoot $item.Name
+        if ($item.PSIsContainer) {
+            New-Item -ItemType Directory -Force -Path $destination | Out-Null
+            Copy-DirectoryContents $item.FullName $destination $ExcludedNames
+            continue
+        }
+
+        Copy-Item -LiteralPath $item.FullName -Destination $destination -Force
+    }
+}
+
 function Copy-UpstreamForWindowsBunBuild {
     param(
         [string]$SourceRoot,
@@ -117,29 +140,7 @@ function Copy-UpstreamForWindowsBunBuild {
 
     New-Item -ItemType Directory -Force -Path $buildRoot | Out-Null
 
-    $robocopyPath = Resolve-CommandPath "robocopy"
-    $robocopyArguments = @(
-        $SourceRoot,
-        $buildRoot,
-        "/MIR",
-        "/XD",
-        ".git",
-        "node_modules",
-        "dist",
-        ".turbo",
-        ".sst",
-        ".artifacts",
-        "/XF",
-        ".git",
-        "/NJH",
-        "/NJS",
-        "/NP"
-    )
-    & $robocopyPath @robocopyArguments
-
-    if ($LASTEXITCODE -gt 7) {
-        Fail "Unable to copy upstream/opencode to a Windows-local Bun build workspace. Robocopy exit code: $LASTEXITCODE."
-    }
+    Copy-DirectoryContents $SourceRoot $buildRoot @(".git", "node_modules", "dist", ".turbo", ".sst", ".artifacts")
 
     return $buildRoot
 }
