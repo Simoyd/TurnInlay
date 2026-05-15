@@ -89,6 +89,61 @@ function ConvertTo-ComparablePath {
     return $fullPath.Replace("\", "/").TrimEnd("/").ToLowerInvariant()
 }
 
+function Copy-UpstreamForWindowsBunBuild {
+    param(
+        [string]$SourceRoot,
+        [string]$IdentityHash
+    )
+
+    if (-not [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
+        return $SourceRoot
+    }
+
+    $tempRoot = $env:TEMP
+    if ([string]::IsNullOrWhiteSpace($tempRoot)) {
+        $tempRoot = $env:TMP
+    }
+
+    if ([string]::IsNullOrWhiteSpace($tempRoot)) {
+        $tempRoot = Join-Path $env:USERPROFILE "AppData/Local/Temp"
+    }
+
+    $buildRoot = Join-Path (Join-Path (Join-Path $tempRoot "OpenCodeAvalonia") "opencode-sidecar-build") (Join-Path $IdentityHash "source")
+    Write-Step "Copying upstream/opencode to Windows-local Bun build workspace: $buildRoot"
+
+    if (Test-Path -LiteralPath $buildRoot) {
+        Remove-Item -LiteralPath $buildRoot -Recurse -Force
+    }
+
+    New-Item -ItemType Directory -Force -Path $buildRoot | Out-Null
+
+    $robocopyPath = Resolve-CommandPath "robocopy"
+    $robocopyArguments = @(
+        $SourceRoot,
+        $buildRoot,
+        "/MIR",
+        "/XD",
+        ".git",
+        "node_modules",
+        "dist",
+        ".turbo",
+        ".sst",
+        ".artifacts",
+        "/XF",
+        ".git",
+        "/NJH",
+        "/NJS",
+        "/NP"
+    )
+    & $robocopyPath @robocopyArguments
+
+    if ($LASTEXITCODE -gt 7) {
+        Fail "Unable to copy upstream/opencode to a Windows-local Bun build workspace. Robocopy exit code: $LASTEXITCODE."
+    }
+
+    return $buildRoot
+}
+
 function Invoke-Tool {
     param(
         [string]$FilePath,
@@ -372,14 +427,16 @@ if (-not $Force -and (Test-StampCurrent $stampPath $cacheExecutable $identityHas
     return
 }
 
+$bunBuildRoot = Copy-UpstreamForWindowsBunBuild $upstreamRoot $identityHash
+$bunPackageRoot = Join-Path $bunBuildRoot "packages/opencode"
 $bunPath = Resolve-CommandPath "bun"
 $bunVersion = Invoke-ToolText $bunPath @("--version") $repoRoot "Unable to run bun --version."
 Write-Step "Building dev sidecar for $rid from upstream commit $upstreamCommit with Bun $bunVersion."
 
-Invoke-Tool $bunPath @("install", "--frozen-lockfile", "--ignore-scripts") $upstreamRoot @{} "Bun dependency install failed."
-Invoke-Tool $bunPath @("run", "build", "--single", "--baseline", "--skip-install") (Join-Path $upstreamRoot "packages/opencode") @{ OPENCODE_VERSION = $devVersion } "OpenCode sidecar build failed."
+Invoke-Tool $bunPath @("install", "--frozen-lockfile", "--ignore-scripts") $bunBuildRoot @{} "Bun dependency install failed."
+Invoke-Tool $bunPath @("run", "build", "--single", "--baseline", "--skip-install") $bunPackageRoot @{ OPENCODE_VERSION = $devVersion } "OpenCode sidecar build failed."
 
-$builtExecutable = Join-Path (Join-Path (Join-Path $upstreamRoot "packages/opencode/dist") $layout.DistName) (Join-Path "bin" $layout.ExecutableName)
+$builtExecutable = Join-Path (Join-Path (Join-Path $bunPackageRoot "dist") $layout.DistName) (Join-Path "bin" $layout.ExecutableName)
 if (-not (Test-Path -LiteralPath $builtExecutable -PathType Leaf)) {
     Fail "The OpenCode build completed but did not produce the exact expected current-RID custom sidecar executable '$builtExecutable'. Official or wrong-RID sidecars are not accepted as fallbacks."
 }
