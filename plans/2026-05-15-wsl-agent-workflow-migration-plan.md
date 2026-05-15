@@ -60,7 +60,7 @@ The existing Windows checkout at `C:\Users\operator\source\repos\OpenCodeAvaloni
 | Simplify active workflow docs to reference `worktree-flow` | Complete | Pruned and rerouted `AGENTS.md`, workflow playbooks, docs indexes/current-state, and selected decisions to `worktree-flow` plus WSL repo parameters. |
 | Update run/debug docs for Windows-from-WSL launchers | Complete | Updated README, repo map, DebugHost diagnostics playbook, test-selection sidecar path note, and Zellij sample README. |
 | Validate docs/scripts | Complete | `git diff --check` passed; conflict-marker scans over Markdown/CMD returned no files; stale active Windows worktree/root scans over `AGENTS.md` and `docs/playbooks` returned no files; `worktree-flow`, WSL parameters, and launcher references were found in active docs; status/diff/stat reviewed. |
-| Commit root-`dev` migration changes | Pending | Local commit only; no push unless explicitly requested. |
+| Commit root-`dev` migration changes | Complete | Local commit created on `dev`; no push performed. Final commit hash is reported in the handoff response. |
 
 ## Validation Evidence
 
