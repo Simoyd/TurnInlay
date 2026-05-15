@@ -12,7 +12,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `LICENSE` | MIT license |
 | `NOTICE` | Upstream OpenCode attribution and non-affiliation notice |
 | `Directory.Build.props` | Shared .NET build properties for repo projects |
-| `.gitattributes` | WSL-first line-ending and binary-file policy |
+| `.gitattributes` | WSL-first LF line-ending and binary-file policy; add CRLF exceptions only after a concrete Windows tool requirement is proven |
 | `.gitignore` | Ignored build, tooling, and local artifact outputs |
 | `.gitmodules` | Records the `upstream/opencode` submodule path and remote |
 | `run-windows.cmd` | Windows launcher for the Zellij sample host from the WSL checkout; side-effecting because Debug builds can ensure/copy the dev sidecar |

@@ -17,7 +17,7 @@ The old Windows checkout and `/mnt/c/...` view are not supported active dev work
 
 ## Helper Script Status
 
-The `scripts/agent-*.ps1` helpers were created as guard wrappers for the earlier Windows-path workflow. Treat them as helper implementations with side effects, not as read-only probes and not as the source of generic procedure.
+The `scripts/agent-*.ps1` helpers were created as guard wrappers for the earlier Windows-path workflow. Some current helper defaults still name the retired `C:\Users\operator\source\repos\...` paths, so treat them as helper implementations with side effects, not as read-only probes, not as current WSL defaults, and not as the source of generic procedure.
 
 WSL agents should prefer the native Git flow described by `worktree-flow` unless a helper has been verified for the current WSL path model. Do not run a helper merely to discover that a known precondition is false.
 
@@ -66,6 +66,10 @@ Use `worktree-flow` for the detailed closeout procedure. Repo-specific non-negot
 - clean up only after the pushed remote contains the task branch tip, the task worktree is clean, and artifacts are classified
 
 For docs-only changes that do not alter code/build/test/runtime/public contracts, use `docs/playbooks/docs-maintenance.md` and record why product build/tests are not applicable. For code/runtime changes, use `docs/playbooks/test-selection.md`.
+
+## Line Endings
+
+`.gitattributes` keeps the repo WSL-first with LF text normalization and binary exceptions. Do not add CRLF exceptions for `.cmd`, `.bat`, `.ps1`, or other Windows-facing files unless a concrete Windows tool failure proves one is required. Keep any future renormalization as an intentional, isolated change instead of mixing it into feature, runtime, sidecar, or docs work.
 
 ## Windows App Launchers
 
