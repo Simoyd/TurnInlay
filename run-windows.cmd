@@ -1,10 +1,11 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions EnableDelayedExpansion
 
 set "ARTIFACT_BASE=%TEMP%"
 if not defined ARTIFACT_BASE set "ARTIFACT_BASE=%TMP%"
 if not defined ARTIFACT_BASE set "ARTIFACT_BASE=%USERPROFILE%\AppData\Local\Temp"
 set "ARTIFACT_ROOT=%ARTIFACT_BASE%\OpenCodeAvalonia\dotnet-artifacts\run-windows"
+set "SIDECAR_TARGET_DIR=%ARTIFACT_ROOT%\bin\OpenCodeAvalonia.ZellijSampleHost\debug"
 
 pushd "%~dp0" >nul
 if errorlevel 1 (
@@ -19,8 +20,18 @@ if errorlevel 1 (
     exit /b 1
 )
 
-set "OpenCodeAvaloniaEnsureDevSidecar=true"
 set "OpenCodeAvaloniaPowerShellHost=powershell.exe"
+
+echo Ensuring OpenCode dev sidecar...
+"%OpenCodeAvaloniaPowerShellHost%" -NoProfile -ExecutionPolicy Bypass -File "%CD%\scripts\ensure-opencode-dev-sidecar.ps1" -TargetDir "%SIDECAR_TARGET_DIR%\." -Configuration "Debug"
+if errorlevel 1 (
+    set "EXIT_CODE=!ERRORLEVEL!"
+    echo OpenCode dev sidecar setup failed with exit code !EXIT_CODE!. 1>&2
+    popd >nul
+    exit /b !EXIT_CODE!
+)
+
+set "OpenCodeAvaloniaEnsureDevSidecar=false"
 
 dotnet run --project "samples\OpenCodeAvalonia.ZellijSampleHost\OpenCodeAvalonia.ZellijSampleHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" -- %*
 set "EXIT_CODE=%ERRORLEVEL%"
