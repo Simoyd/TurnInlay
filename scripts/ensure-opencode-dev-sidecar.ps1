@@ -73,6 +73,22 @@ function Fail-ToolText {
     Fail "$FailureMessage Exit code: $LASTEXITCODE. Command: $FilePath $($Arguments -join ' '). Output: $text$hint"
 }
 
+function ConvertTo-ComparablePath {
+    param([string]$Path)
+
+    $fullPath = [System.IO.Path]::GetFullPath($Path)
+    $root = [System.IO.Path]::GetPathRoot($fullPath)
+    if ($root -match "^[A-Za-z]:\\") {
+        $driveName = $root.Substring(0, 1)
+        $drive = Get-PSDrive -Name $driveName -PSProvider FileSystem -ErrorAction SilentlyContinue
+        if ($null -ne $drive -and -not [string]::IsNullOrWhiteSpace($drive.DisplayRoot)) {
+            $fullPath = Join-Path $drive.DisplayRoot $fullPath.Substring($root.Length)
+        }
+    }
+
+    return $fullPath.Replace("\", "/").TrimEnd("/").ToLowerInvariant()
+}
+
 function Invoke-Tool {
     param(
         [string]$FilePath,
@@ -282,7 +298,7 @@ $targetDirectory = [System.IO.Path]::GetFullPath($normalizedTargetDir)
 $gitPath = Resolve-CommandPath "git"
 
 $actualRepoRoot = Invoke-ToolText $gitPath @("rev-parse", "--show-toplevel") $repoRoot "Unable to verify the OpenCodeAvalonia repository root."
-if ([System.IO.Path]::GetFullPath($actualRepoRoot) -ne [System.IO.Path]::GetFullPath($repoRoot)) {
+if ((ConvertTo-ComparablePath $actualRepoRoot) -ne (ConvertTo-ComparablePath $repoRoot)) {
     Fail "Script resolved repo root '$repoRoot', but git reported '$actualRepoRoot'."
 }
 
