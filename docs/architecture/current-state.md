@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-05-08
+Last updated: 2026-05-15
 
 This note is the shortest durable answer to "what is true right now?" Use it as a live agent dashboard, not as a changelog. Historical implementation detail belongs in dated plans under `plans/`.
 
@@ -21,6 +21,7 @@ When docs disagree, use this order:
 
 - The supported product boundary is a control-first ADE framework foundation anchored by the reusable Avalonia `OpenCodeControl`.
 - Product code lives under `src/`: normalized contracts in `OpenCodeAvalonia.Core`, the reusable Avalonia control in `OpenCodeAvalonia.Controls`, and the OpenCode-backed adapter/runtime in `OpenCodeAvalonia.Runtime`.
+- Product, sample, and test projects target `.NET 10` only, with no active multi-targeting or earlier baseline retained.
 - The repo does not ship one finished canonical ADE shell, editor, browser, file viewer, or workflow doctrine.
 - Host apps own shell composition, workspace identity, storage policy, auth/secrets, approval policy, surrounding tools, and cross-session navigation.
 - The sample path is secondary. The landed one-control debug/proof implementation lives at `samples/OpenCodeAvalonia.DebugHost`; the early richer public Zellij shell proof now lives at `samples/OpenCodeAvalonia.ZellijSampleHost` while remaining sample-owned and non-authoritative.
@@ -94,6 +95,7 @@ The current post-route gap ledger is `plans/2026-04-28-post-route-boundary-gap-c
 - `Risk=RuntimeSidecar` is local current-RID live artifact proof. Build the DebugHost ensure path first, point `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` at the resulting app-local native sidecar directory or executable, and keep dev-source launch disabled for the test run.
 - The route-first `/turns` slice has recorded current-RID live custom-sidecar proof in `plans/2026-04-28-route-first-turn-boundary-seam-plan.md`.
 - Product packaging/CI scaffolding exists, but GitHub CI is currently manual-only through `workflow_dispatch` and does not run on push or pull request events. Release evidence and formal accessibility evidence are not part of the current post-route plan. Current validation closure should focus on local Windows/current-RID engineering risk groups and sidecar provenance for the seams being changed.
+- Manual CI setup now installs the `.NET 10` SDK and validates the `net10.0` project graph only.
 - Docs-only cleanup should at minimum run whitespace/conflict-marker/stale-wording checks from `docs/playbooks/docs-maintenance.md`. Semantic workflow-policy or validation-guidance docs changes also need the foundational gate/agreement checks and script parser checks when scripts change. Product build/tests are not required unless product code, public contracts, build/test files, runtime behavior, or sidecar expectations change.
 
 | Claim class | Required evidence before stronger claims |

@@ -2,6 +2,8 @@
 
 This note records the current compatibility posture for OpenCodeAvalonia consumers.
 
+OpenCodeAvalonia's current package, sample, and test baseline is `.NET 10` only. Multi-targeting and earlier target framework baselines are not retained in the active project graph.
+
 ## Public API
 - The normal supported integration path is the black-box `OpenCodeControl` with built-in runtime startup.
 - Public control properties, methods, events, and core contracts are pre-release and may still change before a stable package release.

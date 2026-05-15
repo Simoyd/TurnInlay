@@ -6,6 +6,8 @@
 
 OpenCodeAvalonia is a control-first, Avalonia/.NET, MIT-licensed embeddable AI session framework for OpenCode-backed developer workflow infrastructure and in-app AI integration. Avalonia keeps the control surface cross-platform-capable; current runtime sidecar validation is Windows/current-RID unless a later release record says otherwise.
 
+Current product, sample, and test projects target `.NET 10` only; earlier target framework baselines are not retained.
+
 It provides the reusable layers most teams should not have to rebuild from scratch: an embeddable Avalonia control, a reusable OpenCode-backed runtime adapter, host-facing contracts, persistence and resume mechanics, a landed debug-container starter host, and an early Zellij-style sample shell under `samples/`.
 
 The supported product boundary is the foundation itself, not a finished shell product or one required application shape.
@@ -189,6 +191,8 @@ Add workspace-scoped persistence settings, retention rules, and restore notices 
 The goal is not to ship one final IDE-style app for everyone. The goal is to give teams a serious reusable foundation for OpenCode-backed workflow infrastructure inside their own stack.
 
 ## Build And Test
+
+Use a `.NET 10` SDK.
 
 ```bash
 dotnet build OpenCodeAvalonia.sln

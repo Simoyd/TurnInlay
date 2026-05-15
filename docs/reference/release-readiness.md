@@ -4,6 +4,7 @@ This note records the current pre-release packaging and validation stance.
 
 ## Current Package Scope
 - Product assemblies under `src/` are packable with shared pre-release metadata from `Directory.Build.props`.
+- Product assemblies target `.NET 10` only; release validation and package inspection should expect `lib/net10.0` assets only.
 - The sample host is intentionally not packable; it remains a debug-container starter and manual smoke path.
 - Packages include the root `README.md` and `NOTICE` for context and upstream attribution.
 
