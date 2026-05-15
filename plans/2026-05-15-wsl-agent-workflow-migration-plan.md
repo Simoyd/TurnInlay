@@ -57,6 +57,7 @@ The existing Windows checkout at `C:\Users\operator\source\repos\OpenCodeAvaloni
 | Run read-only review lanes | Complete | Three investigate lanes listed above. |
 | Add WSL-first `.gitattributes` | Complete | Added LF-default text policy plus binary exceptions. |
 | Add Windows app launchers | Complete | Added `run-windows.cmd` and `debug-windows.cmd` with `pushd`, temp artifact roots, Windows `dotnet`, sidecar ensure enabled, and exit-code preservation. |
+| Improve Windows launcher diagnostics after manual failure | Complete | Manual Windows smoke exposed hidden `EnsureOpenCodeDevSidecar` failure details. The sample project MSBuild hooks now print sidecar script stdout/stderr at high importance, and the sidecar script emits an actionable `safe.directory` hint when Windows Git rejects the WSL checkout as dubious ownership. |
 | Simplify active workflow docs to reference `worktree-flow` | Complete | Pruned and rerouted `AGENTS.md`, workflow playbooks, docs indexes/current-state, and selected decisions to `worktree-flow` plus WSL repo parameters. |
 | Update run/debug docs for Windows-from-WSL launchers | Complete | Updated README, repo map, DebugHost diagnostics playbook, test-selection sidecar path note, and Zellij sample README. |
 | Validate docs/scripts | Complete | `git diff --check` passed; conflict-marker scans over Markdown/CMD returned no files; stale active Windows worktree/root scans over `AGENTS.md` and `docs/playbooks` returned no files; `worktree-flow`, WSL parameters, and launcher references were found in active docs; status/diff/stat reviewed. |
@@ -72,6 +73,8 @@ The existing Windows checkout at `C:\Users\operator\source\repos\OpenCodeAvaloni
 | `worktree-flow` agreement scan | Passed | Active docs route generic workflow to `worktree-flow` and keep WSL repo parameters in `AGENTS.md`. |
 | Launcher reference scan | Passed | `run-windows.cmd` and `debug-windows.cmd` are documented in README, repo map, workflow script playbook, DebugHost diagnostics playbook, current-state, and sample README. |
 | CMD source review | Passed source review; runtime not run | `.cmd` files use `pushd "%~dp0"`, temp artifact roots, Windows `dotnet`, sidecar ensure settings, argument pass-through, `popd`, and exit-code preservation. |
+| Diagnostic build hook validation | Passed | `dotnet build samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj /p:OpenCodeAvaloniaEnsureDevSidecar=false` and `dotnet build samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj /p:OpenCodeAvaloniaEnsureDevSidecar=false` passed, proving the changed project XML loads and builds when sidecar bootstrap is disabled. |
+| PowerShell syntax validation | Blocked | `pwsh` is not installed in the WSL agent environment, so the updated `ensure-opencode-dev-sidecar.ps1` could not be parser-validated locally; the Windows launcher smoke remains the runtime proof path for this script. |
 | Windows GUI launch proof | Not run | Requires Windows PowerShell/GUI observation from the user's Windows context; tracked in the manual blocker/bypass ledger. |
 | Product build/tests | Not applicable | Product code/contracts/build/test files were not changed; this task changed docs, line-ending policy, and launch wrappers. |
 
@@ -90,6 +93,7 @@ The existing Windows checkout at `C:\Users\operator\source\repos\OpenCodeAvaloni
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Windows GUI launcher proof | Proof that SampleHost and DebugHost actually open from Windows PowerShell via WSL UNC path | User/operator may need to run the `.cmd` files from Windows and report the result | WSL agent may not be able to observe Windows GUI behavior or the user's Windows PowerShell context | Implement launchers from code/docs evidence; provide exact smoke commands and expected observations | User accepted iteration may be needed | Open until Windows smoke is run | After implementation, report exact commands and classify proof as not run/blocked unless observed |
+| Windows Git dubious ownership | Sidecar bootstrap Git checks must run from Windows against the WSL checkout | User/operator must trust either the repo path or a parent pattern in Windows Git global config | The WSL agent must not mutate the user's Windows global Git config | User can run `git config --global --add safe.directory "//wsl.localhost/Ubuntu-24.04/home/operator/source/repos/*"` or a narrower repo/submodule pair | User requested the command and asked about risk | Open until user applies or chooses not to apply the Windows Git trust entry | Launcher diagnostics now surface the specific Git trust command instead of hiding the inner failure behind MSB3073 |
 
 ## Current Notes
 

@@ -32,6 +32,47 @@ function Resolve-CommandPath {
     return $command.Source
 }
 
+function Get-GitFailureHint {
+    param(
+        [string]$Output,
+        [string]$WorkingDirectory
+    )
+
+    if ($Output -notmatch "detected dubious ownership") {
+        return ""
+    }
+
+    $suggestedPath = [regex]::Match($Output, "safe\.directory ['\`"](?<path>[^'\`"]+)['\`"]")
+    $safePath = if ($suggestedPath.Success) {
+        $suggestedPath.Groups["path"].Value
+    }
+    else {
+        [System.IO.Path]::GetFullPath($WorkingDirectory).Replace("\", "/")
+    }
+
+    return "`nGit rejected this WSL checkout as dubious ownership from the current host. If you trust this checkout, run:`n  git config --global --add safe.directory `"$safePath`""
+}
+
+function Fail-ToolText {
+    param(
+        [string]$FailureMessage,
+        [string]$FilePath,
+        [string[]]$Arguments,
+        [string]$WorkingDirectory,
+        [object[]]$Output
+    )
+
+    $text = ($Output -join [Environment]::NewLine)
+    $hint = if ([System.IO.Path]::GetFileNameWithoutExtension($FilePath) -eq "git") {
+        Get-GitFailureHint $text $WorkingDirectory
+    }
+    else {
+        ""
+    }
+
+    Fail "$FailureMessage Exit code: $LASTEXITCODE. Command: $FilePath $($Arguments -join ' '). Output: $text$hint"
+}
+
 function Invoke-Tool {
     param(
         [string]$FilePath,
@@ -77,7 +118,7 @@ function Invoke-ToolText {
         Set-Location $WorkingDirectory
         $output = & $FilePath @Arguments 2>&1
         if ($LASTEXITCODE -ne 0) {
-            Fail "$FailureMessage Exit code: $LASTEXITCODE. Command: $FilePath $($Arguments -join ' '). Output: $($output -join [Environment]::NewLine)"
+            Fail-ToolText -FailureMessage $FailureMessage -FilePath $FilePath -Arguments $Arguments -WorkingDirectory $WorkingDirectory -Output $output
         }
 
         return ($output -join [Environment]::NewLine).Trim()
