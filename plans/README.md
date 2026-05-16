@@ -40,6 +40,7 @@ Plans are dated execution records. They are not automatically current authority 
 | DebugHost usability/layout pass | `plans/2026-05-03-debug-host-usability-pass-plan.md` |
 | Zellij sample percent layout sizing fix | `plans/2026-05-07-zellij-percent-layout-fix-plan.md` |
 | Zellij hold-to-close pointer capture fix | `plans/2026-05-08-zellij-hold-close-pointer-capture-plan.md` |
+| Cross-workspace shared-sidecar doc drift cleanup | `plans/2026-05-16-cross-workspace-doc-drift-plan.md` |
 | Temporary GitHub CI disablement | `plans/2026-05-01-disable-ci-plan.md` |
 | Cleanup/readiness lockdown program | `plans/2026-05-01-cleanup-readiness-lockdown-plan.md` (closed local implementation record) |
 | Sidecar gitlink guard/fix | `plans/2026-04-28-sidecar-gitlink-guard-test-plan.md` |
