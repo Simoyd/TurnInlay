@@ -65,6 +65,15 @@ Date: 2026-05-17
 - failed: required repeat post-lock full `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` hit `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments` timeout in `WaitUntilAsync`; exact rerun passed with `Passed: 1, Failed: 0`.
 - Blocker: cross-assembly testhost locking removed the Avalonia/testhost concurrency failures and produced one clean full fast-suite pass, but a rotating Runtime test-order/timing failure still appears under full solution execution and passes when rerun exactly. No deterministic runtime product failure was established, so product/runtime changes were not made.
 - Closeout state: push, protected-root sync, cleanup, and `Risk=ControlRichSurface` validation remain blocked until the required repeated full-solution fast validation is green or a narrower runtime test-order fix is authorized and validated.
+- Runtime race fix: added pending live-SSE message/part tracking in `OpenCodeRuntimeSession` for `message.updated`, `message.part.updated`, and `message.part.delta`; refresh merge now preserves only pending live messages/parts when a stale snapshot is absent or has shorter text, and clears markers when snapshots catch up or removal events arrive.
+- Test strengthening: `MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments` now forces a stale empty refresh after live SSE text reaches `Hello streaming now`, then verifies the fragment-shaped `message.part.updated` payload containing only `" now"` still does not replace the accumulated text.
+- passed: exact target test `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments"` run 1; final result `Passed: 1, Failed: 0`.
+- passed: exact target test `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments"` run 2; final result `Passed: 1, Failed: 0`.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"`; final result `Passed: 216, Failed: 0`.
+- passed: first post-runtime-fix full `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; final result `Passed: 15` Core, `216` Runtime, `172` Controls, `20` DebugHost, `34` ZellijSampleHost, all `Failed: 0`.
+- failed: required repeat post-runtime-fix full `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` hit `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.RuntimeMergesSecondLiveCompactionWithPriorBoundaryWhenTurnsAreFirstOnly` with expected `msg-compact-1`, `msg-compact-2` but actual `msg-compact-1`; exact rerun passed with `Passed: 1, Failed: 0`.
+- Blocker: the targeted live-SSE stale-refresh race is fixed and validated, but required repeated full-solution fast validation remains blocked by a separate rotating Runtime compaction test-order/timing failure that passes exact rerun.
+- Closeout state: push, protected-root sync, cleanup, and `Risk=ControlRichSurface` validation remain blocked until the separate compaction-order flake is fixed or the required repeated full-solution fast validation passes.
 
 ## Flat Done Ledger
 
@@ -84,10 +93,12 @@ Date: 2026-05-17
 - Done: Validation-stability continuation implemented Slice 1 assembly-level xUnit serialization for Runtime, Controls, DebugHost, and ZellijSampleHost test assemblies.
 - Done: Validation-stability continuation reran the four project-level fast suites successfully, reran exact failures successfully, and left push blocked by the required full-solution fast suite failure.
 - Done: Cross-assembly continuation merged current `origin/dev`, added a named mutex testhost lock shared by the four unstable test assemblies, and validated one clean full-solution fast run before the required repeat run exposed a remaining runtime rotating failure.
+- Done: Runtime race continuation preserved pending live SSE message/part state across stale refresh snapshots and strengthened the streaming fragment regression test with a deterministic stale-refresh interleaving.
 
 ## Manual Blocker And Bypass Ledger
 
 - Blocker: post-integration full-solution `Speed!=Slow` validation remains unstable after the cross-assembly testhost lock due to a Runtime test-order/timing failure that passes exact rerun; push remains blocked until the required repeated full-solution fast suite passes or a targeted runtime test-order fix is authorized and validated.
+- Blocker: post-runtime-fix full-solution `Speed!=Slow` validation remains blocked by `RuntimeMergesSecondLiveCompactionWithPriorBoundaryWhenTurnsAreFirstOnly`, which fails only under full-suite/order load and passes exact rerun.
 - Bypass: none.
 - Manual validation: not run; screenshot/user visual review remains useful but was not a required completion gate for this implementation task.
 - Original implementation out of scope: Zellij sample polish, runtime/session/provider behavior changes, composer text-box height changes, inner input padding changes, and fake shims/placeholders/temporary APIs; push/protected-root sync/cleanup remain blocked by validation.
@@ -97,3 +108,4 @@ Date: 2026-05-17
 - Implementation and validation evidence were committed locally on `ai/reduce-input-ui-impl` in commit `04a9cfa1e9e7d49c96f9c7484e90292674a03992`.
 - This plan-only follow-up records the reviewed handoff correction; after this follow-up commit, the branch tip is the durable local handoff for coordinator review.
 - Validation-stability Slice 1 was committed locally as `557d047e1ffcc47575bc9e61f8570a65d6444c60`; the cross-assembly lock continuation is recorded on this task branch for handoff, but push remains blocked by failing required validation.
+- The runtime live-SSE stale-refresh fix is recorded on this task branch for handoff, but push remains blocked by failing required repeated full-solution fast validation.

@@ -2213,6 +2213,18 @@ public sealed class OpenCodeRuntimeSessionTests
             () => GetFirstTextPart(session, "msg_streaming_fragment") == "Hello streaming now",
             streamingTimeout);
 
+        var changesBeforeStaleRefresh = Volatile.Read(ref transcriptChangeCount);
+        server.SetMessages(session.SessionId, []);
+        server.PushEvent("session.updated", new
+        {
+            sessionID = session.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => Volatile.Read(ref transcriptChangeCount) > changesBeforeStaleRefresh,
+            streamingTimeout);
+        Assert.Equal("Hello streaming now", GetFirstTextPart(session, "msg_streaming_fragment"));
+
         var changesBeforeFragmentUpdate = Volatile.Read(ref transcriptChangeCount);
         server.PushEvent("message.part.updated", new
         {
