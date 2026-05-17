@@ -83,6 +83,11 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.NotNull(FindButton(window, "Edit active workspace path"));
             Assert.NotNull(FindButton(window, "Edit workspace path for Workspace A"));
             Assert.NotNull(FindButton(window, "Edit workspace path for Workspace B"));
+            var paneFrame = FindControl<Border>(window, "Sample pane layout frame");
+            Assert.Equal(1, Grid.GetRow(paneFrame));
+            Assert.Equal(1, Grid.GetRowSpan(paneFrame));
+            Assert.Equal(0, Grid.GetColumn(paneFrame));
+            Assert.Equal(2, Grid.GetColumnSpan(paneFrame));
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "Previous Zellij layout");
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "Next Zellij layout");
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Zellij sample host");
@@ -111,6 +116,8 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.True(FindControl<Border>(window, "Left workspace list").IsVisible);
             Assert.Equal(Orientation.Vertical, FindControl<StackPanel>(window, "Workspace header buttons").Orientation);
             var paneFrame = FindControl<Border>(window, "Sample pane layout frame");
+            Assert.Equal(0, Grid.GetRow(paneFrame));
+            Assert.Equal(2, Grid.GetRowSpan(paneFrame));
             Assert.Equal(1, Grid.GetColumn(paneFrame));
             Assert.Equal(1, Grid.GetColumnSpan(paneFrame));
             Assert.Equal("Workspace A", window.ActiveTab.Title);
@@ -124,6 +131,8 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.True(FindControl<Border>(window, "Top workspace tabs").IsVisible);
             Assert.False(FindControl<Border>(window, "Left workspace list").IsVisible);
             Assert.Equal(Orientation.Horizontal, FindControl<StackPanel>(window, "Workspace header buttons").Orientation);
+            Assert.Equal(1, Grid.GetRow(paneFrame));
+            Assert.Equal(1, Grid.GetRowSpan(paneFrame));
             Assert.Equal(0, Grid.GetColumn(paneFrame));
             Assert.Equal(2, Grid.GetColumnSpan(paneFrame));
 
