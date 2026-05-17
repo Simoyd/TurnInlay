@@ -35,6 +35,25 @@ Date: 2026-05-17
 - failed then passed on exact rerun: first `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` hit `MultiTextAssistantMessageUsesOneSideCopyClusterOnLastTextBlock` with `NullReferenceException` in `Avalonia.Headless.HeadlessUnitTestSession.Dispose()`; exact rerun `dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~MultiTextAssistantMessageUsesOneSideCopyClusterOnLastTextBlock"` passed `Passed: 1, Failed: 0`.
 - passed: rerun `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"`; final result `Passed: 7, Failed: 0` in `OpenCodeAvalonia.Controls.Tests`.
 
+## Validation Stability Closeout
+
+- Investigation lane 1 summary: rotating `Speed!=Slow` failures appeared only under full solution execution while exact focused reruns passed, indicating shared process/global test state rather than one deterministic product failure.
+- Investigation lane 2 summary: Avalonia headless failures clustered around `Avalonia.Headless.HeadlessUnitTestSession.Dispose()`, `Dispatcher.PushFrame`, and cross-thread ownership exceptions, which are consistent with parallel headless dispatcher/session use.
+- Investigation lane 3 summary: runtime shared-sidecar/autosave failures also rotated under full suite execution and passed in exact reruns, pointing at shared runtime/global session state under assembly-level parallelism.
+- Structured planning lane summary: implement assembly-level xUnit serialization first for Runtime, Controls, DebugHost, and ZellijSampleHost tests; only pursue runtime lifetime or headless close helper hardening if serialization leaves deterministic matching failures.
+- Implemented slice: Slice 1 added `[assembly: Xunit.CollectionBehavior(DisableTestParallelization = true, MaxParallelThreads = 1)]` to the four affected test assemblies.
+- Deferred slice: Slice 2 runtime refresh lifetime hardening remains unimplemented unless serialized validation shows deterministic runtime refresh/lifetime failures.
+- Deferred slice: Slice 3 Avalonia headless close helper hardening remains unimplemented unless serialized validation shows deterministic headless close/dispose failures.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"`; final result `Passed: 216, Failed: 0`.
+- passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Speed!=Slow"`; final result `Passed: 172, Failed: 0`.
+- passed: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "Speed!=Slow"`; final result `Passed: 20, Failed: 0`.
+- passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "Speed!=Slow"`; final result `Passed: 34, Failed: 0`.
+- failed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; `OpenCodeAvalonia.Controls.Tests.OpenCodeControlTests.DecisionReviewRecordsAlwaysAllowRejectAndHostBridgeApprovalOutcomes` failed with `NullReferenceException` in `Avalonia.Headless.HeadlessUnitTestSession.Dispose()`, and `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.RuntimeMergesSecondLiveCompactionWithPriorBoundaryWhenTurnsAreFirstOnly` failed with expected `msg-compact-1`, `msg-compact-2` but actual `msg-compact-1`.
+- passed on exact rerun: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.RuntimeMergesSecondLiveCompactionWithPriorBoundaryWhenTurnsAreFirstOnly"`; final result `Passed: 1, Failed: 0`.
+- passed on exact rerun: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Controls.Tests.OpenCodeControlTests.DecisionReviewRecordsAlwaysAllowRejectAndHostBridgeApprovalOutcomes"`; final result `Passed: 1, Failed: 0`.
+- Blocker: Slice 1 serialized tests inside each affected assembly, but `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` still executes test assemblies concurrently enough to expose rotating cross-assembly shared-state failures; exact reruns passed, so Slice 2 runtime lifetime hardening and Slice 3 headless close-helper changes were not justified by deterministic evidence.
+- Closeout state: push, protected-root sync, and cleanup remain blocked until required full-solution fast validation is green.
+
 ## Flat Done Ledger
 
 - Done: Read `AGENTS.md` in full and loaded `worktree-flow` and `avalonia` before substantive work.
@@ -49,10 +68,13 @@ Date: 2026-05-17
 - Done: Ran focused, fast, and risk-targeted validation with exact failed-test reruns for transient headless disposal failures.
 - Done: Created local implementation handoff commit `04a9cfa1e9e7d49c96f9c7484e90292674a03992` on branch `ai/reduce-input-ui-impl`.
 - Done: Follow-up plan-only review fix removed stale pre-commit handoff wording and recorded that remaining message-footer resource wording is unrelated to the removed host footer slot.
+- Done: Merge/push closeout integrated current `origin/dev` into the task branch at `f7cf695a01f143afb7168623c16faf3670c570cc`, but push was blocked by rotating post-integration `Speed!=Slow` validation failures.
+- Done: Validation-stability continuation implemented Slice 1 assembly-level xUnit serialization for Runtime, Controls, DebugHost, and ZellijSampleHost test assemblies.
+- Done: Validation-stability continuation reran the four project-level fast suites successfully, reran exact failures successfully, and left push blocked by the required full-solution fast suite failure.
 
 ## Manual Blocker And Bypass Ledger
 
-- Blocker: none.
+- Blocker: post-integration full-solution `Speed!=Slow` validation remains unstable after Slice 1 because solution-level execution still runs test assemblies concurrently; push remains blocked until the required full-solution fast suite passes or a separate accepted validation route serializes project execution without weakening tests.
 - Bypass: none.
 - Manual validation: not run; screenshot/user visual review remains useful but was not a required completion gate for this implementation task.
 - Out of scope: Zellij sample polish, runtime/session/provider behavior changes, composer text-box height changes, inner input padding changes, fake shims/placeholders/temporary APIs, push/merge/rebase/reset/cleanup.
