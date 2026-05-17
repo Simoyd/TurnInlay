@@ -42,6 +42,7 @@ User decisions captured after those reviews:
 - The workspace dialog should support typing a path and include a browse button.
 - After `/new`, show the `WS` button again; after the first user message is sent, hide the `WS` button.
 - Treat startup failure/error as eligible for workspace changes unless code inspection proves doing so would corrupt active runtime/session state.
+- Changing workspace in the pane's new/empty transcript state should issue an internal restart/recreate under the selected workspace. The empty-state restriction exists to avoid user transcript loss and confirmation workflow, not because workspace changes must wait for a fully stopped process/control.
 - Do not invent a new title format. Follow the existing title contract and sample title/config rules; the control contract already defines `HeaderTitle` as the fixed toolbar title override.
 - Automated validation is required; final visual acceptance is expected to include user/operator review when available.
 
@@ -52,7 +53,7 @@ User decisions captured after those reviews:
 3. Bind the inner title through the existing title authority. Current evidence: `docs/reference/control-contract.md` defines `HeaderTitle` as the fixed toolbar title override; current sample code sets `pane.Control.HeaderTitle = $"{ActiveTab.Title} / {pane.Title}"` and also renders sample chrome text from `$"{assignment.DisplayTitle} - {pane.Title}"`. Implementation should remove the duplicate/contradictory title source and use the documented title path rather than introducing a second title field.
 4. Keep the workspace path visually under the title.
 5. Add a pane-scoped workspace-change affordance beside the path, visible only in the pane's new/empty transcript state and hidden after first user send.
-6. Implement the workspace-change dialog as sample-host UI with typed path entry plus a browse button. The dialog changes only the current pane workspace.
+6. Implement the workspace-change dialog as sample-host UI with typed path entry plus a browse button. The dialog changes only the current pane workspace and should trigger an internal restart/recreate of that empty pane/session under the selected workspace.
 7. Move the close/host action into the actual control toolbar after `Commands`, using the toolbar extensibility path rather than visually duplicating a host header. If the current `HeaderContent` location cannot support this, plan a narrow control toolbar slot change under `src/OpenCodeAvalonia.Controls` and matching contract docs/tests.
 8. Remove the header `Start` and `Reset` affordances from the active chrome path. If panes auto-start, ensure newly created panes start without requiring the removed header button. If the center off/new affordance remains visible, make it clickable as a fallback/start path.
 9. Reconcile `X` semantics with the new no-reset pivot: default implementation should avoid destructive retention/delete semantics and should not become archive/reopen work. If `X` remains pane close/remove, that must be visually clear and tests should preserve existing hold-to-close safety. If it becomes session stop/new-state, that needs explicit state tests.
@@ -62,7 +63,6 @@ User decisions captured after those reviews:
 
 - Confirm from code/docs the current Zellij title authority and fallback behavior. Do not ask the user to invent a new title format unless no current authority exists.
 - Confirm how `/new` is represented in control/runtime state so the `WS` button can be shown only for an empty transcript before the first user send.
-- Confirm whether changing workspace in a new/empty but already auto-started pane can retarget the existing runtime session safely. If not, implementation should recreate that empty pane/session under the selected workspace before the first send, with no transcript loss.
 - Confirm final `X` semantics during implementation after inspecting the existing hold-to-close behavior: keep pane close/remove if that is current safe behavior, or convert to session-new/off only if it is clearly requested and tested.
 
 ## Validation Plan
@@ -89,7 +89,7 @@ User decisions captured after those reviews:
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Empty auto-started workspace retargeting | Avoid corrupting runtime/session state when changing workspace after auto-start but before first send | Confirm whether an empty auto-started pane may be retargeted in place or must be recreated under the new workspace | Requires code/runtime inspection during implementation | Prefer recreating the empty session/pane under the selected path if safe in-place retargeting is not supported | Not yet confirmed | Open, blocking for exact implementation shape | Inspect `/new`, startup, and runtime configuration behavior before coding workspace changes. |
+| Empty auto-started workspace retargeting | Avoid corrupting runtime/session state when changing workspace after auto-start but before first send | User decision on whether restart/recreate is acceptable | The user clarified the intent after review | Issue an internal restart/recreate under the selected workspace while the transcript is empty | Confirmed by user | Closed for planning | Implement restart/recreate with tests that no non-empty transcript is discarded. |
 | Final `X` behavior | Avoid accidental destructive close/delete/retention semantics | Confirm whether current hold-to-close pane removal remains the intended `X` meaning after the reset pivot | The user pivot deprioritizes reset but does not fully redefine close/remove behavior | Preserve existing hold-to-close safety unless implementation confirms a better non-destructive session-new path | Partially confirmed | Open | Inspect current close tests/behavior and keep semantics explicit in implementation notes. |
 | Visual acceptance | Ensure the final chrome matches the intended screenshot correction | User/operator screenshot or manual smoke after implementation | Agent can run tests/builds but cannot guarantee subjective visual acceptance without rendered inspection/user review | Use focused UI tests plus request/record screenshot acceptance if needed | Not requested for planning-only turn | Deferred | Perform after implementation, not during this plan-only task. |
 
