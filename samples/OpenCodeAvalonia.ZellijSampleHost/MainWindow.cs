@@ -37,6 +37,8 @@ layout {
 
     private readonly ZellijLayoutDocument _layoutDocument;
     private readonly List<ZellijSampleTab> _tabs;
+    private readonly IReadOnlyList<ZellijSamplePane> _seededPanes;
+    private readonly CancellationTokenSource _defaultStartupCts = new();
     private readonly Grid _paneGrid = new() { RowSpacing = 8, ColumnSpacing = 8 };
     private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
     private readonly Border _topWorkspaceHeaderHost = CreateWorkspaceHeaderHost("Top workspace tabs");
@@ -49,6 +51,7 @@ layout {
     private bool _rendering;
     private bool _closeAfterShutdown;
     private bool _shutdownStarted;
+    private bool _defaultStartupStarted;
 
     public MainWindow()
         : this(ZellijSampleHostSettings.CreateDefault())
@@ -59,6 +62,7 @@ layout {
     {
         _layoutDocument = ZellijLayoutParser.Parse(BuiltInLayoutText);
         _tabs = CreateTabs(settings.WorkspacePath);
+        _seededPanes = _tabs.SelectMany(tab => tab.Panes).ToArray();
         foreach (var pane in _tabs.SelectMany(tab => tab.Panes))
         {
             WirePaneControl(pane);
@@ -76,6 +80,7 @@ layout {
         MinHeight = 760;
         Background = Brush.Parse("#070A10");
         Content = BuildShell();
+        Opened += OnOpened;
         Closing += OnClosing;
         RenderActiveTab();
     }
@@ -271,6 +276,7 @@ layout {
 
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
+        _defaultStartupCts.Cancel();
         if (_closeAfterShutdown)
         {
             Closing -= OnClosing;
@@ -298,6 +304,25 @@ layout {
         {
             _closeAfterShutdown = true;
             Close();
+        }
+    }
+
+    private async void OnOpened(object? sender, EventArgs e)
+    {
+        if (_defaultStartupStarted)
+        {
+            return;
+        }
+
+        _defaultStartupStarted = true;
+        Opened -= OnOpened;
+        try
+        {
+            await StartSeededPanesAsync(_defaultStartupCts.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException) when (_defaultStartupCts.IsCancellationRequested)
+        {
+            _statusText = "Default pane startup canceled during sample host shutdown.";
         }
     }
 
@@ -400,7 +425,7 @@ layout {
             BuildResolvedNode(CurrentArrangement.Root, _paneGrid);
             var pendingPanes = ActiveTab.Panes.Where(pane => HasPendingWorkspaceChange(ActiveTab, pane)).Select(pane => pane.Title).ToArray();
             var pendingText = pendingPanes.Length == 0 ? string.Empty : $" Workspace changes pending for empty-session retargeting: {string.Join(", ", pendingPanes)}.";
-            _statusText = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Runtime uses the built-in shared sidecar when a pane startup is requested.{pendingText}";
+            _statusText = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Constructor-seeded panes start automatically on window open; added panes stay manual-start for layout testing.{pendingText}";
         }
         finally
         {
@@ -508,7 +533,8 @@ layout {
             return;
         }
 
-        var workspacePath = NormalizeDisplayWorkspace(GetEffectiveWorkspacePath(ActiveTab, pane));
+        var ownerTab = FindPaneOwner(pane);
+        var workspacePath = NormalizeDisplayWorkspace(GetEffectiveWorkspacePath(ownerTab, pane));
         pane.Control.RuntimeConfiguration = new OpenCodeRuntimeConfiguration
         {
             WorkspacePath = workspacePath,
@@ -519,7 +545,8 @@ layout {
 
     private bool TryApplyPaneRuntimeConfiguration(ZellijSamplePane pane, out string? errorMessage)
     {
-        var workspacePath = GetEffectiveWorkspacePath(ActiveTab, pane);
+        var ownerTab = FindPaneOwner(pane);
+        var workspacePath = GetEffectiveWorkspacePath(ownerTab, pane);
         if (!TryNormalizeExistingWorkspacePath(workspacePath, out var normalizedWorkspacePath, out errorMessage))
         {
             return false;
@@ -549,34 +576,95 @@ layout {
         pane.Control.PlaceholderText = $"Prompt {pane.Control.HeaderTitle}";
     }
 
-    private async Task StartPaneAsync(ZellijSamplePane pane)
+    private async Task StartSeededPanesAsync(CancellationToken cancellationToken)
+    {
+        var orderedSeededPanes = _seededPanes
+            .Select(pane => new
+            {
+                Pane = pane,
+                OwnerTabIndex = _tabs.FindIndex(tab => tab.Panes.Contains(pane)),
+            })
+            .OrderBy(item => item.OwnerTabIndex == _activeTabIndex ? 0 : 1)
+            .ThenBy(item => item.OwnerTabIndex)
+            .Select(item => item.Pane)
+            .ToArray();
+
+        var started = 0;
+        var skipped = 0;
+        var failedPanes = new List<string>();
+        foreach (var pane in orderedSeededPanes)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_shutdownStarted)
+            {
+                _statusText = "Default pane startup stopped because sample host shutdown has started.";
+                return;
+            }
+
+            if (pane.IsStarted || pane.IsOperationInProgress)
+            {
+                skipped++;
+                continue;
+            }
+
+            var paneStarted = await StartPaneAsync(pane, cancellationToken).ConfigureAwait(true);
+            if (paneStarted)
+            {
+                started++;
+            }
+            else if (pane.StartupFailed)
+            {
+                failedPanes.Add(pane.Title);
+            }
+        }
+
+        if (failedPanes.Count > 0)
+        {
+            _statusText = $"Default pane startup finished with {started} started, {failedPanes.Count} failed ({string.Join(", ", failedPanes)}), and {skipped} skipped.";
+            return;
+        }
+
+        _statusText = $"Default pane startup finished with {started} started and {skipped} skipped.";
+    }
+
+    private async Task<bool> StartPaneAsync(ZellijSamplePane pane, CancellationToken cancellationToken = default)
     {
         if (!TryBeginPaneOperation(pane))
         {
-            return;
+            return false;
         }
 
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!ConfigurePaneForStart(pane.Id, out var errorMessage))
             {
                 _statusText = errorMessage ?? string.Empty;
                 pane.StartupFailed = true;
-                return;
+                return false;
             }
 
             _statusText = $"Starting {pane.Title}...";
-            await pane.ResetControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
-            await pane.StartControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
+            await pane.ResetControlAsync(pane.Control, cancellationToken).ConfigureAwait(true);
+            await pane.StartControlAsync(pane.Control, cancellationToken).ConfigureAwait(true);
             pane.IsStarted = true;
             pane.StartupFailed = false;
             _statusText = $"Started {pane.Title} with workspace '{pane.AppliedWorkspacePath}'.";
+            return true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            pane.IsStarted = false;
+            pane.StartupFailed = false;
+            _statusText = $"Canceled startup for {pane.Title}.";
+            throw;
         }
         catch (Exception ex)
         {
             pane.IsStarted = false;
             pane.StartupFailed = true;
             _statusText = $"Failed to start {pane.Title}: {ex.Message}";
+            return false;
         }
         finally
         {
@@ -687,7 +775,7 @@ layout {
 
     private void UpdatePaneToolbarDetail(ZellijSamplePane pane)
     {
-        UpdatePaneToolbarDetail(ActiveTab, pane);
+        UpdatePaneToolbarDetail(FindPaneOwner(pane), pane);
     }
 
     private void UpdatePaneToolbarDetail(ZellijSampleTab tab, ZellijSamplePane pane)

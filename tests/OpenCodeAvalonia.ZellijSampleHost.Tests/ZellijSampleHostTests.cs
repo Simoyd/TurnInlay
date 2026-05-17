@@ -29,24 +29,27 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task MainWindowComposesHostOwnedTabsAndVisibleOpenCodeControlsWithoutStartingSidecar()
+    public async Task MainWindowComposesHostOwnedTabsAndStartsSeededPanesWithFakeLifecycle()
     {
         using var workspace = TemporaryDirectory.Create();
 
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window, createVisibleSessions: true);
             window.Show();
-            await Task.Delay(50);
+            await WaitForDefaultStartupAsync(window);
+            await WaitUntilAsync(() => GetStartupOverlays(window).All(overlay => !overlay.IsEffectivelyVisible));
 
             Assert.Equal(2, window.Tabs.Count);
             Assert.Equal("stacked", window.CurrentArrangement.LayoutName);
             Assert.Equal(5, window.VisibleControls.Count);
             Assert.Empty(window.CurrentArrangement.HiddenPanes);
             Assert.Equal(5, window.GetVisualDescendants().OfType<OpenCodeControl>().Count());
+            Assert.All(window.Tabs.SelectMany(tab => tab.Panes), pane => Assert.True(pane.IsStarted));
             Assert.All(window.VisibleControls, control =>
             {
-                Assert.Null(control.Session);
+                Assert.NotNull(control.Session);
                 Assert.NotNull(control.RuntimeConfiguration);
                 Assert.Equal(Path.GetFullPath(workspace.Path), control.RuntimeConfiguration!.WorkspacePath);
                 Assert.Null(control.RuntimeConfiguration.ServerEndpoint);
@@ -54,13 +57,101 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Equal("Lead - Operator", window.Tabs[0].Panes[0].Control.HeaderTitle);
             Assert.Empty(FindButtons(window, "Start Operator"));
             Assert.Empty(FindButtons(window, "Reset Operator"));
-            Assert.Contains("Hidden panes: 0", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("Default pane startup finished", window.StatusText, StringComparison.Ordinal);
 
             Assert.DoesNotContain(
                 window.GetVisualDescendants().OfType<ListBox>(),
                 listBox => AutomationProperties.GetName(listBox) == "Overflow hidden panes");
 
             window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DefaultSeededStartupUsesOwningTabWorkspaceForInactivePanes()
+    {
+        using var workspaceA = TemporaryDirectory.Create();
+        using var workspaceB = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspaceA.Path));
+            window.Tabs[1].WorkspacePath = workspaceB.Path;
+            var startedWorkspaces = new Dictionary<string, string>();
+            StubSeededPaneLifecycle(window, startOverride: (pane, control, _) =>
+            {
+                startedWorkspaces.Add(pane.Id, control.RuntimeConfiguration!.WorkspacePath);
+                return Task.CompletedTask;
+            });
+
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+
+            Assert.All(window.Tabs[0].Panes, pane => Assert.Equal(Path.GetFullPath(workspaceA.Path), startedWorkspaces[pane.Id]));
+            Assert.All(window.Tabs[1].Panes, pane => Assert.Equal(Path.GetFullPath(workspaceB.Path), startedWorkspaces[pane.Id]));
+            Assert.Equal("Workspace A", window.ActiveTab.Title);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DefaultSeededStartupContinuesAfterPaneFailureAndReportsAggregateStatus()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            var attempts = new List<string>();
+            StubSeededPaneLifecycle(window, startOverride: (pane, _, _) =>
+            {
+                attempts.Add(pane.Id);
+                return pane.Id == "a-1"
+                    ? throw new InvalidOperationException("seeded failure")
+                    : Task.CompletedTask;
+            });
+
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+
+            Assert.Equal(window.Tabs.SelectMany(tab => tab.Panes).Select(pane => pane.Id), attempts);
+            Assert.True(window.Tabs[0].Panes[0].StartupFailed);
+            Assert.All(window.Tabs.SelectMany(tab => tab.Panes).Skip(1), pane => Assert.True(pane.IsStarted));
+            Assert.Contains("7 started, 1 failed (Operator)", window.StatusText, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WindowCloseCancelsQueuedDefaultSeededStartupBeforeLaterPanesStart()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            var attempts = new List<string>();
+            StubSeededPaneLifecycle(window, startOverride: (pane, _, cancellationToken) =>
+            {
+                attempts.Add(pane.Id);
+                return pane.Id == "a-1"
+                    ? Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken)
+                    : Task.CompletedTask;
+            });
+
+            window.Show();
+            await WaitUntilAsync(() => attempts.Contains("a-1") && window.Tabs[0].Panes[0].IsOperationInProgress);
+
+            window.Close();
+            await WaitUntilAsync(() => !window.Tabs.SelectMany(tab => tab.Panes).Any(pane => pane.IsOperationInProgress));
+
+            Assert.Equal(new[] { "a-1" }, attempts);
+
             return true;
         }, CancellationToken.None);
     }
@@ -73,6 +164,7 @@ public sealed class ZellijSampleHostTests : IDisposable
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
             window.Show();
             await Task.Delay(50);
 
@@ -110,6 +202,7 @@ public sealed class ZellijSampleHostTests : IDisposable
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
             window.Show();
             await Task.Delay(50);
 
@@ -153,6 +246,7 @@ public sealed class ZellijSampleHostTests : IDisposable
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
             window.Show();
             var dialog = window.CreateWorkspaceEditorDialogForTesting(0);
             dialog.Show();
@@ -180,6 +274,7 @@ public sealed class ZellijSampleHostTests : IDisposable
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             window.WorkspaceFolderPickerForTesting = (_, _) => throw new InvalidOperationException("picker unavailable");
+            StubSeededPaneLifecycle(window);
             window.Show();
             var dialog = window.CreateWorkspaceEditorDialogForTesting(0);
             dialog.Show();
@@ -199,7 +294,7 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task WorkspaceButtonsApplyAndCancelThroughModalEditorWithoutStartingSessions()
+    public async Task WorkspaceButtonsApplyAndCancelThroughModalEditorWithoutRealSidecar()
     {
         using var workspace = TemporaryDirectory.Create();
         using var nextWorkspace = TemporaryDirectory.Create();
@@ -207,6 +302,7 @@ public sealed class ZellijSampleHostTests : IDisposable
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
             window.Show();
             await Task.Delay(50);
 
@@ -243,13 +339,14 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task LayoutSelectorSelectionChangesActiveLayoutWithoutStartingSessions()
+    public async Task LayoutSelectorSelectionChangesActiveLayoutWithoutRealSidecar()
     {
         using var workspace = TemporaryDirectory.Create();
 
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
             window.Show();
             await Task.Delay(50);
 
@@ -270,13 +367,14 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task AddPaneButtonAppendsNotStartedPaneWithoutStartingSidecarOrSession()
+    public async Task AddPaneButtonLeavesNewPaneManualStartWithoutRealSidecar()
     {
         using var workspace = TemporaryDirectory.Create();
 
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
             window.Show();
             await Task.Delay(50);
 
@@ -297,13 +395,14 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task MainWindowRendersStackedLayoutAsSixtyFortyRowsWithoutStartingSidecar()
+    public async Task MainWindowRendersStackedLayoutAsSixtyFortyRowsWithoutRealSidecar()
     {
         using var workspace = TemporaryDirectory.Create();
 
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
             window.Show();
             await Task.Delay(50);
 
@@ -324,13 +423,14 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task MainWindowCyclesLayoutsAndKeepsPanesUnstartedUntilRequested()
+    public async Task MainWindowCyclesLayoutsAndKeepsSeededFakeStartedPanes()
     {
         using var workspace = TemporaryDirectory.Create();
 
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
             window.Show();
             await Task.Delay(50);
 
@@ -461,13 +561,13 @@ public sealed class ZellijSampleHostTests : IDisposable
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window, startOverride: (pane, _, _) =>
+                pane.Id == "a-1"
+                    ? throw new InvalidOperationException("fake startup failure")
+                    : Task.CompletedTask);
             window.Show();
-            await Task.Delay(50);
+            await WaitForDefaultStartupAsync(window);
             var pane = window.Tabs[0].Panes[0];
-            pane.ResetControlAsync = (_, _) => Task.CompletedTask;
-            pane.StartControlAsync = (_, _) => throw new InvalidOperationException("fake startup failure");
-
-            await window.StartPaneAsync("a-1");
 
             Assert.True(pane.StartupFailed);
             Assert.True(FindButton(window, "Change workspace for Operator").IsVisible);
@@ -492,6 +592,7 @@ public sealed class ZellijSampleHostTests : IDisposable
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             window.PaneWorkspaceFolderPickerForTesting = (_, _) => throw new InvalidOperationException("pane picker unavailable");
+            StubSeededPaneLifecycle(window);
             window.Show();
             var dialog = window.CreatePaneWorkspaceDialogForTesting("a-1");
             dialog.Show();
@@ -518,13 +619,10 @@ public sealed class ZellijSampleHostTests : IDisposable
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
             window.Show();
-            await Task.Delay(50);
+            await WaitForDefaultStartupAsync(window);
             var pane = window.Tabs[0].Panes[0];
-            pane.ResetControlAsync = (_, _) => Task.CompletedTask;
-            pane.StartControlAsync = (_, _) => Task.CompletedTask;
-
-            await window.StartPaneAsync("a-1");
             var session = new ZellijTestSession("ses-created-no-prompt");
             pane.Control.Session = session;
             await Task.Delay(50);
@@ -640,13 +738,14 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task AddPaneAppendsNotStartedPaneAndDoesNotStartSidecarOrSession()
+    public async Task AddPaneAppendsManualStartPaneWithoutRealSidecar()
     {
         using var workspace = TemporaryDirectory.Create();
 
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
             window.Show();
             await Task.Delay(50);
 
@@ -710,6 +809,7 @@ public sealed class ZellijSampleHostTests : IDisposable
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
             window.Show();
             await Task.Delay(50);
             var pane = window.Tabs[0].Panes[0];
@@ -751,6 +851,7 @@ public sealed class ZellijSampleHostTests : IDisposable
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
             window.Show();
             await Task.Delay(50);
             var pane = window.Tabs[0].Panes[0];
@@ -814,15 +915,11 @@ public sealed class ZellijSampleHostTests : IDisposable
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
-            window.Show();
-            await Task.Delay(50);
-
             var pane = window.Tabs[0].Panes[0];
             var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            pane.ResetControlAsync = (_, _) => Task.CompletedTask;
-            pane.StartControlAsync = (_, _) => startGate.Task;
+            StubSeededPaneLifecycle(window, startOverride: (candidate, _, _) => candidate.Id == pane.Id ? startGate.Task : Task.CompletedTask);
+            window.Show();
 
-            var startTask = window.StartPaneAsync("a-1");
             await WaitUntilAsync(() => pane.IsOperationInProgress);
 
             window.SelectLayout("columns");
@@ -834,14 +931,14 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Empty(FindButtons(window, "Reset Operator"));
 
             startGate.SetResult();
-            await startTask;
+            await WaitForDefaultStartupAsync(window);
 
             var workspaceButton = FindButton(window, "Change workspace for Operator");
             var renderedCloseButtonAfterStart = FindButton(window, "Hold to close sample pane Operator");
             Assert.True(workspaceButton.IsVisible);
             Assert.True(workspaceButton.IsEnabled);
             Assert.True(renderedCloseButtonAfterStart.IsEnabled);
-            Assert.Contains("Started Operator with workspace", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("Default pane startup finished", window.StatusText, StringComparison.Ordinal);
 
             pane.Control.SetDraftText("unsent draft");
             Assert.True(await window.ChangePaneWorkspaceAsync("a-1", nextWorkspace.Path));
@@ -877,6 +974,7 @@ public sealed class ZellijSampleHostTests : IDisposable
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
             window.Show();
             await Task.Delay(50);
 
@@ -944,9 +1042,15 @@ public sealed class ZellijSampleHostTests : IDisposable
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
             window.Show();
-            await Task.Delay(50);
+            await WaitForDefaultStartupAsync(window);
             window.SelectLayout("columns");
+            foreach (var pane in window.Tabs.SelectMany(tab => tab.Panes))
+            {
+                pane.IsStarted = false;
+                pane.IsOperationInProgress = false;
+            }
 
             var failingPane = window.Tabs[0].Panes.Single(pane => pane.Id == "a-1");
             var laterPendingPane = window.Tabs[0].Panes.Single(pane => pane.Id == "a-2");
@@ -1001,9 +1105,15 @@ public sealed class ZellijSampleHostTests : IDisposable
         await _session.Dispatch(async () =>
         {
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
             window.Show();
-            await Task.Delay(50);
+            await WaitForDefaultStartupAsync(window);
             window.SelectLayout("columns");
+            foreach (var pane in window.Tabs.SelectMany(tab => tab.Panes))
+            {
+                pane.IsStarted = false;
+                pane.IsOperationInProgress = false;
+            }
 
             var visibleStartedPane = window.Tabs[0].Panes.Single(pane => pane.Id == "a-1");
             var pendingPane = window.Tabs[0].Panes.Single(pane => pane.Id == "a-2");
@@ -1046,6 +1156,47 @@ public sealed class ZellijSampleHostTests : IDisposable
     private static Button FindButton(Control root, string automationName)
     {
         return FindControl<Button>(root, automationName);
+    }
+
+    private static void StubSeededPaneLifecycle(
+        MainWindow window,
+        bool createVisibleSessions = false,
+        Func<ZellijSamplePane, OpenCodeControl, CancellationToken, Task>? startOverride = null)
+    {
+        foreach (var pane in window.Tabs.SelectMany(tab => tab.Panes))
+        {
+            var capturedPane = pane;
+            capturedPane.ResetControlAsync = (_, _) => Task.CompletedTask;
+            capturedPane.StartControlAsync = (control, cancellationToken) =>
+            {
+                if (startOverride is not null)
+                {
+                    return startOverride(capturedPane, control, cancellationToken);
+                }
+
+                if (createVisibleSessions)
+                {
+                    control.Session = new ZellijTestSession($"seeded-{capturedPane.Id}");
+                }
+
+                return Task.CompletedTask;
+            };
+            capturedPane.ShutdownControlAsync = (_, _) => Task.CompletedTask;
+        }
+    }
+
+    private static Task WaitForDefaultStartupAsync(MainWindow window)
+    {
+        return WaitUntilAsync(() => window.Tabs
+            .SelectMany(tab => tab.Panes)
+            .All(pane => !pane.IsOperationInProgress && (pane.IsStarted || pane.StartupFailed)));
+    }
+
+    private static IEnumerable<Grid> GetStartupOverlays(Window window)
+    {
+        return window.GetVisualDescendants()
+            .OfType<Grid>()
+            .Where(grid => string.Equals(AutomationProperties.GetName(grid), "OpenCode startup overlay", StringComparison.Ordinal));
     }
 
     private static T FindControl<T>(Control root, string automationName)

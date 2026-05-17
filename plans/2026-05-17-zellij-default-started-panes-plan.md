@@ -4,13 +4,13 @@ Date: 2026-05-17
 
 ## Scope
 
-Plan the requested Zellij SampleHost change so the sample's default panes are started automatically instead of opening with the `OpenCode is off` center affordance in each pane.
+Plan and implement the requested Zellij SampleHost change so the sample's default panes are started automatically instead of opening with the `OpenCode is off` center affordance in each pane.
 
 User request summary:
 
 - In the Zellij SampleHost, panes shown at startup should already be online by default.
 - The screenshot shows all default panes rendering the `OpenCode is off` overlay and `Not started` state; the implementation should remove that default manual-start requirement.
-- This plan is the requested Markdown handoff artifact; implementation remains a follow-up task.
+- This plan is the requested Markdown handoff artifact and now records the implementation pass evidence.
 
 ## Product Boundary
 
@@ -25,7 +25,7 @@ User request summary:
 - `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs` creates seeded panes in `CreateTabs`, wires each pane in the constructor, renders the active tab, and only starts panes through `StartPaneAsync` when `OpenCodeControl.StartupRequested` fires.
 - `StartPaneAsync(ZellijSamplePane pane)` already owns the reset/start/status bookkeeping and sets `IsStarted`, `StartupFailed`, and operation guards.
 - `ConfigurePaneForStart` and `TryApplyPaneRuntimeConfiguration` currently resolve workspace through `ActiveTab`, which is safe for visible active panes but should become owner-tab-aware before starting seeded panes in inactive tabs.
-- Existing tests under `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs` contain explicit "without starting sidecar" expectations and will need to stub pane start/shutdown delegates or be renamed/reframed for the new default.
+- Existing tests under `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs` contained no-real-sidecar expectations; the implementation pass now stubs pane start/shutdown delegates before `Show()` and renames/reframes seeded-pane defaults.
 
 ## Max Confidence Review Synthesis
 
@@ -66,7 +66,7 @@ Synthesized defaults and material findings:
    - Use a fake start that either binds a fake in-memory `IOpenCodeSession`/visible started state when asserting overlay removal, or keep pure no-op/counting delegates only for sample bookkeeping assertions.
    - Prove default seeded panes auto-start on window open and end in `IsStarted == true` without invoking a real sidecar in tests.
    - Prove inactive workspace panes are started with their owning workspace path, not the active tab's path.
-   - Update or replace tests whose names/assertions currently require "without starting sidecar" or `IsStarted == false` for seeded panes.
+   - Update or replace tests whose names/assertions require no-real-sidecar behavior or `IsStarted == false` for seeded panes.
    - Keep `+ Pane` tests proving newly added panes remain not started unless the user triggers the center startup affordance.
    - Keep startup-failure tests proving failed default startup sets `StartupFailed`, clears operation guards, leaves retry affordances available, and does not block later panes from attempting startup.
    - Add a close-during-default-startup test if the coordinator is asynchronous/fire-and-forget so queued panes cannot start after close/shutdown begins.
@@ -95,8 +95,10 @@ Synthesized defaults and material findings:
 | Capture implementation plan | Complete | This file records scope, boundary, code evidence, implementation steps, validation, and open questions. |
 | Run max-confidence review | Complete | Four read-only investigate/xhigh lanes reviewed product scope, implementation feasibility, lifecycle/failure modes, and validation strategy; session IDs are recorded in `Max Confidence Review Synthesis`. |
 | Incorporate max-confidence findings | Complete | This update records defaulted decisions, seeded-pane capture, close/start cancellation, owner-tab correction, visible-start test isolation, docs updates, and validation expectations. |
-| Implement default started panes | Pending | Follow-up implementation task; no product/sample code changed in this planning pass. |
-| Validate implementation behavior | Pending | Follow-up implementation task; current validation is docs-only for this plan artifact. |
+| Implement default started panes | Complete | `MainWindow` captures constructor-seeded panes, starts them from a one-shot `Opened` coordinator, starts the active tab before inactive tabs, uses owner-tab workspace resolution, skips already running/pending panes, aggregates failures, and cancels queued starts on close. |
+| Update sample tests | Complete | `ZellijSampleHostTests` stubs seeded pane lifecycle delegates before `Show()`, proves visible fake startup removes overlays, proves inactive workspace panes use their owning workspace, proves failures do not block later panes, proves close cancels queued default starts, and keeps later `+ Pane` panes manual-start. |
+| Update stale docs | Complete | Updated `samples/OpenCodeAvalonia.ZellijSampleHost/README.md`, root `README.md`, `docs/architecture/current-state.md`, and `docs/architecture/repo-map.md` for seeded auto-start and fake-delegate test behavior. |
+| Validate implementation behavior | Complete | Focused Zellij tests, fast non-slow solution tests, whitespace check, conflict-marker scan, and stale-default-start wording scan were run; evidence is recorded below. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -104,7 +106,7 @@ Synthesized defaults and material findings:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Auto-start scope | Avoid starting too many hidden sessions or leaving inactive defaults off | User confirmation only if implementation finds a materially new cost or constraint | The request and max-confidence review provide a safe default | Start all seeded panes across both sample workspaces | Defaulted by max-confidence review | Closed for planning | Implement all-seeded startup unless new implementation evidence changes risk. |
 | Dynamic pane default | Avoid surprising behavior for `+ Pane` layout testing | User confirmation only if implementation finds a materially new usability constraint | The request targets default panes, not future dynamic panes | Keep newly added panes manual-start in this plan | Defaulted by max-confidence review | Closed for planning | Preserve manual-start for `+ Pane` unless user asks otherwise. |
-| Manual visual acceptance | Confirm screenshot-level result after code changes | User/operator run or screenshot after implementation | Automated tests cannot prove subjective visual acceptance | Record manual smoke as not run if unavailable | Not supplied in this planning turn | Blocked/not run for implementation acceptance | Ask for or record manual visual evidence after implementation if final visual acceptance is required. |
+| Manual visual acceptance | Confirm screenshot-level result after code changes | User/operator run or screenshot after implementation | Automated tests cannot prove subjective visual acceptance | Record manual smoke as not run if unavailable | Not supplied in this implementation turn | Not run; not used as automated validation proof | Coordinator/operator can run Windows visual smoke if screenshot-level acceptance is required. |
 
 ## Validation Evidence For This Planning Pass
 
@@ -112,3 +114,13 @@ Synthesized defaults and material findings:
 - Passed: anchored conflict-marker scan for edited Markdown returned no files using the available repository grep tool. Direct `rg` validation was blocked because `rg` is not installed in this environment.
 - Passed: max-confidence review completed four read-only investigate/xhigh lanes; no subagent reported user-needed decisions or true blockers.
 - Not applicable: product build/tests, because this planning pass changes only Markdown plan/index files and does not mutate product, sample, runtime, or test code.
+
+## Validation Evidence For Implementation Pass
+
+- Passed: `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`42` passed, `0` failed).
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` (`468` passed, `0` failed across Core, Runtime, Controls, DebugHost, and ZellijSampleHost test projects).
+- Passed: `git diff --check` returned no whitespace errors.
+- Passed: anchored conflict-marker scan using the repository grep tool returned no matches for edited C#/Markdown/project files.
+- Passed with non-stale findings: stale default-start wording scan found only historical plan records or unrelated visible-context wording outside current Zellij SampleHost docs/code.
+- Not run: manual Windows visual smoke/screenshot acceptance.
+- Not applicable: `Risk=RuntimeSidecar` slow tests, because this implementation stayed sample-local and did not change runtime routes, sidecar resolution, artifacts, or public control/runtime contracts.

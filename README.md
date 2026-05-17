@@ -206,7 +206,7 @@ dotnet test OpenCodeAvalonia.sln
 
 ## Run The Sample Host
 
-Pass `--workspace` to choose the target workspace. A no-argument DebugHost launch opens idle with no workspace selected; choose an existing workspace in the UI or pass one on the command line to start the built-in path. A no-argument Zellij sample launch opens the host-owned shell and keeps every pane idle until its explicit `Start` action.
+Pass `--workspace` to choose the target workspace. A no-argument DebugHost launch opens idle with no workspace selected; choose an existing workspace in the UI or pass one on the command line to start the built-in path. A no-argument Zellij sample launch opens the host-owned shell and automatically starts its constructor-seeded panes against the selected/default workspace; panes added later with `+ Pane` stay manual-start for layout testing.
 
 The DebugHost and Zellij SampleHost `dotnet run` paths ensure the repo-recorded fork sidecar before launch in Debug builds through `tools/OpenCodeAvalonia.SidecarEnsure`: they initialize/verify `upstream/opencode`, build the current-RID dev sidecar with Bun when the cache is missing or stale, write provenance under ignored `artifacts/opencode-sidecars/dev/`, and copy the executable into the app-local `runtimes/<rid>/native` layout. The built-in runtime now accepts only the repo-selected custom sidecar identity, currently release `1.14.24-avalonia.20260427.1` or stamped dev `1.14.24-avalonia.dev`; official `anomalyco/opencode` binaries, old official caches, ambient `opencode` executables from `PATH`, and arbitrary custom suffixes are rejected instead of used as fallbacks. First-RC sidecar support is current-RID only; multi-RID sidecar publication is future release work.
 
@@ -224,7 +224,7 @@ Early Zellij-style sample shell:
 
 Use the `*-windows.cmd` launchers from Windows PowerShell when running this repo from the WSL UNC path. From the repo root, invoke them as `./run-windows.cmd` or `./debug-windows.cmd` in PowerShell form (`.\...`); from elsewhere, use the full UNC path with `& "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\run-windows.cmd"`. They run the .NET sidecar ensure tool with visible failures, preserve the app arguments, and return the underlying `dotnet run` exit code. The older `run.bat` and `debug.bat` remain simple local pass-through launchers for environments where direct `.bat` execution is already known to work.
 
-The Zellij sample host keeps pane startup explicit, disables re-rendered `Start` / `Reset` buttons while an operation is pending, and shuts down started or pending panes on window close, including panes not currently visible in the active shell view. Its automated tests instantiate the shell without clicking `Start`, and the test project opts out of the Debug build sidecar ensure target, so parser/layout/shell/lifecycle tests do not launch the sidecar.
+The Zellij sample host auto-starts constructor-seeded panes on window open, keeps later `+ Pane` additions manual-start, disables re-rendered pane chrome while an operation is pending, and shuts down started or pending panes on window close, including panes not currently visible in the active shell view. Its automated tests replace pane lifecycle delegates before showing the window when proving startup behavior, and the test project opts out of the Debug build sidecar ensure target, so parser/layout/shell/lifecycle tests do not launch the sidecar.
 
 Optional autosave smoke path:
 
