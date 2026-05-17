@@ -99,6 +99,7 @@ User decisions captured after those reviews:
 | Update docs | Complete | Updated `docs/reference/control-contract.md`, `docs/architecture/current-state.md`, and `samples/OpenCodeAvalonia.ZellijSampleHost/README.md` for the new toolbar slots and sample chrome behavior. |
 | Validate product/sample changes | Complete | Focused Zellij tests, focused control tests, and the fast solution suite passed after implementation; details are recorded in `Validation Evidence`. |
 | Fix final review lifecycle/input/retarget issues | Complete | `ResetAsync()`/`ShutdownAsync()` now clear `HasRecordedUserMessage`; startup overlay keyboard activation is bound to the focused overlay with a loaded-priority focus retry; pane workspace retargeting snapshots the owning tab workspace across awaited reset/start work. |
+| Resolve post-implementation merge conflicts | Complete | Merge closeout commits `66355cf`, `bb121e7`, and `2e40c31` reconciled the origin/dev compact workspace bar, composer/API cleanup, test-stability infrastructure, and task-branch Zellij header/workspace behavior; post-merge validation evidence is recorded below. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -126,4 +127,14 @@ User decisions captured after those reviews:
 - Failed then passed: final-review `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` first failed in `RawExternalOpenClassificationOnlyTreatsHttpAndHttpsAsUrls` with the known Avalonia headless-dispose `NullReferenceException`; exact rerun of that test passed, then the fast solution suite rerun passed.
 - Passed: final-review `git diff --check` returned no whitespace errors.
 - Passed: final-review anchored conflict-marker scan `^(<<<<<<< |=======$|>>>>>>> )` over edited code/docs file types returned no files.
+- Passed: post-merge conflict closeout after `66355cf` ran `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj -m:1` with 38 tests passing after reconciling the origin/dev compact workspace bar/header-toggle work with the task branch pane toolbar/workspace implementation.
+- Passed: post-merge conflict closeout after `66355cf` ran `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj -m:1` with 190 tests passing, then `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` with the fast suite passing.
+- Failed then passed: the first post-merge Zellij test attempt after `66355cf` failed during MSBuild output copying because generated files were held by another build process; rerunning with `-m:1` avoided the file-lock race and passed.
+- Passed: post-merge conflict closeout after `66355cf` ran `git diff --check` and the anchored conflict-marker scan `^(<<<<<<< |=======$|>>>>>>> )` with no issues.
+- Passed: final pane-browse follow-up `bb121e7` ran `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj -m:1` with 39 tests passing after adding graceful pane-level `WS` browse failure handling.
+- Passed: final pane-browse follow-up `bb121e7` ran `git diff --check` and the anchored conflict-marker scan `^(<<<<<<< |=======$|>>>>>>> )` with no issues.
+- Passed: control API merge closeout after `2e40c31` ran `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj -m:1` with 192 tests passing after preserving toolbar/startup/recorded-message APIs while removing public `FooterContent`.
+- Passed: control API merge closeout after `2e40c31` ran `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj -m:1` with 39 tests passing.
+- Passed: control API merge closeout after `2e40c31` ran `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` with the fast suite passing.
+- Passed: control API merge closeout after `2e40c31` ran `git diff --check` and the anchored conflict-marker scan `^(<<<<<<< |=======$|>>>>>>> )` with no issues.
 - Blocked/not run: manual visual/operator acceptance for the new Zellij header/workspace layout; no user/operator screenshot or manual smoke acceptance was supplied in this implementation turn.
