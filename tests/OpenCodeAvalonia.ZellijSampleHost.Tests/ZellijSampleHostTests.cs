@@ -52,8 +52,9 @@ public sealed class ZellijSampleHostTests : IDisposable
             });
             Assert.Contains("Hidden panes: 0", window.StatusText, StringComparison.Ordinal);
 
-            var hiddenList = window.GetVisualDescendants().OfType<ListBox>().Single(listBox => AutomationProperties.GetName(listBox) == "Overflow hidden panes");
-            Assert.Equal(0, hiddenList.ItemCount);
+            Assert.DoesNotContain(
+                window.GetVisualDescendants().OfType<ListBox>(),
+                listBox => AutomationProperties.GetName(listBox) == "Overflow hidden panes");
 
             window.Close();
             return true;

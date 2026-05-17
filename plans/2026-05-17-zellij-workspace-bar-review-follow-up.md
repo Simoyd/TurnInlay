@@ -50,3 +50,20 @@ Record the user disposition of the three read-only high-reasoning review lanes f
 - Passed: full Zellij SampleHost tests with `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`34` passed).
 - Passed: solution build with `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`0` warnings, `0` errors).
 - Passed: sequential fast suite with `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false -m:1` (Core `15`, Runtime `216`, Controls `170`, DebugHost `20`, ZellijSampleHost `34` all passed).
+
+## Push Closeout Integration Notes
+
+- `origin/dev` advanced before push with side-panel removal and composer toolbar alignment commits, so the task branch could not fast-forward `origin/dev` directly.
+- Two read-only high-reasoning conflict review lanes inspected remote intent and task intent before merging.
+- Conflict resolution preserved `origin/dev` side-panel removal and string-backed SampleHost status while keeping the compact workspace bar, top/left header placement, `WS` dialogs, Browse failure handling, and headless coverage.
+- README/current-state wording now uses overflow-hidden pane accounting rather than a visible overflow-hidden pane list.
+
+## Push Closeout Validation Evidence
+
+- Failed then narrowed: first full Zellij SampleHost test run after conflict resolution had one Avalonia headless cross-thread failure in `ClosePaneOperationInProgressIsRejectedAndKeepsPane`.
+- Passed: exact rerun for `ClosePaneOperationInProgressIsRejectedAndKeepsPane` (`1` passed).
+- Passed: full Zellij SampleHost test project rerun (`34` passed).
+- Passed: solution build with `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`0` warnings, `0` errors).
+- Failed then narrowed: first sequential fast-suite rerun had one runtime timeout in `MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments`.
+- Passed: exact rerun for `MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments` (`1` passed).
+- Passed: sequential fast-suite rerun with `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false -m:1` (Core `15`, Runtime `216`, Controls `170`, DebugHost `20`, ZellijSampleHost `34` all passed).
