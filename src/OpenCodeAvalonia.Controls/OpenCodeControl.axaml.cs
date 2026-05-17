@@ -72,6 +72,11 @@ public partial class OpenCodeControl : UserControl
             (control, value) => control.AllowUserInput = value,
             true);
 
+    public static readonly DirectProperty<OpenCodeControl, bool> HasRecordedUserMessageProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, bool>(
+            nameof(HasRecordedUserMessage),
+            control => control.HasRecordedUserMessage);
+
     public static readonly DirectProperty<OpenCodeControl, string?> PlaceholderTextProperty =
         AvaloniaProperty.RegisterDirect<OpenCodeControl, string?>(
             nameof(PlaceholderText),
@@ -166,6 +171,7 @@ public partial class OpenCodeControl : UserControl
     private string? _storageRoot;
     private OpenCodePersistenceOptions _persistenceOptions = OpenCodePersistenceOptions.Disabled;
     private bool _allowUserInput = true;
+    private bool _hasRecordedUserMessage;
     private string? _placeholderText = "Ask about your code, paste files/images, or attach context";
     private string? _headerTitle;
     private object? _headerContent;
@@ -311,6 +317,8 @@ public partial class OpenCodeControl : UserControl
 
     public event EventHandler? StartupRequested;
 
+    public event EventHandler? RecordedUserMessageStateChanged;
+
     public event EventHandler? CancelRequested;
 
     public event EventHandler<OpenCodeSessionStateChangedEventArgs>? SessionStateChanged;
@@ -393,6 +401,8 @@ public partial class OpenCodeControl : UserControl
             QueueSyncFromSession(OpenCodeControlSyncScope.State);
         }
     }
+
+    public bool HasRecordedUserMessage => _hasRecordedUserMessage;
 
     public string? PlaceholderText
     {

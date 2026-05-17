@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
+using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.ZellijSampleHost.Tests;
 
@@ -243,6 +244,99 @@ public sealed class ZellijSampleHostTests : IDisposable
 
             Assert.Equal(Path.GetFullPath(workspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath);
             Assert.Contains("Workspace path must be an existing directory", window.StatusText, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceButtonFollowsRecordedUserMessagesNotSessionCreation()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            window.Show();
+            await Task.Delay(50);
+            var pane = window.Tabs[0].Panes[0];
+            pane.ResetControlAsync = (_, _) => Task.CompletedTask;
+            pane.StartControlAsync = (_, _) => Task.CompletedTask;
+
+            await window.StartPaneAsync("a-1");
+            var session = new ZellijTestSession("ses-created-no-prompt");
+            pane.Control.Session = session;
+            await Task.Delay(50);
+
+            Assert.Equal("ses-created-no-prompt", pane.Control.ActiveSessionId);
+            Assert.False(pane.HasRecordedUserPrompt);
+            Assert.True(FindButton(window, "Change workspace for Operator").IsVisible);
+
+            session.AddAssistantMessage("assistant-status", "Ready without a user prompt");
+            await Task.Delay(50);
+
+            Assert.False(pane.HasRecordedUserPrompt);
+            Assert.True(FindButton(window, "Change workspace for Operator").IsVisible);
+
+            session.AddUserMessage("user-first", "first real prompt");
+            await Task.Delay(50);
+
+            Assert.True(pane.HasRecordedUserPrompt);
+            Assert.False(FindButton(window, "Change workspace for Operator").IsVisible);
+
+            session.ClearMessages();
+            await Task.Delay(50);
+
+            Assert.False(pane.HasRecordedUserPrompt);
+            Assert.True(FindButton(window, "Change workspace for Operator").IsVisible);
+
+            pane.IsStarted = false;
+            window.Close();
+            await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceSwitchResetFailureKeepsStartedPaneAndOriginalConfiguration()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var nextWorkspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            var pane = window.Tabs[0].Panes[0];
+            pane.ResetControlAsync = (_, _) => Task.CompletedTask;
+            pane.StartControlAsync = (_, _) => Task.CompletedTask;
+
+            await window.StartPaneAsync("a-1");
+
+            var originalConfiguration = pane.Control.RuntimeConfiguration;
+            var originalAppliedWorkspace = pane.AppliedWorkspacePath;
+            var shutdowns = 0;
+            pane.ResetControlAsync = (_, _) => throw new InvalidOperationException("fake reset failure");
+            pane.ShutdownControlAsync = (_, _) =>
+            {
+                shutdowns++;
+                return Task.CompletedTask;
+            };
+
+            Assert.False(await window.ChangePaneWorkspaceAsync("a-1", nextWorkspace.Path));
+
+            Assert.True(pane.IsStarted);
+            Assert.False(pane.StartupFailed);
+            Assert.False(pane.IsOperationInProgress);
+            Assert.Null(pane.WorkspaceOverride);
+            Assert.Same(originalConfiguration, pane.Control.RuntimeConfiguration);
+            Assert.Equal(originalAppliedWorkspace, pane.AppliedWorkspacePath);
+            Assert.Contains("existing started pane was kept", window.StatusText, StringComparison.Ordinal);
+
+            await window.ClosePaneAsync("a-1");
+
+            Assert.Equal(1, shutdowns);
+            Assert.DoesNotContain(pane, window.Tabs[0].Panes);
 
             window.Close();
             return true;
@@ -666,6 +760,89 @@ public sealed class ZellijSampleHostTests : IDisposable
             .OfType<Button>()
             .Where(button => string.Equals(AutomationProperties.GetName(button), automationName, StringComparison.Ordinal))
             .ToArray();
+    }
+
+    private sealed class ZellijTestSession(string sessionId) : IOpenCodeSession
+    {
+        public string SessionId { get; } = sessionId;
+
+        public string? Title => null;
+
+        public OpenCodeSessionState State { get; private set; } = OpenCodeSessionState.Ready;
+
+        public string StatusText { get; private set; } = "Ready";
+
+        public bool IsBusy => State != OpenCodeSessionState.Ready;
+
+        public bool CanCancel => false;
+
+        public string? LastError => null;
+
+        public IReadOnlyList<OpenCodeMessage> Messages { get; private set; } = Array.Empty<OpenCodeMessage>();
+
+        public IReadOnlyList<OpenCodeToolActivity> ToolActivities => Array.Empty<OpenCodeToolActivity>();
+
+        public OpenCodeApprovalRequest? PendingApproval => null;
+
+        public OpenCodeQuestionRequest? PendingQuestion => null;
+
+        public OpenCodeSessionCapabilities Capabilities => OpenCodeSessionCapabilities.Empty;
+
+        public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed;
+
+        public void AddAssistantMessage(string messageId, string text)
+        {
+            AddMessage(messageId, OpenCodeMessageRole.Assistant, text);
+        }
+
+        public void AddUserMessage(string messageId, string text)
+        {
+            AddMessage(messageId, OpenCodeMessageRole.User, text);
+        }
+
+        public void ClearMessages()
+        {
+            Messages = Array.Empty<OpenCodeMessage>();
+            Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Transcript));
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task SubmitAsync(string text, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task CancelAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RetryLastTurnAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task SetVariantAsync(string? variant, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        private void AddMessage(string messageId, OpenCodeMessageRole role, string text)
+        {
+            Messages = Messages
+                .Append(new OpenCodeMessage(
+                    messageId,
+                    role,
+                    DateTimeOffset.UtcNow,
+                    [new OpenCodeTextMessagePart(text)],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None))
+                .ToArray();
+            Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Transcript));
+        }
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)

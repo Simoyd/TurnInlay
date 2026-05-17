@@ -121,6 +121,7 @@ public sealed partial class OpenCodeControlTests
         [
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.RuntimeConfiguration))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.AllowUserInput))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HasRecordedUserMessage))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.PlaceholderText))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HeaderTitle))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HeaderContent))!,
@@ -154,6 +155,7 @@ public sealed partial class OpenCodeControlTests
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ImportSessionSnapshotAsync), [typeof(OpenCodeSessionSnapshot), typeof(CancellationToken)])!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.PromptSubmitted))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.StartupRequested))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.RecordedUserMessageStateChanged))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.CancelRequested))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ExternalOpenRequested))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.SessionStateChanged))!,

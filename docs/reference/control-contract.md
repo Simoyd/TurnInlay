@@ -48,6 +48,7 @@ Current public control inputs on `OpenCodeControl`:
 
 Current public control outputs on `OpenCodeControl`:
 - `ActiveSessionId`, which is `null` while the built-in runtime is initialized but no upstream conversation exists, and becomes non-null after the runtime creates or attaches an active session. Hosts should treat it as correlation/status data for the current control instance, not as a control-owned session router.
+- `HasRecordedUserMessage`, a read-only indicator that becomes true only after the active transcript contains an actual recorded user message and returns false when the active conversation is cleared
 
 Current public control methods:
 - `StartAsync(...)`
@@ -77,6 +78,7 @@ Current public control methods:
 Current public control events:
 - `PromptSubmitted`
 - `StartupRequested`, raised when the unstarted/reset startup overlay affordance is activated so a host that owns pane/session bookkeeping can call its normal startup path
+- `RecordedUserMessageStateChanged`, raised when `HasRecordedUserMessage` changes after transcript synchronization
 - `CancelRequested`
 - `SessionStateChanged`
 - `MessageInvoked`
@@ -96,6 +98,7 @@ Current event behavior notes:
 - `SubmitPromptAsync(string text)` rejects non-empty prompts when `AllowUserInput` is false, when a question is pending, and unless the active session state is `Ready`; the built-in submit button and keyboard submit path use the same gate.
 - `SubmitPromptAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)` allows attachment-only submissions, but requires the active session to implement `IOpenCodePromptSubmissionSession` when attachments are present.
 - `SubmitPromptAsync(OpenCodePromptSubmission submission)` uses the same input/state gate. Plain text-only submissions still fall back to `IOpenCodeSession.SubmitAsync(string)`, while attachments or structured `Parts` require `IOpenCodePromptSubmissionSession`.
+- `HasRecordedUserMessage` is transcript-derived, not submit-click-derived: it remains false for runtime-ready or session-created empty conversations and flips only when synchronized messages include a user-role message.
 - The built-in composer submits on plain Enter. Shift+Enter and Control+Enter insert a newline instead of submitting.
 - Pasting local files or folders into the built-in composer adds attachment chips backed by upstream-compatible `file://` prompt parts. Pasting a clipboard bitmap adds a PNG `data:` attachment. Plain text paste remains text insertion when no file or bitmap data is present.
 - The built-in composer also exposes an `Attach` action for file picker selection and accepts drag/drop file attachments when Avalonia exposes file storage items for the platform.
@@ -374,6 +377,7 @@ The sections below remain useful as forward contract direction, but the snapshot
 ## Planned Control Events And Signals
 - `PromptSubmitted`
 - `StartupRequested`
+- `RecordedUserMessageStateChanged`
 - `CancelRequested`
 - `SessionStateChanged`
 - `MessageInvoked`

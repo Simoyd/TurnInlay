@@ -93,6 +93,8 @@ User decisions captured after those reviews:
 | Implement Zellij header removal and title authority | Complete | The sample no longer renders the duplicate outer pane header; pane titles are set through `HeaderTitle` from the configured Zellij role/name such as `Lead - Operator`. |
 | Implement pane toolbar close | Complete | The existing hold-to-close `X` is assigned to `OpenCodeControl.ToolbarContent`, preserving close/remove semantics and hold safety. |
 | Implement pane-scoped workspace switch | Complete | The sample toolbar detail row shows the workspace path and a `WS` button only for started empty panes or startup failures before any recorded user prompt; typed/browse path validation and empty-session restart/recreate preserve draft text via `GetDraftText()`/`SetDraftText()`. |
+| Fix recorded-message gating | Complete | Follow-up review found `WS` visibility was tied to `ActiveSessionId`; `OpenCodeControl` now exposes transcript-derived `HasRecordedUserMessage`/`RecordedUserMessageStateChanged`, and the sample hides `WS` only after a synchronized user-role message is recorded. |
+| Fix workspace retarget rollback | Complete | Follow-up review found reset failures could mark a still-running pane not started; retargeting now preserves the original override/config/lifecycle state when reset fails before applying the new workspace. |
 | Remove header Start/Reset path | Complete | The outer header `Start` and `Reset` buttons were removed; the control startup overlay now raises `StartupRequested` so the sample can route the center affordance through its existing pane startup bookkeeping. |
 | Update docs | Complete | Updated `docs/reference/control-contract.md`, `docs/architecture/current-state.md`, and `samples/OpenCodeAvalonia.ZellijSampleHost/README.md` for the new toolbar slots and sample chrome behavior. |
 | Validate product/sample changes | Complete | Focused Zellij tests, focused control tests, and the fast solution suite passed after implementation; details are recorded in `Validation Evidence`. |
@@ -112,4 +114,9 @@ User decisions captured after those reviews:
 - Passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` on rerun; an earlier fast-suite run failed once with the same transient headless-dispose pattern in a control test, and the exact failed test passed before the full rerun passed.
 - Passed: `git diff --check` returned no whitespace errors.
 - Passed: anchored conflict-marker scan `^(<<<<<<< |=======$|>>>>>>> )` over edited code/docs file types returned no files.
+- Passed: follow-up `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj` after fixing recorded-message gating and workspace retarget rollback.
+- Passed: follow-up `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj` after adding `HasRecordedUserMessage`/`RecordedUserMessageStateChanged`.
+- Failed: follow-up `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` failed in unrelated runtime tests on separate runs: first `MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments` timed out, then exact rerun passed; second full rerun failed `RuntimeMergesSecondLiveCompactionWithPriorBoundaryWhenTurnsAreFirstOnly`, then exact rerun passed.
+- Passed: follow-up `git diff --check` returned no whitespace errors.
+- Passed: follow-up anchored conflict-marker scan `^(<<<<<<< |=======$|>>>>>>> )` over edited code/docs file types returned no files.
 - Blocked/not run: manual visual/operator acceptance for the new Zellij header/workspace layout; no user/operator screenshot or manual smoke acceptance was supplied in this implementation turn.

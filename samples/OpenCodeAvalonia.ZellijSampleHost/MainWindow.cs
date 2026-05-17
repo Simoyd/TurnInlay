@@ -573,6 +573,18 @@ layout {
         return true;
     }
 
+    private void ApplyPaneRuntimeConfiguration(ZellijSamplePane pane, string normalizedWorkspacePath)
+    {
+        pane.Control.RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = normalizedWorkspacePath,
+            ServerEndpoint = null,
+        };
+        pane.AppliedWorkspacePath = normalizedWorkspacePath;
+        pane.Control.HeaderTitle = ResolvePaneHeaderTitle(pane);
+        pane.Control.PlaceholderText = $"Prompt {pane.Control.HeaderTitle}";
+    }
+
     private async Task StartPaneAsync(ZellijSamplePane pane)
     {
         if (!TryBeginPaneOperation(pane))
@@ -868,25 +880,43 @@ layout {
         }
 
         var previousOverride = pane.WorkspaceOverride;
+        var previousConfiguration = pane.Control.RuntimeConfiguration;
+        var previousAppliedWorkspacePath = pane.AppliedWorkspacePath;
+        var previousStartupFailed = pane.StartupFailed;
+        var previousHasRecordedUserPrompt = pane.HasRecordedUserPrompt;
+        var wasStarted = pane.IsStarted;
         var draft = pane.Control.GetDraftText();
         try
         {
+            _statusText.Text = $"Switching {pane.Title} to workspace '{normalizedWorkspacePath}'...";
+            if (wasStarted)
+            {
+                try
+                {
+                    await pane.ResetControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
+                }
+                catch (Exception ex)
+                {
+                    pane.WorkspaceOverride = previousOverride;
+                    pane.Control.RuntimeConfiguration = previousConfiguration;
+                    pane.AppliedWorkspacePath = previousAppliedWorkspacePath;
+                    pane.IsStarted = wasStarted;
+                    pane.StartupFailed = previousStartupFailed;
+                    pane.HasRecordedUserPrompt = previousHasRecordedUserPrompt;
+                    pane.Control.SetDraftText(draft);
+                    _statusText.Text = $"Failed to switch {pane.Title} workspace: reset failed and the existing started pane was kept. {ex.Message}";
+                    return false;
+                }
+
+                pane.IsStarted = false;
+                pane.StartupFailed = false;
+                pane.HasRecordedUserPrompt = false;
+            }
+
             pane.WorkspaceOverride = WorkspacePathsEqual(normalizedWorkspacePath, NormalizeDisplayWorkspace(ActiveTab.WorkspacePath))
                 ? null
                 : normalizedWorkspacePath;
-            if (!TryApplyPaneRuntimeConfiguration(pane, out errorMessage))
-            {
-                pane.WorkspaceOverride = previousOverride;
-                _statusText.Text = errorMessage;
-                return false;
-            }
-
-            _statusText.Text = $"Switching {pane.Title} to workspace '{normalizedWorkspacePath}'...";
-            if (pane.IsStarted)
-            {
-                await pane.ResetControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
-            }
-
+            ApplyPaneRuntimeConfiguration(pane, normalizedWorkspacePath);
             await pane.StartControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
             pane.IsStarted = true;
             pane.StartupFailed = false;
@@ -899,6 +929,7 @@ layout {
         {
             pane.IsStarted = false;
             pane.StartupFailed = true;
+            pane.HasRecordedUserPrompt = false;
             pane.Control.SetDraftText(draft);
             _statusText.Text = $"Failed to switch {pane.Title} workspace: {ex.Message}";
             return false;
@@ -918,9 +949,9 @@ layout {
     private void WirePaneControl(ZellijSamplePane pane)
     {
         pane.Control.StartupRequested += async (_, _) => await StartPaneAsync(pane).ConfigureAwait(true);
-        pane.Control.SessionStateChanged += (_, _) =>
+        pane.Control.RecordedUserMessageStateChanged += (_, _) =>
         {
-            pane.HasRecordedUserPrompt = pane.Control.ActiveSessionId is not null;
+            pane.HasRecordedUserPrompt = pane.Control.HasRecordedUserMessage;
             if (pane.IsStarted)
             {
                 pane.StartupFailed = false;

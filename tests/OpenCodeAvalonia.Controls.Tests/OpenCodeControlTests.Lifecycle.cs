@@ -287,6 +287,71 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task HasRecordedUserMessageFollowsTranscriptUserMessages()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-assistant",
+                    OpenCodeMessageRole.Assistant,
+                    DateTimeOffset.UtcNow,
+                    [new OpenCodeTextMessagePart("Ready")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ];
+            var changes = 0;
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            control.RecordedUserMessageStateChanged += (_, _) => changes++;
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(50);
+
+            Assert.False(control.HasRecordedUserMessage);
+            Assert.Equal(0, changes);
+
+            fakeSession.Messages = fakeSession.Messages
+                .Append(new OpenCodeMessage(
+                    "msg-user",
+                    OpenCodeMessageRole.User,
+                    DateTimeOffset.UtcNow,
+                    [new OpenCodeTextMessagePart("First prompt")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None))
+                .ToArray();
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await Task.Delay(50);
+
+            Assert.True(control.HasRecordedUserMessage);
+            Assert.Equal(1, changes);
+
+            fakeSession.Messages = Array.Empty<OpenCodeMessage>();
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await Task.Delay(50);
+
+            Assert.False(control.HasRecordedUserMessage);
+            Assert.Equal(2, changes);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ReplacingPreviewSessionRequiresResetAsync()
     {
         await _session.Dispatch(async () =>
