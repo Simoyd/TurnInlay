@@ -98,6 +98,8 @@ layout {
 
     internal Func<Window, ZellijSampleTab, Task<string?>>? WorkspaceFolderPickerForTesting { get; set; }
 
+    internal Func<Window, ZellijSamplePane, Task<string?>>? PaneWorkspaceFolderPickerForTesting { get; set; }
+
     public void SelectTab(int index)
     {
         if (index < 0 || index >= _tabs.Count)
@@ -735,6 +737,16 @@ layout {
 
     private async Task<string?> ShowWorkspaceDialogAsync(ZellijSamplePane pane)
     {
+        return await CreatePaneWorkspaceDialog(pane).ShowDialog<string?>(this).ConfigureAwait(true);
+    }
+
+    internal Window CreatePaneWorkspaceDialogForTesting(string paneId)
+    {
+        return CreatePaneWorkspaceDialog(FindPane(paneId));
+    }
+
+    private Window CreatePaneWorkspaceDialog(ZellijSamplePane pane)
+    {
         var pathBox = new TextBox
         {
             Text = NormalizeDisplayWorkspace(GetEffectiveWorkspacePath(ActiveTab, pane)),
@@ -747,6 +759,7 @@ layout {
             Foreground = Brush.Parse("#FCA5A5"),
             TextWrapping = TextWrapping.Wrap,
         };
+        AutomationProperties.SetName(errorText, $"Workspace browse status for {pane.Title}");
 
         var dialog = new Window
         {
@@ -763,13 +776,8 @@ layout {
         AutomationProperties.SetName(browseButton, $"Browse workspace for {pane.Title}");
         browseButton.Click += async (_, _) =>
         {
-            var folders = await dialog.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-            {
-                Title = $"Select workspace for {pane.Title}",
-                AllowMultiple = false,
-            }).ConfigureAwait(true);
-            var selected = folders.FirstOrDefault();
-            var localPath = selected?.TryGetLocalPath();
+            errorText.Text = string.Empty;
+            var localPath = await PickPaneWorkspaceFolderPathAsync(dialog, pane).ConfigureAwait(true);
             if (!string.IsNullOrWhiteSpace(localPath))
             {
                 pathBox.Text = localPath;
@@ -822,7 +830,30 @@ layout {
             },
         };
 
-        return await dialog.ShowDialog<string?>(this).ConfigureAwait(true);
+        return dialog;
+
+        async Task<string?> PickPaneWorkspaceFolderPathAsync(Window owner, ZellijSamplePane targetPane)
+        {
+            try
+            {
+                if (PaneWorkspaceFolderPickerForTesting is { } picker)
+                {
+                    return await picker(owner, targetPane).ConfigureAwait(true);
+                }
+
+                var folders = await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+                {
+                    Title = $"Select workspace for {targetPane.Title}",
+                    AllowMultiple = false,
+                }).ConfigureAwait(true);
+                return folders.FirstOrDefault()?.TryGetLocalPath();
+            }
+            catch (Exception ex)
+            {
+                errorText.Text = $"Browse failed: {ex.Message}";
+                return null;
+            }
+        }
     }
 
     private async Task<bool> ChangePaneWorkspaceAsync(ZellijSamplePane pane, string workspacePath)

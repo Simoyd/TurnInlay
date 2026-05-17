@@ -484,6 +484,33 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
+    public async Task PaneWorkspaceBrowseFailureKeepsDialogUsableAndReportsStatus()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            window.PaneWorkspaceFolderPickerForTesting = (_, _) => throw new InvalidOperationException("pane picker unavailable");
+            window.Show();
+            var dialog = window.CreatePaneWorkspaceDialogForTesting("a-1");
+            dialog.Show();
+            await Task.Delay(50);
+
+            FindButton(dialog, "Browse workspace for Operator").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            var browseStatus = FindControl<TextBlock>(dialog, "Workspace browse status for Operator");
+            await WaitUntilAsync(() => browseStatus.Text?.Contains("pane picker unavailable", StringComparison.Ordinal) == true);
+            Assert.True(dialog.IsVisible);
+            Assert.Equal(Path.GetFullPath(workspace.Path), FindControl<TextBox>(dialog, "Workspace path entry for Operator").Text);
+
+            dialog.Close();
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task WorkspaceButtonFollowsRecordedUserMessagesNotSessionCreation()
     {
         using var workspace = TemporaryDirectory.Create();
