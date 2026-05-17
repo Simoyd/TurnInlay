@@ -138,6 +138,7 @@ public sealed class OpenCodeRuntimeSmokeTests
         var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
         var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
         var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalShell = Environment.GetEnvironmentVariable("SHELL");
         OpenCodeRuntimeSessionRunner? runner = null;
 
         try
@@ -149,6 +150,10 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+            if (!OperatingSystem.IsWindows() && File.Exists("/bin/sh"))
+            {
+                Environment.SetEnvironmentVariable("SHELL", "/bin/sh");
+            }
 
             _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(CustomSidecarArtifactSessionRunnerStartsSubmitsStreamsAndDisposesWithFakeProvider));
 
@@ -211,6 +216,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("SHELL", originalShell);
 
             try
             {
@@ -393,6 +399,7 @@ public sealed class OpenCodeRuntimeSmokeTests
         var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
         var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
         var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalShell = Environment.GetEnvironmentVariable("SHELL");
 
         try
         {
@@ -403,6 +410,10 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", BuildOpenAICompatibleConfig(provider.BaseUri));
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+            if (!OperatingSystem.IsWindows() && File.Exists("/bin/sh"))
+            {
+                Environment.SetEnvironmentVariable("SHELL", "/bin/sh");
+            }
 
             _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, nameof(CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndKeepCatalogsIsolated));
 
@@ -483,7 +494,10 @@ public sealed class OpenCodeRuntimeSmokeTests
                 () => SessionContainsToolOutput(second, secondShellSentinel),
                 TimeSpan.FromSeconds(45),
                 () => DescribeSession(second));
-            Assert.True(Volatile.Read(ref secondTranscriptChanges) > transcriptChangesAfterFirstShell);
+            await WaitUntilAsync(
+                () => Volatile.Read(ref secondTranscriptChanges) > transcriptChangesAfterFirstShell,
+                TimeSpan.FromSeconds(5),
+                () => DescribeSession(second));
             Assert.DoesNotContain(
                 first.Messages,
                 message => MessageContainsText(message, secondShellSentinel) || MessageContainsToolOutput(message, secondShellSentinel));
@@ -500,6 +514,7 @@ public sealed class OpenCodeRuntimeSmokeTests
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("SHELL", originalShell);
 
             try
             {
@@ -1291,7 +1306,7 @@ public sealed class OpenCodeRuntimeSmokeTests
 
     private static string CreateTemporaryWorkspace(string testName)
     {
-        var directory = Path.Combine(FindRepoRoot(), "artifacts", "runtime-smoke-workspaces", testName, Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(Path.GetTempPath(), "OpenCodeAvalonia", "runtime-smoke-workspaces", testName, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         return directory;
     }

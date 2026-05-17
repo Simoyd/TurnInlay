@@ -119,6 +119,7 @@ Implemented option 1: both Windows launchers now run `dotnet run --project tools
 - Updated `run-windows.cmd` and `debug-windows.cmd` to pre-run the .NET tool visibly before the sample `dotnet run`, preserving the duplicate ensure-target opt-out.
 - Retained `scripts/ensure-opencode-dev-sidecar.ps1` as a legacy compatibility artifact; current docs no longer route normal sample Debug builds or Windows launchers through it.
 - Updated current docs: `README.md`, `docs/architecture/current-state.md`, `docs/architecture/repo-map.md`, `docs/README.md`, `docs/playbooks/agent-workflow-scripts.md`, `docs/playbooks/test-selection.md`, and `docs/decisions/2026-04-27-one-step-dev-sidecar-workflow.md`.
+- Hardened live runtime smoke workspaces so file-search proof uses non-ignored temp workspaces and the shell-command isolation test uses deterministic `/bin/sh` on non-Windows instead of depending on the agent user's login shell profile.
 
 ## Implementation Review Lanes
 
@@ -197,7 +198,7 @@ Recommended compatibility validation:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | WSL PowerShell dependency | Linux/current-RID sidecar proof blocked by missing `pwsh` under the old script flow | Implement this .NET tool | Agent cannot install system packages without explicit operator approval; repo-side fix needed implementation work | Implemented .NET ensure tool; no fake/skip live proof | User requested implementation | Closed for normal sample Debug builds | DebugHost and Zellij ensure-enabled builds now reach the .NET tool and fail on missing Bun, not missing `pwsh`. |
 | Windows launcher runtime proof | Ensure the new tool preserves Windows-from-WSL launcher behavior | User/operator Windows GUI smoke if launcher behavior changes | WSL agent cannot observe Windows GUI state | Keep script behavior equivalent; record Windows proof as deferred unless user runs it | User said Windows manual testing will happen closer to RC | Deferred | Do not claim final Windows/WU11 proof until manual evidence is accepted. |
-| Bun/toolchain availability | Live current-RID sidecar compile and `Risk=RuntimeSidecar` proof require Bun on cache misses | Install/provide Bun in the task environment, or provide a valid prebuilt repo-selected current-RID app-local sidecar artifact path for runtime proof | Agent can detect missing tools but should not install global tools without approval | No bypass used; tool fails loudly with actionable message | Not yet requested | Blocked for live sidecar proof | Install/provide Bun, rerun DebugHost ensure-enabled build, then run `Risk=RuntimeSidecar` with the resulting app-local native artifact path. |
+| Bun/toolchain availability | Live current-RID sidecar compile and `Risk=RuntimeSidecar` proof require Bun on cache misses | Bun available to the validation process | Agent can detect missing tools but should not install global tools without approval | No bypass used; validation used `PATH="/home/operator/.bun/bin:$PATH"` because non-interactive shell PATH did not include Bun by default | User provided Bun setup evidence | Closed for this WSL proof | Bun `1.3.14` was used to build and validate the Linux current-RID app-local dev sidecar. |
 
 ## Done Ledger
 
@@ -207,20 +208,32 @@ Recommended compatibility validation:
 | Add structured handoff plan | Complete | This file. |
 | Update plan routing | Complete | `plans/README.md` points to this plan. |
 | Implementation | Complete | Added `tools/OpenCodeAvalonia.SidecarEnsure`, solution entry, sample build integration, launcher integration, and docs updates in this task branch. |
-| Source/build validation | Complete | Tool build, opt-out DebugHost build, solution build with `OpenCodeAvaloniaEnsureDevSidecar=false`, and fast suite passed. |
-| Sidecar live artifact validation | Blocked | Ensure-enabled DebugHost and Zellij builds invoked the .NET tool and initialized/verified `upstream/opencode`, then failed because required tool `bun` is missing; no app-local Linux sidecar was produced, so `Risk=RuntimeSidecar` was not run. |
+| Source/build validation | Complete | Tool build, opt-out DebugHost build, solution build with `OpenCodeAvaloniaEnsureDevSidecar=false`, and serialized fast suite passed after exact reruns of intermittent failures. |
+| Sidecar live artifact validation | Complete | Ensure-enabled DebugHost built/staged the Linux current-RID dev sidecar with Bun `1.3.14`, Zellij ensure-enabled build reused the cache and copied app-local, and `Risk=RuntimeSidecar` passed against the DebugHost app-local artifact. |
 | Commit planning handoff | Complete | Final response records the local task-branch commit hash. |
+| Commit validation closeout | Complete | Coordinator created the validation/test-hardening commit; final response records the hash. |
 
 ## Implementation-Slice Validation
 
 - Passed: `dotnet build tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj -c Debug`.
 - Passed: `dotnet build samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj -c Debug -p:OpenCodeAvaloniaEnsureDevSidecar=false`.
 - Passed: `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false`.
-- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false`.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false` before later test hardening.
 - Passed: `dotnet run --project tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj -- --help`.
 - Blocked: `dotnet build samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj -c Debug` invoked the .NET tool, initialized `upstream/opencode`, then failed with `Required tool 'bun' was not found`.
 - Blocked: `dotnet build samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj -c Debug` invoked the .NET tool, then failed with `Required tool 'bun' was not found`.
 - Blocked/not run: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -p:OpenCodeAvaloniaEnsureDevSidecar=false` was not run because the ensure-enabled DebugHost build could not produce the app-local Linux current-RID sidecar without Bun.
+- Passed after Bun was added to PATH: `PATH="/home/operator/.bun/bin:$PATH" bun --version` reported `1.3.14`.
+- Passed after Bun was added to PATH: `dotnet build samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj -c Debug` built the Linux `linux-x64` dev sidecar, wrote the cache stamp, and refreshed `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native/opencode`.
+- Passed: executable/stamp check for `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native/opencode`; `opencode --version` reported `1.14.24-avalonia.dev`.
+- Failed, then fixed: first `Risk=RuntimeSidecar` run failed in `CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndKeepCatalogsIsolated` because runtime smoke workspaces lived under repo-local ignored `artifacts/` and file search returned no results. The test helper now creates those live smoke workspaces under temp.
+- Timed out, then fixed: exact reruns of `CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndKeepCatalogsIsolated` hung because upstream shell execution used the agent user's login shell profile. The test now pins non-Windows live shell-command proof to `/bin/sh` when available and waits for the own-session transcript event instead of assuming it has already fired.
+- Passed: exact rerun of `CrossWorkspaceBuiltInRuntimeSessionsShareOneSelectedSidecarProcessAndKeepCatalogsIsolated` after the live smoke test hardening.
+- Failed once, exact rerun passed: `Risk=RuntimeSidecar` later failed in `CustomSidecarArtifactCanStartCreateStreamAndCancelWithFakeProvider`; exact rerun passed, then the full risk group was rerun.
+- Passed: `PATH="/home/operator/.bun/bin:$PATH" OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT=".../samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native" OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0 dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed with 17 runtime sidecar tests.
+- Passed: `PATH="/home/operator/.bun/bin:$PATH" dotnet build samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj -c Debug` reused the current Linux sidecar cache and refreshed the Zellij app-local sidecar.
+- Failed during parallel fast-suite reruns, exact reruns passed: intermittent `RuntimeRejectsWorkBoundaryFinalOutputThatDuplicatesToolPreamble`, `MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments`, `DiagnosticsLogExportRedactsBearerToken`, `CommandPaletteOpensWithCtrlPAndInvokesControlLocalRuntimeActions`, and `ImportedSnapshotMessagesParticipateInRuntimeActionVisibilityAndUndoTargeting` failures each passed when rerun by exact name.
+- Passed: serialized fast suite `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false -m:1` passed across Core, Runtime, Controls, DebugHost, and ZellijSampleHost tests.
 - Passed: `git diff --check` returned no output after implementation/docs updates.
 - Passed: anchored conflict-marker scan `^(<<<<<<<|=======|>>>>>>>)` over Markdown/C#/project/launcher/solution files returned no files.
 - Reviewed: targeted stale PowerShell wording scan found only this implementation record, older historical plans, and a submodule publication reference; current docs and build/launcher files no longer route normal sample Debug builds through PowerShell.
