@@ -149,8 +149,107 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.NotNull(FindButton(dialog, "Browse workspace folder for Workspace A"));
             Assert.NotNull(FindButton(dialog, "Apply workspace path for Workspace A"));
             Assert.NotNull(FindButton(dialog, "Cancel workspace path edit for Workspace A"));
+            Assert.NotNull(FindControl<TextBlock>(dialog, "Workspace browse status for Workspace A"));
 
             dialog.Close();
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceEditorBrowseFailureKeepsDialogUsableAndReportsStatus()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            window.WorkspaceFolderPickerForTesting = (_, _) => throw new InvalidOperationException("picker unavailable");
+            window.Show();
+            var dialog = window.CreateWorkspaceEditorDialogForTesting(0);
+            dialog.Show();
+            await Task.Delay(50);
+
+            FindButton(dialog, "Browse workspace folder for Workspace A").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            var browseStatus = FindControl<TextBlock>(dialog, "Workspace browse status for Workspace A");
+            await WaitUntilAsync(() => browseStatus.Text?.Contains("picker unavailable", StringComparison.Ordinal) == true);
+            Assert.True(dialog.IsVisible);
+            Assert.Equal(workspace.Path, FindControl<TextBox>(dialog, "Workspace path editor for Workspace A").Text);
+
+            dialog.Close();
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceButtonsApplyAndCancelThroughModalEditorWithoutStartingSessions()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var nextWorkspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            window.Show();
+            await Task.Delay(50);
+
+            window.WorkspaceEditorOpenedForTesting = dialog =>
+            {
+                FindControl<TextBox>(dialog, "Workspace path editor for Workspace B").Text = nextWorkspace.Path;
+                FindButton(dialog, "Apply workspace path for Workspace B").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                return Task.CompletedTask;
+            };
+
+            FindButton(window, "Edit workspace path for Workspace B").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            await WaitUntilAsync(() => string.Equals(window.Tabs[1].WorkspacePath, nextWorkspace.Path, StringComparison.Ordinal));
+            Assert.Equal("Workspace B", window.ActiveTab.Title);
+            Assert.Contains("Workspace path for Workspace B updated", window.StatusText, StringComparison.Ordinal);
+            Assert.All(window.VisibleControls, control => Assert.Null(control.Session));
+
+            window.WorkspaceEditorOpenedForTesting = dialog =>
+            {
+                FindControl<TextBox>(dialog, "Workspace path editor for Workspace A").Text = Path.Combine(nextWorkspace.Path, "cancelled");
+                FindButton(dialog, "Cancel workspace path edit for Workspace A").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                return Task.CompletedTask;
+            };
+
+            FindButton(window, "Edit workspace path for Workspace A").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            await WaitUntilAsync(() => string.Equals(window.ActiveTab.Title, "Workspace A", StringComparison.Ordinal));
+            Assert.Equal(workspace.Path, window.Tabs[0].WorkspacePath);
+            Assert.All(window.VisibleControls, control => Assert.Null(control.Session));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task LayoutSelectorSelectionChangesActiveLayoutWithoutStartingSessions()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            window.Show();
+            await Task.Delay(50);
+
+            var selector = FindControl<ComboBox>(window, "Zellij swap layout selector");
+            var targetLayout = string.Equals(window.ActiveTab.SelectedLayoutName, "stacked", StringComparison.Ordinal)
+                ? "columns"
+                : "stacked";
+            selector.SelectedItem = targetLayout;
+
+            await WaitUntilAsync(() => string.Equals(window.ActiveTab.SelectedLayoutName, targetLayout, StringComparison.Ordinal));
+            Assert.Equal(targetLayout, selector.SelectedItem);
+            Assert.NotNull(window.CurrentArrangement);
+            Assert.All(window.VisibleControls, control => Assert.Null(control.Session));
+
             window.Close();
             return true;
         }, CancellationToken.None);

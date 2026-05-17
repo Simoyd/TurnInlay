@@ -4,24 +4,24 @@ Date: 2026-05-17
 
 ## Scope
 
-Record the user disposition of the three read-only high-reasoning review lanes for the Zellij SampleHost workspace bar polish. This note is documentation only; it does not implement follow-up code or tests.
+Record the user disposition of the three read-only high-reasoning review lanes for the Zellij SampleHost workspace bar polish, then track the accepted follow-up implementation slice.
 
 ## Review Disposition
 
 | Item | Review concern | User disposition | Current action |
 | --- | --- | --- | --- |
-| Browse failure handling | The workspace dialog `Browse` path should fail gracefully if the folder picker is unavailable or throws. | Accepted as a good follow-up. | Record as a future implementation candidate; do not implement in this docs-only update. |
+| Browse failure handling | The workspace dialog `Browse` path should fail gracefully if the folder picker is unavailable or throws. | Accepted as a good follow-up. | Implemented with in-dialog browse status and a no-close failure path. |
 | `WS` on inactive workspace selects that workspace before dialog cancel | Cancel leaves the clicked workspace active. | Intended for now; user will manually try it and decide if it feels wrong. | No change. |
-| `WS` apply/cancel path coverage | Tests cover dialog shape but not the full button-to-modal result path. | More tests are welcome if practical; otherwise manual testing is acceptable. | Record as a test-improvement candidate; do not implement in this docs-only update. |
-| Layout dropdown UI-path coverage | Tests mostly cover programmatic layout selection, not visible `ComboBox.SelectionChanged`. | More testing is good. | Record as a test-improvement candidate; do not implement in this docs-only update. |
+| `WS` apply/cancel path coverage | Tests cover dialog shape but not the full button-to-modal result path. | More tests are welcome if practical; otherwise manual testing is acceptable. | Implemented headless coverage through real `WS` button clicks and modal Apply/Cancel results. |
+| Layout dropdown UI-path coverage | Tests mostly cover programmatic layout selection, not visible `ComboBox.SelectionChanged`. | More testing is good. | Implemented headless coverage for visible `ComboBox.SelectedItem` state changes. |
 | Parallel fast-suite validation ambiguity | Initial parallel fast-suite run failed, then exact/runtime rerun and sequential fast-suite rerun passed. | Forget/ignore this because the relevant reruns passed. | No further validation action required for this note. |
 | Icon-only orientation toggle | Toggle displays `⇄`; meaning is carried by automation name. | Accepted; icon is good. | No change. |
 
-## Open Follow-Up Candidates
+## Implemented Follow-Ups
 
-- Add graceful handling around workspace folder browsing failures.
-- Add headless coverage for `WS` Apply/Cancel behavior if it can be done without brittle modal plumbing.
-- Add headless coverage for visible layout dropdown selection if it stays low-cost and reliable.
+- Added graceful handling around workspace folder browsing failures without closing the workspace dialog.
+- Added headless coverage for `WS` Apply/Cancel behavior using real workspace header button clicks and modal dialog results.
+- Added headless coverage for visible layout dropdown selection.
 
 ## Manual Testing Notes
 
@@ -33,7 +33,9 @@ Record the user disposition of the three read-only high-reasoning review lanes f
 | Item | Status | Evidence |
 | --- | --- | --- |
 | Record review dispositions | Complete | This note captures the user decisions for all six review concerns. |
-| Preserve no-implementation boundary | Complete | No code, tests, or behavior were changed by this note. |
+| Implement accepted Browse failure follow-up | Complete | `MainWindow` now catches browse picker failures and reports them inside the dialog. |
+| Implement accepted `WS` apply/cancel coverage | Complete | `ZellijSampleHostTests` covers real `WS` button clicks, Apply, Cancel, and no session startup. |
+| Implement accepted layout dropdown coverage | Complete | `ZellijSampleHostTests` covers visible layout selector changes without session startup. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -44,4 +46,7 @@ Record the user disposition of the three read-only high-reasoning review lanes f
 
 ## Validation
 
-- Not applicable: docs-only note; no product code, tests, build files, runtime behavior, or sidecar expectations changed.
+- Passed: focused follow-up tests with `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" --filter "FullyQualifiedName~WorkspaceEditor|FullyQualifiedName~WorkspaceButtons|FullyQualifiedName~LayoutSelector" -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`4` passed).
+- Passed: full Zellij SampleHost tests with `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`34` passed).
+- Passed: solution build with `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`0` warnings, `0` errors).
+- Passed: sequential fast suite with `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false -m:1` (Core `15`, Runtime `216`, Controls `170`, DebugHost `20`, ZellijSampleHost `34` all passed).

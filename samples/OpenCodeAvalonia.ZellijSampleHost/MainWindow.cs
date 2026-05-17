@@ -90,6 +90,10 @@ layout {
 
     internal bool WorkspaceHeadersOnLeft => _workspaceHeadersOnLeft;
 
+    internal Func<Window, Task>? WorkspaceEditorOpenedForTesting { get; set; }
+
+    internal Func<Window, ZellijSampleTab, Task<string?>>? WorkspaceFolderPickerForTesting { get; set; }
+
     public void SelectTab(int index)
     {
         if (index < 0 || index >= _tabs.Count)
@@ -799,6 +803,11 @@ layout {
         SelectTab(tabIndex);
         var tab = _tabs[tabIndex];
         var dialog = CreateWorkspaceEditorDialog(tab);
+        if (WorkspaceEditorOpenedForTesting is { } editorOpened)
+        {
+            dialog.Opened += async (_, _) => await editorOpened(dialog).ConfigureAwait(true);
+        }
+
         var selectedWorkspace = await dialog.ShowDialog<string?>(this).ConfigureAwait(true);
         if (selectedWorkspace is null)
         {
@@ -824,6 +833,13 @@ layout {
         };
         AutomationProperties.SetName(pathBox, $"Workspace path editor for {tab.Title}");
 
+        var browseStatus = new TextBlock
+        {
+            Foreground = Brush.Parse("#FCA5A5"),
+            TextWrapping = TextWrapping.Wrap,
+        };
+        AutomationProperties.SetName(browseStatus, $"Workspace browse status for {tab.Title}");
+
         var dialog = new Window
         {
             Title = $"Workspace - {tab.Title}",
@@ -836,14 +852,11 @@ layout {
         var browseButton = new Button { Content = "Browse" };
         browseButton.Click += async (_, _) =>
         {
-            var folders = await dialog.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            browseStatus.Text = string.Empty;
+            var selectedPath = await PickWorkspaceFolderPathAsync(dialog, tab).ConfigureAwait(true);
+            if (!string.IsNullOrWhiteSpace(selectedPath))
             {
-                Title = $"Choose workspace for {tab.Title}",
-                AllowMultiple = false,
-            }).ConfigureAwait(true);
-            if (folders.FirstOrDefault() is { } folder)
-            {
-                pathBox.Text = folder.Path.LocalPath;
+                pathBox.Text = selectedPath;
             }
         };
         AutomationProperties.SetName(browseButton, $"Browse workspace folder for {tab.Title}");
@@ -877,6 +890,7 @@ layout {
                             pathBox,
                         },
                     },
+                    browseStatus,
                     new StackPanel
                     {
                         Orientation = Orientation.Horizontal,
@@ -893,6 +907,29 @@ layout {
         };
         AutomationProperties.SetName(dialog, $"Workspace editor for {tab.Title}");
         return dialog;
+
+        async Task<string?> PickWorkspaceFolderPathAsync(Window owner, ZellijSampleTab workspaceTab)
+        {
+            try
+            {
+                if (WorkspaceFolderPickerForTesting is { } picker)
+                {
+                    return await picker(owner, workspaceTab).ConfigureAwait(true);
+                }
+
+                var folders = await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+                {
+                    Title = $"Choose workspace for {workspaceTab.Title}",
+                    AllowMultiple = false,
+                }).ConfigureAwait(true);
+                return folders.FirstOrDefault()?.Path.LocalPath;
+            }
+            catch (Exception ex)
+            {
+                browseStatus.Text = $"Browse failed: {ex.Message}";
+                return null;
+            }
+        }
     }
 
     private static Grid CreateChildGrid()
