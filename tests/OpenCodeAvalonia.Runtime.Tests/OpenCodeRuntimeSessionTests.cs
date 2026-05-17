@@ -1035,11 +1035,28 @@ public sealed class OpenCodeRuntimeSessionTests
         server.SetStatus(server.SessionId, new { type = "busy" });
 
         await using var session = await server.CreateSessionAsync();
+        var transcriptChangeCount = 0;
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                Interlocked.Increment(ref transcriptChangeCount);
+            }
+        };
 
         await WaitUntilAsync(
             () => session.WorkBoundaries.Count == 2
                 && session.WorkBoundaries.Any(boundary => boundary.CompactionCollapse?.CompactionMessageId == "msg-compact-1" && boundary.IsComplete)
                 && session.WorkBoundaries.Any(boundary => boundary.CompactionCollapse?.CompactionMessageId == "msg-compact-2" && !boundary.IsComplete),
+            TimeSpan.FromSeconds(3));
+
+        var changesBeforeStaleTurnsRefresh = Volatile.Read(ref transcriptChangeCount);
+        server.PushEvent("session.updated", new
+        {
+            sessionID = session.SessionId,
+        });
+        await WaitUntilAsync(
+            () => Volatile.Read(ref transcriptChangeCount) > changesBeforeStaleTurnsRefresh,
             TimeSpan.FromSeconds(3));
 
         Assert.True(session.Capabilities.SupportsAuthoritativeWorkBoundaries);

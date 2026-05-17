@@ -2545,41 +2545,69 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void RefreshStreamingCompactionBoundaries(bool clearWhenNoLiveCompactionCandidate = false, bool preserveExistingCompactionOnly = false)
     {
-        var hasLiveSummaryOverlay = TryOverlayLiveCompactionSummaryText(WorkBoundaries, Messages, out var updatedBoundaries);
+        var boundaryUpdate = BuildStreamingCompactionBoundaries(
+            WorkBoundaries,
+            clearWhenNoLiveCompactionCandidate,
+            preserveExistingCompactionOnly);
+        WorkBoundaries = boundaryUpdate.Boundaries;
+        ApplyStreamingCompactionBoundaryCapabilities(boundaryUpdate);
+    }
+
+    private StreamingCompactionBoundaryUpdate BuildStreamingCompactionBoundaries(
+        IReadOnlyList<OpenCodeTranscriptWorkBoundary> baseBoundaries,
+        bool clearWhenNoLiveCompactionCandidate = false,
+        bool preserveExistingCompactionOnly = false)
+    {
+        var hasLiveSummaryOverlay = TryOverlayLiveCompactionSummaryText(baseBoundaries, Messages, out var updatedBoundaries);
         var provisionalBoundaries = CreateProvisionalStreamingCompactionBoundaries(Messages, _upstreamBusy && IsLiveTranscriptState(State));
         if (provisionalBoundaries.Count > 0)
         {
-            WorkBoundaries = MergeStreamingCompactionBoundaries(updatedBoundaries, provisionalBoundaries, Messages, preserveExistingCompactionOnly);
-            if (!Capabilities.SupportsAuthoritativeWorkBoundaries)
-            {
-                Capabilities = Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
-            }
-
-            return;
+            return new StreamingCompactionBoundaryUpdate(
+                MergeStreamingCompactionBoundaries(updatedBoundaries, provisionalBoundaries, Messages, preserveExistingCompactionOnly),
+                EnablesWorkBoundarySupport: true,
+                ClearsWorkBoundarySupport: false);
         }
 
         if (hasLiveSummaryOverlay)
         {
-            WorkBoundaries = updatedBoundaries;
-            if (!Capabilities.SupportsAuthoritativeWorkBoundaries)
-            {
-                Capabilities = Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
-            }
-
-            return;
+            return new StreamingCompactionBoundaryUpdate(
+                updatedBoundaries,
+                EnablesWorkBoundarySupport: true,
+                ClearsWorkBoundarySupport: false);
         }
 
         if (!clearWhenNoLiveCompactionCandidate)
         {
+            return new StreamingCompactionBoundaryUpdate(
+                baseBoundaries,
+                EnablesWorkBoundarySupport: false,
+                ClearsWorkBoundarySupport: false);
+        }
+
+        return new StreamingCompactionBoundaryUpdate(
+            Array.Empty<OpenCodeTranscriptWorkBoundary>(),
+            EnablesWorkBoundarySupport: false,
+            ClearsWorkBoundarySupport: !HasEffectiveWorkBoundarySupport());
+    }
+
+    private void ApplyStreamingCompactionBoundaryCapabilities(StreamingCompactionBoundaryUpdate update)
+    {
+        if (update.EnablesWorkBoundarySupport && !Capabilities.SupportsAuthoritativeWorkBoundaries)
+        {
+            Capabilities = Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
             return;
         }
 
-        WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>();
-        if (!HasEffectiveWorkBoundarySupport() && Capabilities.SupportsAuthoritativeWorkBoundaries)
+        if (update.ClearsWorkBoundarySupport && Capabilities.SupportsAuthoritativeWorkBoundaries)
         {
             Capabilities = Capabilities with { SupportsAuthoritativeWorkBoundaries = false };
         }
     }
+
+    private readonly record struct StreamingCompactionBoundaryUpdate(
+        IReadOnlyList<OpenCodeTranscriptWorkBoundary> Boundaries,
+        bool EnablesWorkBoundarySupport,
+        bool ClearsWorkBoundarySupport);
 
     private static bool TryOverlayLiveCompactionSummaryText(
         IReadOnlyList<OpenCodeTranscriptWorkBoundary> boundaries,
@@ -3126,12 +3154,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             ApplyStatus(statusTask.Result);
             var priorWorkBoundaries = WorkBoundaries;
             var loadedWorkBoundaries = await LoadAuthoritativeWorkBoundariesAsync(cancellationToken).ConfigureAwait(false);
-            WorkBoundaries = _hasImportedWorkBoundaryFacts
+            var baseWorkBoundaries = _hasImportedWorkBoundaryFacts
                 ? MergeImportedAndLoadedWorkBoundaries(priorWorkBoundaries, loadedWorkBoundaries)
                 : loadedWorkBoundaries ?? priorWorkBoundaries;
-            RefreshStreamingCompactionBoundaries(
+            var boundaryUpdate = BuildStreamingCompactionBoundaries(
+                baseWorkBoundaries,
                 clearWhenNoLiveCompactionCandidate: !_hasImportedWorkBoundaryFacts && (loadedWorkBoundaries is null || loadedWorkBoundaries.Count == 0),
                 preserveExistingCompactionOnly: loadedWorkBoundaries is null);
+            WorkBoundaries = boundaryUpdate.Boundaries;
+            ApplyStreamingCompactionBoundaryCapabilities(boundaryUpdate);
 
             UpdateCapabilitiesFromMessages(Messages);
             if (WorkBoundaries.Any(boundary => boundary.CompactionCollapse is not null)
