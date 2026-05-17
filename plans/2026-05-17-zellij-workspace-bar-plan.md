@@ -44,7 +44,7 @@ Requested lane count: 3 read-only `investigate` lanes with the user's requested 
 | Ask implementation-confidence questions | Complete | User chose edit-workspace `WS`, real left rail, top tabs by default, and a modal workspace editor with typable path plus Browse button. |
 | Implement compact workspace bar | Complete | `MainWindow` now uses a fixed compact controls block, top/left workspace header placement, per-header `WS`, and no title/guidance/previous-next buttons. |
 | Validate focused behavior | Complete | Validation evidence below records focused tests, full sample-host tests, build, sequential fast-suite pass, and the initial parallel fast-suite failure/rerun. |
-| Commit task branch handoff | Pending | Not started. |
+| Commit task branch handoff | Complete | Local task branch commit `82768c8` recorded the implementation handoff. |
 
 ## Manual Blocker And Bypass Ledger
 
