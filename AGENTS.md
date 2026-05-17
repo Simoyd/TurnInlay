@@ -107,6 +107,7 @@ Use `docs/architecture/repo-map.md` for current path wayfinding.
 - Current implementation truth lives in `docs/architecture/current-state.md`; current plan routing and historical-plan hazards live in `plans/README.md`; durable decisions route through `docs/decisions/README.md`.
 - The product boundary is a control-first ADE framework foundation: reusable contracts/runtime/control under `src/`, DebugHost and Zellij SampleHost under `samples/`, and no `SampleOrchestration`.
 - Built-in runtime support is custom-sidecar-only, 1:1 repo-selected-version-locked, and first-RC current-RID only. Official sidecars, old caches, ambient `PATH`, arbitrary custom suffixes, dynamic sidecar negotiation, and multi-RID first-RC claims are rejected.
+- Zellij SampleHost status: the early host-owned shell proof is landed, but it is not final Zellij parity. Current parallel-friendly work may polish visuals and fix minor sample-local layout behavior under `samples/OpenCodeAvalonia.ZellijSampleHost` and matching tests, while archive/reopen, destructive delete/kill/retention, persistence/recovery, provider/account UI, host tool mediation, final fork/select-turn parity, and WU11 validation remain with their owning later RC work units. If a polish task exposes a reusable runtime/control gap, fix it under `src/` or fail closed; do not hide it with sample-only runtime workarounds.
 - Agent-only docs keep `AGENTS.md` as the compact operating contract, `worktree-flow` as reusable Git workflow procedure, `docs/playbooks/` as detailed repo-specific procedure, `docs/architecture/current-state.md` as current truth, and `plans/README.md` as historical routing.
 
 ## Planning, Ledgers, And Completion Integrity
@@ -148,6 +149,7 @@ Use `docs/playbooks/future-consideration-promotion-gate.md` when classification 
 - Do not create `samples/OpenCodeAvalonia.SampleOrchestration`, a matching test project, or an equivalent sample orchestration layer.
 - If DebugHost and SampleHost repeat runtime/session/control integration code, improve `src/OpenCodeAvalonia.Runtime`, `src/OpenCodeAvalonia.Core`, or `src/OpenCodeAvalonia.Controls`; do not add a shared sample orchestration engine.
 - The sample host should open URLs, files, and editor targets through the operating system or host callbacks rather than embedding those surfaces.
+- Parallel Zellij visual/layout agents should stay in separate task worktrees/branches, keep changes sample-local unless a real reusable gap is found, and name any intentional overlap before touching the same XAML/code/test files.
 
 ## Update Guidance
 
