@@ -6,7 +6,7 @@ Branch: `ai/cross-workspace-doc-drift`
 
 Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-cross-workspace-doc-drift`
 
-Status: planned; implementation pending after compaction.
+Status: implemented; validation passed with Windows manual timing deferred; local handoff is the task-branch commit containing this update.
 
 ## Goal
 
@@ -121,6 +121,16 @@ Guardrails:
 6. Update docs/playbook wording only if command behavior or validation expectations materially change.
 7. Update this plan ledger with implementation and validation evidence.
 
+## Implementation Evidence
+
+- `tools/OpenCodeAvalonia.SidecarEnsure/Program.cs` now computes a cheap expected identity before submodule/Bun work when `--force` is not set.
+- The ensure flow now returns from a current app-local executable/stamp before checking the repo cache or initializing `upstream/opencode`.
+- The repo cache stamp check now validates supported schema, expected identity fields, dev version, and executable SHA before copying app-local.
+- If app-local and repo cache are missing/stale, or if cheap identity inputs cannot be read, the tool falls through to the strict existing path: repo-root verification, submodule update, upstream cleanliness, parent gitlink/HEAD match, Bun install/build, version smoke, cache stamp, and app-local copy.
+- `--force` bypasses app-local/cache returns and runs the strict path.
+- Windows-local Bun build workspace copy now uses an identity-hash temp root with a `workspace.stamp.json`; matching identity workspaces are reused and preserve `node_modules`, while mismatched or forced workspaces are refreshed before build.
+- `docs/architecture/current-state.md` and `docs/playbooks/agent-workflow-scripts.md` document the incremental app-local/cache behavior.
+
 ## Validation Plan
 
 Minimum source-level validation:
@@ -138,6 +148,25 @@ Runtime/sidecar validation for the implementation turn:
 - Rebuild path: use `--force` or a disposable dev version/target when safe, and prove full strict path still builds or fails closed honestly.
 - Windows manual timing of `run-windows.cmd` remains manual/deferred unless the user performs it and records an accepted checkpoint.
 
+## Validation Evidence
+
+- passed: `dotnet build tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj`.
+- passed: strict rebuild path with current implementation hash by running `PATH="/home/operator/.bun/bin:$PATH" dotnet run --project tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj -- --target-dir artifacts/sidecar-ensure-fast-warm-validation/app --configuration Debug --repo-root /home/operator/source/repos/worktrees/OpenCodeAvalonia-cross-workspace-doc-drift`; output initialized `upstream/opencode`, ran Bun install/build, version-smoked `1.14.24-avalonia.dev`, wrote cache stamp, and copied app-local.
+- passed: warm app-local fast path by rerunning the same ensure command; output was only `App-local sidecar is current for linux-x64: .../artifacts/sidecar-ensure-fast-warm-validation/app/runtimes/linux-x64/native/opencode`.
+- passed: stale app-local/current repo-cache path by running the ensure tool against `artifacts/sidecar-ensure-fast-warm-validation/cache-copy-2`; output reported `Cached sidecar is current for linux-x64 ...` and refreshed app-local without Bun build output.
+- passed: `--force` strict path by running the ensure tool against `artifacts/sidecar-ensure-fast-warm-validation/force-final --force`; output reported `--force specified; skipping app-local/cache fast paths`, initialized submodule, ran Bun install/build, wrote cache stamp, and copied app-local.
+- passed: `PATH="/home/operator/.bun/bin:$PATH" dotnet build samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj -c Debug`; output used the current cache path and copied/confirmed app-local sidecar.
+- passed: `PATH="/home/operator/.bun/bin:$PATH" dotnet build samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj -c Debug`; output used the current cache path and copied/confirmed app-local sidecar.
+- passed: `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native/opencode --version` returned `1.14.24-avalonia.dev`.
+- passed: `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT=".../samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native" OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0 dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -p:OpenCodeAvaloniaEnsureDevSidecar=false -m:1`; Runtime tests passed 17/17.
+- failed then passed on rerun: first serialized fast-suite run failed `LatestAutosaveRestoresIntoFreshSessionFromStorageRoot`; exact rerun passed 1/1.
+- failed then passed on rerun: second serialized fast-suite run failed `MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments`; exact rerun passed 1/1.
+- passed: third `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false -m:1` run passed all fast suites: Core 15/15, Runtime 216/216, Controls 170/170, DebugHost 20/20, ZellijSampleHost 27/27.
+- passed: `git diff --check`.
+- passed: conflict-marker scan `^(<<<<<<<|=======|>>>>>>>)` over `*.{md,cs,csproj,cmd,sln}`.
+- not run: Windows GUI/manual timing of `run-windows.cmd`; deferred by user until closer to RC/manual proof.
+- not run: actual Windows-local Bun workspace reuse execution; source implementation and .NET build passed in WSL, but `OperatingSystem.IsWindows()` route requires Windows execution.
+
 ## Risks And Mitigations
 
 - Risk: trusting a stale app-local executable. Mitigation: app-local stamp must include identity hash and executable SHA, and validation must recompute the executable SHA before returning.
@@ -151,18 +180,18 @@ Runtime/sidecar validation for the implementation turn:
 - [x] Ran three read-only xhigh investigation lanes for launcher, sidecar ensure, and runtime startup delay.
 - [x] Chose B/C/D as implementation direction with user approval.
 - [x] Created this durable implementation plan for post-compact handoff.
-- [ ] Implement cheap expected-key fast path.
-- [ ] Implement terminal-output-first app-local/cache short-circuit.
-- [ ] Implement Windows-local Bun workspace reuse.
-- [ ] Update docs if command behavior/validation wording changes.
-- [ ] Run implementation validation.
-- [ ] Commit implementation handoff.
+- [x] Implement cheap expected-key fast path.
+- [x] Implement terminal-output-first app-local/cache short-circuit.
+- [x] Implement Windows-local Bun workspace reuse.
+- [x] Update docs if command behavior/validation wording changes.
+- [x] Run implementation validation.
+- [x] Prepare implementation handoff for the local task-branch commit.
 
 ## Manual Blocker And Bypass Ledger
 
 - Windows manual timing/smoke: deferred; user indicated this will happen closer to RC/manual proof. Do not claim Windows GUI timing improvement without user-provided or operator-run evidence.
-- Cold rebuild timing: may require Windows-local execution and Bun/cache state. If unavailable, record as blocked or not run; do not infer timings from source changes alone.
-- Sidecar rebuild proof: if Bun or sidecar source prerequisites are unavailable in the implementation environment, keep source/build validation separate from runtime artifact proof and record the blocker honestly.
+- Cold rebuild timing: not run in this WSL implementation turn; timing depends on Windows-local execution and Bun/cache state. Do not infer Windows timings from source changes alone.
+- Sidecar rebuild proof: available in WSL with `PATH="/home/operator/.bun/bin:$PATH"`; force rebuild validation ran against the Linux current-RID sidecar. Windows current-RID GUI/timing proof remains deferred.
 
 ## Handoff Notes For Next Agent
 

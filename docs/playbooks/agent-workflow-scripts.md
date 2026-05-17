@@ -82,7 +82,7 @@ Run them from Windows PowerShell when validating the GUI paths:
 & "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\debug-windows.cmd" --workspace "<path-to-workspace>"
 ```
 
-These launchers can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar through the .NET ensure tool, and copy app-local runtime assets. Do not run them in read-only mode. Do not claim Windows GUI proof passed unless the launch was actually observed or accepted through an explicit manual QA checkpoint.
+These launchers can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar through the .NET ensure tool, and copy app-local runtime assets. On warm outputs the ensure tool validates the app-local provenance stamp first and can return before submodule/Bun work; stale app-local outputs can copy from the repo-local stamped cache before a rebuild is attempted. Do not run the launchers in read-only mode. Do not claim Windows GUI proof passed unless the launch was actually observed or accepted through an explicit manual QA checkpoint.
 
 ## Blocked Output
 
