@@ -756,8 +756,20 @@ layout {
             return;
         }
 
-        Grid.SetColumn(_paneFrame, _workspaceHeadersOnLeft ? 1 : 0);
-        Grid.SetColumnSpan(_paneFrame, _workspaceHeadersOnLeft ? 1 : 2);
+        if (_workspaceHeadersOnLeft)
+        {
+            Grid.SetRow(_paneFrame, 0);
+            Grid.SetRowSpan(_paneFrame, 2);
+            Grid.SetColumn(_paneFrame, 1);
+            Grid.SetColumnSpan(_paneFrame, 1);
+        }
+        else
+        {
+            Grid.SetRow(_paneFrame, 1);
+            Grid.SetRowSpan(_paneFrame, 1);
+            Grid.SetColumn(_paneFrame, 0);
+            Grid.SetColumnSpan(_paneFrame, 2);
+        }
     }
 
     private async Task ShowWorkspaceEditorAsync(int tabIndex)
