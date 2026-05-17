@@ -53,6 +53,18 @@ Date: 2026-05-17
 - passed on exact rerun: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Controls.Tests.OpenCodeControlTests.DecisionReviewRecordsAlwaysAllowRejectAndHostBridgeApprovalOutcomes"`; final result `Passed: 1, Failed: 0`.
 - Blocker: Slice 1 serialized tests inside each affected assembly, but `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` still executes test assemblies concurrently enough to expose rotating cross-assembly shared-state failures; exact reruns passed, so Slice 2 runtime lifetime hardening and Slice 3 headless close-helper changes were not justified by deterministic evidence.
 - Closeout state: push, protected-root sync, and cleanup remain blocked until required full-solution fast validation is green.
+- Integrated latest `origin/dev` at `df79d0c3ee7b2f591082f3535a7a4db5f1fe086c` into the task branch before the cross-assembly lock continuation.
+- Implemented cross-assembly lock: added a linked `tests/OpenCodeAvalonia.Testing/GlobalTestHostLock.cs` module initializer that holds a named cross-process mutex for the testhost lifetime, and linked it into Runtime.Tests, Controls.Tests, DebugHost.Tests, and ZellijSampleHost.Tests.
+- Kept Slice 1 assembly-level xUnit serialization in place because the cross-process lock coordinates testhost processes, while xUnit serialization still prevents in-assembly parallel test execution.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments"`; exact pre-lock recurring runtime failure rerun passed before full-suite validation continuation.
+- failed then passed: first post-lock `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"` hit `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.RuntimeMergesSecondLiveCompactionWithPriorBoundaryWhenTurnsAreFirstOnly` with expected `msg-compact-1`, `msg-compact-2` but actual `msg-compact-1`; exact rerun passed, and the full Runtime fast suite passed on one rerun with `Passed: 216, Failed: 0`.
+- passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Speed!=Slow"`; final result `Passed: 172, Failed: 0`.
+- passed: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "Speed!=Slow"`; final result `Passed: 20, Failed: 0`.
+- passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "Speed!=Slow"`; final result `Passed: 34, Failed: 0`.
+- passed: first post-lock full `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; final result `Passed: 15` Core, `216` Runtime, `172` Controls, `20` DebugHost, `34` ZellijSampleHost, all `Failed: 0`.
+- failed: required repeat post-lock full `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` hit `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments` timeout in `WaitUntilAsync`; exact rerun passed with `Passed: 1, Failed: 0`.
+- Blocker: cross-assembly testhost locking removed the Avalonia/testhost concurrency failures and produced one clean full fast-suite pass, but a rotating Runtime test-order/timing failure still appears under full solution execution and passes when rerun exactly. No deterministic runtime product failure was established, so product/runtime changes were not made.
+- Closeout state: push, protected-root sync, cleanup, and `Risk=ControlRichSurface` validation remain blocked until the required repeated full-solution fast validation is green or a narrower runtime test-order fix is authorized and validated.
 
 ## Flat Done Ledger
 
@@ -71,15 +83,17 @@ Date: 2026-05-17
 - Done: Merge/push closeout integrated current `origin/dev` into the task branch at `f7cf695a01f143afb7168623c16faf3670c570cc`, but push was blocked by rotating post-integration `Speed!=Slow` validation failures.
 - Done: Validation-stability continuation implemented Slice 1 assembly-level xUnit serialization for Runtime, Controls, DebugHost, and ZellijSampleHost test assemblies.
 - Done: Validation-stability continuation reran the four project-level fast suites successfully, reran exact failures successfully, and left push blocked by the required full-solution fast suite failure.
+- Done: Cross-assembly continuation merged current `origin/dev`, added a named mutex testhost lock shared by the four unstable test assemblies, and validated one clean full-solution fast run before the required repeat run exposed a remaining runtime rotating failure.
 
 ## Manual Blocker And Bypass Ledger
 
-- Blocker: post-integration full-solution `Speed!=Slow` validation remains unstable after Slice 1 because solution-level execution still runs test assemblies concurrently; push remains blocked until the required full-solution fast suite passes or a separate accepted validation route serializes project execution without weakening tests.
+- Blocker: post-integration full-solution `Speed!=Slow` validation remains unstable after the cross-assembly testhost lock due to a Runtime test-order/timing failure that passes exact rerun; push remains blocked until the required repeated full-solution fast suite passes or a targeted runtime test-order fix is authorized and validated.
 - Bypass: none.
 - Manual validation: not run; screenshot/user visual review remains useful but was not a required completion gate for this implementation task.
-- Out of scope: Zellij sample polish, runtime/session/provider behavior changes, composer text-box height changes, inner input padding changes, fake shims/placeholders/temporary APIs, push/merge/rebase/reset/cleanup.
+- Original implementation out of scope: Zellij sample polish, runtime/session/provider behavior changes, composer text-box height changes, inner input padding changes, and fake shims/placeholders/temporary APIs; push/protected-root sync/cleanup remain blocked by validation.
 
 ## Completion/Handoff State
 
 - Implementation and validation evidence were committed locally on `ai/reduce-input-ui-impl` in commit `04a9cfa1e9e7d49c96f9c7484e90292674a03992`.
 - This plan-only follow-up records the reviewed handoff correction; after this follow-up commit, the branch tip is the durable local handoff for coordinator review.
+- Validation-stability Slice 1 was committed locally as `557d047e1ffcc47575bc9e61f8570a65d6444c60`; the cross-assembly lock continuation is recorded on this task branch for handoff, but push remains blocked by failing required validation.
