@@ -1640,7 +1640,8 @@ public sealed class OpenCodeRuntimeSessionTests
         await WaitUntilAfterPushingMessageUpdateAsync(
             server,
             session,
-            () => session.Messages.Any(message => message.Id == "msg-duplicate-preamble"),
+            () => session.State == OpenCodeSessionState.Running
+                && session.Messages.Any(message => message.Id == "msg-duplicate-preamble"),
             TimeSpan.FromSeconds(10));
 
         Assert.Empty(session.WorkBoundaries);

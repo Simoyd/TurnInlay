@@ -82,6 +82,15 @@ Date: 2026-05-17
 - failed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"` hit `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.RuntimeRejectsWorkBoundaryFinalOutputThatDuplicatesToolPreamble` with expected state `Running` but actual `Ready`; exact rerun passed with `Passed: 1, Failed: 0`, and a runtime fast-suite rerun failed the same suite-order case again.
 - Blocker: the compaction boundary atomic-assignment fix is implemented and targeted tests pass, but required validation remains blocked by a separate Runtime work-boundary/state order flake that passes exact rerun and is outside this targeted compaction publication fix.
 - Closeout state: push, protected-root sync, cleanup, full-solution fast validation, and `Risk=ControlRichSurface` validation remain blocked until the separate Runtime work-boundary/state order flake is fixed or required validation passes.
+- Test synchronization fix: `RuntimeRejectsWorkBoundaryFinalOutputThatDuplicatesToolPreamble` now waits for both the duplicate message and `OpenCodeSessionState.Running`, matching the post-refresh condition asserted by the test without weakening assertions.
+- passed: exact synchronization test run 1, `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.RuntimeRejectsWorkBoundaryFinalOutputThatDuplicatesToolPreamble"`; final result `Passed: 1, Failed: 0`.
+- passed: exact synchronization test run 2, `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.RuntimeRejectsWorkBoundaryFinalOutputThatDuplicatesToolPreamble"`; final result `Passed: 1, Failed: 0`.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"`; final result `Passed: 216, Failed: 0`.
+- passed: first post-sync-fix full `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; final result `Passed: 15` Core, `216` Runtime, `172` Controls, `20` DebugHost, `34` ZellijSampleHost, all `Failed: 0`.
+- passed: second post-sync-fix full `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; final result `Passed: 15` Core, `216` Runtime, `172` Controls, `20` DebugHost, `34` ZellijSampleHost, all `Failed: 0`.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"`; final result `Passed: 7, Failed: 0` in `OpenCodeAvalonia.Controls.Tests`.
+- Blocker: none after the synchronization fix; push closeout is pending final commit, fetch/integration check, and post-integration validation if `origin/dev` advanced.
+- Closeout state: validation green before final local commit and push closeout.
 
 ## Flat Done Ledger
 
@@ -103,12 +112,13 @@ Date: 2026-05-17
 - Done: Cross-assembly continuation merged current `origin/dev`, added a named mutex testhost lock shared by the four unstable test assemblies, and validated one clean full-solution fast run before the required repeat run exposed a remaining runtime rotating failure.
 - Done: Runtime race continuation preserved pending live SSE message/part state across stale refresh snapshots and strengthened the streaming fragment regression test with a deterministic stale-refresh interleaving.
 - Done: Runtime compaction continuation made refreshed work-boundary assembly atomic from the public `WorkBoundaries` property perspective and strengthened the second-live-compaction regression.
+- Done: Runtime synchronization continuation aligned the duplicate-preamble work-boundary test wait condition with its final state assertion and completed required fast/risk validation.
 
 ## Manual Blocker And Bypass Ledger
 
 - Blocker: post-integration full-solution `Speed!=Slow` validation remains unstable after the cross-assembly testhost lock due to a Runtime test-order/timing failure that passes exact rerun; push remains blocked until the required repeated full-solution fast suite passes or a targeted runtime test-order fix is authorized and validated.
 - Blocker: post-runtime-fix full-solution `Speed!=Slow` validation remains blocked by `RuntimeMergesSecondLiveCompactionWithPriorBoundaryWhenTurnsAreFirstOnly`, which fails only under full-suite/order load and passes exact rerun.
-- Blocker: post-compaction-fix runtime `Speed!=Slow` validation remains blocked by `RuntimeRejectsWorkBoundaryFinalOutputThatDuplicatesToolPreamble`, which fails under suite order with state `Ready` instead of `Running` and passes exact rerun.
+- Blocker: none after final synchronization fix validation.
 - Bypass: none.
 - Manual validation: not run; screenshot/user visual review remains useful but was not a required completion gate for this implementation task.
 - Original implementation out of scope: Zellij sample polish, runtime/session/provider behavior changes, composer text-box height changes, inner input padding changes, and fake shims/placeholders/temporary APIs; push/protected-root sync/cleanup remain blocked by validation.
@@ -120,3 +130,4 @@ Date: 2026-05-17
 - Validation-stability Slice 1 was committed locally as `557d047e1ffcc47575bc9e61f8570a65d6444c60`; the cross-assembly lock continuation is recorded on this task branch for handoff, but push remains blocked by failing required validation.
 - The runtime live-SSE stale-refresh fix is recorded on this task branch for handoff, but push remains blocked by failing required repeated full-solution fast validation.
 - The runtime compaction atomic-boundary fix is recorded on this task branch for handoff, but push remains blocked by failing required runtime fast validation.
+- The runtime synchronization fix is pending local commit and push closeout after final safety checks.
