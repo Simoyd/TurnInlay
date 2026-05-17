@@ -23,6 +23,7 @@ Date: 2026-05-17
 - Added internal names `ComposerRoot`, `ComposerInputSurface`, `ComposerActionRow`, and `ComposerHelperRow` for headless layout proof without adding public API.
 - Kept `ContextSizeTextBlock` name and binding intact in `ComposerHelperRow`, below the input surface/action row and outside the input surface.
 - Removed `FooterContentProperty`, `FooterContent`, `_footerContent`, `_footerPresenter`, `FooterPresenter` XAML, and footer reapplication logic.
+- Remaining `OpenCodeControlMessageFooterContentLaneMargin` resource wording is transcript/message footer terminology and is unrelated to the removed host `FooterContent` composer slot.
 - Updated `docs/reference/control-contract.md` and `docs/architecture/current-state.md` for the public API/input and current composer truth changes.
 - Added layout/API tests proving the single input surface, helper-row placement/alignment, preserved context text, and removed footer slot.
 
@@ -46,6 +47,8 @@ Date: 2026-05-17
 - Done: Added headless layout/API proof for the single composer surface and footer-slot removal.
 - Done: Updated current contract/current-state docs for the public API/input and composer surface changes.
 - Done: Ran focused, fast, and risk-targeted validation with exact failed-test reruns for transient headless disposal failures.
+- Done: Created local implementation handoff commit `04a9cfa1e9e7d49c96f9c7484e90292674a03992` on branch `ai/reduce-input-ui-impl`.
+- Done: Follow-up plan-only review fix removed stale pre-commit handoff wording and recorded that remaining message-footer resource wording is unrelated to the removed host footer slot.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -56,4 +59,5 @@ Date: 2026-05-17
 
 ## Completion/Handoff State
 
-- Implementation is ready for local task-branch commit on `ai/reduce-input-ui-impl` after final git scope review.
+- Implementation and validation evidence were committed locally on `ai/reduce-input-ui-impl` in commit `04a9cfa1e9e7d49c96f9c7484e90292674a03992`.
+- This plan-only follow-up records the reviewed handoff correction; after this follow-up commit, the branch tip is the durable local handoff for coordinator review.
