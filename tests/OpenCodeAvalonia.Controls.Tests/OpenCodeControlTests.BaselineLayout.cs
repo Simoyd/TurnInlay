@@ -136,6 +136,57 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ComposerUsesSingleInputSurfaceWithHelperBelowActionRow()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var composerRoot = control.FindControl<StackPanel>("ComposerRoot");
+            var inputSurface = control.FindControl<Border>("ComposerInputSurface");
+            var actionRow = control.FindControl<Grid>("ComposerActionRow");
+            var helperRow = control.FindControl<Grid>("ComposerHelperRow");
+            var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
+
+            Assert.NotNull(composerRoot);
+            Assert.NotNull(inputSurface);
+            Assert.NotNull(actionRow);
+            Assert.NotNull(helperRow);
+            Assert.NotNull(contextSize);
+            Assert.Null(control.FindControl<Control>("FooterPresenter"));
+            Assert.Contains(inputSurface!, composerRoot!.Children);
+            Assert.Contains(helperRow!, composerRoot.Children);
+            Assert.Empty(inputSurface.GetVisualAncestors().TakeWhile(ancestor => !ReferenceEquals(ancestor, composerRoot)).OfType<Border>());
+            Assert.DoesNotContain(helperRow.GetVisualAncestors(), ancestor => ReferenceEquals(ancestor, inputSurface));
+
+            var inputBounds = GetBoundsRelativeTo(inputSurface, control);
+            var actionBounds = GetBoundsRelativeTo(actionRow!, control);
+            var helperBounds = GetBoundsRelativeTo(helperRow, control);
+            Assert.True(helperBounds.Top >= actionBounds.Bottom - 1, "The helper/context row should sit below the input action row.");
+            Assert.InRange(Math.Abs(helperBounds.Left - inputBounds.Left), 0, 1);
+            Assert.InRange(Math.Abs(helperBounds.Right - inputBounds.Right), 0, 1);
+            Assert.Equal("Context 4.1K (1%)", contextSize!.Text);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TranscriptDiagnosticsUseRailHoverPopup()
     {
         await _session.Dispatch(async () =>

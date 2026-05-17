@@ -69,6 +69,13 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public void FooterContentSlotIsNotPublicControlApi()
+    {
+        Assert.Null(typeof(OpenCodeControl).GetProperty("FooterContent"));
+        Assert.Null(typeof(OpenCodeControl).GetField("FooterContentProperty"));
+    }
+
+    [Fact]
     public void SyntheticTranscriptProjectionKeysPreserveGeneratedValues()
     {
         Assert.Equal("oca-working:work:pre", OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work", OpenCodeTranscriptProjectionKeys.SpanPre));
@@ -124,7 +131,6 @@ public sealed partial class OpenCodeControlTests
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.PlaceholderText))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HeaderTitle))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HeaderContent))!,
-            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.FooterContent))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.StorageRoot))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.PersistenceOptions))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HostBridge))!,

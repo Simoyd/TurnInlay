@@ -13,7 +13,6 @@ public partial class OpenCodeControl
         _composerTextBox.IsEnabled = AllowUserInput && _viewModel.HasNoPendingInteraction;
         _composerTextBox.PlaceholderText = PlaceholderText;
         _headerPresenter.Content = HeaderContent;
-        _footerPresenter.Content = FooterContent;
         _attachButton.IsEnabled = AllowUserInput && _viewModel.HasNoPendingInteraction;
         _agentPicker.IsEnabled = AllowUserInput;
         _runTargetButton.IsEnabled = AllowUserInput;

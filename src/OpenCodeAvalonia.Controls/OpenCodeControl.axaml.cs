@@ -90,12 +90,6 @@ public partial class OpenCodeControl : UserControl
             control => control.HeaderContent,
             (control, value) => control.HeaderContent = value);
 
-    public static readonly DirectProperty<OpenCodeControl, object?> FooterContentProperty =
-        AvaloniaProperty.RegisterDirect<OpenCodeControl, object?>(
-            nameof(FooterContent),
-            control => control.FooterContent,
-            (control, value) => control.FooterContent = value);
-
     public static readonly DirectProperty<OpenCodeControl, bool> DiagnosticsEnabledProperty =
         AvaloniaProperty.RegisterDirect<OpenCodeControl, bool>(
             nameof(DiagnosticsEnabled),
@@ -121,7 +115,6 @@ public partial class OpenCodeControl : UserControl
     private readonly TextBox _composerTextBox;
     private readonly ItemsControl _composerAttachmentItems;
     private readonly ContentPresenter _headerPresenter;
-    private readonly ContentPresenter _footerPresenter;
     private readonly Button _attachButton;
     private readonly Button _runTargetButton;
     private readonly Button _cancelButton;
@@ -155,7 +148,6 @@ public partial class OpenCodeControl : UserControl
     private string? _placeholderText = "Ask about your code, paste files/images, or attach context";
     private string? _headerTitle;
     private object? _headerContent;
-    private object? _footerContent;
     private bool _diagnosticsEnabled = true;
     private OpenCodeFeatureToggles _featureToggles = OpenCodeFeatureToggles.Default;
     private readonly object _syncGate = new();
@@ -242,7 +234,6 @@ public partial class OpenCodeControl : UserControl
         _composerTextBox = this.FindControl<TextBox>("ComposerTextBox") ?? throw new InvalidOperationException("ComposerTextBox was not found.");
         _composerAttachmentItems = this.FindControl<ItemsControl>("ComposerAttachmentItems") ?? throw new InvalidOperationException("ComposerAttachmentItems was not found.");
         _headerPresenter = this.FindControl<ContentPresenter>("HeaderPresenter") ?? throw new InvalidOperationException("HeaderPresenter was not found.");
-        _footerPresenter = this.FindControl<ContentPresenter>("FooterPresenter") ?? throw new InvalidOperationException("FooterPresenter was not found.");
         _attachButton = this.FindControl<Button>("AttachButton") ?? throw new InvalidOperationException("AttachButton was not found.");
         _runTargetButton = this.FindControl<Button>("RunTargetButton") ?? throw new InvalidOperationException("RunTargetButton was not found.");
         _cancelButton = this.FindControl<Button>("CancelButton") ?? throw new InvalidOperationException("CancelButton was not found.");
@@ -401,16 +392,6 @@ public partial class OpenCodeControl : UserControl
         {
             SetAndRaise(HeaderContentProperty, ref _headerContent, value);
             _headerPresenter.Content = value;
-        }
-    }
-
-    public object? FooterContent
-    {
-        get => _footerContent;
-        set
-        {
-            SetAndRaise(FooterContentProperty, ref _footerContent, value);
-            _footerPresenter.Content = value;
         }
     }
 

@@ -40,7 +40,6 @@ Current public control inputs on `OpenCodeControl`:
 - `PlaceholderText`
 - `HeaderTitle`, an optional fixed toolbar title; when set, it overrides session-provided/generated title display and is passed to the built-in runtime session creation path so upstream OpenCode's title agent does not replace it
 - `HeaderContent`
-- `FooterContent`
 - `DiagnosticsEnabled`
 - `FeatureToggles` for built-in agent picker, model picker, variant picker, slash commands, agent mentions, file mentions, shell commands, child sessions, runtime actions, read-only task progress, markdown, reasoning, compaction markers, compaction recall, diagnostics, and message-action visibility
 
@@ -164,7 +163,7 @@ Advanced host-provided session compatibility posture:
 - No broad third-party session compatibility suite exists yet, so release-facing claims should not present host-provided `Session` as a hardened adapter framework.
 
 Current implemented rich built-ins:
-- release-oriented dark-mode visual system owned by the reusable control, including layered charcoal surfaces, transcript rail groups with compact child surfaces, compact toolbar/status treatment, styled callout cards, blue right-side user rails, green assistant rails, and a rounded command composer
+- release-oriented dark-mode visual system owned by the reusable control, including layered charcoal surfaces, transcript rail groups with compact child surfaces, compact toolbar/status treatment, styled callout cards, blue right-side user rails, green assistant rails, and a single rounded composer input surface
 - full-control off/startup overlay owned by the reusable control: the unstarted/reset state covers the underlying chrome behind a blurred/defocused snapshot layer, blocks underlying input without graying the control, and shows a large power glyph; `StartAsync()` switches that overlay to a custom circular spinner while the built-in runtime session is being created, and a short spinner-to-control fade reveals the normal control once startup binds a session without briefly returning to the off/power presentation
 - toolbar title display that follows upstream-generated session titles by default while respecting fixed host `HeaderTitle` overrides
 - compact active-only tool activity chips in the toolbar
@@ -341,7 +340,6 @@ The sections below remain useful as forward contract direction, but the snapshot
 - `PlaceholderText`: prompt placeholder text
 - `HeaderTitle`: optional fixed toolbar title override
 - `HeaderContent`: optional host-supplied content above the transcript
-- `FooterContent`: optional host-supplied content below the composer
 - `DiagnosticsEnabled`: shows or hides diagnostics affordances
 - `FeatureToggles`: optional host-controlled toggles for built-in secondary surfaces such as model picker, reasoning, compaction markers, markdown, diagnostics, and default message actions
 - `StyleKeys` or equivalent style resources: host theming hooks for transcript, markdown, selectors, traces, compaction markers, and status surfaces
