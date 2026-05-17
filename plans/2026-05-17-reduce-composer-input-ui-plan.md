@@ -12,7 +12,7 @@ Date: 2026-05-17
 
 - Remove the outer composer bubble/double margin around the prompt input area.
 - Keep the UI visually acceptable after the outer wrapper is removed.
-- Move the bottom helper/context text into the root control under the input button/action row.
+- Move the bottom helper/context text into the root control under the input button/action row, aligned to the input/action row width.
 - Ask clarifying questions before implementation to maximize confidence.
 
 ## Current Source Findings
@@ -27,11 +27,13 @@ Date: 2026-05-17
 
 1. Replace the outer composer `Border` at `OpenCodeControl.axaml` `Grid.Row="4"` with a non-bubble root-level layout container, likely a `StackPanel` or small `Grid`, using only spacing needed to keep the composer readable.
 2. Move the existing children out of the removed outer border without renaming behavior-critical controls.
-3. Preserve the inner composer input `Border` as the single visible rounded composer surface unless the user clarifies that it should also be flattened.
-4. Move the helper/context footer `Grid` so it lives outside the single input surface and under the action row/Send button area in the root composer area.
-5. Preserve `FooterPresenter`; by default keep it outside the input surface with the helper/context row unless clarified otherwise.
-6. Do not change prompt submission behavior, attachments, command palette behavior, approval/question/share/decision cards, suggestions, model/run selectors, or context-size binding.
-7. Avoid deleting theme resource keys only because they become unused; stop using them first unless cleanup is clearly safe and desirable.
+3. Preserve the inner composer input `Border` as the single visible rounded composer surface; the user confirmed the outer bubble is the only bubble to remove for the first implementation pass.
+4. Do not reduce `ComposerTextBox` height or input padding in the first implementation pass; remove the outer wrapper/double margin first so the user can review the result and request specific follow-up reductions if needed.
+5. Move the helper/context footer `Grid` so it lives outside the single input surface and under the action row/Send button area in the root composer area, aligned to the input/action row width.
+6. Keep optional composer cards and attachment chips functional and visually clean above the input after the outer bubble is removed.
+7. `FooterPresenter` is a host/content slot at the bottom of the control's composer area. It is not visible in the screenshot unless a host provides footer content. Its final placement is still pending clarification.
+8. Do not change prompt submission behavior, attachments, command palette behavior, approval/question/share/decision cards, suggestions, model/run selectors, or context-size binding.
+9. Avoid deleting theme resource keys only because they become unused; stop using them first unless cleanup is clearly safe and desirable.
 
 ## Test And Validation Plan
 
@@ -59,11 +61,11 @@ Date: 2026-05-17
 
 ## Clarifications To Resolve Before Implementation
 
-1. Should the inner rounded input surface remain as the one composer bubble, with only the outer bubble removed?
-2. Should implementation reduce the text box height/padding too, or is removing the outer wrapper/double margin the intended reduction?
-3. Should the helper/context row align to the full root control width or to the inner input/action row width?
-4. Should `FooterContent`/`FooterPresenter` also move outside all composer surfaces with the helper/context row?
-5. Should optional composer cards and attachment chips remain visually standalone above the input once the outer bubble is gone, or should they stay grouped with the input surface in some subtler way?
+1. Resolved: keep the inner rounded input surface as the one composer bubble and remove only the outer bubble.
+2. Resolved: do not reduce text box height/padding in the first pass; remove the outer wrapper first, then review.
+3. Resolved: align the helper/context row to the input/action row width.
+4. Pending: should `FooterContent`/`FooterPresenter` move outside all composer surfaces with the helper/context row? Explanation: this is a host-provided bottom content slot in the composer area; it is likely invisible unless a host sets footer content.
+5. Resolved: keep optional composer cards and attachment chips visually clean/standalone above the input once the outer bubble is gone.
 
 ## Flat Done Ledger
 
@@ -73,10 +75,12 @@ Date: 2026-05-17
 - Done: Inspected relevant composer XAML, resources, and existing tests without implementation edits.
 - Done: Ran one read-only xhigh review lane for the plan.
 - Done: Recorded this planning-only durable plan.
+- Done: Updated the plan with user clarification answers for inner bubble retention, no first-pass height/padding reduction, helper/context alignment, and card/attachment treatment.
 
 ## Manual Blocker And Bypass Ledger
 
-- Blocker: Implementation is intentionally paused pending user clarification on visual details.
+- Blocker: Implementation is intentionally paused pending the remaining `FooterPresenter` placement decision or explicit approval to use the default below.
+- Proposed default: move `FooterPresenter` outside the single input surface with the helper/context row, because it is currently sibling content under the outer bubble and should not remain inside the input bubble after the wrapper is removed.
 - Bypass: None.
 - Manual validation required before implementation: none.
 - Manual validation likely useful after implementation: screenshot comparison or user visual review.
