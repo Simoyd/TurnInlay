@@ -40,8 +40,7 @@ layout {
     private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
     private readonly ComboBox _layoutSelector = new() { MinWidth = 150 };
     private readonly TextBox _workspacePathBox = new() { MinWidth = 280 };
-    private readonly TextBlock _statusText = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly ListBox _hiddenPaneList = new() { MinHeight = 80 };
+    private string _statusText = string.Empty;
     private int _activeTabIndex;
     private bool _rendering;
     private bool _closeAfterShutdown;
@@ -82,7 +81,7 @@ layout {
         .Select(assignment => FindPane(assignment.Pane.Id).Control)
         .ToArray();
 
-    public string StatusText => _statusText.Text ?? string.Empty;
+    public string StatusText => _statusText;
 
     public void SelectTab(int index)
     {
@@ -186,7 +185,7 @@ layout {
         var pane = tab.CreateNextPane();
         tab.Panes.Add(pane);
         RenderActiveTab();
-        _statusText.Text = $"Added {pane.Title} to {tab.Title}. It is not started; click Start to create a runtime session.";
+        _statusText = $"Added {pane.Title} to {tab.Title}. It is not started; click Start to create a runtime session.";
         return pane;
     }
 
@@ -234,16 +233,12 @@ layout {
         var root = new Grid
         {
             Margin = new Thickness(12),
-            ColumnDefinitions = new ColumnDefinitions("*,360"),
             RowDefinitions = new RowDefinitions("Auto,*"),
             RowSpacing = 10,
-            ColumnSpacing = 10,
         };
 
         var toolbar = BuildToolbar();
         Grid.SetRow(toolbar, 0);
-        Grid.SetColumn(toolbar, 0);
-        Grid.SetColumnSpan(toolbar, 2);
         root.Children.Add(toolbar);
 
         var paneFrame = new Border
@@ -257,13 +252,7 @@ layout {
             Child = _paneGrid,
         };
         Grid.SetRow(paneFrame, 1);
-        Grid.SetColumn(paneFrame, 0);
         root.Children.Add(paneFrame);
-
-        var side = BuildSidePanel();
-        Grid.SetRow(side, 1);
-        Grid.SetColumn(side, 1);
-        root.Children.Add(side);
 
         return root;
     }
@@ -283,15 +272,15 @@ layout {
         }
 
         _shutdownStarted = true;
-        _statusText.Text = "Shutting down started or pending sample panes...";
+        _statusText = "Shutting down started or pending sample panes...";
         try
         {
             await ShutdownStartedPanesAsync(CancellationToken.None).ConfigureAwait(true);
-            _statusText.Text = "Closed sample host after shutting down started or pending panes.";
+            _statusText = "Closed sample host after shutting down started or pending panes.";
         }
         catch (Exception ex)
         {
-            _statusText.Text = $"Sample host close cleanup failed: {ex.Message}";
+            _statusText = $"Sample host close cleanup failed: {ex.Message}";
         }
         finally
         {
@@ -387,36 +376,6 @@ layout {
         };
     }
 
-    private Control BuildSidePanel()
-    {
-        AutomationProperties.SetName(_hiddenPaneList, "Overflow hidden panes");
-        return new Border
-        {
-            Background = Brush.Parse("#111925"),
-            BorderBrush = Brush.Parse("#2B3646"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(12),
-            Child = new StackPanel
-            {
-                Spacing = 10,
-                Children =
-                {
-                    new TextBlock { Text = "Sample shell state", FontSize = 16, FontWeight = FontWeight.SemiBold },
-                    _statusText,
-                    new TextBlock { Text = "Overflow-hidden panes", FontWeight = FontWeight.SemiBold },
-                    _hiddenPaneList,
-                    new TextBlock
-                    {
-                        Text = "Deferred: no persisted pane archive/retention, runtime delete/kill, provider/account UI, persistence/recovery proof, host tool mediation, embedded editor/browser/viewer/terminal, or WU11 live-validation claim.",
-                        Foreground = Brush.Parse("#B8C2D0"),
-                        TextWrapping = TextWrapping.Wrap,
-                    },
-                },
-            },
-        };
-    }
-
     private void RenderActiveTab()
     {
         if (_rendering)
@@ -454,10 +413,9 @@ layout {
             _paneGrid.RowDefinitions.Clear();
             _paneGrid.ColumnDefinitions.Clear();
             BuildResolvedNode(CurrentArrangement.Root, _paneGrid);
-            _hiddenPaneList.ItemsSource = CurrentArrangement.HiddenPanes.Select(pane => $"{pane.Title} ({pane.Id})").ToArray();
             var pendingPanes = ActiveTab.Panes.Where(pane => HasPendingWorkspaceChange(ActiveTab, pane)).Select(pane => pane.Title).ToArray();
             var pendingText = pendingPanes.Length == 0 ? string.Empty : $" Workspace changes pending after Reset/Start for: {string.Join(", ", pendingPanes)}.";
-            _statusText.Text = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Runtime uses built-in shared sidecar only when a pane Start action is clicked.{pendingText}";
+            _statusText = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Runtime uses built-in shared sidecar only when a pane Start action is clicked.{pendingText}";
         }
         finally
         {
@@ -633,20 +591,20 @@ layout {
         {
             if (!ConfigurePaneForStart(pane.Id, out var errorMessage))
             {
-                _statusText.Text = errorMessage;
+                _statusText = errorMessage ?? string.Empty;
                 return;
             }
 
-            _statusText.Text = $"Starting {pane.Title}...";
+            _statusText = $"Starting {pane.Title}...";
             await pane.ResetControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
             await pane.StartControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
             pane.IsStarted = true;
-            _statusText.Text = $"Started {pane.Title} with workspace '{pane.AppliedWorkspacePath}'.";
+            _statusText = $"Started {pane.Title} with workspace '{pane.AppliedWorkspacePath}'.";
         }
         catch (Exception ex)
         {
             pane.IsStarted = false;
-            _statusText.Text = $"Failed to start {pane.Title}: {ex.Message}";
+            _statusText = $"Failed to start {pane.Title}: {ex.Message}";
         }
         finally
         {
@@ -663,15 +621,15 @@ layout {
 
         try
         {
-            _statusText.Text = $"Resetting {pane.Title}...";
+            _statusText = $"Resetting {pane.Title}...";
             await pane.ResetControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
             pane.IsStarted = false;
             ConfigurePaneForDisplay(pane, force: true);
-            _statusText.Text = $"Reset {pane.Title}; workspace changes are staged for the next Start and no pane was killed or archived by the sample shell.";
+            _statusText = $"Reset {pane.Title}; workspace changes are staged for the next Start and no pane was killed or archived by the sample shell.";
         }
         catch (Exception ex)
         {
-            _statusText.Text = $"Failed to reset {pane.Title}: {ex.Message}";
+            _statusText = $"Failed to reset {pane.Title}: {ex.Message}";
         }
         finally
         {
@@ -683,7 +641,7 @@ layout {
     {
         if (pane.IsOperationInProgress)
         {
-            _statusText.Text = $"Close blocked for {pane.Title}; a Start, Reset, or Close operation is in progress.";
+            _statusText = $"Close blocked for {pane.Title}; a Start, Reset, or Close operation is in progress.";
             UpdatePaneButtons(pane);
             return;
         }
@@ -693,7 +651,7 @@ layout {
         {
             tab.Panes.Remove(pane);
             RenderActiveTab();
-            _statusText.Text = $"Closed not-started sample pane {pane.Title}. No runtime shutdown, archive, or delete was performed.";
+            _statusText = $"Closed not-started sample pane {pane.Title}. No runtime shutdown, archive, or delete was performed.";
             return;
         }
 
@@ -701,19 +659,19 @@ layout {
         UpdatePaneButtons(pane);
         try
         {
-            _statusText.Text = $"Closing {pane.Title}; gracefully shutting down the started control first.";
+            _statusText = $"Closing {pane.Title}; gracefully shutting down the started control first.";
             await pane.ShutdownControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
             pane.IsStarted = false;
             pane.IsOperationInProgress = false;
             tab.Panes.Remove(pane);
             RenderActiveTab();
-            _statusText.Text = $"Closed {pane.Title} after successful control shutdown. No archive, delete, or runtime kill was performed.";
+            _statusText = $"Closed {pane.Title} after successful control shutdown. No archive, delete, or runtime kill was performed.";
         }
         catch (Exception ex)
         {
             pane.IsOperationInProgress = false;
             UpdatePaneButtons(pane);
-            _statusText.Text = $"Failed to close {pane.Title}: shutdown failed and the pane was kept. No archive, delete, or runtime kill was performed. {ex.Message}";
+            _statusText = $"Failed to close {pane.Title}: shutdown failed and the pane was kept. No archive, delete, or runtime kill was performed. {ex.Message}";
         }
     }
 
@@ -721,7 +679,7 @@ layout {
     {
         if (pane.IsOperationInProgress)
         {
-            _statusText.Text = $"{pane.Title} already has a Start, Reset, or Close operation in progress.";
+            _statusText = $"{pane.Title} already has a Start, Reset, or Close operation in progress.";
             return false;
         }
 
@@ -763,9 +721,9 @@ layout {
         pane.WorkspaceOverride = string.IsNullOrWhiteSpace(workspaceOverride) ? null : workspaceOverride;
         if (pane.IsStarted)
         {
-            _statusText.Text = $"Workspace change for {pane.Title} is pending; Reset then Start the pane to apply it.";
+            _statusText = $"Workspace change for {pane.Title} is pending; Reset then Start the pane to apply it.";
             RenderActiveTab();
-            _statusText.Text = $"Workspace change for {pane.Title} is pending; Reset then Start the pane to apply it.";
+            _statusText = $"Workspace change for {pane.Title} is pending; Reset then Start the pane to apply it.";
             return;
         }
 
