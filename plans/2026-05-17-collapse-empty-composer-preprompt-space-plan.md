@@ -2,6 +2,13 @@
 
 Date: 2026-05-17
 
+## Status
+
+- Phase: max-confidence reviewed; ready for a separate implementation prompt.
+- Last updated: 2026-05-17.
+- Current confidence: High for a local `OpenCodeControl` layout/test change; runtime and public API risk is low.
+- Next action: implement the layout collapse and headless geometry tests in the assigned task worktree when explicitly requested.
+
 ## User Request
 
 Remove the unused vertical space above the prompt input shown in the supplied screenshot. The space may still exist when it contains visible content, but it should auto-collapse when nothing visible occupies it.
@@ -9,7 +16,7 @@ Remove the unused vertical space above the prompt input shown in the supplied sc
 ## Scope
 
 - Fix the reusable `OpenCodeControl` composer layout under `src/OpenCodeAvalonia.Controls`.
-- Preserve existing visible composer features: attachments, approval/question cards, share cards, command/file suggestions, command hints, prompt input, and action toolbar.
+- Preserve existing visible composer features: attachments, approval/question cards, decision review, share cards, command/file suggestions, command hints, prompt input, and action toolbar.
 - Add regression coverage proving the prompt input moves up when the optional pre-prompt area is empty and still leaves room when optional content is visible.
 - Do not change public control APIs, runtime/session behavior, prompt submission behavior, or sample-host-only layout.
 
@@ -17,12 +24,13 @@ Remove the unused vertical space above the prompt input shown in the supplied sc
 
 - `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml` places optional composer content above `ComposerTextBox` inside `ComposerInputSurface`.
 - `ComposerInputSurface` currently uses a six-row `Grid` with `RowSpacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}"`.
-- Rows `0` through `3` host optional content (`ApprovalCard`, `QuestionCard`, share cards, `ComposerSuggestionCard`, and `ComposerCommandHintCard`) while the prompt input starts at row `4`.
+- Rows `0` through `3` host optional content (`ApprovalCard`, `QuestionCard`, `DecisionReviewCard`, share cards, `ComposerSuggestionCard`, and `ComposerCommandHintCard`) while the prompt input starts at row `4`.
+- `ComposerAttachmentItems` is above and outside `ComposerInputSurface`, so attachment chips are visible pre-prompt content but not proof that the fixed rows inside the input surface have collapsed.
 - Even when optional controls are hidden, the grid row structure/spacing is the likely source of the blank band above the prompt input shown in the screenshot.
 
 ## Desired Behavior
 
-- When no attachment chips, approval/question/share cards, suggestions, or command hints are visible, the prompt text box should sit directly under the composer input surface padding with no reserved empty band above it.
+- When no attachment chips, approval/question/decision-review/share cards, suggestions, or command hints are visible, the prompt text box should sit directly under the composer input surface border/padding with no reserved empty band above it.
 - When one or more optional items are visible, they should appear above the prompt with the existing visual spacing and styling.
 - Pending interaction states must continue to hide the prompt input and attachment chips as they do today.
 
@@ -31,22 +39,40 @@ Remove the unused vertical space above the prompt input shown in the supplied sc
 1. Replace the fixed-row optional/pre-prompt structure in `ComposerInputSurface` with a layout that only measures visible content.
    - Preferred shape: an outer vertical `StackPanel` or equivalent visible-content stack inside `ComposerInputSurface`.
    - Put optional pre-prompt content in a top stack/panel and the prompt/action rows in a separate stable input section.
-   - Use `Spacing` only where invisible children do not reserve space.
+   - Use `Spacing` only where invisible children do not reserve space; do not leave an always-visible empty top container that reintroduces a spacer gap.
 2. Keep cards and pop-up-like suggestion/hint surfaces visually equivalent.
-   - Maintain existing names (`ApprovalCard`, `QuestionCard`, `ComposerSuggestionCard`, `ComposerCommandHintCard`, `ComposerTextBox`, `ComposerActionRow`) so code-behind and tests continue to find controls.
+   - Maintain existing names (`ApprovalCard`, `QuestionCard`, `DecisionReviewCard`, `ComposerSuggestionCard`, `ComposerCommandHintCard`, `ComposerTextBox`, `ComposerActionRow`) so code-behind and tests continue to find controls.
    - Avoid adding view-model state solely for layout if XAML visibility and existing code-behind state can drive measurement correctly.
-3. If Avalonia `StackPanel.Spacing` or the selected container still reserves space for invisible children, add a narrow internal converter or layout wrapper only after a failing headless proof demonstrates it is needed.
-4. Keep any code-behind changes visual/layout-only. Do not move runtime, prompt parsing, or submission logic.
+3. Preserve pending-interaction semantics: prompt/send/attachments hide when required, question/approval surfaces remain usable, and Stop remains available.
+4. If more than one optional in-surface card is visible, default to stacking the visible cards rather than preserving the current same-row overlap risk.
+5. If Avalonia `StackPanel.Spacing` or the selected container still reserves space for invisible children, add a narrow internal converter or layout wrapper only after a failing headless proof demonstrates it is needed.
+6. Keep any code-behind changes visual/layout-only. Do not move runtime, prompt parsing, or submission logic.
+
+## Max-Confidence Review Findings
+
+- Review lanes used: 4 read-only `investigate` lanes (`session-id-1057`, `session-id-1056`, `session-id-1055`, `session-id-1054`).
+- Lens coverage: UX/product outcome, architecture/Avalonia fit, hidden coupling/sequencing, and validation/proof quality.
+- Human-needed decisions: none.
+- True blockers or dangerous ambiguity: none.
+- Decided defaults:
+  - Keep the change control-local and preserve names/automation/focus order rather than introducing new public state.
+  - Include `DecisionReviewCard` as affected optional pre-prompt content.
+  - Do not rely on attachments as the sole visible-content proof because attachment chips sit outside `ComposerInputSurface`.
+  - Use in-surface visible content such as `ComposerSuggestionCard` or `ComposerCommandHintCard` for the visible-content regression.
+  - Compare geometry against resolved border thickness plus padding, not a hard-coded top offset.
+  - Use stable layout helpers such as `WaitForLayoutAsync`/`GetBoundsRelativeTo` where available.
 
 ## Regression Tests
 
 - Add a headless layout test in `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Composer.cs` for the empty composer state:
-  - create/show an `OpenCodeControl` with a session that has no pending approval/question/share notice, no attachments, and no active suggestions;
+  - create/show an `OpenCodeControl` with a session that has no pending approval/question/decision-review/share notice, no attachments, and no active suggestions;
   - locate `ComposerInputSurface` and `ComposerTextBox`;
-  - assert the text box top is within the input surface top padding plus a small tolerance, rather than leaving an extra optional-row gap.
-- Extend or add a visible-content case:
-  - drive a slash command or `@` mention suggestion, or add an attachment through the existing seam if simpler;
-  - assert the visible card/chip is above `ComposerTextBox` and the prompt is pushed down by visible content.
+  - wait for layout using existing test helpers;
+  - assert the text box top is within the resolved input surface `BorderThickness.Top + Padding.Top` plus a small tolerance, rather than leaving an extra optional-row gap.
+- Extend or add an in-surface visible-content case:
+  - drive a slash command or `@` mention suggestion, or a command hint if simpler;
+  - assert the visible in-surface card is above `ComposerTextBox`, does not overlap it, and pushes the prompt down by visible content;
+  - optionally clear the trigger text and assert the empty state collapses again.
 - Keep existing composer tests green, especially suggestion placement and toolbar alignment tests.
 
 ## Validation Plan
@@ -54,13 +80,14 @@ Remove the unused vertical space above the prompt input shown in the supplied sc
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Composer"`
 - `dotnet build src/OpenCodeAvalonia.Controls/OpenCodeAvalonia.Controls.csproj`
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`
+- Run `Risk=ControlRichSurface` only if implementation broadens into shared layout resources or non-composer rich-surface behavior.
 - Optional/manual when available: run DebugHost or Zellij SampleHost and verify the screenshot scenario no longer shows the empty band above the prompt.
 
 ## Acceptance Criteria
 
 - Empty optional composer content reserves no visible blank band above the prompt input.
 - Visible optional content still appears above the prompt and preserves usable spacing.
-- Prompt submission, attachments, suggestions, approval/question cards, and model/agent toolbar behavior are unchanged.
+- Prompt submission, attachments, suggestions, approval/question/decision-review cards, and model/agent toolbar behavior are unchanged.
 - Regression tests cover both collapsed-empty and visible-content states.
 - Product tests/builds are run or any blocker is recorded honestly in this plan.
 
@@ -71,6 +98,8 @@ Remove the unused vertical space above the prompt input shown in the supplied sc
 | Create structured fix plan | Complete | This plan records scope, evidence, approach, tests, validation, and acceptance criteria. |
 | Link plan from plan index | Complete | `plans/README.md` routes composer empty pre-prompt space work to this plan. |
 | Run docs-only validation | Complete | `git diff --check` passed; conflict-marker scan found no Markdown conflict markers. |
+| Run max-confidence review | Complete | Four read-only investigate lanes reviewed UX, architecture, hidden coupling, and validation; no human-needed decisions or blockers were found. |
+| Synthesize review findings | Complete | Plan now includes `DecisionReviewCard`, in-surface visible-content proof, border/padding geometry, and stable layout-wait defaults. |
 | Implement layout collapse | Pending | Planned for a follow-up implementation pass. |
 | Add regression coverage | Pending | Planned headless composer layout tests are described above. |
 | Run product validation | Pending | Validation commands are listed above; not applicable to this docs-only planning commit. |
