@@ -14,7 +14,7 @@ Current first pass:
 - hold-to-close visible pane removal from pane chrome; idle started panes shut down gracefully before removal, but no archive/delete/runtime kill is claimed
 - pane title/action chrome placed in the reusable control toolbar, with the visible title sourced from the configured Zellij role/name through `HeaderTitle`
 - deterministic pane assignment with overflow-hidden pane accounting
-- constructor-seeded panes start automatically on window open across both sample workspaces; panes added later with `+ Pane` keep the reusable control's centered startup affordance
+- constructor-seeded panes start automatically on window open across both sample workspaces; panes added later with `+ Pane` auto-start through the same sample pane startup path and keep the reusable control's centered startup affordance as the retry fallback after startup failures
 - built-in runtime configuration with `WorkspacePath` and `ServerEndpoint == null`
 - Debug builds ensure and copy the repo-selected current-RID dev sidecar into the app-local `runtimes/<rid>/native` layout before launch, matching DebugHost behavior
 - window close shuts down started or pending panes through a sample-local delegate seam that defaults to `OpenCodeControl.ShutdownAsync`, including panes that are not visible in the active shell view
@@ -38,4 +38,4 @@ Deferred and not claimed here:
 - no embedded editor, browser, viewer, or terminal
 - no WU11 Windows/current-RID live-validation claim
 
-Tests replace seeded pane lifecycle delegates before showing the window when they need startup proof without a real runtime. The test project opts out of the SampleHost Debug sidecar target, so automated shell tests do not launch or provision the sidecar.
+Tests replace pane lifecycle delegates when they need startup proof without a real runtime. The test project opts out of the SampleHost Debug sidecar target, so automated shell tests do not launch or provision the sidecar.
