@@ -91,6 +91,7 @@ public partial class OpenCodeControl
         _viewModel.ImportTranscriptPresentationState(null);
         _viewModel.SetStartupInProgress(false);
         _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, FeatureToggles, DiagnosticsEnabled, AllowUserInput, HeaderTitle);
+        UpdateRecordedUserMessageState(EmptySessionInstance.Messages);
         ApplyPropertyState();
         ResetTranscriptInteractionState();
 
@@ -204,11 +205,13 @@ public partial class OpenCodeControl
         if (activeSession is null)
         {
             _viewModel.SyncFromSession(EmptySessionInstance, scope, FeatureToggles, DiagnosticsEnabled, AllowUserInput, HeaderTitle);
+            UpdateRecordedUserMessageState(EmptySessionInstance.Messages);
             ApplyPropertyState();
             return;
         }
 
         _viewModel.SyncFromSession(activeSession, scope, FeatureToggles, DiagnosticsEnabled, AllowUserInput, HeaderTitle);
+        UpdateRecordedUserMessageState(activeSession.Messages);
         ApplyPropertyState();
 
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript))
@@ -287,6 +290,18 @@ public partial class OpenCodeControl
                 _ = HandleQuestionThroughHostBridgeAsync(activeSession, question);
             }
         }
+    }
+
+    private void UpdateRecordedUserMessageState(IReadOnlyList<OpenCodeMessage> messages)
+    {
+        var hasRecordedUserMessage = messages.Any(static message => message.Role == OpenCodeMessageRole.User);
+        if (_hasRecordedUserMessage == hasRecordedUserMessage)
+        {
+            return;
+        }
+
+        SetAndRaise(HasRecordedUserMessageProperty, ref _hasRecordedUserMessage, hasRecordedUserMessage);
+        RaiseOnUiThread(RecordedUserMessageStateChanged, EventArgs.Empty);
     }
 
     private bool ShouldRoutePendingRequestsToHostBridge => RoutePendingRequestsToHostBridge && HostBridge is not null;
@@ -504,6 +519,16 @@ public partial class OpenCodeControl
         }
 
         Dispatcher.UIThread.InvokeAsync(action).GetAwaiter().GetResult();
+    }
+
+    private static T RunOnUiThread<T>(Func<T> action)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            return action();
+        }
+
+        return Dispatcher.UIThread.InvokeAsync(action).GetAwaiter().GetResult();
     }
 
     private static async Task RunOnUiThreadAsync(Action action)

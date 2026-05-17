@@ -55,12 +55,43 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(1, overlay.Opacity);
             Assert.True(overlay.IsHitTestVisible);
             Assert.True(chromeRoot!.IsEnabled);
-            Assert.False(chromeRoot.IsHitTestVisible);
+            Assert.True(chromeRoot.IsHitTestVisible);
             Assert.True(snapshot!.IsVisible);
             Assert.True(powerIcon!.IsVisible);
             Assert.False(spinner!.IsVisible);
             Assert.Null(control.FindControl<ProgressBar>("StartupProgressBar"));
             Assert.Equal("OpenCode is off", title!.Text);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartupOverlayPowerAffordanceRaisesStartupRequested()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var requested = 0;
+            var control = new OpenCodeControl();
+            control.StartupRequested += (_, _) => requested++;
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var overlay = control.FindControl<Grid>("StartupOverlay");
+            Assert.NotNull(overlay);
+            await WaitUntilAsync(() => overlay!.IsFocused, TimeSpan.FromSeconds(2));
+
+            overlay!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+
+            Assert.Equal(1, requested);
 
             window.Close();
             return true;
@@ -257,6 +288,71 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task HasRecordedUserMessageFollowsTranscriptUserMessages()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-assistant",
+                    OpenCodeMessageRole.Assistant,
+                    DateTimeOffset.UtcNow,
+                    [new OpenCodeTextMessagePart("Ready")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ];
+            var changes = 0;
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            control.RecordedUserMessageStateChanged += (_, _) => changes++;
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(50);
+
+            Assert.False(control.HasRecordedUserMessage);
+            Assert.Equal(0, changes);
+
+            fakeSession.Messages = fakeSession.Messages
+                .Append(new OpenCodeMessage(
+                    "msg-user",
+                    OpenCodeMessageRole.User,
+                    DateTimeOffset.UtcNow,
+                    [new OpenCodeTextMessagePart("First prompt")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None))
+                .ToArray();
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await Task.Delay(50);
+
+            Assert.True(control.HasRecordedUserMessage);
+            Assert.Equal(1, changes);
+
+            fakeSession.Messages = Array.Empty<OpenCodeMessage>();
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await Task.Delay(50);
+
+            Assert.False(control.HasRecordedUserMessage);
+            Assert.Equal(2, changes);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ReplacingPreviewSessionRequiresResetAsync()
     {
         await _session.Dispatch(async () =>
@@ -327,6 +423,7 @@ public sealed partial class OpenCodeControlTests
             control.SetDraftText("draft text");
             window.Show();
             await Task.Delay(50);
+            Assert.True(control.HasRecordedUserMessage);
             var scrollViewer = GetTranscriptScrollViewer(control);
             InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
             SetNonPublicField(control, "_transcriptBottomLocked", false);
@@ -350,6 +447,7 @@ public sealed partial class OpenCodeControlTests
 
             Assert.Equal(1, ownedSession.DisposeAsyncCallCount);
             Assert.Null(control.Session);
+            Assert.False(control.HasRecordedUserMessage);
             Assert.NotNull(transcript);
             Assert.NotNull(approvalCard);
             Assert.NotNull(toolItems);
@@ -368,7 +466,7 @@ public sealed partial class OpenCodeControlTests
             Assert.True(overlay!.IsVisible);
             Assert.True(powerIcon!.IsVisible);
             Assert.True(chromeRoot!.IsEnabled);
-            Assert.False(chromeRoot.IsHitTestVisible);
+            Assert.True(chromeRoot.IsHitTestVisible);
             AssertTranscriptInteractionStateReset(control);
             Assert.Equal(0, scrollViewer.Offset.Y);
 
@@ -416,6 +514,7 @@ public sealed partial class OpenCodeControlTests
             control.SetDraftText("draft text");
             window.Show();
             await Task.Delay(50);
+            Assert.True(control.HasRecordedUserMessage);
             var scrollViewer = GetTranscriptScrollViewer(control);
             InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
             SetNonPublicField(control, "_transcriptBottomLocked", false);
@@ -435,6 +534,7 @@ public sealed partial class OpenCodeControlTests
 
             Assert.Equal(1, ownedSession.DisposeAsyncCallCount);
             Assert.Null(control.Session);
+            Assert.False(control.HasRecordedUserMessage);
             Assert.NotNull(transcript);
             Assert.NotNull(transcript!.ItemsSource);
             Assert.Empty((IEnumerable<object>)transcript.ItemsSource!);

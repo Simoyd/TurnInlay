@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -128,6 +129,57 @@ public sealed partial class OpenCodeControlTests
             Assert.False(ReadBoolProperty(richMessage, "HasDiagnostics"));
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message");
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && button.Name == "DiagnosticsFooterButton");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerUsesSingleInputSurfaceWithHelperBelowActionRow()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var composerRoot = control.FindControl<StackPanel>("ComposerRoot");
+            var inputSurface = control.FindControl<Border>("ComposerInputSurface");
+            var actionRow = control.FindControl<Grid>("ComposerActionRow");
+            var helperRow = control.FindControl<Grid>("ComposerHelperRow");
+            var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
+
+            Assert.NotNull(composerRoot);
+            Assert.NotNull(inputSurface);
+            Assert.NotNull(actionRow);
+            Assert.NotNull(helperRow);
+            Assert.NotNull(contextSize);
+            Assert.Null(control.FindControl<Control>("FooterPresenter"));
+            Assert.Contains(inputSurface!, composerRoot!.Children);
+            Assert.Contains(helperRow!, composerRoot.Children);
+            Assert.Empty(inputSurface.GetVisualAncestors().TakeWhile(ancestor => !ReferenceEquals(ancestor, composerRoot)).OfType<Border>());
+            Assert.DoesNotContain(helperRow.GetVisualAncestors(), ancestor => ReferenceEquals(ancestor, inputSurface));
+
+            var inputBounds = GetBoundsRelativeTo(inputSurface, control);
+            var actionBounds = GetBoundsRelativeTo(actionRow!, control);
+            var helperBounds = GetBoundsRelativeTo(helperRow, control);
+            Assert.True(helperBounds.Top >= actionBounds.Bottom - 1, "The helper/context row should sit below the input action row.");
+            Assert.InRange(Math.Abs(helperBounds.Left - inputBounds.Left), 0, 1);
+            Assert.InRange(Math.Abs(helperBounds.Right - inputBounds.Right), 0, 1);
+            Assert.Equal("Context 4.1K (1%)", contextSize!.Text);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -576,6 +628,44 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(50);
 
             Assert.Equal("Pinned Host Title", title.Text);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HostToolbarContentRendersAfterCommandButtonAndDetailUnderTitle()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, statusText: "Ready");
+            var action = new Button { Content = "X" };
+            AutomationProperties.SetName(action, "Host toolbar action");
+            var detail = new TextBlock { Text = "/workspace/sample" };
+            AutomationProperties.SetName(detail, "Host toolbar detail");
+            var control = new OpenCodeControl
+            {
+                ToolbarContent = action,
+                ToolbarDetailContent = detail,
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(50);
+
+            var toolbarPresenter = control.FindControl<ContentPresenter>("ToolbarPresenter");
+            var detailPresenter = control.FindControl<ContentPresenter>("ToolbarDetailPresenter");
+            Assert.Same(action, toolbarPresenter?.Content);
+            Assert.Same(detail, detailPresenter?.Content);
+            Assert.Equal("Commands", control.FindControl<Button>("CommandPaletteButton")?.Content);
 
             window.Close();
             await fakeSession.DisposeAsync();

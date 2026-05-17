@@ -111,9 +111,28 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal("plan", fakeSession.LastSelectedAgent);
             var agentPoint = agentPicker.TranslatePoint(new Point(0, 0), control);
             var runTargetPoint = runTargetButton.TranslatePoint(new Point(0, 0), control);
+            var cancelButton = control.FindControl<Button>("CancelButton");
+            var submitButton = control.FindControl<Button>("SubmitButton");
+
+            Assert.NotNull(cancelButton);
+            Assert.NotNull(submitButton);
+
+            var cancelPoint = cancelButton!.TranslatePoint(new Point(0, 0), control);
+            var submitPoint = submitButton!.TranslatePoint(new Point(0, 0), control);
             Assert.NotNull(agentPoint);
             Assert.NotNull(runTargetPoint);
+            Assert.NotNull(cancelPoint);
+            Assert.NotNull(submitPoint);
             Assert.True(agentPoint!.Value.X < runTargetPoint!.Value.X);
+
+            var agentCenterY = agentPoint.Value.Y + agentPicker.Bounds.Height / 2;
+            var runTargetCenterY = runTargetPoint!.Value.Y + runTargetButton.Bounds.Height / 2;
+            var cancelCenterY = cancelPoint!.Value.Y + cancelButton.Bounds.Height / 2;
+            var submitCenterY = submitPoint!.Value.Y + submitButton.Bounds.Height / 2;
+            var toolbarCenterY = (cancelCenterY + submitCenterY) / 2;
+
+            Assert.InRange(Math.Abs(agentCenterY - toolbarCenterY), 0, 1);
+            Assert.InRange(Math.Abs(runTargetCenterY - toolbarCenterY), 0, 1);
 
             window.Close();
             await fakeSession.DisposeAsync();

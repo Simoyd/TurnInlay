@@ -26,8 +26,8 @@
       <ContentPresenter x:Name="HeaderPresenter" Grid.Row="0" />
 
       <Border Grid.Row="1" Padding="{DynamicResource OpenCodeControlToolbarPadding}" Background="{DynamicResource OpenCodeControlPanelBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16">
-        <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="{DynamicResource OpenCodeControlToolbarRowSpacing}">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="{DynamicResource OpenCodeControlToolbarRowSpacing}">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}">
             <StackPanel Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlToolbarInlineGap}" VerticalAlignment="Center">
               <Border Width="10" Height="10" Background="{DynamicResource OpenCodeControlAccentBrush}" CornerRadius="999" />
               <TextBlock x:Name="HeaderTitleTextBlock" FontSize="15" FontWeight="SemiBold" Text="{Binding TitleText}" />
@@ -36,10 +36,13 @@
               </Border>
             </StackPanel>
             <Button x:Name="CommandPaletteButton" Grid.Column="1" Classes="ghost" Click="OnCommandPaletteClick" Content="Commands" automation:AutomationProperties.Name="Open command palette" />
+            <ContentPresenter x:Name="ToolbarPresenter" Grid.Column="2" VerticalAlignment="Center" />
           </Grid>
 
+          <ContentPresenter x:Name="ToolbarDetailPresenter" Grid.Row="1" />
+
           <ItemsControl x:Name="ToolActivityItems"
-                        Grid.Row="1"
+                        Grid.Row="2"
                         IsVisible="{Binding ActiveToolActivityChips.Count, Converter={x:Static controls:PositiveCountVisibilityConverter.Instance}}"
                         ItemsSource="{Binding ActiveToolActivityChips}">
             <ItemsControl.ItemsPanel>
@@ -60,7 +63,7 @@
           </ItemsControl>
 
           <ItemsControl x:Name="ChildSessionItems"
-                        Grid.Row="2"
+                        Grid.Row="3"
                         IsVisible="{Binding ShowChildSessions}"
                         ItemsSource="{Binding ChildSessions}"
                         automation:AutomationProperties.Name="Child session navigation">
@@ -77,7 +80,7 @@
           </ItemsControl>
 
           <Border x:Name="TaskProgressPanel"
-                  Grid.Row="3"
+                  Grid.Row="4"
                   Padding="{DynamicResource OpenCodeControlTaskProgressPadding}"
                   Background="{DynamicResource OpenCodeControlPanelSubtleBrush}"
                   BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}"
@@ -541,8 +544,7 @@
         </Border>
       </StackPanel>
 
-      <Border Grid.Row="4" Padding="{DynamicResource OpenCodeControlComposerPadding}" Background="{DynamicResource OpenCodeControlComposerBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="22">
-        <StackPanel Spacing="{DynamicResource OpenCodeControlComposerSpacing}">
+      <StackPanel x:Name="ComposerRoot" Grid.Row="4" Spacing="{DynamicResource OpenCodeControlComposerSpacing}">
           <Border x:Name="CommandPaletteCard"
                   HorizontalAlignment="Stretch"
                   IsVisible="False"
@@ -598,7 +600,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
-          <Border Padding="{DynamicResource OpenCodeControlComposerInnerPadding}" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16">
+          <Border x:Name="ComposerInputSurface" Padding="{DynamicResource OpenCodeControlComposerInnerPadding}" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16" HorizontalAlignment="Stretch">
             <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}">
               <Border x:Name="ApprovalCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="#19202A" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingApproval}">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlErrorCardGap}">
@@ -762,7 +764,7 @@
                        PlaceholderText="Ask about your code, paste files/images, or attach context"
                        automation:AutomationProperties.Name="Prompt composer" />
 
-              <Grid Grid.Row="5" ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}">
+              <Grid x:Name="ComposerActionRow" Grid.Row="5" ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}">
                 <Button x:Name="AttachButton" Classes="ghost" Margin="{DynamicResource OpenCodeControlComposerTerminalControlMargin}" Click="OnAttachClick" Content="Attach" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Attach prompt file" />
 
                 <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -856,20 +858,17 @@
             </Grid>
           </Border>
 
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlFooterHelperGap}">
+          <Grid x:Name="ComposerHelperRow" ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlFooterHelperGap}" HorizontalAlignment="Stretch">
             <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Enter sends. Shift+Enter/Ctrl+Enter adds a line. Use / commands, @ mentions, and ! shell." />
             <TextBlock x:Name="ContextSizeTextBlock" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ContextSizeText}" automation:AutomationProperties.Name="Context size" />
           </Grid>
-
-          <ContentPresenter x:Name="FooterPresenter" />
-        </StackPanel>
-      </Border>
+      </StackPanel>
 
       </Grid>
 
       <Grid x:Name="StartupOverlay"
-            Background="#330B0F17"
             Focusable="True"
+            KeyDown="OnStartupOverlayPanelKeyDown"
             IsHitTestVisible="True"
             automation:AutomationProperties.Name="OpenCode startup overlay">
         <Grid.Transitions>
@@ -887,7 +886,8 @@
                 Background="#7A151922"
                 IsHitTestVisible="False"
                 automation:AutomationProperties.Name="Startup backdrop tint" />
-        <Border HorizontalAlignment="Center"
+        <Border x:Name="StartupOverlayPanel"
+                HorizontalAlignment="Center"
                 VerticalAlignment="Center"
                 Width="340"
                 MaxWidth="520"
@@ -897,6 +897,8 @@
                 BorderThickness="1"
                 CornerRadius="26"
                 BoxShadow="0 22 60 0 #66000000"
+                PointerReleased="OnStartupOverlayPanelPointerReleased"
+                Focusable="True"
                 automation:AutomationProperties.Name="Startup overlay panel">
           <StackPanel HorizontalAlignment="Center" Spacing="14">
             <Border Width="86"

@@ -69,6 +69,13 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public void FooterContentSlotIsNotPublicControlApi()
+    {
+        Assert.Null(typeof(OpenCodeControl).GetProperty("FooterContent"));
+        Assert.Null(typeof(OpenCodeControl).GetField("FooterContentProperty"));
+    }
+
+    [Fact]
     public void SyntheticTranscriptProjectionKeysPreserveGeneratedValues()
     {
         Assert.Equal("oca-working:work:pre", OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work", OpenCodeTranscriptProjectionKeys.SpanPre));
@@ -121,10 +128,12 @@ public sealed partial class OpenCodeControlTests
         [
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.RuntimeConfiguration))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.AllowUserInput))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HasRecordedUserMessage))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.PlaceholderText))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HeaderTitle))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HeaderContent))!,
-            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.FooterContent))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.ToolbarContent))!,
+            typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.ToolbarDetailContent))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.StorageRoot))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.PersistenceOptions))!,
             typeof(OpenCodeControl).GetProperty(nameof(OpenCodeControl.HostBridge))!,
@@ -137,6 +146,7 @@ public sealed partial class OpenCodeControlTests
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ResetAsync))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.SubmitPromptAsync), [typeof(string), typeof(CancellationToken)])!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.AppendVisibleContextAsync), [typeof(OpenCodeVisibleContext), typeof(CancellationToken)])!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.GetDraftText))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.CancelCurrentRunAsync))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.RetryLastTurnAsync))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.FocusComposer))!,
@@ -150,6 +160,8 @@ public sealed partial class OpenCodeControlTests
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ExportSessionSnapshotAsync))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ImportSessionSnapshotAsync), [typeof(OpenCodeSessionSnapshot), typeof(CancellationToken)])!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.PromptSubmitted))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.StartupRequested))!,
+            typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.RecordedUserMessageStateChanged))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.CancelRequested))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.ExternalOpenRequested))!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.SessionStateChanged))!,

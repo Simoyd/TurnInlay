@@ -40,12 +40,14 @@ Current public control inputs on `OpenCodeControl`:
 - `PlaceholderText`
 - `HeaderTitle`, an optional fixed toolbar title; when set, it overrides session-provided/generated title display and is passed to the built-in runtime session creation path so upstream OpenCode's title agent does not replace it
 - `HeaderContent`
-- `FooterContent`
+- `ToolbarContent`, an optional host action slot rendered in the built-in toolbar immediately after the control-local `Commands` button
+- `ToolbarDetailContent`, an optional host detail slot rendered in the built-in toolbar under the title/status row
 - `DiagnosticsEnabled`
 - `FeatureToggles` for built-in agent picker, model picker, variant picker, slash commands, agent mentions, file mentions, shell commands, child sessions, runtime actions, read-only task progress, markdown, reasoning, compaction markers, compaction recall, diagnostics, and message-action visibility
 
 Current public control outputs on `OpenCodeControl`:
 - `ActiveSessionId`, which is `null` while the built-in runtime is initialized but no upstream conversation exists, and becomes non-null after the runtime creates or attaches an active session. Hosts should treat it as correlation/status data for the current control instance, not as a control-owned session router.
+- `HasRecordedUserMessage`, a read-only indicator that becomes true only after the active transcript contains an actual recorded user message and returns false when the active conversation is cleared
 
 Current public control methods:
 - `StartAsync(...)`
@@ -57,6 +59,7 @@ Current public control methods:
 - `StageContextAsync(OpenCodeStagedContext context)` as an advanced `EditorBrowsable(Advanced)` provider-only/custom-artifact seam when the active session and selected custom runtime artifact support staging context for the next manual prompt; unsupported runtime artifacts must fail closed instead of editing the draft, submitting a prompt, or fabricating transcript diagnostics. This is not the normal sample/debug context path. Sessions can additionally implement `IOpenCodeStagedContextStatusSession` so the control can show pending staged byte/token estimates after successful staging.
 - `AppendVisibleContextAsync(OpenCodeVisibleContext context)` when the active session supports visible conversation/history append. The built-in runtime uses the OpenCode `POST /session/{sessionID}/message` route with `PromptInput.noReply = true` through the validated custom sidecar path, creates or attaches an active session, appends a visible user/history message, leaves the composer alone, does not raise `PromptSubmitted`, and does not start an assistant run. Unsupported runtime artifacts must fail closed rather than falling back to hidden staging, composer mutation, fake transcript facts, or official sidecars.
 - `SetDraftText(string text)`
+- `GetDraftText()`
 - `AppendDraftText(string text)`
 - `CancelCurrentRunAsync()`
 - `RetryLastTurnAsync()`
@@ -73,6 +76,8 @@ Current public control methods:
 
 Current public control events:
 - `PromptSubmitted`
+- `StartupRequested`, raised when the unstarted/reset startup overlay affordance is activated so a host that owns pane/session bookkeeping can call its normal startup path
+- `RecordedUserMessageStateChanged`, raised when `HasRecordedUserMessage` changes after transcript synchronization
 - `CancelRequested`
 - `SessionStateChanged`
 - `MessageInvoked`
@@ -92,6 +97,7 @@ Current event behavior notes:
 - `SubmitPromptAsync(string text)` rejects non-empty prompts when `AllowUserInput` is false, when a question is pending, and unless the active session state is `Ready`; the built-in submit button and keyboard submit path use the same gate.
 - `SubmitPromptAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)` allows attachment-only submissions, but requires the active session to implement `IOpenCodePromptSubmissionSession` when attachments are present.
 - `SubmitPromptAsync(OpenCodePromptSubmission submission)` uses the same input/state gate. Plain text-only submissions still fall back to `IOpenCodeSession.SubmitAsync(string)`, while attachments or structured `Parts` require `IOpenCodePromptSubmissionSession`.
+- `HasRecordedUserMessage` is transcript-derived, not submit-click-derived: it remains false for runtime-ready or session-created empty conversations and flips only when synchronized messages include a user-role message.
 - The built-in composer submits on plain Enter. Shift+Enter and Control+Enter insert a newline instead of submitting.
 - Pasting local files or folders into the built-in composer adds attachment chips backed by upstream-compatible `file://` prompt parts. Pasting a clipboard bitmap adds a PNG `data:` attachment. Plain text paste remains text insertion when no file or bitmap data is present.
 - The built-in composer also exposes an `Attach` action for file picker selection and accepts drag/drop file attachments when Avalonia exposes file storage items for the platform.
@@ -164,9 +170,10 @@ Advanced host-provided session compatibility posture:
 - No broad third-party session compatibility suite exists yet, so release-facing claims should not present host-provided `Session` as a hardened adapter framework.
 
 Current implemented rich built-ins:
-- release-oriented dark-mode visual system owned by the reusable control, including layered charcoal surfaces, transcript rail groups with compact child surfaces, compact toolbar/status treatment, styled callout cards, blue right-side user rails, green assistant rails, and a rounded command composer
-- full-control off/startup overlay owned by the reusable control: the unstarted/reset state covers the underlying chrome behind a blurred/defocused snapshot layer, blocks underlying input without graying the control, and shows a large power glyph; `StartAsync()` switches that overlay to a custom circular spinner while the built-in runtime session is being created, and a short spinner-to-control fade reveals the normal control once startup binds a session without briefly returning to the off/power presentation
+- release-oriented dark-mode visual system owned by the reusable control, including layered charcoal surfaces, transcript rail groups with compact child surfaces, compact toolbar/status treatment, styled callout cards, blue right-side user rails, green assistant rails, and a single rounded composer input surface
+- full-control off/startup overlay owned by the reusable control: the unstarted/reset state covers the underlying chrome behind a blurred/defocused snapshot layer, blocks underlying input without graying the control, leaves host toolbar slots available for startup recovery chrome, and shows a large power glyph that raises `StartupRequested`; `StartAsync()` switches that overlay to a custom circular spinner while the built-in runtime session is being created, and a short spinner-to-control fade reveals the normal control once startup binds a session without briefly returning to the off/power presentation
 - toolbar title display that follows upstream-generated session titles by default while respecting fixed host `HeaderTitle` overrides
+- narrow host toolbar slots for shell-owned actions immediately after `Commands` and shell-owned detail rows under the title/status row
 - compact active-only tool activity chips in the toolbar
 - composer-contained compact run-target selector that displays the connected provider/model/variant string and opens an upward picker with provider-filtered model and variant controls
 - composer-contained compact primary agent picker (`build`, `plan`, and custom primary agents), plus `@`, `/`, and `!` composer affordances for file/subagent mentions, runtime slash commands, control built-in session actions, and user-executed one-shot shell commands, with the suggestion card above the draft text box inside the darker input surface
@@ -341,7 +348,8 @@ The sections below remain useful as forward contract direction, but the snapshot
 - `PlaceholderText`: prompt placeholder text
 - `HeaderTitle`: optional fixed toolbar title override
 - `HeaderContent`: optional host-supplied content above the transcript
-- `FooterContent`: optional host-supplied content below the composer
+- `ToolbarContent`: optional host-supplied toolbar action content immediately after `Commands`
+- `ToolbarDetailContent`: optional host-supplied toolbar detail content under the title/status row
 - `DiagnosticsEnabled`: shows or hides diagnostics affordances
 - `FeatureToggles`: optional host-controlled toggles for built-in secondary surfaces such as model picker, reasoning, compaction markers, markdown, diagnostics, and default message actions
 - `StyleKeys` or equivalent style resources: host theming hooks for transcript, markdown, selectors, traces, compaction markers, and status surfaces
@@ -352,6 +360,7 @@ The sections below remain useful as forward contract direction, but the snapshot
 - `SubmitPromptAsync(string text)`
 - `SubmitPromptAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)` for structured prompt submissions when supported by the active session
 - `SetDraftText(string text)`
+- `GetDraftText()`
 - `AppendDraftText(string text)`
 - `CancelCurrentRunAsync()`
 - `RetryLastTurnAsync()`
@@ -365,6 +374,8 @@ The sections below remain useful as forward contract direction, but the snapshot
 
 ## Planned Control Events And Signals
 - `PromptSubmitted`
+- `StartupRequested`
+- `RecordedUserMessageStateChanged`
 - `CancelRequested`
 - `SessionStateChanged`
 - `MessageInvoked`

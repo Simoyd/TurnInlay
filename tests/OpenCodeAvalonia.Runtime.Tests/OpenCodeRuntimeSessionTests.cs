@@ -1035,11 +1035,28 @@ public sealed class OpenCodeRuntimeSessionTests
         server.SetStatus(server.SessionId, new { type = "busy" });
 
         await using var session = await server.CreateSessionAsync();
+        var transcriptChangeCount = 0;
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                Interlocked.Increment(ref transcriptChangeCount);
+            }
+        };
 
         await WaitUntilAsync(
             () => session.WorkBoundaries.Count == 2
                 && session.WorkBoundaries.Any(boundary => boundary.CompactionCollapse?.CompactionMessageId == "msg-compact-1" && boundary.IsComplete)
                 && session.WorkBoundaries.Any(boundary => boundary.CompactionCollapse?.CompactionMessageId == "msg-compact-2" && !boundary.IsComplete),
+            TimeSpan.FromSeconds(3));
+
+        var changesBeforeStaleTurnsRefresh = Volatile.Read(ref transcriptChangeCount);
+        server.PushEvent("session.updated", new
+        {
+            sessionID = session.SessionId,
+        });
+        await WaitUntilAsync(
+            () => Volatile.Read(ref transcriptChangeCount) > changesBeforeStaleTurnsRefresh,
             TimeSpan.FromSeconds(3));
 
         Assert.True(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
@@ -1623,7 +1640,8 @@ public sealed class OpenCodeRuntimeSessionTests
         await WaitUntilAfterPushingMessageUpdateAsync(
             server,
             session,
-            () => session.Messages.Any(message => message.Id == "msg-duplicate-preamble"),
+            () => session.State == OpenCodeSessionState.Running
+                && session.Messages.Any(message => message.Id == "msg-duplicate-preamble"),
             TimeSpan.FromSeconds(10));
 
         Assert.Empty(session.WorkBoundaries);
@@ -2212,6 +2230,18 @@ public sealed class OpenCodeRuntimeSessionTests
         await WaitUntilAsync(
             () => GetFirstTextPart(session, "msg_streaming_fragment") == "Hello streaming now",
             streamingTimeout);
+
+        var changesBeforeStaleRefresh = Volatile.Read(ref transcriptChangeCount);
+        server.SetMessages(session.SessionId, []);
+        server.PushEvent("session.updated", new
+        {
+            sessionID = session.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => Volatile.Read(ref transcriptChangeCount) > changesBeforeStaleRefresh,
+            streamingTimeout);
+        Assert.Equal("Hello streaming now", GetFirstTextPart(session, "msg_streaming_fragment"));
 
         var changesBeforeFragmentUpdate = Volatile.Read(ref transcriptChangeCount);
         server.PushEvent("message.part.updated", new

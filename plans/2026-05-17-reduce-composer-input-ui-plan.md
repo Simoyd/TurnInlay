@@ -4,104 +4,130 @@ Date: 2026-05-17
 
 ## Scope
 
-- Planning-only record for reducing the `OpenCodeControl` prompt composer chrome shown in the user screenshot.
-- Implementation target is the reusable control under `src/OpenCodeAvalonia.Controls`, not sample hosts.
-- No implementation has been started in this plan turn.
+- Implement the first-pass `OpenCodeControl` composer UI reduction under `src/OpenCodeAvalonia.Controls`.
+- Remove the outer composer bubble/double-margin wrapper while preserving the inner rounded input surface as the single composer bubble.
+- Move/keep the helper/context row outside the inner input surface below the action row, aligned to the input/action-row width.
+- Remove the unused host footer slot by deleting `FooterContent` and `FooterPresenter` from product API, XAML, docs, and tests.
+- Do not change runtime/session/provider behavior, Zellij sample polish, prompt submission behavior, attachments, command palette behavior, approval/question/share/decision cards, suggestions, model/run selectors, context-size binding, composer text-box height, or inner input padding.
 
-## User Intent
+## Source Plan Input
 
-- Remove the outer composer bubble/double margin around the prompt input area.
-- Keep the UI visually acceptable after the outer wrapper is removed.
-- Move the bottom helper/context text into the root control under the input button/action row, aligned to the input/action row width.
-- Remove the unused host footer slot (`FooterContent`/`FooterPresenter`) instead of preserving or relocating it.
-- Ask clarifying questions before implementation to maximize confidence.
+- Read-only coordinator plan source: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-reduce-input-ui/plans/2026-05-17-reduce-composer-input-ui-plan.md`.
+- Coordinator plan recorded one xhigh read-only layout review and two xhigh read-only footer-slot investigations.
+- Coordinator synthesis: remove only the outer composer bubble, preserve the inner rounded input surface, keep optional cards/attachment chips, align the helper/context row below the action row, and remove rather than relocate the unused footer host slot.
 
-## Current Source Findings
+## Implementation Summary
 
-- `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml` has an outer composer `Border` in `ChromeRoot` `Grid.Row="4"` with `OpenCodeControlComposerPadding`, `OpenCodeControlComposerBrush`, stroke, and `CornerRadius="22"`.
-- That outer `Border` contains a `StackPanel` with command palette, attachment chips, the inner composer input surface, helper/context footer row, and `FooterPresenter`.
-- The inner composer input surface is another `Border` using `OpenCodeControlComposerInnerPadding`, `OpenCodeControlComposerInputBrush`, soft stroke, and `CornerRadius="16"`. It contains the pending-interaction cards, prompt `TextBox`, and the bottom action row with Attach, agent/run selectors, Stop, and Send.
-- `ContextSizeTextBlock` is bound and tested by name; its name/binding should be preserved.
-- Existing tests assert composer control containment, toolbar order, and context footer text behavior.
+- Replaced the outer composer `Border` with `ComposerRoot`, a non-bubble `StackPanel` in `OpenCodeControl.axaml`.
+- Kept the existing inner rounded `ComposerInputSurface` with the existing `OpenCodeControlComposerInnerPadding`, text-box `MinHeight`, `MaxHeight`, and `OpenCodeControlComposerTextBoxPadding` unchanged.
+- Added internal names `ComposerRoot`, `ComposerInputSurface`, `ComposerActionRow`, and `ComposerHelperRow` for headless layout proof without adding public API.
+- Kept `ContextSizeTextBlock` name and binding intact in `ComposerHelperRow`, below the input surface/action row and outside the input surface.
+- Removed `FooterContentProperty`, `FooterContent`, `_footerContent`, `_footerPresenter`, `FooterPresenter` XAML, and footer reapplication logic.
+- Remaining `OpenCodeControlMessageFooterContentLaneMargin` resource wording is transcript/message footer terminology and is unrelated to the removed host `FooterContent` composer slot.
+- Updated `docs/reference/control-contract.md` and `docs/architecture/current-state.md` for the public API/input and current composer truth changes.
+- Added layout/API tests proving the single input surface, helper-row placement/alignment, preserved context text, and removed footer slot.
 
-## Proposed Implementation Shape
+## Validation Evidence
 
-1. Replace the outer composer `Border` at `OpenCodeControl.axaml` `Grid.Row="4"` with a non-bubble root-level layout container, likely a `StackPanel` or small `Grid`, using only spacing needed to keep the composer readable.
-2. Move the existing children out of the removed outer border without renaming behavior-critical controls.
-3. Preserve the inner composer input `Border` as the single visible rounded composer surface; the user confirmed the outer bubble is the only bubble to remove for the first implementation pass.
-4. Do not reduce `ComposerTextBox` height or input padding in the first implementation pass; remove the outer wrapper/double margin first so the user can review the result and request specific follow-up reductions if needed.
-5. Move the helper/context footer `Grid` so it lives outside the single input surface and under the action row/Send button area in the root composer area, aligned to the input/action row width.
-6. Keep optional composer cards and attachment chips functional and visually clean above the input after the outer bubble is removed.
-7. Remove `FooterContent` and `FooterPresenter` entirely. Two read-only investigation lanes found no sample usage and no layout/behavior tests depending on the slot; retaining an unused random host-content surface conflicts with the composer simplification goal.
-8. Update public API/docs/tests that currently mention `FooterContent` so the removal is explicit rather than silently breaking the control contract.
-9. Do not change prompt submission behavior, attachments, command palette behavior, approval/question/share/decision cards, suggestions, model/run selectors, or context-size binding.
-10. Avoid deleting theme resource keys only because they become unused; stop using them first unless cleanup is clearly safe and desirable.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~ComposerUsesSingleInputSurfaceWithHelperBelowActionRow|FullyQualifiedName~FooterContentSlotIsNotPublicControlApi|FullyQualifiedName~ContextFooterIncludesPendingStagedContextEstimate|FullyQualifiedName~ComposerToolbarPlacesAttachLeftAndRunTargetBeforeStop|FullyQualifiedName~ComposerShowsAgentSelectorBeforeRunTargetSelector"` after a test compile fix; final result `Passed: 5, Failed: 0` in `OpenCodeAvalonia.Controls.Tests`.
+- failed then passed on exact rerun: first `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` hit `StaleApprovalCompletionAfterResetRebindDoesNotTargetNewSession` with `NullReferenceException` in `Avalonia.Headless.HeadlessUnitTestSession.Dispose()`; exact rerun `dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~StaleApprovalCompletionAfterResetRebindDoesNotTargetNewSession"` passed `Passed: 1, Failed: 0`.
+- passed: rerun `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; final result `Passed: 15` Core, `216` Runtime, `172` Controls, `20` DebugHost, `27` ZellijSampleHost, all `Failed: 0`.
+- failed then passed on exact rerun: first `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` hit `MultiTextAssistantMessageUsesOneSideCopyClusterOnLastTextBlock` with `NullReferenceException` in `Avalonia.Headless.HeadlessUnitTestSession.Dispose()`; exact rerun `dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~MultiTextAssistantMessageUsesOneSideCopyClusterOnLastTextBlock"` passed `Passed: 1, Failed: 0`.
+- passed: rerun `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"`; final result `Passed: 7, Failed: 0` in `OpenCodeAvalonia.Controls.Tests`.
 
-## Test And Validation Plan
+## Validation Stability Closeout
 
-- Add or update a headless layout test in `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.BaselineLayout.cs` to prove the old double composer surface is gone and the helper/context row remains visible and positioned below the composer action row.
-- Update the public API surface test that currently includes `FooterContent`, and update control-contract docs to remove the footer slot from current/planned inputs.
-- Keep existing behavior tests intact; adjust only if the intended visual hierarchy changes their layout assumptions.
-- Focused validation after implementation:
-  - Exact/new composer layout test.
-  - `ContextFooterIncludesPendingStagedContextEstimate`.
-  - Existing composer toolbar order test.
-- Broader repo validation after focused fixes:
-  - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
-  - `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` because this changes the rich control surface layout.
-- Manual/screenshot smoke is useful for visual confidence but is not yet a required completion gate unless the user requests it.
-
-## Read-Only xhigh Review
-
-- Review lane: `session-id-1078`.
-- Mode: read-only `investigate`; explicitly forbidden to mutate, fetch, build, test, restore, create files, stage, commit, push, merge, or clean up.
-- Synthesis:
-  - The proposed XAML-only implementation shape is sound.
-  - Preserve all named controls and bindings.
-  - Clarify whether the inner rounded input surface remains, whether height/padding should shrink, and how helper/context alignment should behave.
-  - Do not delete resource keys solely because they become unused.
-  - Add layout-focused headless proof; no architecture/current-state docs appear needed for a visual-only change that preserves public APIs.
-
-## Read-Only Footer Slot Investigation
-
-- Review lane 1: `session-id-1071`.
-- Review lane 2: `session-id-1070`.
-- Mode: read-only `investigate`; explicitly forbidden to mutate, fetch, build, test, restore, create files, stage, commit, push, merge, or clean up.
-- Synthesis:
-  - `FooterContent` is a public `OpenCodeControl` direct property rendered only through named `FooterPresenter`.
-  - Current product XAML places `FooterPresenter` inside the outer composer border and outside the inner composer input surface after the helper/context row.
-  - No sample host sets `FooterContent`; no tests inspect `FooterPresenter` layout or visibility.
-  - Existing tests only protect `FooterContent` as part of the public API allowlist/editor-browsability surface.
-  - Docs describe `FooterContent` as optional host-supplied content below the composer, but there is no current consumer evidence for keeping the slot.
-
-## Clarifications To Resolve Before Implementation
-
-1. Resolved: keep the inner rounded input surface as the one composer bubble and remove only the outer bubble.
-2. Resolved: do not reduce text box height/padding in the first pass; remove the outer wrapper first, then review.
-3. Resolved: align the helper/context row to the input/action row width.
-4. Resolved: remove `FooterContent`/`FooterPresenter`; do not move or preserve the unused host footer slot.
-5. Resolved: keep optional composer cards and attachment chips visually clean/standalone above the input once the outer bubble is gone.
+- Investigation lane 1 summary: rotating `Speed!=Slow` failures appeared only under full solution execution while exact focused reruns passed, indicating shared process/global test state rather than one deterministic product failure.
+- Investigation lane 2 summary: Avalonia headless failures clustered around `Avalonia.Headless.HeadlessUnitTestSession.Dispose()`, `Dispatcher.PushFrame`, and cross-thread ownership exceptions, which are consistent with parallel headless dispatcher/session use.
+- Investigation lane 3 summary: runtime shared-sidecar/autosave failures also rotated under full suite execution and passed in exact reruns, pointing at shared runtime/global session state under assembly-level parallelism.
+- Structured planning lane summary: implement assembly-level xUnit serialization first for Runtime, Controls, DebugHost, and ZellijSampleHost tests; only pursue runtime lifetime or headless close helper hardening if serialization leaves deterministic matching failures.
+- Implemented slice: Slice 1 added `[assembly: Xunit.CollectionBehavior(DisableTestParallelization = true, MaxParallelThreads = 1)]` to the four affected test assemblies.
+- Deferred slice: Slice 2 runtime refresh lifetime hardening remains unimplemented unless serialized validation shows deterministic runtime refresh/lifetime failures.
+- Deferred slice: Slice 3 Avalonia headless close helper hardening remains unimplemented unless serialized validation shows deterministic headless close/dispose failures.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"`; final result `Passed: 216, Failed: 0`.
+- passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Speed!=Slow"`; final result `Passed: 172, Failed: 0`.
+- passed: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "Speed!=Slow"`; final result `Passed: 20, Failed: 0`.
+- passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "Speed!=Slow"`; final result `Passed: 34, Failed: 0`.
+- failed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; `OpenCodeAvalonia.Controls.Tests.OpenCodeControlTests.DecisionReviewRecordsAlwaysAllowRejectAndHostBridgeApprovalOutcomes` failed with `NullReferenceException` in `Avalonia.Headless.HeadlessUnitTestSession.Dispose()`, and `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.RuntimeMergesSecondLiveCompactionWithPriorBoundaryWhenTurnsAreFirstOnly` failed with expected `msg-compact-1`, `msg-compact-2` but actual `msg-compact-1`.
+- passed on exact rerun: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.RuntimeMergesSecondLiveCompactionWithPriorBoundaryWhenTurnsAreFirstOnly"`; final result `Passed: 1, Failed: 0`.
+- passed on exact rerun: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Controls.Tests.OpenCodeControlTests.DecisionReviewRecordsAlwaysAllowRejectAndHostBridgeApprovalOutcomes"`; final result `Passed: 1, Failed: 0`.
+- Blocker: Slice 1 serialized tests inside each affected assembly, but `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` still executes test assemblies concurrently enough to expose rotating cross-assembly shared-state failures; exact reruns passed, so Slice 2 runtime lifetime hardening and Slice 3 headless close-helper changes were not justified by deterministic evidence.
+- Closeout state: push, protected-root sync, and cleanup remain blocked until required full-solution fast validation is green.
+- Integrated latest `origin/dev` at `df79d0c3ee7b2f591082f3535a7a4db5f1fe086c` into the task branch before the cross-assembly lock continuation.
+- Implemented cross-assembly lock: added a linked `tests/OpenCodeAvalonia.Testing/GlobalTestHostLock.cs` module initializer that holds a named cross-process mutex for the testhost lifetime, and linked it into Runtime.Tests, Controls.Tests, DebugHost.Tests, and ZellijSampleHost.Tests.
+- Kept Slice 1 assembly-level xUnit serialization in place because the cross-process lock coordinates testhost processes, while xUnit serialization still prevents in-assembly parallel test execution.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments"`; exact pre-lock recurring runtime failure rerun passed before full-suite validation continuation.
+- failed then passed: first post-lock `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"` hit `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.RuntimeMergesSecondLiveCompactionWithPriorBoundaryWhenTurnsAreFirstOnly` with expected `msg-compact-1`, `msg-compact-2` but actual `msg-compact-1`; exact rerun passed, and the full Runtime fast suite passed on one rerun with `Passed: 216, Failed: 0`.
+- passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Speed!=Slow"`; final result `Passed: 172, Failed: 0`.
+- passed: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "Speed!=Slow"`; final result `Passed: 20, Failed: 0`.
+- passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "Speed!=Slow"`; final result `Passed: 34, Failed: 0`.
+- passed: first post-lock full `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; final result `Passed: 15` Core, `216` Runtime, `172` Controls, `20` DebugHost, `34` ZellijSampleHost, all `Failed: 0`.
+- failed: required repeat post-lock full `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` hit `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments` timeout in `WaitUntilAsync`; exact rerun passed with `Passed: 1, Failed: 0`.
+- Blocker: cross-assembly testhost locking removed the Avalonia/testhost concurrency failures and produced one clean full fast-suite pass, but a rotating Runtime test-order/timing failure still appears under full solution execution and passes when rerun exactly. No deterministic runtime product failure was established, so product/runtime changes were not made.
+- Closeout state: push, protected-root sync, cleanup, and `Risk=ControlRichSurface` validation remain blocked until the required repeated full-solution fast validation is green or a narrower runtime test-order fix is authorized and validated.
+- Runtime race fix: added pending live-SSE message/part tracking in `OpenCodeRuntimeSession` for `message.updated`, `message.part.updated`, and `message.part.delta`; refresh merge now preserves only pending live messages/parts when a stale snapshot is absent or has shorter text, and clears markers when snapshots catch up or removal events arrive.
+- Test strengthening: `MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments` now forces a stale empty refresh after live SSE text reaches `Hello streaming now`, then verifies the fragment-shaped `message.part.updated` payload containing only `" now"` still does not replace the accumulated text.
+- passed: exact target test `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments"` run 1; final result `Passed: 1, Failed: 0`.
+- passed: exact target test `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments"` run 2; final result `Passed: 1, Failed: 0`.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"`; final result `Passed: 216, Failed: 0`.
+- passed: first post-runtime-fix full `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; final result `Passed: 15` Core, `216` Runtime, `172` Controls, `20` DebugHost, `34` ZellijSampleHost, all `Failed: 0`.
+- failed: required repeat post-runtime-fix full `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` hit `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.RuntimeMergesSecondLiveCompactionWithPriorBoundaryWhenTurnsAreFirstOnly` with expected `msg-compact-1`, `msg-compact-2` but actual `msg-compact-1`; exact rerun passed with `Passed: 1, Failed: 0`.
+- Blocker: the targeted live-SSE stale-refresh race is fixed and validated, but required repeated full-solution fast validation remains blocked by a separate rotating Runtime compaction test-order/timing failure that passes exact rerun.
+- Closeout state: push, protected-root sync, cleanup, and `Risk=ControlRichSurface` validation remain blocked until the separate compaction-order flake is fixed or the required repeated full-solution fast validation passes.
+- Runtime compaction boundary fix: `RefreshAllAsync` now builds imported/authoritative boundaries, live summary overlays, and provisional streaming compaction boundaries into a local value before assigning `WorkBoundaries`, so public state no longer exposes a stale authoritative-only boundary list before provisional merge completes.
+- Test strengthening: `RuntimeMergesSecondLiveCompactionWithPriorBoundaryWhenTurnsAreFirstOnly` now triggers a stale `/turns` refresh after observing both boundaries and verifies the merged boundary list remains `[msg-compact-1, msg-compact-2]`.
+- passed: exact compaction test run 1, `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.RuntimeMergesSecondLiveCompactionWithPriorBoundaryWhenTurnsAreFirstOnly"`; final result `Passed: 1, Failed: 0`.
+- passed: exact compaction test run 2, `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.RuntimeMergesSecondLiveCompactionWithPriorBoundaryWhenTurnsAreFirstOnly"`; final result `Passed: 1, Failed: 0`.
+- passed: related compaction tests, `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~Compaction"`; final result `Passed: 16, Failed: 0`.
+- failed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"` hit `OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.RuntimeRejectsWorkBoundaryFinalOutputThatDuplicatesToolPreamble` with expected state `Running` but actual `Ready`; exact rerun passed with `Passed: 1, Failed: 0`, and a runtime fast-suite rerun failed the same suite-order case again.
+- Blocker: the compaction boundary atomic-assignment fix is implemented and targeted tests pass, but required validation remains blocked by a separate Runtime work-boundary/state order flake that passes exact rerun and is outside this targeted compaction publication fix.
+- Closeout state: push, protected-root sync, cleanup, full-solution fast validation, and `Risk=ControlRichSurface` validation remain blocked until the separate Runtime work-boundary/state order flake is fixed or required validation passes.
+- Test synchronization fix: `RuntimeRejectsWorkBoundaryFinalOutputThatDuplicatesToolPreamble` now waits for both the duplicate message and `OpenCodeSessionState.Running`, matching the post-refresh condition asserted by the test without weakening assertions.
+- passed: exact synchronization test run 1, `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.RuntimeRejectsWorkBoundaryFinalOutputThatDuplicatesToolPreamble"`; final result `Passed: 1, Failed: 0`.
+- passed: exact synchronization test run 2, `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.RuntimeRejectsWorkBoundaryFinalOutputThatDuplicatesToolPreamble"`; final result `Passed: 1, Failed: 0`.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"`; final result `Passed: 216, Failed: 0`.
+- passed: first post-sync-fix full `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; final result `Passed: 15` Core, `216` Runtime, `172` Controls, `20` DebugHost, `34` ZellijSampleHost, all `Failed: 0`.
+- passed: second post-sync-fix full `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; final result `Passed: 15` Core, `216` Runtime, `172` Controls, `20` DebugHost, `34` ZellijSampleHost, all `Failed: 0`.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"`; final result `Passed: 7, Failed: 0` in `OpenCodeAvalonia.Controls.Tests`.
+- Blocker: none after the synchronization fix; push closeout is pending final commit, fetch/integration check, and post-integration validation if `origin/dev` advanced.
+- Closeout state: validation green before final local commit and push closeout.
 
 ## Flat Done Ledger
 
-- Done: Loaded `worktree-flow` and used the repo-required task worktree flow.
-- Done: Created exclusive task worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-reduce-input-ui` on branch `ai/reduce-input-ui` from `origin/dev`.
-- Done: Loaded Avalonia UI skill for planning bias and validation expectations.
-- Done: Inspected relevant composer XAML, resources, and existing tests without implementation edits.
-- Done: Ran one read-only xhigh review lane for the plan.
-- Done: Recorded this planning-only durable plan.
-- Done: Updated the plan with user clarification answers for inner bubble retention, no first-pass height/padding reduction, helper/context alignment, and card/attachment treatment.
-- Done: Ran two read-only xhigh investigation lanes for `FooterContent`/`FooterPresenter` usage and recorded the removal decision.
+- Done: Read `AGENTS.md` in full and loaded `worktree-flow` and `avalonia` before substantive work.
+- Done: Created exclusive implementation worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-reduce-input-ui-impl` on branch `ai/reduce-input-ui-impl` from fetched `origin/dev`.
+- Done: Read the coordinator planning-only worktree plan as input without editing that worktree.
+- Done: Inspected the requested control XAML, code-behind, resources/styles, docs, and tests in the implementation worktree before editing.
+- Done: Removed the outer composer bubble/double-margin wrapper while preserving the inner input surface sizing/padding.
+- Done: Kept the helper/context row below the action row, outside the input surface, aligned with the input/action width, and preserved `ContextSizeTextBlock`.
+- Done: Removed the unused public footer slot and named presenter from product code, XAML, docs, and API tests.
+- Done: Added headless layout/API proof for the single composer surface and footer-slot removal.
+- Done: Updated current contract/current-state docs for the public API/input and composer surface changes.
+- Done: Ran focused, fast, and risk-targeted validation with exact failed-test reruns for transient headless disposal failures.
+- Done: Created local implementation handoff commit `04a9cfa1e9e7d49c96f9c7484e90292674a03992` on branch `ai/reduce-input-ui-impl`.
+- Done: Follow-up plan-only review fix removed stale pre-commit handoff wording and recorded that remaining message-footer resource wording is unrelated to the removed host footer slot.
+- Done: Merge/push closeout integrated current `origin/dev` into the task branch at `f7cf695a01f143afb7168623c16faf3670c570cc`, but push was blocked by rotating post-integration `Speed!=Slow` validation failures.
+- Done: Validation-stability continuation implemented Slice 1 assembly-level xUnit serialization for Runtime, Controls, DebugHost, and ZellijSampleHost test assemblies.
+- Done: Validation-stability continuation reran the four project-level fast suites successfully, reran exact failures successfully, and left push blocked by the required full-solution fast suite failure.
+- Done: Cross-assembly continuation merged current `origin/dev`, added a named mutex testhost lock shared by the four unstable test assemblies, and validated one clean full-solution fast run before the required repeat run exposed a remaining runtime rotating failure.
+- Done: Runtime race continuation preserved pending live SSE message/part state across stale refresh snapshots and strengthened the streaming fragment regression test with a deterministic stale-refresh interleaving.
+- Done: Runtime compaction continuation made refreshed work-boundary assembly atomic from the public `WorkBoundaries` property perspective and strengthened the second-live-compaction regression.
+- Done: Runtime synchronization continuation aligned the duplicate-preamble work-boundary test wait condition with its final state assertion and completed required fast/risk validation.
 
 ## Manual Blocker And Bypass Ledger
 
-- Blocker: none for footer-slot direction; user explicitly chose removal.
-- Removed option: do not move `FooterPresenter` outside the single input surface. Remove the `FooterContent`/`FooterPresenter` surface instead.
-- Bypass: None.
-- Manual validation required before implementation: none.
-- Manual validation likely useful after implementation: screenshot comparison or user visual review.
+- Blocker: post-integration full-solution `Speed!=Slow` validation remains unstable after the cross-assembly testhost lock due to a Runtime test-order/timing failure that passes exact rerun; push remains blocked until the required repeated full-solution fast suite passes or a targeted runtime test-order fix is authorized and validated.
+- Blocker: post-runtime-fix full-solution `Speed!=Slow` validation remains blocked by `RuntimeMergesSecondLiveCompactionWithPriorBoundaryWhenTurnsAreFirstOnly`, which fails only under full-suite/order load and passes exact rerun.
+- Blocker: none after final synchronization fix validation.
+- Bypass: none.
+- Manual validation: not run; screenshot/user visual review remains useful but was not a required completion gate for this implementation task.
+- Original implementation out of scope: Zellij sample polish, runtime/session/provider behavior changes, composer text-box height changes, inner input padding changes, and fake shims/placeholders/temporary APIs; push/protected-root sync/cleanup remain blocked by validation.
 
 ## Completion/Handoff State
 
-- Planning-only state; no product code, tests, resources, or public contracts have been changed.
-- Next step after user answers: implement the selected visual hierarchy in the existing task worktree, validate, and create a local task-branch handoff commit.
+- Implementation and validation evidence were committed locally on `ai/reduce-input-ui-impl` in commit `04a9cfa1e9e7d49c96f9c7484e90292674a03992`.
+- This plan-only follow-up records the reviewed handoff correction; after this follow-up commit, the branch tip is the durable local handoff for coordinator review.
+- Validation-stability Slice 1 was committed locally as `557d047e1ffcc47575bc9e61f8570a65d6444c60`; the cross-assembly lock continuation is recorded on this task branch for handoff, but push remains blocked by failing required validation.
+- The runtime live-SSE stale-refresh fix is recorded on this task branch for handoff, but push remains blocked by failing required repeated full-solution fast validation.
+- The runtime compaction atomic-boundary fix is recorded on this task branch for handoff, but push remains blocked by failing required runtime fast validation.
+- The runtime synchronization fix is pending local commit and push closeout after final safety checks.
