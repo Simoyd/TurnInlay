@@ -19,6 +19,8 @@ User request summary:
 - Header spacing is driven by resources in `src/OpenCodeAvalonia.Controls/OpenCodeControl.Resources.axaml`, including `OpenCodeControlChromePadding`, `OpenCodeControlToolbarPadding`, `OpenCodeControlToolbarRowSpacing`, `OpenCodeControlChipPadding`, and button padding resources.
 - The screenshot's second line, including the workspace path and `WS` affordance, is supplied by `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs` through `OpenCodeControl.ToolbarDetailContent`.
 - Existing Zellij header/workspace work already removed the duplicate sample outer header and routed pane title/path/close through the reusable control toolbar, so this pass should compact that single header rather than reintroduce sample-only chrome.
+- Max-confidence review additionally found that broad resources and styles such as `OpenCodeControlGhostButtonPadding`, global `Button.ghost`, and `OpenCodeControlToolbarInlineGap` are reused outside the header and should not be globally shrunk for this task.
+- Max-confidence review found two sample-owned fixed-size risks that must be handled explicitly during implementation: `samples/OpenCodeAvalonia.ZellijSampleHost/HoldToCloseButton.cs` hard-codes a roughly 30 px close target, and the current workspace detail row uses a horizontal `StackPanel` plus fixed path `MaxWidth`, which can fight narrow-row truncation.
 
 ## Product Boundary
 
@@ -45,16 +47,38 @@ Density goals:
 
 Conditional rows for active tool chips, child sessions, or task progress may still appear below the two normal rows when those features are visible. They should not reserve vertical space when hidden, and they should be reviewed for follow-up compaction separately.
 
+## Max-Confidence Review Synthesis
+
+Read-only investigate/xhigh review lanes were run before implementation:
+
+- UX density/accessibility lane: `session-id-1065`
+- Reusable control architecture lane: `session-id-1064`
+- Implementation feasibility/coupling lane: `session-id-1063`
+- Validation/testability lane: `session-id-1062`
+
+Synthesis:
+
+- No human-needed decision is required before implementation. Exact compact pixel values can be chosen conservatively by the implementer, then judged by manual visual acceptance.
+- No true pre-implementation blocker was found.
+- The two-line target means the normal started/idle header only. Active tool chips, child-session navigation, and task-progress rows may still add rows when visible, but they must reserve no visible vertical space while hidden.
+- Prefer header-specific compact resources/classes and localized layout changes. Do not globally shrink reusable button/chip resources that affect transcript, composer, command palette, external-open, or other non-header UI.
+- Treat `OpenCodeControlChromePadding` as whole-control inset, not header-only. Leave it alone or change it minimally unless rendered proof shows it materially blocks the requested header tightness.
+- Use structure as well as numeric shrinkage: set normal toolbar row spacing to zero or apply spacing only on visible optional rows; split normal rows from optional rows if hidden `Auto` rows still create gaps.
+- Compact the Zellij sample's `HoldToCloseButton` and pane `WS` affordance explicitly; otherwise fixed-size sample controls can keep the reusable header tall.
+- Prefer a constrained `Grid` with `*,Auto` columns for the Zellij workspace/path detail row so long paths truncate while `WS` remains visible.
+- Preserve readable text, automation names, keyboard reachability, and non-hover-required actions even while favoring desktop-console density over spacious touch targets.
+
 ## Proposed Implementation Shape
 
 1. Inspect the current `OpenCodeControl.axaml` header grid, style resources, control tests, and Zellij tests that assert toolbar content placement.
 2. Add header-specific compact resources or style classes rather than globally shrinking unrelated transcript/composer controls by accident.
 3. Reduce the header panel padding, row spacing, chip padding, status-dot size, and header corner radius to the smallest values that do not clip text in normal font metrics.
 4. Compact header-local `Commands`, close `X`, and `WS` buttons with a header-only style/class so they sit on the text baseline with minimal vertical padding.
-5. Ensure `ToolbarDetailContent` is presented as the second text line with no extra wrapper margin. In the Zellij sample, reduce `StackPanel.Spacing`, button padding, and path line vertical chrome for the workspace path/`WS` row.
-6. Preserve current bindings, automation names, keyboard access, `ToolbarContent`, `ToolbarDetailContent`, and `HeaderTitle` contracts.
-7. Add or update focused tests that prove the compact header still renders title/status/commands/toolbar detail content and that hidden optional rows do not occupy visible header space. Use layout-height assertions only where Avalonia headless measurement is stable; otherwise assert resource/style values and visual tree shape.
-8. Run a Windows/manual screenshot smoke for subjective density acceptance when available. Automated tests can prove structure and regressions, but the requested visual tightness needs operator acceptance before calling the visual layout accepted.
+5. Compact or parameterize the sample-owned `HoldToCloseButton` size for pane toolbar use so the close affordance does not force a tall first row.
+6. Ensure `ToolbarDetailContent` is presented as the second text line with no extra wrapper margin. In the Zellij sample, replace the path/`WS` `StackPanel` with a constrained `Grid` if needed, reduce spacing/button padding, and keep the path one-line/ellipsized.
+7. Preserve current bindings, automation names, keyboard access, `ToolbarContent`, `ToolbarDetailContent`, and `HeaderTitle` contracts.
+8. Add or update focused tests that prove the compact header still renders title/status/commands/toolbar detail content and that hidden optional rows do not occupy visible header space. Use layout-height assertions only where Avalonia headless measurement is stable; otherwise assert resource/style values and visual tree shape.
+9. Run a Windows/manual screenshot smoke for subjective density acceptance when available. Automated tests can prove structure and regressions, but the requested visual tightness needs operator acceptance before calling the visual layout accepted.
 
 ## Acceptance Criteria
 
@@ -69,6 +93,8 @@ Conditional rows for active tool chips, child sessions, or task progress may sti
 
 - Focused control tests for header/toolbar visual tree and relevant style/resource behavior.
 - Focused Zellij SampleHost tests for workspace detail row/`WS` placement after compaction.
+- Add or update assertions for compact header resources/classes, title/detail row shape, hidden optional-row non-reservation, long-path/narrow-width truncation, and automation-name preservation.
+- Run the matching control-rich-surface risk group or exact slow test after product control XAML/resource changes when available under `docs/playbooks/test-selection.md`.
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` if product control XAML/resources change, because host-facing control layout is shared surface.
 - `git diff --check` and anchored conflict-marker scan over edited files.
 - Manual visual/operator acceptance from a current screenshot/run is required before marking visual density accepted.
@@ -81,6 +107,8 @@ Conditional rows for active tool chips, child sessions, or task progress may sti
 | Capture requested visual target | Complete | This plan records the two-line, text-console-density header target from the screenshot request. |
 | Inspect current header ownership | Complete | Current evidence identifies reusable `OpenCodeControl` header chrome plus Zellij-owned `ToolbarDetailContent` for workspace path/`WS`. |
 | Define implementation route | Complete | `Proposed Implementation Shape` lists the intended product-control and sample-proof sequence. |
+| Run max-confidence review lanes | Complete | Four read-only investigate/xhigh lanes reviewed UX density, reusable-control architecture, implementation coupling, and validation/testability. |
+| Synthesize max-confidence findings | Complete | `Max-Confidence Review Synthesis` records material defaults, no human-needed pre-implementation decision, and no true pre-implementation blocker. |
 | Validate docs-only plan update | Complete | Validation evidence below records whitespace, conflict-marker, status, and diff review for this plan-only change. |
 | Commit task branch | Complete | This task-branch commit records the plan and routing update; final response reports the commit hash. |
 
@@ -90,6 +118,9 @@ Conditional rows for active tool chips, child sessions, or task progress may sti
 - Passed: anchored conflict-marker scan over Markdown returned no files. The documented `rg` command was unavailable in this environment, so the repository content-search tool was used for the same pattern.
 - Reviewed: `git status --short` showed only `plans/README.md` and this new plan file.
 - Reviewed: `git diff --stat` showed the tracked `plans/README.md` routing update; the new untracked plan file was separately read/reviewed before commit.
+- Passed: follow-up `git diff --check` returned no whitespace errors after max-confidence synthesis updates.
+- Passed: follow-up anchored conflict-marker scan over Markdown returned no files after max-confidence synthesis updates.
+- Reviewed: follow-up `git status --short` and `git diff --stat` showed only the plan synthesis update.
 - Product build/tests: not applicable; this is a docs-only planning update with no product code, public contract, build/test file, runtime behavior, sidecar expectation, or CI workflow change.
 
 ## Manual Blocker And Bypass Ledger
