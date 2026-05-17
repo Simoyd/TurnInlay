@@ -42,7 +42,6 @@ Current public control inputs on `OpenCodeControl`:
 - `HeaderContent`
 - `ToolbarContent`, an optional host action slot rendered in the built-in toolbar immediately after the control-local `Commands` button
 - `ToolbarDetailContent`, an optional host detail slot rendered in the built-in toolbar under the title/status row
-- `FooterContent`
 - `DiagnosticsEnabled`
 - `FeatureToggles` for built-in agent picker, model picker, variant picker, slash commands, agent mentions, file mentions, shell commands, child sessions, runtime actions, read-only task progress, markdown, reasoning, compaction markers, compaction recall, diagnostics, and message-action visibility
 
@@ -171,8 +170,8 @@ Advanced host-provided session compatibility posture:
 - No broad third-party session compatibility suite exists yet, so release-facing claims should not present host-provided `Session` as a hardened adapter framework.
 
 Current implemented rich built-ins:
-- release-oriented dark-mode visual system owned by the reusable control, including layered charcoal surfaces, transcript rail groups with compact child surfaces, compact toolbar/status treatment, styled callout cards, blue right-side user rails, green assistant rails, and a rounded command composer
-- full-control off/startup overlay owned by the reusable control: the unstarted/reset state covers the underlying chrome behind a blurred/defocused snapshot layer, leaves host toolbar slots available for startup recovery chrome, and shows a large power glyph that raises `StartupRequested`; `StartAsync()` switches that overlay to a custom circular spinner while the built-in runtime session is being created, and a short spinner-to-control fade reveals the normal control once startup binds a session without briefly returning to the off/power presentation
+- release-oriented dark-mode visual system owned by the reusable control, including layered charcoal surfaces, transcript rail groups with compact child surfaces, compact toolbar/status treatment, styled callout cards, blue right-side user rails, green assistant rails, and a single rounded composer input surface
+- full-control off/startup overlay owned by the reusable control: the unstarted/reset state covers the underlying chrome behind a blurred/defocused snapshot layer, blocks underlying input without graying the control, leaves host toolbar slots available for startup recovery chrome, and shows a large power glyph that raises `StartupRequested`; `StartAsync()` switches that overlay to a custom circular spinner while the built-in runtime session is being created, and a short spinner-to-control fade reveals the normal control once startup binds a session without briefly returning to the off/power presentation
 - toolbar title display that follows upstream-generated session titles by default while respecting fixed host `HeaderTitle` overrides
 - narrow host toolbar slots for shell-owned actions immediately after `Commands` and shell-owned detail rows under the title/status row
 - compact active-only tool activity chips in the toolbar
@@ -351,7 +350,6 @@ The sections below remain useful as forward contract direction, but the snapshot
 - `HeaderContent`: optional host-supplied content above the transcript
 - `ToolbarContent`: optional host-supplied toolbar action content immediately after `Commands`
 - `ToolbarDetailContent`: optional host-supplied toolbar detail content under the title/status row
-- `FooterContent`: optional host-supplied content below the composer
 - `DiagnosticsEnabled`: shows or hides diagnostics affordances
 - `FeatureToggles`: optional host-controlled toggles for built-in secondary surfaces such as model picker, reasoning, compaction markers, markdown, diagnostics, and default message actions
 - `StyleKeys` or equivalent style resources: host theming hooks for transcript, markdown, selectors, traces, compaction markers, and status surfaces

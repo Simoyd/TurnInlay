@@ -107,12 +107,6 @@ public partial class OpenCodeControl : UserControl
             control => control.ToolbarDetailContent,
             (control, value) => control.ToolbarDetailContent = value);
 
-    public static readonly DirectProperty<OpenCodeControl, object?> FooterContentProperty =
-        AvaloniaProperty.RegisterDirect<OpenCodeControl, object?>(
-            nameof(FooterContent),
-            control => control.FooterContent,
-            (control, value) => control.FooterContent = value);
-
     public static readonly DirectProperty<OpenCodeControl, bool> DiagnosticsEnabledProperty =
         AvaloniaProperty.RegisterDirect<OpenCodeControl, bool>(
             nameof(DiagnosticsEnabled),
@@ -140,7 +134,6 @@ public partial class OpenCodeControl : UserControl
     private readonly ContentPresenter _headerPresenter;
     private readonly ContentPresenter _toolbarPresenter;
     private readonly ContentPresenter _toolbarDetailPresenter;
-    private readonly ContentPresenter _footerPresenter;
     private readonly Button _attachButton;
     private readonly Button _runTargetButton;
     private readonly Button _cancelButton;
@@ -177,7 +170,6 @@ public partial class OpenCodeControl : UserControl
     private object? _headerContent;
     private object? _toolbarContent;
     private object? _toolbarDetailContent;
-    private object? _footerContent;
     private bool _diagnosticsEnabled = true;
     private OpenCodeFeatureToggles _featureToggles = OpenCodeFeatureToggles.Default;
     private readonly object _syncGate = new();
@@ -266,7 +258,6 @@ public partial class OpenCodeControl : UserControl
         _headerPresenter = this.FindControl<ContentPresenter>("HeaderPresenter") ?? throw new InvalidOperationException("HeaderPresenter was not found.");
         _toolbarPresenter = this.FindControl<ContentPresenter>("ToolbarPresenter") ?? throw new InvalidOperationException("ToolbarPresenter was not found.");
         _toolbarDetailPresenter = this.FindControl<ContentPresenter>("ToolbarDetailPresenter") ?? throw new InvalidOperationException("ToolbarDetailPresenter was not found.");
-        _footerPresenter = this.FindControl<ContentPresenter>("FooterPresenter") ?? throw new InvalidOperationException("FooterPresenter was not found.");
         _attachButton = this.FindControl<Button>("AttachButton") ?? throw new InvalidOperationException("AttachButton was not found.");
         _runTargetButton = this.FindControl<Button>("RunTargetButton") ?? throw new InvalidOperationException("RunTargetButton was not found.");
         _cancelButton = this.FindControl<Button>("CancelButton") ?? throw new InvalidOperationException("CancelButton was not found.");
@@ -451,16 +442,6 @@ public partial class OpenCodeControl : UserControl
         {
             SetAndRaise(ToolbarDetailContentProperty, ref _toolbarDetailContent, value);
             _toolbarDetailPresenter.Content = value;
-        }
-    }
-
-    public object? FooterContent
-    {
-        get => _footerContent;
-        set
-        {
-            SetAndRaise(FooterContentProperty, ref _footerContent, value);
-            _footerPresenter.Content = value;
         }
     }
 

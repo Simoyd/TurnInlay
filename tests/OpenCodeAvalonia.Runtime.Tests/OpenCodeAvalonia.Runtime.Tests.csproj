@@ -26,4 +26,8 @@
     <ProjectReference Include="..\..\src\OpenCodeAvalonia.Runtime\OpenCodeAvalonia.Runtime.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\OpenCodeAvalonia.Testing\GlobalTestHostLock.cs" Link="GlobalTestHostLock.cs" />
+  </ItemGroup>
+
 </Project>

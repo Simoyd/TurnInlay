@@ -544,8 +544,7 @@
         </Border>
       </StackPanel>
 
-      <Border Grid.Row="4" Padding="{DynamicResource OpenCodeControlComposerPadding}" Background="{DynamicResource OpenCodeControlComposerBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="22">
-        <StackPanel Spacing="{DynamicResource OpenCodeControlComposerSpacing}">
+      <StackPanel x:Name="ComposerRoot" Grid.Row="4" Spacing="{DynamicResource OpenCodeControlComposerSpacing}">
           <Border x:Name="CommandPaletteCard"
                   HorizontalAlignment="Stretch"
                   IsVisible="False"
@@ -601,7 +600,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
-          <Border Padding="{DynamicResource OpenCodeControlComposerInnerPadding}" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16">
+          <Border x:Name="ComposerInputSurface" Padding="{DynamicResource OpenCodeControlComposerInnerPadding}" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16" HorizontalAlignment="Stretch">
             <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}">
               <Border x:Name="ApprovalCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="#19202A" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingApproval}">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlErrorCardGap}">
@@ -765,7 +764,7 @@
                        PlaceholderText="Ask about your code, paste files/images, or attach context"
                        automation:AutomationProperties.Name="Prompt composer" />
 
-              <Grid Grid.Row="5" ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}">
+              <Grid x:Name="ComposerActionRow" Grid.Row="5" ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}">
                 <Button x:Name="AttachButton" Classes="ghost" Margin="{DynamicResource OpenCodeControlComposerTerminalControlMargin}" Click="OnAttachClick" Content="Attach" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Attach prompt file" />
 
                 <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -859,14 +858,11 @@
             </Grid>
           </Border>
 
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlFooterHelperGap}">
+          <Grid x:Name="ComposerHelperRow" ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlFooterHelperGap}" HorizontalAlignment="Stretch">
             <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Enter sends. Shift+Enter/Ctrl+Enter adds a line. Use / commands, @ mentions, and ! shell." />
             <TextBlock x:Name="ContextSizeTextBlock" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ContextSizeText}" automation:AutomationProperties.Name="Context size" />
           </Grid>
-
-          <ContentPresenter x:Name="FooterPresenter" />
-        </StackPanel>
-      </Border>
+      </StackPanel>
 
       </Grid>
 
