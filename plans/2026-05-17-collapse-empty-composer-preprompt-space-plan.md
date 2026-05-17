@@ -1,0 +1,84 @@
+# Collapse Empty Composer Pre-Prompt Space Plan
+
+Date: 2026-05-17
+
+## User Request
+
+Remove the unused vertical space above the prompt input shown in the supplied screenshot. The space may still exist when it contains visible content, but it should auto-collapse when nothing visible occupies it.
+
+## Scope
+
+- Fix the reusable `OpenCodeControl` composer layout under `src/OpenCodeAvalonia.Controls`.
+- Preserve existing visible composer features: attachments, approval/question cards, share cards, command/file suggestions, command hints, prompt input, and action toolbar.
+- Add regression coverage proving the prompt input moves up when the optional pre-prompt area is empty and still leaves room when optional content is visible.
+- Do not change public control APIs, runtime/session behavior, prompt submission behavior, or sample-host-only layout.
+
+## Current Evidence
+
+- `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml` places optional composer content above `ComposerTextBox` inside `ComposerInputSurface`.
+- `ComposerInputSurface` currently uses a six-row `Grid` with `RowSpacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}"`.
+- Rows `0` through `3` host optional content (`ApprovalCard`, `QuestionCard`, share cards, `ComposerSuggestionCard`, and `ComposerCommandHintCard`) while the prompt input starts at row `4`.
+- Even when optional controls are hidden, the grid row structure/spacing is the likely source of the blank band above the prompt input shown in the screenshot.
+
+## Desired Behavior
+
+- When no attachment chips, approval/question/share cards, suggestions, or command hints are visible, the prompt text box should sit directly under the composer input surface padding with no reserved empty band above it.
+- When one or more optional items are visible, they should appear above the prompt with the existing visual spacing and styling.
+- Pending interaction states must continue to hide the prompt input and attachment chips as they do today.
+
+## Implementation Approach
+
+1. Replace the fixed-row optional/pre-prompt structure in `ComposerInputSurface` with a layout that only measures visible content.
+   - Preferred shape: an outer vertical `StackPanel` or equivalent visible-content stack inside `ComposerInputSurface`.
+   - Put optional pre-prompt content in a top stack/panel and the prompt/action rows in a separate stable input section.
+   - Use `Spacing` only where invisible children do not reserve space.
+2. Keep cards and pop-up-like suggestion/hint surfaces visually equivalent.
+   - Maintain existing names (`ApprovalCard`, `QuestionCard`, `ComposerSuggestionCard`, `ComposerCommandHintCard`, `ComposerTextBox`, `ComposerActionRow`) so code-behind and tests continue to find controls.
+   - Avoid adding view-model state solely for layout if XAML visibility and existing code-behind state can drive measurement correctly.
+3. If Avalonia `StackPanel.Spacing` or the selected container still reserves space for invisible children, add a narrow internal converter or layout wrapper only after a failing headless proof demonstrates it is needed.
+4. Keep any code-behind changes visual/layout-only. Do not move runtime, prompt parsing, or submission logic.
+
+## Regression Tests
+
+- Add a headless layout test in `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Composer.cs` for the empty composer state:
+  - create/show an `OpenCodeControl` with a session that has no pending approval/question/share notice, no attachments, and no active suggestions;
+  - locate `ComposerInputSurface` and `ComposerTextBox`;
+  - assert the text box top is within the input surface top padding plus a small tolerance, rather than leaving an extra optional-row gap.
+- Extend or add a visible-content case:
+  - drive a slash command or `@` mention suggestion, or add an attachment through the existing seam if simpler;
+  - assert the visible card/chip is above `ComposerTextBox` and the prompt is pushed down by visible content.
+- Keep existing composer tests green, especially suggestion placement and toolbar alignment tests.
+
+## Validation Plan
+
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Composer"`
+- `dotnet build src/OpenCodeAvalonia.Controls/OpenCodeAvalonia.Controls.csproj`
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`
+- Optional/manual when available: run DebugHost or Zellij SampleHost and verify the screenshot scenario no longer shows the empty band above the prompt.
+
+## Acceptance Criteria
+
+- Empty optional composer content reserves no visible blank band above the prompt input.
+- Visible optional content still appears above the prompt and preserves usable spacing.
+- Prompt submission, attachments, suggestions, approval/question cards, and model/agent toolbar behavior are unchanged.
+- Regression tests cover both collapsed-empty and visible-content states.
+- Product tests/builds are run or any blocker is recorded honestly in this plan.
+
+## Done Ledger
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Create structured fix plan | Complete | This plan records scope, evidence, approach, tests, validation, and acceptance criteria. |
+| Link plan from plan index | Complete | `plans/README.md` routes composer empty pre-prompt space work to this plan. |
+| Run docs-only validation | Complete | `git diff --check` passed; conflict-marker scan found no Markdown conflict markers. |
+| Implement layout collapse | Pending | Planned for a follow-up implementation pass. |
+| Add regression coverage | Pending | Planned headless composer layout tests are described above. |
+| Run product validation | Pending | Validation commands are listed above; not applicable to this docs-only planning commit. |
+| Commit planning handoff | Complete | Current task-branch commit preserves this plan; final response reports the commit hash. |
+
+## Manual Blocker And Bypass Ledger
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Exact screenshot pixel proof | Pixel-perfect confirmation in the user's local theme/window size | Manual app run or screenshot from the operator environment | Headless tests can prove geometry but cannot verify the supplied desktop pixels directly | Use headless layout geometry tests; report manual screenshot proof as not run unless requested | Not requested | Non-blocking | Implement and validate with tests, then request/perform manual smoke only if exact pixel confirmation is required. |
+| Product implementation | Actual UI behavior change | Follow-up write task to edit `OpenCodeControl.axaml` and tests | This user request asked for a structured Markdown plan, not implementation | Record this plan as the handoff artifact | Requested plan only | Pending follow-up | Implement the plan in a later task when requested. |
