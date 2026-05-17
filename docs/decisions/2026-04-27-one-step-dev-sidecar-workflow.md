@@ -36,7 +36,7 @@ Manual one-off sidecar builds are acceptable proof artifacts, but they are not a
 - Using a user-machine global `opencode` executable as compatibility glue.
 
 ## Implementation Direction
-The implementation shape is an MSBuild target or DebugHost build hook that calls a repo script before DebugHost runs. The script should:
+The implementation shape is an MSBuild target or DebugHost build hook that calls a repo-owned sidecar ensure tool before DebugHost runs. The tool should:
 
 - verify or initialize `upstream/opencode`
 - verify the recorded upstream commit and current RID

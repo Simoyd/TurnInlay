@@ -15,8 +15,8 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `.gitattributes` | WSL-first LF line-ending and binary-file policy; add CRLF exceptions only after a concrete Windows tool requirement is proven |
 | `.gitignore` | Ignored build, tooling, and local artifact outputs |
 | `.gitmodules` | Records the `upstream/opencode` submodule path and remote |
-| `run-windows.cmd` | Windows launcher for the Zellij sample host from the WSL checkout; side-effecting because Debug builds can ensure/copy the dev sidecar |
-| `debug-windows.cmd` | Windows launcher for DebugHost with diagnostics enabled from the WSL checkout; side-effecting because Debug builds can ensure/copy the dev sidecar |
+| `run-windows.cmd` | Windows launcher for the Zellij sample host from the WSL checkout; side-effecting because it can run the .NET sidecar ensure tool and copy the dev sidecar |
+| `debug-windows.cmd` | Windows launcher for DebugHost with diagnostics enabled from the WSL checkout; side-effecting because it can run the .NET sidecar ensure tool and copy the dev sidecar |
 | `run.bat` / `debug.bat` | Older simple local pass-through launchers |
 | `.github/copilot-instructions.md` | Thin pointer back to `AGENTS.md` |
 | `docs/architecture/` | Current truth, product boundary, repo wayfinding, and explanatory architecture notes |
@@ -24,7 +24,8 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `docs/playbooks/` | Repeatable operating procedures |
 | `docs/reference/` | Host-facing contracts, release posture, compatibility, and acceptance criteria |
 | `plans/` | Dated execution records and gap ledgers; see `plans/README.md` before relying on an old plan |
-| `scripts/` | Repo-local helper scripts, including measured tests, current-RID dev sidecar preparation, guarded agent workflow phases, and merge-closeout recovery |
+| `scripts/` | Repo-local helper scripts, including measured tests, legacy current-RID dev sidecar preparation, guarded agent workflow phases, and merge-closeout recovery |
+| `tools/` | Repo-owned non-product console tools, including the .NET current-RID dev sidecar ensure tool |
 | `src/` | Product code |
 | `samples/` | Debug/proof and sample-host code; the landed DebugHost is separate from the early richer Zellij sample host |
 | `tests/` | Automated verification |
@@ -40,6 +41,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `src/OpenCodeAvalonia.Runtime` | OpenCode-backed runtime adapter, custom-sidecar-only process resolution, HTTP plus SSE transport, lazy session lifecycle, existing-session attach, route-backed session catalog/children, local restore/autosave, no-reply visible context, route-backed `/turns` facts, optional staged-context/recall seams, runtime action mapping, and `OpenCodeRuntimeSessionRunner` for reusable one-session lifetime/detached observation; `OpenCodeRuntimeSession` is split into root state/lifecycle plus `ProtocolParsing`, `Snapshots`, and `Transport` partial files |
 | `samples/OpenCodeAvalonia.DebugHost` | Current runnable one-control debug/proof host with host-owned configuration/navigation, delegated external opens, optional host approval/question bridge routing, visible-context helper, opt-in local HTTP diagnostics, side-by-side control/debug layout, and Debug current-RID dev-sidecar ensure step |
 | `samples/OpenCodeAvalonia.ZellijSampleHost` | Early richer non-packable Zellij-style sample shell with host-owned sample tabs, workspace paths, pane overrides, sample-local `swap_tiled_layout` parsing/layout cycling, dynamic sample pane add/hold-to-close visible pane removal for layout testing, pane chrome, explicit pane start/reset, close-time shutdown of started/pending panes, Debug current-RID dev-sidecar ensure step, and real `OpenCodeControl` instances without claiming later archive/retention/parity/recovery/provider/live-validation work |
+| `tools/OpenCodeAvalonia.SidecarEnsure` | Non-packable .NET console tool that replaces the normal PowerShell sidecar ensure path for sample Debug builds and Windows launchers while preserving current-RID custom sidecar provenance/cache behavior |
 | `tests/OpenCodeAvalonia.Core.Tests` | Contract and model coverage |
 | `tests/OpenCodeAvalonia.Controls.Tests` | Headless control behavior, transcript, composer, lifecycle, and UI projection coverage; `OpenCodeControlTests` is split into focused partial files with shared fixtures/helpers |
 | `tests/OpenCodeAvalonia.Runtime.Tests` | Runtime, sidecar identity, fail-closed behavior, fake-server, persistence, visible-context, `/turns`, and live custom-sidecar proof coverage |

@@ -1,0 +1,852 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace OpenCodeAvalonia.SidecarEnsure;
+
+internal static class Program
+{
+    private const string DefaultDevVersion = "1.14.24-avalonia.dev";
+    private const string StampFileName = "opencode-dev-sidecar.stamp.json";
+    private const int CapturedProcessOutputLimit = 64 * 1024;
+
+    private static readonly JsonSerializerOptions CompactJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = false,
+    };
+
+    public static async Task<int> Main(string[] args)
+    {
+        try
+        {
+            var options = CommandLineOptions.Parse(args);
+            if (options.ShowHelp)
+            {
+                PrintUsage();
+                return 0;
+            }
+
+            await EnsureAsync(options).ConfigureAwait(false);
+            return 0;
+        }
+        catch (ToolFailureException exception)
+        {
+            Console.Error.WriteLine($"[OpenCode dev sidecar] {exception.Message}");
+            return 1;
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine($"[OpenCode dev sidecar] {exception.Message}");
+            return 1;
+        }
+    }
+
+    private static async Task EnsureAsync(CommandLineOptions options)
+    {
+        var targetDirectory = Path.GetFullPath(options.TargetDir.Trim().Trim('"'));
+        var repoRoot = ResolveRepoRoot(options.RepoRoot);
+        var gitPath = ResolveCommandPath("git");
+
+        var actualRepoRoot = await InvokeToolTextAsync(
+            gitPath,
+            ["rev-parse", "--show-toplevel"],
+            repoRoot,
+            "Unable to verify the OpenCodeAvalonia repository root.").ConfigureAwait(false);
+        if (!PathsEquivalent(actualRepoRoot, repoRoot))
+        {
+            Fail($"Tool resolved repo root '{repoRoot}', but git reported '{actualRepoRoot}'.");
+        }
+
+        var upstreamRoot = Path.Combine(repoRoot, "upstream", "opencode");
+        WriteStep("Ensuring upstream/opencode submodule is initialized at the parent-recorded gitlink.");
+        await InvokeToolAsync(
+            gitPath,
+            ["submodule", "update", "--init", "--", "upstream/opencode"],
+            repoRoot,
+            failureMessage: "Unable to initialize or update upstream/opencode.").ConfigureAwait(false);
+
+        if (!File.Exists(Path.Combine(upstreamRoot, "package.json"))
+            || !File.Exists(Path.Combine(upstreamRoot, "bun.lock")))
+        {
+            Fail("The upstream/opencode checkout is missing package.json or bun.lock after submodule initialization.");
+        }
+
+        var trackedChanges = await InvokeToolTextAsync(
+            gitPath,
+            ["status", "--porcelain", "--untracked-files=no"],
+            upstreamRoot,
+            "Unable to inspect upstream/opencode status.").ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(trackedChanges))
+        {
+            Fail("upstream/opencode has tracked local changes. Commit/revert them or use the explicit dev-source launch path before building a repo-recorded dev sidecar.");
+        }
+
+        var parentGitlink = await InvokeToolTextAsync(
+            gitPath,
+            ["rev-parse", "HEAD:upstream/opencode"],
+            repoRoot,
+            "Unable to read the parent-recorded upstream/opencode gitlink.").ConfigureAwait(false);
+        var upstreamCommit = await InvokeToolTextAsync(
+            gitPath,
+            ["rev-parse", "HEAD"],
+            upstreamRoot,
+            "Unable to read upstream/opencode HEAD.").ConfigureAwait(false);
+        if (!string.Equals(parentGitlink, upstreamCommit, StringComparison.Ordinal))
+        {
+            Fail($"upstream/opencode HEAD '{upstreamCommit}' does not match parent gitlink '{parentGitlink}'. Run git submodule update --init upstream/opencode.");
+        }
+
+        var rid = GetCurrentRid();
+        var layout = GetSidecarLayout(rid);
+        var devVersion = ResolveDevVersion(options.DevVersion);
+        var packageJsonPath = Path.Combine(upstreamRoot, "packages", "opencode", "package.json");
+        var upstreamPackageVersion = ReadPackageVersion(packageJsonPath);
+        var installCommand = "bun install --frozen-lockfile --ignore-scripts";
+        var buildCommand = $"OPENCODE_VERSION={devVersion} bun run build --single --baseline --skip-install";
+        var buildScriptPath = Path.Combine(upstreamRoot, "packages", "opencode", "script", "build.ts");
+        var toolProgramPath = Path.Combine(repoRoot, "tools", "OpenCodeAvalonia.SidecarEnsure", "Program.cs");
+        var toolProjectPath = Path.Combine(repoRoot, "tools", "OpenCodeAvalonia.SidecarEnsure", "OpenCodeAvalonia.SidecarEnsure.csproj");
+
+        var identity = new SidecarIdentity(
+            SchemaVersion: 1,
+            DevVersion: devVersion,
+            RuntimeIdentifier: rid,
+            Configuration: options.Configuration,
+            ParentGitlink: parentGitlink,
+            UpstreamCommit: upstreamCommit,
+            UpstreamPackageVersion: upstreamPackageVersion,
+            DistName: layout.DistName,
+            ExecutableName: layout.ExecutableName,
+            InstallCommand: installCommand,
+            BuildCommand: buildCommand,
+            Inputs: new SidecarIdentityInputs(
+                RootPackageJsonSha256: GetFileSha256(Path.Combine(upstreamRoot, "package.json")),
+                OpencodePackageJsonSha256: GetFileSha256(packageJsonPath),
+                BunLockSha256: GetFileSha256(Path.Combine(upstreamRoot, "bun.lock")),
+                UpstreamBuildScriptSha256: GetFileSha256(buildScriptPath),
+                EnsureScriptSha256: GetFileSha256(toolProgramPath),
+                EnsureToolProjectSha256: GetFileSha256(toolProjectPath)));
+        var identityJson = JsonSerializer.Serialize(identity, CompactJsonOptions);
+        var identityHash = GetStringSha256(identityJson);
+
+        var cacheRoot = Path.Combine(repoRoot, "artifacts", "opencode-sidecars", "dev", devVersion, rid);
+        var cacheNativeDirectory = Path.Combine(cacheRoot, "runtimes", rid, "native");
+        var cacheExecutable = Path.Combine(cacheNativeDirectory, layout.ExecutableName);
+        var stampPath = Path.Combine(cacheRoot, StampFileName);
+        var appLocalExecutable = Path.Combine(targetDirectory, "runtimes", rid, "native", layout.ExecutableName);
+
+        if (!options.Force && IsStampCurrent(stampPath, cacheExecutable, identityHash))
+        {
+            WriteStep($"Cached sidecar is current for {rid} at {cacheExecutable}");
+            CopySidecarToAppLocal(cacheExecutable, appLocalExecutable, stampPath);
+            return;
+        }
+
+        var bunBuildRoot = CopyUpstreamForWindowsBunBuild(upstreamRoot, identityHash);
+        var bunPackageRoot = Path.Combine(bunBuildRoot, "packages", "opencode");
+        var bunPath = ResolveCommandPath("bun");
+        var bunVersion = await InvokeToolTextAsync(bunPath, ["--version"], repoRoot, "Unable to run bun --version.").ConfigureAwait(false);
+        WriteStep($"Building dev sidecar for {rid} from upstream commit {upstreamCommit} with Bun {bunVersion}.");
+
+        await InvokeToolAsync(
+            bunPath,
+            ["install", "--frozen-lockfile", "--ignore-scripts"],
+            bunBuildRoot,
+            failureMessage: "Bun dependency install failed.").ConfigureAwait(false);
+        await InvokeToolAsync(
+            bunPath,
+            ["run", "build", "--single", "--baseline", "--skip-install"],
+            bunPackageRoot,
+            new Dictionary<string, string> { ["OPENCODE_VERSION"] = devVersion },
+            "OpenCode sidecar build failed.").ConfigureAwait(false);
+
+        var builtExecutable = Path.Combine(bunPackageRoot, "dist", layout.DistName, "bin", layout.ExecutableName);
+        if (!File.Exists(builtExecutable))
+        {
+            Fail($"The OpenCode build completed but did not produce the exact expected current-RID custom sidecar executable '{builtExecutable}'. Official or wrong-RID sidecars are not accepted as fallbacks.");
+        }
+
+        EnsureExecutablePermission(builtExecutable);
+        var builtVersion = await InvokeToolTextAsync(builtExecutable, ["--version"], repoRoot, "Unable to run the built custom sidecar for version validation.").ConfigureAwait(false);
+        if (!string.Equals(builtVersion, devVersion, StringComparison.Ordinal))
+        {
+            Fail($"The built sidecar reported version '{builtVersion}', but the custom sidecar workflow requires '{devVersion}'.");
+        }
+
+        Directory.CreateDirectory(cacheNativeDirectory);
+        File.Copy(builtExecutable, cacheExecutable, overwrite: true);
+        EnsureExecutablePermission(cacheExecutable);
+        var cacheHash = GetFileSha256(cacheExecutable);
+        var cacheStamp = new CacheSidecarStamp(
+            SchemaVersion: 1,
+            GeneratedAtUtc: DateTimeOffset.UtcNow.ToString("O"),
+            IdentityHash: identityHash,
+            Identity: identity,
+            Tools: new ToolStamp(GitPath: gitPath, BunPath: bunPath, BunVersion: bunVersion),
+            Cache: new CacheStamp(Root: cacheRoot, ExecutablePath: cacheExecutable, ExecutableSha256: cacheHash, Version: builtVersion));
+
+        Directory.CreateDirectory(cacheRoot);
+        File.WriteAllText(stampPath, JsonSerializer.Serialize(cacheStamp, CompactJsonOptions), Encoding.UTF8);
+        WriteStep($"Wrote dev sidecar stamp: {stampPath}");
+        CopySidecarToAppLocal(cacheExecutable, appLocalExecutable, stampPath);
+    }
+
+    private static string ResolveRepoRoot(string? explicitRepoRoot)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitRepoRoot))
+        {
+            return Path.GetFullPath(explicitRepoRoot.Trim().Trim('"'));
+        }
+
+        foreach (var startPath in new[]
+                 {
+                     Environment.CurrentDirectory,
+                     AppContext.BaseDirectory,
+                     Path.GetDirectoryName(Environment.ProcessPath),
+                 })
+        {
+            if (string.IsNullOrWhiteSpace(startPath))
+            {
+                continue;
+            }
+
+            var directory = new DirectoryInfo(Path.GetFullPath(startPath));
+            while (directory is not null)
+            {
+                if (File.Exists(Path.Combine(directory.FullName, "OpenCodeAvalonia.sln")))
+                {
+                    return directory.FullName;
+                }
+
+                directory = directory.Parent;
+            }
+        }
+
+        Fail("Unable to resolve the OpenCodeAvalonia repository root. Pass --repo-root <path> from the invoking build or launcher.");
+        return string.Empty;
+    }
+
+    private static string ResolveDevVersion(string? explicitDevVersion)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitDevVersion))
+        {
+            return explicitDevVersion.Trim();
+        }
+
+        var environmentVersion = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_DEV_SIDECAR_VERSION");
+        return string.IsNullOrWhiteSpace(environmentVersion) ? DefaultDevVersion : environmentVersion.Trim();
+    }
+
+    private static string GetCurrentRid()
+    {
+        var os = OperatingSystem.IsWindows()
+            ? "win"
+            : OperatingSystem.IsLinux()
+                ? "linux"
+                : OperatingSystem.IsMacOS()
+                    ? "osx"
+                    : null;
+        var architecture = RuntimeInformation.ProcessArchitecture switch
+        {
+            Architecture.X64 => "x64",
+            Architecture.Arm64 => "arm64",
+            _ => null,
+        };
+
+        if (os is null || architecture is null)
+        {
+            Fail($"The current platform '{RuntimeInformation.RuntimeIdentifier}' does not have known dev sidecar metadata.");
+        }
+
+        return $"{os}-{architecture}";
+    }
+
+    private static SidecarLayout GetSidecarLayout(string rid)
+    {
+        return rid switch
+        {
+            "win-x64" => new SidecarLayout("opencode-windows-x64-baseline", "opencode.exe"),
+            "win-arm64" => new SidecarLayout("opencode-windows-arm64", "opencode.exe"),
+            "linux-x64" => new SidecarLayout("opencode-linux-x64-baseline", "opencode"),
+            "linux-arm64" => new SidecarLayout("opencode-linux-arm64", "opencode"),
+            "osx-x64" => new SidecarLayout("opencode-darwin-x64-baseline", "opencode"),
+            "osx-arm64" => new SidecarLayout("opencode-darwin-arm64", "opencode"),
+            _ => throw new ToolFailureException($"Unsupported dev sidecar RID '{rid}'."),
+        };
+    }
+
+    private static string ReadPackageVersion(string packageJsonPath)
+    {
+        if (!File.Exists(packageJsonPath))
+        {
+            Fail($"Expected file does not exist: '{packageJsonPath}'.");
+        }
+
+        using var document = JsonDocument.Parse(File.ReadAllText(packageJsonPath));
+        if (!document.RootElement.TryGetProperty("version", out var version)
+            || version.ValueKind != JsonValueKind.String
+            || string.IsNullOrWhiteSpace(version.GetString()))
+        {
+            Fail($"Unable to read package version from '{packageJsonPath}'.");
+        }
+
+        return version.GetString()!;
+    }
+
+    private static bool IsStampCurrent(string stampPath, string executablePath, string identityHash)
+    {
+        if (!File.Exists(stampPath) || !File.Exists(executablePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(stampPath));
+            var root = document.RootElement;
+            if (!root.TryGetProperty("identityHash", out var stampedIdentityHash)
+                || stampedIdentityHash.ValueKind != JsonValueKind.String
+                || !string.Equals(stampedIdentityHash.GetString(), identityHash, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            if (!root.TryGetProperty("cache", out var cache)
+                || !cache.TryGetProperty("executableSha256", out var stampedHash)
+                || stampedHash.ValueKind != JsonValueKind.String)
+            {
+                return false;
+            }
+
+            return string.Equals(stampedHash.GetString(), GetFileSha256(executablePath), StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void CopySidecarToAppLocal(string cacheExecutable, string appLocalExecutable, string cacheStampPath)
+    {
+        var copyRequired = true;
+        if (File.Exists(appLocalExecutable))
+        {
+            copyRequired = !string.Equals(GetFileSha256(cacheExecutable), GetFileSha256(appLocalExecutable), StringComparison.OrdinalIgnoreCase);
+        }
+
+        var appLocalDirectory = Path.GetDirectoryName(appLocalExecutable)
+            ?? throw new ToolFailureException($"Unable to resolve parent directory for app-local sidecar '{appLocalExecutable}'.");
+        Directory.CreateDirectory(appLocalDirectory);
+        if (copyRequired)
+        {
+            File.Copy(cacheExecutable, appLocalExecutable, overwrite: true);
+            WriteStep($"Refreshed app-local sidecar: {appLocalExecutable}");
+        }
+        else
+        {
+            WriteStep($"App-local sidecar is current: {appLocalExecutable}");
+        }
+
+        EnsureExecutablePermission(appLocalExecutable);
+        using var document = JsonDocument.Parse(File.ReadAllText(cacheStampPath));
+        WriteAppLocalStamp(Path.Combine(appLocalDirectory, StampFileName), document.RootElement, appLocalExecutable);
+    }
+
+    private static void WriteAppLocalStamp(string stampPath, JsonElement cacheStampRoot, string appLocalExecutable)
+    {
+        using var stream = File.Create(stampPath);
+        using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = false });
+        writer.WriteStartObject();
+        writer.WriteNumber("schemaVersion", TryReadSchemaVersion(cacheStampRoot));
+        writer.WriteString("copiedAtUtc", DateTimeOffset.UtcNow.ToString("O"));
+        writer.WriteString("identityHash", cacheStampRoot.GetProperty("identityHash").GetString());
+        writer.WritePropertyName("identity");
+        cacheStampRoot.GetProperty("identity").WriteTo(writer);
+        writer.WritePropertyName("cache");
+        cacheStampRoot.GetProperty("cache").WriteTo(writer);
+        writer.WritePropertyName("appLocal");
+        writer.WriteStartObject();
+        writer.WriteString("executablePath", appLocalExecutable);
+        writer.WriteString("executableSha256", GetFileSha256(appLocalExecutable));
+        writer.WriteEndObject();
+        writer.WriteEndObject();
+    }
+
+    private static int TryReadSchemaVersion(JsonElement root)
+    {
+        return root.TryGetProperty("schemaVersion", out var schemaVersion) && schemaVersion.TryGetInt32(out var value)
+            ? value
+            : 1;
+    }
+
+    private static void EnsureExecutablePermission(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        try
+        {
+            File.SetUnixFileMode(
+                path,
+                UnixFileMode.UserRead
+                | UnixFileMode.UserWrite
+                | UnixFileMode.UserExecute
+                | UnixFileMode.GroupRead
+                | UnixFileMode.GroupExecute
+                | UnixFileMode.OtherRead
+                | UnixFileMode.OtherExecute);
+        }
+        catch (Exception exception)
+        {
+            throw new ToolFailureException($"Unable to mark the dev sidecar executable '{path}' as executable.", exception);
+        }
+    }
+
+    private static string CopyUpstreamForWindowsBunBuild(string sourceRoot, string identityHash)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return sourceRoot;
+        }
+
+        var shortHash = identityHash[..Math.Min(16, identityHash.Length)];
+        var buildRoot = Path.Combine(Path.GetTempPath(), "oca-b", shortHash, "s");
+        WriteStep($"Copying upstream/opencode to Windows-local Bun build workspace: {buildRoot}");
+
+        if (Directory.Exists(buildRoot))
+        {
+            Directory.Delete(buildRoot, recursive: true);
+        }
+
+        Directory.CreateDirectory(buildRoot);
+        CopyDirectoryContents(sourceRoot, buildRoot, [".git", "node_modules", "dist", ".turbo", ".sst", ".artifacts"]);
+        return buildRoot;
+    }
+
+    private static void CopyDirectoryContents(string sourceRoot, string destinationRoot, HashSet<string> excludedNames)
+    {
+        foreach (var sourcePath in Directory.EnumerateFileSystemEntries(sourceRoot))
+        {
+            var name = Path.GetFileName(sourcePath);
+            if (excludedNames.Contains(name))
+            {
+                continue;
+            }
+
+            var destinationPath = Path.Combine(destinationRoot, name);
+            var attributes = File.GetAttributes(sourcePath);
+            if (attributes.HasFlag(FileAttributes.Directory) && !attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                Directory.CreateDirectory(destinationPath);
+                CopyDirectoryContents(sourcePath, destinationPath, excludedNames);
+                continue;
+            }
+
+            File.Copy(sourcePath, destinationPath, overwrite: true);
+        }
+    }
+
+    private static string ResolveCommandPath(string name)
+    {
+        if (Path.IsPathFullyQualified(name) && File.Exists(name))
+        {
+            return Path.GetFullPath(name);
+        }
+
+        var pathValue = Environment.GetEnvironmentVariable("PATH");
+        if (!string.IsNullOrWhiteSpace(pathValue))
+        {
+            var extensions = GetExecutableExtensions(name);
+            foreach (var directory in pathValue.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                foreach (var extension in extensions)
+                {
+                    var candidate = Path.Combine(directory.Trim(), name + extension);
+                    if (File.Exists(candidate))
+                    {
+                        return Path.GetFullPath(candidate);
+                    }
+                }
+            }
+        }
+
+        Fail($"Required tool '{name}' was not found. Install it or set PATH so the DebugHost can build the repo-recorded OpenCode dev sidecar.");
+        return name;
+    }
+
+    private static IEnumerable<string> GetExecutableExtensions(string name)
+    {
+        if (!OperatingSystem.IsWindows() || Path.HasExtension(name))
+        {
+            yield return string.Empty;
+            yield break;
+        }
+
+        var pathExt = Environment.GetEnvironmentVariable("PATHEXT");
+        var extensions = string.IsNullOrWhiteSpace(pathExt)
+            ? [".com", ".exe", ".bat", ".cmd"]
+            : pathExt.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var extension in extensions.Prepend(string.Empty).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            yield return extension;
+        }
+    }
+
+    private static async Task InvokeToolAsync(
+        string filePath,
+        IReadOnlyList<string> arguments,
+        string workingDirectory,
+        IReadOnlyDictionary<string, string>? environment = null,
+        string failureMessage = "Command failed.")
+    {
+        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment, streamOutput: true).ConfigureAwait(false);
+        if (result.ExitCode != 0)
+        {
+            FailTool(failureMessage, filePath, arguments, workingDirectory, result);
+        }
+    }
+
+    private static async Task<string> InvokeToolTextAsync(
+        string filePath,
+        IReadOnlyList<string> arguments,
+        string workingDirectory,
+        string failureMessage)
+    {
+        var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment: null, streamOutput: false).ConfigureAwait(false);
+        if (result.ExitCode != 0)
+        {
+            FailTool(failureMessage, filePath, arguments, workingDirectory, result);
+        }
+
+        return result.CombinedOutput.Trim();
+    }
+
+    private static async Task<ProcessResult> RunProcessAsync(
+        string filePath,
+        IReadOnlyList<string> arguments,
+        string workingDirectory,
+        IReadOnlyDictionary<string, string>? environment,
+        bool streamOutput)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = filePath,
+            WorkingDirectory = workingDirectory,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+
+        foreach (var argument in arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        if (environment is not null)
+        {
+            foreach (var pair in environment)
+            {
+                startInfo.Environment[pair.Key] = pair.Value;
+            }
+        }
+
+        using var process = new Process { StartInfo = startInfo };
+        try
+        {
+            process.Start();
+        }
+        catch (Exception exception)
+        {
+            throw new ToolFailureException($"Unable to start command: {FormatCommand(filePath, arguments)}", exception);
+        }
+
+        var stdoutTask = CaptureProcessOutputAsync(process.StandardOutput, streamOutput ? Console.Out : null);
+        var stderrTask = CaptureProcessOutputAsync(process.StandardError, streamOutput ? Console.Error : null);
+        await process.WaitForExitAsync().ConfigureAwait(false);
+        var stdout = await stdoutTask.ConfigureAwait(false);
+        var stderr = await stderrTask.ConfigureAwait(false);
+        return new ProcessResult(process.ExitCode, stdout, stderr);
+    }
+
+    private static async Task<string> CaptureProcessOutputAsync(StreamReader reader, TextWriter? streamTo)
+    {
+        var builder = new StringBuilder();
+        while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+        {
+            if (streamTo is not null)
+            {
+                await streamTo.WriteLineAsync(line).ConfigureAwait(false);
+            }
+
+            AppendLimited(builder, line);
+            AppendLimited(builder, Environment.NewLine);
+        }
+
+        return builder.ToString();
+    }
+
+    private static void AppendLimited(StringBuilder builder, string value)
+    {
+        if (builder.Length >= CapturedProcessOutputLimit)
+        {
+            return;
+        }
+
+        var remaining = CapturedProcessOutputLimit - builder.Length;
+        builder.Append(value.AsSpan(0, Math.Min(value.Length, remaining)));
+    }
+
+    private static void FailTool(
+        string failureMessage,
+        string filePath,
+        IReadOnlyList<string> arguments,
+        string workingDirectory,
+        ProcessResult result)
+    {
+        var hint = string.Equals(Path.GetFileNameWithoutExtension(filePath), "git", StringComparison.OrdinalIgnoreCase)
+            ? GetGitFailureHint(result.CombinedOutput, workingDirectory)
+            : string.Empty;
+        Fail($"{failureMessage} Exit code: {result.ExitCode}. Command: {FormatCommand(filePath, arguments)}. Output: {result.CombinedOutput.Trim()}{hint}");
+    }
+
+    private static string GetGitFailureHint(string output, string workingDirectory)
+    {
+        if (!output.Contains("detected dubious ownership", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Empty;
+        }
+
+        return $"{Environment.NewLine}Git rejected this checkout as dubious ownership from the current host. If you trust this checkout, run:{Environment.NewLine}  git config --global --add safe.directory \"{NormalizeForGitHint(workingDirectory)}\"";
+    }
+
+    private static string NormalizeForGitHint(string path)
+    {
+        return Path.GetFullPath(path).Replace('\\', '/');
+    }
+
+    private static string FormatCommand(string filePath, IEnumerable<string> arguments)
+    {
+        return string.Join(" ", new[] { QuoteArgument(filePath) }.Concat(arguments.Select(QuoteArgument)));
+    }
+
+    private static string QuoteArgument(string argument)
+    {
+        return argument.Any(char.IsWhiteSpace) || argument.Contains('"', StringComparison.Ordinal)
+            ? $"\"{argument.Replace("\"", "\\\"")}\""
+            : argument;
+    }
+
+    private static string GetFileSha256(string path)
+    {
+        if (!File.Exists(path))
+        {
+            Fail($"Expected file does not exist: '{path}'.");
+        }
+
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
+
+    private static string GetStringSha256(string text)
+    {
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    }
+
+    private static bool PathsEquivalent(string left, string right)
+    {
+        return string.Equals(ConvertToComparablePath(left), ConvertToComparablePath(right), StringComparison.Ordinal);
+    }
+
+    private static string ConvertToComparablePath(string path)
+    {
+        var fullPath = Path.GetFullPath(path.Trim());
+        if (OperatingSystem.IsWindows())
+        {
+            fullPath = TryConvertMappedDriveToUnc(fullPath);
+        }
+
+        return fullPath.Replace('\\', '/').TrimEnd('/').ToLowerInvariant();
+    }
+
+    private static string TryConvertMappedDriveToUnc(string fullPath)
+    {
+        var root = Path.GetPathRoot(fullPath);
+        if (string.IsNullOrWhiteSpace(root) || root.Length < 2 || root[1] != ':')
+        {
+            return fullPath;
+        }
+
+        var drive = root[..2];
+        var buffer = new StringBuilder(512);
+        var length = buffer.Capacity;
+        if (WNetGetConnection(drive, buffer, ref length) != 0)
+        {
+            return fullPath;
+        }
+
+        var relative = fullPath[root.Length..].TrimStart('\\', '/');
+        return Path.Combine(buffer.ToString(), relative);
+    }
+
+    private static void WriteStep(string message)
+    {
+        Console.WriteLine($"[OpenCode dev sidecar] {message}");
+    }
+
+    private static void Fail(string message)
+    {
+        throw new ToolFailureException(message);
+    }
+
+    private static void PrintUsage()
+    {
+        Console.WriteLine("""
+OpenCodeAvalonia.SidecarEnsure
+
+Ensures the repo-recorded current-RID OpenCode dev sidecar is built, cached, provenance-stamped, and copied app-local.
+
+Usage:
+  dotnet OpenCodeAvalonia.SidecarEnsure.dll --target-dir <sample-output-dir> [--configuration Debug] [--repo-root <path>] [--dev-version <version>] [--force]
+
+Options:
+  --target-dir      Required app output directory that receives runtimes/<rid>/native/<executable>.
+  --configuration  Build configuration recorded in the sidecar identity. Defaults to Debug.
+  --repo-root      Repository root. If omitted, the tool searches upward for OpenCodeAvalonia.sln.
+  --dev-version    Custom dev sidecar version. Defaults to OPENCODE_AVALONIA_DEV_SIDECAR_VERSION or 1.14.24-avalonia.dev.
+  --force          Rebuild even when cache stamp and executable hash are current.
+""");
+    }
+
+    [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
+    private static extern int WNetGetConnection(string localName, StringBuilder remoteName, ref int length);
+}
+
+internal sealed record CommandLineOptions(
+    string TargetDir,
+    string Configuration,
+    bool Force,
+    string? RepoRoot,
+    string? DevVersion,
+    bool ShowHelp)
+{
+    public static CommandLineOptions Parse(IReadOnlyList<string> args)
+    {
+        string? targetDir = null;
+        var configuration = "Debug";
+        var force = false;
+        string? repoRoot = null;
+        string? devVersion = null;
+
+        for (var index = 0; index < args.Count; index++)
+        {
+            var arg = args[index];
+            switch (arg)
+            {
+                case "--help":
+                case "-h":
+                    return new CommandLineOptions(string.Empty, configuration, force, repoRoot, devVersion, ShowHelp: true);
+                case "--target-dir":
+                    targetDir = ReadRequiredValue(args, ref index, arg);
+                    break;
+                case "--configuration":
+                    configuration = ReadRequiredValue(args, ref index, arg);
+                    break;
+                case "--repo-root":
+                    repoRoot = ReadRequiredValue(args, ref index, arg);
+                    break;
+                case "--dev-version":
+                    devVersion = ReadRequiredValue(args, ref index, arg);
+                    break;
+                case "--force":
+                    force = true;
+                    break;
+                default:
+                    throw new ToolFailureException($"Unknown argument '{arg}'. Use --help for usage.");
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(targetDir))
+        {
+            throw new ToolFailureException("Missing required argument --target-dir <path>. Use --help for usage.");
+        }
+
+        if (string.IsNullOrWhiteSpace(configuration))
+        {
+            throw new ToolFailureException("--configuration must not be empty.");
+        }
+
+        return new CommandLineOptions(targetDir, configuration, force, repoRoot, devVersion, ShowHelp: false);
+    }
+
+    private static string ReadRequiredValue(IReadOnlyList<string> args, ref int index, string optionName)
+    {
+        if (index + 1 >= args.Count || args[index + 1].StartsWith("--", StringComparison.Ordinal))
+        {
+            throw new ToolFailureException($"{optionName} requires a value.");
+        }
+
+        index++;
+        return args[index];
+    }
+}
+
+internal sealed record SidecarLayout(string DistName, string ExecutableName);
+
+internal sealed record SidecarIdentity(
+    int SchemaVersion,
+    string DevVersion,
+    string RuntimeIdentifier,
+    string Configuration,
+    string ParentGitlink,
+    string UpstreamCommit,
+    string UpstreamPackageVersion,
+    string DistName,
+    string ExecutableName,
+    string InstallCommand,
+    string BuildCommand,
+    SidecarIdentityInputs Inputs);
+
+internal sealed record SidecarIdentityInputs(
+    string RootPackageJsonSha256,
+    string OpencodePackageJsonSha256,
+    string BunLockSha256,
+    string UpstreamBuildScriptSha256,
+    string EnsureScriptSha256,
+    string EnsureToolProjectSha256);
+
+internal sealed record ToolStamp(string GitPath, string BunPath, string BunVersion);
+
+internal sealed record CacheStamp(string Root, string ExecutablePath, string ExecutableSha256, string Version);
+
+internal sealed record CacheSidecarStamp(
+    int SchemaVersion,
+    string GeneratedAtUtc,
+    string IdentityHash,
+    SidecarIdentity Identity,
+    ToolStamp Tools,
+    CacheStamp Cache);
+
+internal sealed record ProcessResult(int ExitCode, string StandardOutput, string StandardError)
+{
+    public string CombinedOutput => string.Concat(StandardOutput, StandardError);
+}
+
+internal sealed class ToolFailureException : Exception
+{
+    public ToolFailureException(string message)
+        : base(message)
+    {
+    }
+
+    public ToolFailureException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}

@@ -6,15 +6,15 @@ Date: 2026-05-16
 
 Replace the current non-Windows `pwsh` dependency in the dev-sidecar ensure path with a repo-owned .NET console tool while preserving the custom-sidecar-only, current-RID, provenance-stamped validation model.
 
-This is an implementation handoff plan for a follow-up workflow agent after compaction. It does not implement the tool in this planning slice.
+The first commit on this plan was a planning handoff. This task implemented the tool and records the implementation/validation state below.
 
 ## Background
 
-- Current DebugHost and Zellij SampleHost Debug builds call `scripts/ensure-opencode-dev-sidecar.ps1` after `Build` when `OpenCodeAvaloniaEnsureDevSidecar=true`.
-- The sample project files choose `powershell` on Windows and `pwsh` everywhere else.
-- Linux/WSL `Risk=RuntimeSidecar` proof is currently blocked in this environment because `pwsh` is not installed, so the DebugHost build cannot stage the Linux current-RID custom sidecar.
-- Installing `pwsh` remains the fastest immediate operator unblock, but the durable repo shape should not require PowerShell just to run .NET-side validation on non-Windows.
-- Bun remains the OpenCode compiler. The proposed .NET tool should orchestrate git/submodule checks, current-RID layout, identity/provenance hashing, cache/app-local copy, and validation, then shell out to Bun only when the selected sidecar needs building.
+- Before this implementation, DebugHost and Zellij SampleHost Debug builds called `scripts/ensure-opencode-dev-sidecar.ps1` after `Build` when `OpenCodeAvaloniaEnsureDevSidecar=true`.
+- Before this implementation, the sample project files chose `powershell` on Windows and `pwsh` everywhere else.
+- Linux/WSL `Risk=RuntimeSidecar` proof was blocked in this environment because `pwsh` was not installed, so the old DebugHost build could not stage the Linux current-RID custom sidecar.
+- This implementation removes `pwsh` from the normal sample Debug-build sidecar ensure path. Bun remains the OpenCode compiler and is still required on cache misses.
+- The .NET tool now orchestrates git/submodule checks, current-RID layout, identity/provenance hashing, cache/app-local copy, and validation, then shells out to Bun only when the selected sidecar needs building.
 
 ## Scope
 
@@ -100,7 +100,7 @@ Implementation caution:
 
 ## Windows Launcher Impact
 
-`run-windows.cmd` and `debug-windows.cmd` currently run the PowerShell ensure script directly before `dotnet run` so failures are visible, then pass `OpenCodeAvaloniaEnsureDevSidecar=false` to avoid duplicate hidden MSBuild bootstrap.
+Before this implementation, `run-windows.cmd` and `debug-windows.cmd` ran the PowerShell ensure script directly before `dotnet run` so failures were visible, then passed `OpenCodeAvaloniaEnsureDevSidecar=false` to avoid duplicate hidden MSBuild bootstrap.
 
 The implementation should either:
 
@@ -108,6 +108,25 @@ The implementation should either:
 2. let `dotnet run` invoke the sample MSBuild target directly only if failures remain equally visible and no duplicate work occurs.
 
 Prefer option 1 for continuity with the current launcher diagnostics model.
+
+Implemented option 1: both Windows launchers now run `dotnet run --project tools\OpenCodeAvalonia.SidecarEnsure\OpenCodeAvalonia.SidecarEnsure.csproj ...` directly, then keep `OpenCodeAvaloniaEnsureDevSidecar=false` for the sample launch.
+
+## Implementation Result
+
+- Added `tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj` and `Program.cs` as a non-packable `net10.0` console tool.
+- Added the tool project to `OpenCodeAvalonia.sln` under a new `tools` solution folder.
+- Replaced `OpenCodeAvaloniaPowerShellHost` / `pwsh` sample build wiring with a non-reference `ProjectReference` to the tool and a post-build `dotnet <built-tool-dll>` invocation.
+- Updated `run-windows.cmd` and `debug-windows.cmd` to pre-run the .NET tool visibly before the sample `dotnet run`, preserving the duplicate ensure-target opt-out.
+- Retained `scripts/ensure-opencode-dev-sidecar.ps1` as a legacy compatibility artifact; current docs no longer route normal sample Debug builds or Windows launchers through it.
+- Updated current docs: `README.md`, `docs/architecture/current-state.md`, `docs/architecture/repo-map.md`, `docs/README.md`, `docs/playbooks/agent-workflow-scripts.md`, `docs/playbooks/test-selection.md`, and `docs/decisions/2026-04-27-one-step-dev-sidecar-workflow.md`.
+
+## Implementation Review Lanes
+
+| Lane | Task/session | Mode | Scope | Verdict used by coordinator |
+| --- | --- | --- | --- | --- |
+| Sidecar contract parity | `session-id-1084` | Read-only `investigate` | Current PowerShell script, sidecar decisions, runtime resolver/provenance expectations | Preserve app-local layout, exact dev version/stamp fields consumed by resolver, parent gitlink/upstream commit checks, current-RID dist names, Bun commands, cache identity/hash checks, and fail-closed behavior. |
+| Build wiring | `session-id-1083` | Read-only `investigate` | Solution/project/MSBuild and Windows launcher integration | Use a solution-owned tool project, non-reference sample `ProjectReference`, built-tool `dotnet <dll>` invocation from MSBuild, top-level launcher `dotnet run --project` invocation, and keep `OpenCodeAvaloniaEnsureDevSidecar=false` opt-out. |
+| Final implementation review | `session-id-1082` | Read-only `investigate` | Implemented tool, build wiring, launcher wiring, runtime stamp expectations, and validation ledger | Conditional pass for commit; no identity/stamp/layout/recursion/hidden-failure blocker found. Review noted live proof still blocked by missing Bun and requested the `current-state.md` date update, which was applied. |
 
 ## Suggested Implementation Work Units
 
@@ -176,9 +195,9 @@ Recommended compatibility validation:
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| WSL PowerShell dependency | Linux/current-RID sidecar proof blocked by missing `pwsh` under the current script flow | Either install `pwsh` for immediate validation or implement this .NET tool | Agent cannot install system packages without explicit operator approval; repo-side fix needs implementation work | Implement .NET ensure tool; do not fake/skip live sidecar proof | User asked to plan the .NET tool route | Open | Workflow agent implements this plan or operator installs `pwsh` as temporary unblock. |
+| WSL PowerShell dependency | Linux/current-RID sidecar proof blocked by missing `pwsh` under the old script flow | Implement this .NET tool | Agent cannot install system packages without explicit operator approval; repo-side fix needed implementation work | Implemented .NET ensure tool; no fake/skip live proof | User requested implementation | Closed for normal sample Debug builds | DebugHost and Zellij ensure-enabled builds now reach the .NET tool and fail on missing Bun, not missing `pwsh`. |
 | Windows launcher runtime proof | Ensure the new tool preserves Windows-from-WSL launcher behavior | User/operator Windows GUI smoke if launcher behavior changes | WSL agent cannot observe Windows GUI state | Keep script behavior equivalent; record Windows proof as deferred unless user runs it | User said Windows manual testing will happen closer to RC | Deferred | Do not claim final Windows/WU11 proof until manual evidence is accepted. |
-| Bun/toolchain availability | OpenCode sidecar compile requires Bun and git/submodule availability | Bun and Git available in the task environment | Agent can detect missing tools but should not install global tools without approval | Fail loudly with actionable message, same as current script | Not yet requested | Unknown | Implementation validation reports blocked if tools are missing. |
+| Bun/toolchain availability | Live current-RID sidecar compile and `Risk=RuntimeSidecar` proof require Bun on cache misses | Install/provide Bun in the task environment, or provide a valid prebuilt repo-selected current-RID app-local sidecar artifact path for runtime proof | Agent can detect missing tools but should not install global tools without approval | No bypass used; tool fails loudly with actionable message | Not yet requested | Blocked for live sidecar proof | Install/provide Bun, rerun DebugHost ensure-enabled build, then run `Risk=RuntimeSidecar` with the resulting app-local native artifact path. |
 
 ## Done Ledger
 
@@ -187,9 +206,24 @@ Recommended compatibility validation:
 | Capture user direction | Complete | User asked to replace the PowerShell ensure dependency with a .NET console-tool plan for a later workflow agent. |
 | Add structured handoff plan | Complete | This file. |
 | Update plan routing | Complete | `plans/README.md` points to this plan. |
-| Implementation | Pending | Follow-up workflow agent should implement. |
-| Validation of implementation | Pending | Use validation plan above after code changes. |
+| Implementation | Complete | Added `tools/OpenCodeAvalonia.SidecarEnsure`, solution entry, sample build integration, launcher integration, and docs updates in this task branch. |
+| Source/build validation | Complete | Tool build, opt-out DebugHost build, solution build with `OpenCodeAvaloniaEnsureDevSidecar=false`, and fast suite passed. |
+| Sidecar live artifact validation | Blocked | Ensure-enabled DebugHost and Zellij builds invoked the .NET tool and initialized/verified `upstream/opencode`, then failed because required tool `bun` is missing; no app-local Linux sidecar was produced, so `Risk=RuntimeSidecar` was not run. |
 | Commit planning handoff | Complete | Final response records the local task-branch commit hash. |
+
+## Implementation-Slice Validation
+
+- Passed: `dotnet build tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj -c Debug`.
+- Passed: `dotnet build samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj -c Debug -p:OpenCodeAvaloniaEnsureDevSidecar=false`.
+- Passed: `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false`.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false`.
+- Passed: `dotnet run --project tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj -- --help`.
+- Blocked: `dotnet build samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj -c Debug` invoked the .NET tool, initialized `upstream/opencode`, then failed with `Required tool 'bun' was not found`.
+- Blocked: `dotnet build samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj -c Debug` invoked the .NET tool, then failed with `Required tool 'bun' was not found`.
+- Blocked/not run: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar" -p:OpenCodeAvaloniaEnsureDevSidecar=false` was not run because the ensure-enabled DebugHost build could not produce the app-local Linux current-RID sidecar without Bun.
+- Passed: `git diff --check` returned no output after implementation/docs updates.
+- Passed: anchored conflict-marker scan `^(<<<<<<<|=======|>>>>>>>)` over Markdown/C#/project/launcher/solution files returned no files.
+- Reviewed: targeted stale PowerShell wording scan found only this implementation record, older historical plans, and a submodule publication reference; current docs and build/launcher files no longer route normal sample Debug builds through PowerShell.
 
 ## Planning-Slice Validation
 
