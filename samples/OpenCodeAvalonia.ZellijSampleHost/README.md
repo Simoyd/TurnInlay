@@ -5,6 +5,7 @@ This non-packable sample demonstrates host-owned Zellij-style shell composition 
 Current first pass:
 
 - ordinary sample tabs with per-tab workspace paths
+- compact workspace bar controls with top-tab/left-rail workspace header toggling and `WS` workspace-path dialogs
 - pane-level workspace override display/configuration
 - sample-local `swap_tiled_layout` parser and layout cycling
 - percent-aware sibling split sizing for `size="N%"` hints, including unsized panes sharing the remaining space
