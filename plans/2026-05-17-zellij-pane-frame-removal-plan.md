@@ -27,6 +27,33 @@ The screenshot annotation points at the current left-edge mismatch: the compact 
 - `ApplyWorkspaceHeaderPlacement()` positions `_paneFrame` differently for top-header and left-rail modes.
 - Existing tests assert the presence and grid placement of `Sample pane layout frame`, so they should be updated to assert the pane grid/layout host placement instead.
 
+## Max Confidence Review Synthesis
+
+Review phase: complete on 2026-05-17. Four read-only `investigate` lanes reviewed the full plan through UX/scope, implementation fit, validation strategy, and repo workflow/product-boundary lenses.
+
+| Lane | Task/session id | Material outcome |
+| --- | --- | --- |
+| UX/scope/accessibility | `session-id-1061` | No human-needed decision; remove only the outer frame, preserve pane chrome, add a stable automation name for the direct layout host. |
+| Implementation feasibility | `session-id-1060` | No blocker; `_paneFrame` is isolated and can be deleted while retargeting placement to `_paneGrid`. |
+| Validation/proof quality | `session-id-1059` | Strengthen tests with structural parent and bounds/alignment assertions; manual visual smoke remains useful but non-blocking. |
+| Workflow/boundaries | `session-id-1058` | Keep the change sample-local; no current-authority docs update is needed unless implementation scope expands. |
+
+### Defaults And Decisions Made
+
+- Remove only the outer `_paneFrame` wrapper and all of its dark background, border, corner radius, and padding.
+- Do not add a replacement wrapper, background, padding, or border around the full pane layout.
+- Keep the app-wide root `Margin = 12`, root grid spacing, `_paneGrid.RowSpacing`/`ColumnSpacing`, `CreateChildGrid()` gutters, and individual `BuildPaneChrome()` borders/backgrounds.
+- Add `AutomationProperties.SetName(_paneGrid, "Sample pane layout host")` for stable accessibility/test lookup without creating a new focus target.
+- Assert structure directly in tests instead of relying only on absent automation names.
+
+### Human-Needed Decisions
+
+None before implementation. If the user later wants borderless individual panes too, treat that as a separate visual choice after the outer-frame fix.
+
+### Remaining Material Uncertainty
+
+Headless tests can prove structure, placement, and bounds alignment, but not perceived Windows/DPI/theme polish. Manual Windows screenshot smoke is recommended after implementation and should be reported as `not run` if skipped.
+
 ## Implementation Plan
 
 1. Replace the outer `_paneFrame` wrapper with direct placement of `_paneGrid` in the root shell grid.
@@ -39,7 +66,9 @@ The screenshot annotation points at the current left-edge mismatch: the compact 
 5. Update headless tests:
    - Assert `Sample pane layout frame` no longer exists.
    - Assert the pane layout host occupies the same grid cells previously occupied by the frame in top-header mode and left-rail mode.
-   - Assert no extra wrapper border/padding remains between the shell grid cell and pane chrome.
+   - Assert the pane layout host is parented directly by the root shell `Grid`, not by a `Border` or padding wrapper.
+   - Assert the first visible pane chrome bounds align with the pane layout host and, in top-header mode, with the fixed workspace bar controls within a small tolerance.
+   - Add or use a non-throwing visual query helper for absent-frame assertions if the existing exact-name helper throws on missing controls.
 6. Run focused Zellij SampleHost tests first, then the repo's standard code-write validation if implementation proceeds.
 
 ## Acceptance Criteria
@@ -63,6 +92,7 @@ The screenshot annotation points at the current left-edge mismatch: the compact 
 | Create exclusive task worktree | Complete | Worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-plan-zellij-pane-card` on branch `ai/plan-zellij-pane-card` from `origin/dev`. |
 | Inspect current Zellij pane layout structure | Complete | Reviewed `MainWindow.BuildShell()`, `BuildPaneChrome()`, `ApplyWorkspaceHeaderPlacement()`, and related Zellij SampleHost tests. |
 | Create structured implementation plan | Complete | This file records scope, implementation steps, acceptance criteria, risks, validation, and ledgers. |
+| Run max-confidence review lanes | Complete | Four read-only `investigate` lanes reviewed UX/scope, implementation fit, validation, and workflow/boundary risks; synthesis is recorded above. |
 | Implement pane-frame removal | Pending | Plan-only request; implementation is intentionally not performed in this task. |
 | Validate implementation | Pending | To be run when implementation proceeds. |
 | Validate docs-only plan | Complete | `git diff --check`, conflict-marker scan, and status/diff review completed; see Validation Evidence. |
@@ -90,11 +120,13 @@ For the later implementation:
 - Full `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` project.
 - `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false`.
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false`, using `-m:1` if the known headless parallelism issue appears.
+- Use at least a 600000ms timeout for focused/project/build/fast-suite commands; record initial and rerun outcomes separately if `-m:1` is needed after a parallel headless-test failure.
 - Manual Windows visual smoke: not required for headless correctness, but recommended for screenshot-level polish.
 
 ## Validation Evidence
 
-- Passed: `git diff --check` and staged `git diff --cached --check` returned no whitespace errors.
-- Passed: conflict-marker scan over the edited plan returned no marker files.
-- Reviewed: `git status --short` showed only this new plan file before commit.
+- Passed: initial and post-review `git diff --check` checks returned no whitespace errors.
+- Passed: staged `git diff --cached --check` returned no whitespace errors before the initial plan commit; rerun before the max-confidence update commit.
+- Passed: initial and post-review conflict-marker scans over the edited plan returned no marker files.
+- Reviewed: `git status --short` and `git diff --stat` showed only this plan file for the initial plan and max-confidence update.
 - Product build/tests: not applicable for this plan-only docs change.
