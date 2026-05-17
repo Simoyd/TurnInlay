@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Dispatcher = Avalonia.Threading.Dispatcher;
 using DispatcherPriority = Avalonia.Threading.DispatcherPriority;
@@ -13,6 +14,8 @@ public partial class OpenCodeControl
         _composerTextBox.IsEnabled = AllowUserInput && _viewModel.HasNoPendingInteraction;
         _composerTextBox.PlaceholderText = PlaceholderText;
         _headerPresenter.Content = HeaderContent;
+        _toolbarPresenter.Content = ToolbarContent;
+        _toolbarDetailPresenter.Content = ToolbarDetailContent;
         _footerPresenter.Content = FooterContent;
         _attachButton.IsEnabled = AllowUserInput && _viewModel.HasNoPendingInteraction;
         _agentPicker.IsEnabled = AllowUserInput;
@@ -56,7 +59,7 @@ public partial class OpenCodeControl
             _startupOverlay.IsHitTestVisible = true;
             QueueStartupBackdropRefresh();
             _chromeRoot.IsEnabled = true;
-            _chromeRoot.IsHitTestVisible = false;
+            _chromeRoot.IsHitTestVisible = !_viewModel.IsStarting;
             _startupOverlay.Focus();
             return;
         }
@@ -79,6 +82,28 @@ public partial class OpenCodeControl
             _startupOverlay.IsVisible = false;
             ClearStartupBackdropSnapshot();
         }
+    }
+
+    private void OnStartupOverlayPanelPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (!_viewModel.ShowStartupPowerIcon)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        RaiseOnUiThread(StartupRequested, EventArgs.Empty);
+    }
+
+    private void OnStartupOverlayPanelKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (!_viewModel.ShowStartupPowerIcon || (e.Key != Key.Enter && e.Key != Key.Space))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        RaiseOnUiThread(StartupRequested, EventArgs.Empty);
     }
 
     private void QueueStartupBackdropRefresh()

@@ -26,8 +26,8 @@
       <ContentPresenter x:Name="HeaderPresenter" Grid.Row="0" />
 
       <Border Grid.Row="1" Padding="{DynamicResource OpenCodeControlToolbarPadding}" Background="{DynamicResource OpenCodeControlPanelBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16">
-        <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="{DynamicResource OpenCodeControlToolbarRowSpacing}">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="{DynamicResource OpenCodeControlToolbarRowSpacing}">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}">
             <StackPanel Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlToolbarInlineGap}" VerticalAlignment="Center">
               <Border Width="10" Height="10" Background="{DynamicResource OpenCodeControlAccentBrush}" CornerRadius="999" />
               <TextBlock x:Name="HeaderTitleTextBlock" FontSize="15" FontWeight="SemiBold" Text="{Binding TitleText}" />
@@ -36,10 +36,13 @@
               </Border>
             </StackPanel>
             <Button x:Name="CommandPaletteButton" Grid.Column="1" Classes="ghost" Click="OnCommandPaletteClick" Content="Commands" automation:AutomationProperties.Name="Open command palette" />
+            <ContentPresenter x:Name="ToolbarPresenter" Grid.Column="2" VerticalAlignment="Center" />
           </Grid>
 
+          <ContentPresenter x:Name="ToolbarDetailPresenter" Grid.Row="1" />
+
           <ItemsControl x:Name="ToolActivityItems"
-                        Grid.Row="1"
+                        Grid.Row="2"
                         IsVisible="{Binding ActiveToolActivityChips.Count, Converter={x:Static controls:PositiveCountVisibilityConverter.Instance}}"
                         ItemsSource="{Binding ActiveToolActivityChips}">
             <ItemsControl.ItemsPanel>
@@ -60,7 +63,7 @@
           </ItemsControl>
 
           <ItemsControl x:Name="ChildSessionItems"
-                        Grid.Row="2"
+                        Grid.Row="3"
                         IsVisible="{Binding ShowChildSessions}"
                         ItemsSource="{Binding ChildSessions}"
                         automation:AutomationProperties.Name="Child session navigation">
@@ -77,7 +80,7 @@
           </ItemsControl>
 
           <Border x:Name="TaskProgressPanel"
-                  Grid.Row="3"
+                  Grid.Row="4"
                   Padding="{DynamicResource OpenCodeControlTaskProgressPadding}"
                   Background="{DynamicResource OpenCodeControlPanelSubtleBrush}"
                   BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}"
@@ -868,7 +871,6 @@
       </Grid>
 
       <Grid x:Name="StartupOverlay"
-            Background="#330B0F17"
             Focusable="True"
             IsHitTestVisible="True"
             automation:AutomationProperties.Name="OpenCode startup overlay">
@@ -887,7 +889,8 @@
                 Background="#7A151922"
                 IsHitTestVisible="False"
                 automation:AutomationProperties.Name="Startup backdrop tint" />
-        <Border HorizontalAlignment="Center"
+        <Border x:Name="StartupOverlayPanel"
+                HorizontalAlignment="Center"
                 VerticalAlignment="Center"
                 Width="340"
                 MaxWidth="520"
@@ -897,6 +900,9 @@
                 BorderThickness="1"
                 CornerRadius="26"
                 BoxShadow="0 22 60 0 #66000000"
+                PointerReleased="OnStartupOverlayPanelPointerReleased"
+                KeyDown="OnStartupOverlayPanelKeyDown"
+                Focusable="True"
                 automation:AutomationProperties.Name="Startup overlay panel">
           <StackPanel HorizontalAlignment="Center" Spacing="14">
             <Border Width="86"

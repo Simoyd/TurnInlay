@@ -4,7 +4,7 @@ Date: 2026-05-17
 
 ## Scope
 
-Plan the requested Zellij SampleHost chrome change without implementing product/sample code in this turn.
+Implement the requested Zellij SampleHost chrome change in the assigned task worktree, including the narrow reusable control toolbar slot needed to place sample-owned actions inside the existing control toolbar.
 
 User request summary:
 
@@ -89,8 +89,13 @@ User decisions captured after those reviews:
 | Capture user pivot decisions | Complete | This update records auto-start preference, `/new`/empty-transcript workspace editing, pane-scoped `WS`, typed+browse dialog, and real toolbar extensibility cleanup. |
 | Capture final confidence questions | Complete | Final user answers record `X` as pane close, valid-working-empty `WS` eligibility, draft preservation preference, hide-after-recording timing, path validation, startup-error retry, approved toolbar API if needed, and manual visual acceptance requirement. |
 | Define implementation sequence | Complete | `Proposed Implementation Shape` lists the intended code/test sequence for a later implementation pass. |
-| Implement UI changes | Not started | User explicitly said not to implement in this turn. |
-| Validate product/sample changes | Not applicable | No product/sample code was changed in this planning-only turn. |
+| Implement control toolbar slot | Complete | `OpenCodeControl` now exposes `ToolbarContent` immediately after `Commands`, `ToolbarDetailContent` under the title/status row, `StartupRequested` from the center startup affordance, and `GetDraftText()` for draft-preserving host workflows. |
+| Implement Zellij header removal and title authority | Complete | The sample no longer renders the duplicate outer pane header; pane titles are set through `HeaderTitle` from the configured Zellij role/name such as `Lead - Operator`. |
+| Implement pane toolbar close | Complete | The existing hold-to-close `X` is assigned to `OpenCodeControl.ToolbarContent`, preserving close/remove semantics and hold safety. |
+| Implement pane-scoped workspace switch | Complete | The sample toolbar detail row shows the workspace path and a `WS` button only for started empty panes or startup failures before any recorded user prompt; typed/browse path validation and empty-session restart/recreate preserve draft text via `GetDraftText()`/`SetDraftText()`. |
+| Remove header Start/Reset path | Complete | The outer header `Start` and `Reset` buttons were removed; the control startup overlay now raises `StartupRequested` so the sample can route the center affordance through its existing pane startup bookkeeping. |
+| Update docs | Complete | Updated `docs/reference/control-contract.md`, `docs/architecture/current-state.md`, and `samples/OpenCodeAvalonia.ZellijSampleHost/README.md` for the new toolbar slots and sample chrome behavior. |
+| Validate product/sample changes | Complete | Focused Zellij tests, focused control tests, and the fast solution suite passed after implementation; details are recorded in `Validation Evidence`. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -98,12 +103,13 @@ User decisions captured after those reviews:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Empty auto-started workspace retargeting | Avoid corrupting runtime/session state when changing workspace after auto-start but before first send | User decision on whether restart/recreate is acceptable | The user clarified the intent after review | Issue an internal restart/recreate under the selected workspace while the transcript is empty | Confirmed by user | Closed for planning | Implement restart/recreate with tests that no non-empty transcript is discarded. |
 | Final `X` behavior | Avoid accidental reset/session-new semantics | User decision on whether `X` closes pane or resets session | The follow-up review identified ambiguity | Keep `X` as pane close/remove; user can use `/new` for empty session | Confirmed by user | Closed for planning | Preserve/verify pane-close semantics during implementation. |
-| Visual acceptance | Ensure the final chrome matches the intended screenshot correction | User/operator screenshot or manual smoke after implementation | Agent can run tests/builds but cannot guarantee subjective visual acceptance without rendered inspection/user review | Require manual visual/operator acceptance for visual layout completion | Confirmed by user | Deferred | Perform after implementation; if unavailable, report visual acceptance blocked/not run. |
+| Visual acceptance | Ensure the final chrome matches the intended screenshot correction | User/operator screenshot or manual smoke after implementation | Agent can run tests/builds but cannot guarantee subjective visual acceptance without rendered inspection/user review | Require manual visual/operator acceptance for visual layout completion | Confirmed by user | Blocked/not run | Manual visual/operator acceptance was not provided in this implementation turn; report it as blocked/not run. |
 
 ## Validation Evidence
 
-- Passed: `git diff --check` returned no whitespace errors for tracked docs changes.
-- Passed: anchored conflict-marker scan over Markdown returned no files.
-- Reviewed: new plan content was read back after creation.
-- Reviewed: title/toolbar references show documented `HeaderTitle` behavior in `docs/reference/control-contract.md`, built-in `Commands` placement in `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml`, and current duplicate sample title/header paths in `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`.
-- Product/sample build and tests: not applicable because the user requested only worktree and plan creation, with no product/sample implementation changes.
+- Passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj` after fixing the removed-header reparenting regression.
+- Passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj` after adding the missing `ContentPresenter` test import; an earlier run failed once with a headless-dispose `NullReferenceException`, and the exact failed test plus the full control suite passed on rerun.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` on rerun; an earlier fast-suite run failed once with the same transient headless-dispose pattern in a control test, and the exact failed test passed before the full rerun passed.
+- Passed: `git diff --check` returned no whitespace errors.
+- Passed: anchored conflict-marker scan `^(<<<<<<< |=======$|>>>>>>> )` over edited code/docs file types returned no files.
+- Blocked/not run: manual visual/operator acceptance for the new Zellij header/workspace layout; no user/operator screenshot or manual smoke acceptance was supplied in this implementation turn.

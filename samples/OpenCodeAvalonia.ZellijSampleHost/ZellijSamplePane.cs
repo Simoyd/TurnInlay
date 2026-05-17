@@ -30,13 +30,15 @@ public sealed class ZellijSamplePane
 
     public bool IsOperationInProgress { get; set; }
 
+    public bool StartupFailed { get; set; }
+
+    public bool HasRecordedUserPrompt { get; set; }
+
     public string? AppliedWorkspacePath { get; set; }
 
-    internal Button? CurrentStartButton { get; set; }
-
-    internal Button? CurrentResetButton { get; set; }
-
     internal Button? CurrentCloseButton { get; set; }
+
+    internal Button? CurrentWorkspaceButton { get; set; }
 
     internal Func<OpenCodeControl, CancellationToken, Task> ResetControlAsync { get; set; } =
         static (control, cancellationToken) => control.ResetAsync(cancellationToken);

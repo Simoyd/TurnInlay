@@ -49,6 +49,9 @@ public sealed class ZellijSampleHostTests : IDisposable
                 Assert.Equal(Path.GetFullPath(workspace.Path), control.RuntimeConfiguration!.WorkspacePath);
                 Assert.Null(control.RuntimeConfiguration.ServerEndpoint);
             });
+            Assert.Equal("Lead - Operator", window.Tabs[0].Panes[0].Control.HeaderTitle);
+            Assert.Empty(FindButtons(window, "Start Operator"));
+            Assert.Empty(FindButtons(window, "Reset Operator"));
             Assert.Contains("Hidden panes: 0", window.StatusText, StringComparison.Ordinal);
 
             var hiddenList = window.GetVisualDescendants().OfType<ListBox>().Single(listBox => AutomationProperties.GetName(listBox) == "Overflow hidden panes");
@@ -87,7 +90,7 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task MainWindowCyclesLayoutsAndKeepsStartExplicit()
+    public async Task MainWindowCyclesLayoutsAndKeepsPanesUnstartedUntilRequested()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -129,6 +132,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             var control = window.Tabs[0].Panes[0].Control;
             Assert.Equal(Path.GetFullPath(workspace.Path), control.RuntimeConfiguration!.WorkspacePath);
             Assert.Null(control.RuntimeConfiguration.ServerEndpoint);
+            Assert.Equal("Lead - Operator", control.HeaderTitle);
             Assert.Null(control.Session);
 
             window.Tabs[0].Panes[0].WorkspaceOverride = Path.Combine(workspace.Path, "missing");
@@ -143,7 +147,7 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task StartedPaneKeepsAppliedRuntimeConfigurationUntilResetStagesNextStart()
+    public async Task StartedPaneKeepsAppliedRuntimeConfigurationUntilEmptyWorkspaceSwitch()
     {
         using var workspace = TemporaryDirectory.Create();
         using var nextWorkspace = TemporaryDirectory.Create();
@@ -165,13 +169,13 @@ public sealed class ZellijSampleHostTests : IDisposable
 
             Assert.True(pane.IsStarted);
             Assert.Equal(Path.GetFullPath(workspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath);
-            Assert.Contains("Workspace changes pending after Reset/Start", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("Workspace changes pending", window.StatusText, StringComparison.Ordinal);
 
             await window.ResetPaneAsync("a-1");
 
             Assert.False(pane.IsStarted);
             Assert.Equal(Path.GetFullPath(nextWorkspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath);
-            Assert.Contains("workspace changes are staged for the next Start", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("Reset Operator", window.StatusText, StringComparison.Ordinal);
 
             window.Close();
             return true;
@@ -208,7 +212,37 @@ public sealed class ZellijSampleHostTests : IDisposable
             pane.IsOperationInProgress = true;
             await window.StartPaneAsync("a-1");
 
-            Assert.Contains("already has a Start, Reset, or Close operation in progress", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("already has a pane operation in progress", window.StatusText, StringComparison.Ordinal);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceButtonShowsAfterStartupFailureAndValidatesTypedPathBeforeApplying()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            window.Show();
+            await Task.Delay(50);
+            var pane = window.Tabs[0].Panes[0];
+            pane.ResetControlAsync = (_, _) => Task.CompletedTask;
+            pane.StartControlAsync = (_, _) => throw new InvalidOperationException("fake startup failure");
+
+            await window.StartPaneAsync("a-1");
+
+            Assert.True(pane.StartupFailed);
+            Assert.True(FindButton(window, "Change workspace for Operator").IsVisible);
+
+            var missingPath = Path.Combine(workspace.Path, "missing");
+            Assert.False(await window.ChangePaneWorkspaceAsync("a-1", missingPath));
+
+            Assert.Equal(Path.GetFullPath(workspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath);
+            Assert.Contains("Workspace path must be an existing directory", window.StatusText, StringComparison.Ordinal);
 
             window.Close();
             return true;
@@ -235,7 +269,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.False(pane.IsOperationInProgress);
             Assert.Null(pane.Control.Session);
             Assert.Contains(pane.Control, window.VisibleControls);
-            Assert.Contains("It is not started", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("Use the center start affordance", window.StatusText, StringComparison.Ordinal);
 
             await window.ClosePaneAsync(pane.Id);
             var nextPane = window.AddPaneToActiveTab();
@@ -301,9 +335,9 @@ public sealed class ZellijSampleHostTests : IDisposable
             var closeTask = window.ClosePaneAsync("a-1");
             await WaitUntilAsync(() => pane.IsOperationInProgress);
 
-            Assert.False(FindButton(window, "Start Operator").IsEnabled);
-            Assert.False(FindButton(window, "Reset Operator").IsEnabled);
             Assert.False(FindButton(window, "Hold to close sample pane Operator").IsEnabled);
+            Assert.Empty(FindButtons(window, "Start Operator"));
+            Assert.Empty(FindButtons(window, "Reset Operator"));
 
             shutdownGate.SetResult();
             await closeTask;
@@ -382,9 +416,10 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task ClickedStartAndResetUpdateCurrentlyRenderedButtonsAfterMidOperationRender()
+    public async Task StartupRequestedAndWorkspaceButtonsUpdateCurrentlyRenderedToolbarChrome()
     {
         using var workspace = TemporaryDirectory.Create();
+        using var nextWorkspace = TemporaryDirectory.Create();
 
         await _session.Dispatch(async () =>
         {
@@ -397,57 +432,47 @@ public sealed class ZellijSampleHostTests : IDisposable
             pane.ResetControlAsync = (_, _) => Task.CompletedTask;
             pane.StartControlAsync = (_, _) => startGate.Task;
 
-            var clickedStartButton = FindButton(window, "Start Operator");
-            clickedStartButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var startTask = window.StartPaneAsync("a-1");
             await WaitUntilAsync(() => pane.IsOperationInProgress);
 
             window.SelectLayout("columns");
+            await Task.Delay(50);
 
-            var renderedStartButtonDuringStart = FindButton(window, "Start Operator");
-            var renderedResetButtonDuringStart = FindButton(window, "Reset Operator");
             var renderedCloseButtonDuringStart = FindButton(window, "Hold to close sample pane Operator");
-            Assert.NotSame(clickedStartButton, renderedStartButtonDuringStart);
-            Assert.False(renderedStartButtonDuringStart.IsEnabled);
-            Assert.False(renderedResetButtonDuringStart.IsEnabled);
             Assert.False(renderedCloseButtonDuringStart.IsEnabled);
+            Assert.Empty(FindButtons(window, "Start Operator"));
+            Assert.Empty(FindButtons(window, "Reset Operator"));
 
             startGate.SetResult();
-            await WaitUntilAsync(() => !pane.IsOperationInProgress);
+            await startTask;
 
-            var renderedStartButtonAfterStart = FindButton(window, "Start Operator");
-            var renderedResetButtonAfterStart = FindButton(window, "Reset Operator");
+            var workspaceButton = FindButton(window, "Change workspace for Operator");
             var renderedCloseButtonAfterStart = FindButton(window, "Hold to close sample pane Operator");
-            Assert.False(renderedStartButtonAfterStart.IsEnabled);
-            Assert.True(renderedResetButtonAfterStart.IsEnabled);
+            Assert.True(workspaceButton.IsVisible);
+            Assert.True(workspaceButton.IsEnabled);
             Assert.True(renderedCloseButtonAfterStart.IsEnabled);
             Assert.Contains("Started Operator with workspace", window.StatusText, StringComparison.Ordinal);
 
-            var resetGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            pane.ResetControlAsync = (_, _) => resetGate.Task;
+            pane.Control.SetDraftText("unsent draft");
+            Assert.True(await window.ChangePaneWorkspaceAsync("a-1", nextWorkspace.Path));
 
-            renderedResetButtonAfterStart.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitUntilAsync(() => pane.IsOperationInProgress);
+            Assert.True(pane.IsStarted);
+            Assert.False(pane.HasRecordedUserPrompt);
+            Assert.Equal(Path.GetFullPath(nextWorkspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath);
+            Assert.Equal("unsent draft", pane.Control.GetDraftText());
+            Assert.True(FindButton(window, "Change workspace for Operator").IsVisible);
 
+            pane.HasRecordedUserPrompt = true;
             window.SelectLayout("stacked");
+            await Task.Delay(50);
 
-            var renderedStartButtonDuringReset = FindButton(window, "Start Operator");
-            var renderedResetButtonDuringReset = FindButton(window, "Reset Operator");
-            var renderedCloseButtonDuringReset = FindButton(window, "Hold to close sample pane Operator");
-            Assert.NotSame(renderedResetButtonAfterStart, renderedResetButtonDuringReset);
-            Assert.False(renderedStartButtonDuringReset.IsEnabled);
-            Assert.False(renderedResetButtonDuringReset.IsEnabled);
-            Assert.False(renderedCloseButtonDuringReset.IsEnabled);
+            Assert.False(FindButton(window, "Change workspace for Operator").IsVisible);
 
-            resetGate.SetResult();
-            await WaitUntilAsync(() => !pane.IsOperationInProgress);
+            pane.HasRecordedUserPrompt = false;
+            window.SelectLayout("stacked");
+            await Task.Delay(50);
 
-            var renderedStartButtonAfterReset = FindButton(window, "Start Operator");
-            var renderedResetButtonAfterReset = FindButton(window, "Reset Operator");
-            var renderedCloseButtonAfterReset = FindButton(window, "Hold to close sample pane Operator");
-            Assert.True(renderedStartButtonAfterReset.IsEnabled);
-            Assert.True(renderedResetButtonAfterReset.IsEnabled);
-            Assert.True(renderedCloseButtonAfterReset.IsEnabled);
-            Assert.Contains("workspace changes are staged for the next Start", window.StatusText, StringComparison.Ordinal);
+            Assert.True(FindButton(window, "Change workspace for Operator").IsVisible);
 
             window.Close();
             return true;
@@ -633,6 +658,14 @@ public sealed class ZellijSampleHostTests : IDisposable
         return window.GetVisualDescendants()
             .OfType<Button>()
             .Single(button => string.Equals(AutomationProperties.GetName(button), automationName, StringComparison.Ordinal));
+    }
+
+    private static Button[] FindButtons(Window window, string automationName)
+    {
+        return window.GetVisualDescendants()
+            .OfType<Button>()
+            .Where(button => string.Equals(AutomationProperties.GetName(button), automationName, StringComparison.Ordinal))
+            .ToArray();
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)

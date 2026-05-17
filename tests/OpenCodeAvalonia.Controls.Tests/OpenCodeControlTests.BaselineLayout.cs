@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -576,6 +577,44 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(50);
 
             Assert.Equal("Pinned Host Title", title.Text);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HostToolbarContentRendersAfterCommandButtonAndDetailUnderTitle()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, statusText: "Ready");
+            var action = new Button { Content = "X" };
+            AutomationProperties.SetName(action, "Host toolbar action");
+            var detail = new TextBlock { Text = "/workspace/sample" };
+            AutomationProperties.SetName(detail, "Host toolbar detail");
+            var control = new OpenCodeControl
+            {
+                ToolbarContent = action,
+                ToolbarDetailContent = detail,
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await Task.Delay(50);
+
+            var toolbarPresenter = control.FindControl<ContentPresenter>("ToolbarPresenter");
+            var detailPresenter = control.FindControl<ContentPresenter>("ToolbarDetailPresenter");
+            Assert.Same(action, toolbarPresenter?.Content);
+            Assert.Same(detail, detailPresenter?.Content);
+            Assert.Equal("Commands", control.FindControl<Button>("CommandPaletteButton")?.Content);
 
             window.Close();
             await fakeSession.DisposeAsync();

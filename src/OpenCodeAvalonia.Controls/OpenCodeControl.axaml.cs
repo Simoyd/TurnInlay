@@ -90,6 +90,18 @@ public partial class OpenCodeControl : UserControl
             control => control.HeaderContent,
             (control, value) => control.HeaderContent = value);
 
+    public static readonly DirectProperty<OpenCodeControl, object?> ToolbarContentProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, object?>(
+            nameof(ToolbarContent),
+            control => control.ToolbarContent,
+            (control, value) => control.ToolbarContent = value);
+
+    public static readonly DirectProperty<OpenCodeControl, object?> ToolbarDetailContentProperty =
+        AvaloniaProperty.RegisterDirect<OpenCodeControl, object?>(
+            nameof(ToolbarDetailContent),
+            control => control.ToolbarDetailContent,
+            (control, value) => control.ToolbarDetailContent = value);
+
     public static readonly DirectProperty<OpenCodeControl, object?> FooterContentProperty =
         AvaloniaProperty.RegisterDirect<OpenCodeControl, object?>(
             nameof(FooterContent),
@@ -121,6 +133,8 @@ public partial class OpenCodeControl : UserControl
     private readonly TextBox _composerTextBox;
     private readonly ItemsControl _composerAttachmentItems;
     private readonly ContentPresenter _headerPresenter;
+    private readonly ContentPresenter _toolbarPresenter;
+    private readonly ContentPresenter _toolbarDetailPresenter;
     private readonly ContentPresenter _footerPresenter;
     private readonly Button _attachButton;
     private readonly Button _runTargetButton;
@@ -155,6 +169,8 @@ public partial class OpenCodeControl : UserControl
     private string? _placeholderText = "Ask about your code, paste files/images, or attach context";
     private string? _headerTitle;
     private object? _headerContent;
+    private object? _toolbarContent;
+    private object? _toolbarDetailContent;
     private object? _footerContent;
     private bool _diagnosticsEnabled = true;
     private OpenCodeFeatureToggles _featureToggles = OpenCodeFeatureToggles.Default;
@@ -242,6 +258,8 @@ public partial class OpenCodeControl : UserControl
         _composerTextBox = this.FindControl<TextBox>("ComposerTextBox") ?? throw new InvalidOperationException("ComposerTextBox was not found.");
         _composerAttachmentItems = this.FindControl<ItemsControl>("ComposerAttachmentItems") ?? throw new InvalidOperationException("ComposerAttachmentItems was not found.");
         _headerPresenter = this.FindControl<ContentPresenter>("HeaderPresenter") ?? throw new InvalidOperationException("HeaderPresenter was not found.");
+        _toolbarPresenter = this.FindControl<ContentPresenter>("ToolbarPresenter") ?? throw new InvalidOperationException("ToolbarPresenter was not found.");
+        _toolbarDetailPresenter = this.FindControl<ContentPresenter>("ToolbarDetailPresenter") ?? throw new InvalidOperationException("ToolbarDetailPresenter was not found.");
         _footerPresenter = this.FindControl<ContentPresenter>("FooterPresenter") ?? throw new InvalidOperationException("FooterPresenter was not found.");
         _attachButton = this.FindControl<Button>("AttachButton") ?? throw new InvalidOperationException("AttachButton was not found.");
         _runTargetButton = this.FindControl<Button>("RunTargetButton") ?? throw new InvalidOperationException("RunTargetButton was not found.");
@@ -290,6 +308,8 @@ public partial class OpenCodeControl : UserControl
     }
 
     public event EventHandler<string>? PromptSubmitted;
+
+    public event EventHandler? StartupRequested;
 
     public event EventHandler? CancelRequested;
 
@@ -401,6 +421,26 @@ public partial class OpenCodeControl : UserControl
         {
             SetAndRaise(HeaderContentProperty, ref _headerContent, value);
             _headerPresenter.Content = value;
+        }
+    }
+
+    public object? ToolbarContent
+    {
+        get => _toolbarContent;
+        set
+        {
+            SetAndRaise(ToolbarContentProperty, ref _toolbarContent, value);
+            _toolbarPresenter.Content = value;
+        }
+    }
+
+    public object? ToolbarDetailContent
+    {
+        get => _toolbarDetailContent;
+        set
+        {
+            SetAndRaise(ToolbarDetailContentProperty, ref _toolbarDetailContent, value);
+            _toolbarDetailPresenter.Content = value;
         }
     }
 
@@ -711,6 +751,11 @@ public partial class OpenCodeControl : UserControl
     public void SetDraftText(string text)
     {
         RunOnUiThread(() => _composerTextBox.Text = text);
+    }
+
+    public string GetDraftText()
+    {
+        return RunOnUiThread(() => _composerTextBox.Text ?? string.Empty);
     }
 
     public void AppendDraftText(string text)

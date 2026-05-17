@@ -55,12 +55,42 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(1, overlay.Opacity);
             Assert.True(overlay.IsHitTestVisible);
             Assert.True(chromeRoot!.IsEnabled);
-            Assert.False(chromeRoot.IsHitTestVisible);
+            Assert.True(chromeRoot.IsHitTestVisible);
             Assert.True(snapshot!.IsVisible);
             Assert.True(powerIcon!.IsVisible);
             Assert.False(spinner!.IsVisible);
             Assert.Null(control.FindControl<ProgressBar>("StartupProgressBar"));
             Assert.Equal("OpenCode is off", title!.Text);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartupOverlayPowerAffordanceRaisesStartupRequested()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var requested = 0;
+            var control = new OpenCodeControl();
+            control.StartupRequested += (_, _) => requested++;
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var panel = control.FindControl<Border>("StartupOverlayPanel");
+            Assert.NotNull(panel);
+
+            panel!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+
+            Assert.Equal(1, requested);
 
             window.Close();
             return true;
@@ -368,7 +398,7 @@ public sealed partial class OpenCodeControlTests
             Assert.True(overlay!.IsVisible);
             Assert.True(powerIcon!.IsVisible);
             Assert.True(chromeRoot!.IsEnabled);
-            Assert.False(chromeRoot.IsHitTestVisible);
+            Assert.True(chromeRoot.IsHitTestVisible);
             AssertTranscriptInteractionStateReset(control);
             Assert.Equal(0, scrollViewer.Offset.Y);
 

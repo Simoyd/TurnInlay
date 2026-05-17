@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
@@ -56,6 +57,11 @@ layout {
     {
         _layoutDocument = ZellijLayoutParser.Parse(BuiltInLayoutText);
         _tabs = CreateTabs(settings.WorkspacePath);
+        foreach (var pane in _tabs.SelectMany(tab => tab.Panes))
+        {
+            WirePaneControl(pane);
+        }
+
         foreach (var tab in _tabs)
         {
             tab.SelectedLayoutName = _layoutDocument.SwapLayouts.FirstOrDefault()?.Name;
@@ -130,44 +136,11 @@ layout {
         var pane = FindPane(paneId);
         if (pane.IsStarted)
         {
-            errorMessage = $"{pane.Title} is already running; Reset it before starting again.";
+            errorMessage = $"{pane.Title} is already running; use /new and the pane workspace button before changing workspace.";
             return false;
         }
 
-        var workspacePath = GetEffectiveWorkspacePath(ActiveTab, pane);
-        if (string.IsNullOrWhiteSpace(workspacePath))
-        {
-            errorMessage = "Workspace path is required before starting a pane.";
-            return false;
-        }
-
-        string normalizedWorkspacePath;
-        try
-        {
-            normalizedWorkspacePath = Path.GetFullPath(workspacePath);
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Workspace path is invalid: {ex.Message}";
-            return false;
-        }
-
-        if (!Directory.Exists(normalizedWorkspacePath))
-        {
-            errorMessage = "Workspace path must be an existing directory.";
-            return false;
-        }
-
-        pane.Control.RuntimeConfiguration = new OpenCodeRuntimeConfiguration
-        {
-            WorkspacePath = normalizedWorkspacePath,
-            ServerEndpoint = null,
-        };
-        pane.AppliedWorkspacePath = normalizedWorkspacePath;
-        pane.Control.HeaderTitle = $"{ActiveTab.Title} / {pane.Title}";
-        pane.Control.PlaceholderText = $"Prompt {pane.Title} in {ActiveTab.Title}";
-        errorMessage = null;
-        return true;
+        return TryApplyPaneRuntimeConfiguration(pane, out errorMessage);
     }
 
     internal Task StartPaneAsync(string paneId)
@@ -184,15 +157,21 @@ layout {
     {
         var tab = ActiveTab;
         var pane = tab.CreateNextPane();
+        WirePaneControl(pane);
         tab.Panes.Add(pane);
         RenderActiveTab();
-        _statusText.Text = $"Added {pane.Title} to {tab.Title}. It is not started; click Start to create a runtime session.";
+        _statusText.Text = $"Added {pane.Title} to {tab.Title}. Use the center start affordance to create a runtime session.";
         return pane;
     }
 
     internal Task ClosePaneAsync(string paneId)
     {
         return ClosePaneAsync(FindPane(paneId));
+    }
+
+    internal Task<bool> ChangePaneWorkspaceAsync(string paneId, string workspacePath)
+    {
+        return ChangePaneWorkspaceAsync(FindPane(paneId), workspacePath);
     }
 
     internal async Task ShutdownStartedPanesAsync(CancellationToken cancellationToken)
@@ -363,7 +342,7 @@ layout {
                     },
                     new TextBlock
                     {
-                        Text = "Host-owned tabs, Zellij-style swap layout cycling, pane chrome, and real OpenCodeControl instances. Starting a pane is always explicit.",
+                        Text = "Host-owned tabs, Zellij-style swap layout cycling, pane chrome, and real OpenCodeControl instances. Pane startup is available from the centered control affordance.",
                         Foreground = Brush.Parse("#B8C2D0"),
                         TextWrapping = TextWrapping.Wrap,
                     },
@@ -456,8 +435,8 @@ layout {
             BuildResolvedNode(CurrentArrangement.Root, _paneGrid);
             _hiddenPaneList.ItemsSource = CurrentArrangement.HiddenPanes.Select(pane => $"{pane.Title} ({pane.Id})").ToArray();
             var pendingPanes = ActiveTab.Panes.Where(pane => HasPendingWorkspaceChange(ActiveTab, pane)).Select(pane => pane.Title).ToArray();
-            var pendingText = pendingPanes.Length == 0 ? string.Empty : $" Workspace changes pending after Reset/Start for: {string.Join(", ", pendingPanes)}.";
-            _statusText.Text = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Runtime uses built-in shared sidecar only when a pane Start action is clicked.{pendingText}";
+            var pendingText = pendingPanes.Length == 0 ? string.Empty : $" Workspace changes pending for empty-session retargeting: {string.Join(", ", pendingPanes)}.";
+            _statusText.Text = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Runtime uses the built-in shared sidecar when a pane startup is requested.{pendingText}";
         }
         finally
         {
@@ -515,9 +494,17 @@ layout {
     {
         foreach (var pane in _tabs.SelectMany(tab => tab.Panes))
         {
-            if (pane.Control.GetVisualParent<Panel>() is { } parent)
+            switch (pane.Control.Parent)
             {
-                parent.Children.Remove(pane.Control);
+                case Panel parentPanel:
+                    parentPanel.Children.Remove(pane.Control);
+                    break;
+                case Decorator parentDecorator when ReferenceEquals(parentDecorator.Child, pane.Control):
+                    parentDecorator.Child = null;
+                    break;
+                case ContentControl parentContentControl when ReferenceEquals(parentContentControl.Content, pane.Control):
+                    parentContentControl.Content = null;
+                    break;
             }
         }
     }
@@ -525,58 +512,14 @@ layout {
     private Border BuildPaneChrome(ZellijPaneAssignment assignment)
     {
         var pane = FindPane(assignment.Pane.Id);
-        ConfigurePaneForDisplay(pane);
+        ConfigurePaneForDisplay(pane, assignment);
 
-        var overrideBox = new TextBox
-        {
-            Text = pane.WorkspaceOverride ?? string.Empty,
-            MinWidth = 180,
-        };
-        AutomationProperties.SetName(overrideBox, $"Workspace override for {pane.Title}");
-        overrideBox.PropertyChanged += (_, args) =>
-        {
-            if (args.Property == TextBox.TextProperty)
-            {
-                UpdatePaneWorkspaceOverride(pane, overrideBox.Text);
-            }
-        };
-
-        var startButton = new Button { Content = "Start", IsEnabled = !pane.IsOperationInProgress && !pane.IsStarted };
-        AutomationProperties.SetName(startButton, $"Start {pane.Title}");
-
-        var resetButton = new Button { Content = "Reset", IsEnabled = !pane.IsOperationInProgress };
-        AutomationProperties.SetName(resetButton, $"Reset {pane.Title}");
         var closeButton = new HoldToCloseButton { IsEnabled = !pane.IsOperationInProgress };
         AutomationProperties.SetName(closeButton, $"Hold to close sample pane {pane.Title}");
-        pane.CurrentStartButton = startButton;
-        pane.CurrentResetButton = resetButton;
         pane.CurrentCloseButton = closeButton;
-        startButton.Click += async (_, _) => await StartPaneAsync(pane).ConfigureAwait(true);
-        resetButton.Click += async (_, _) => await ResetPaneAsync(pane).ConfigureAwait(true);
         closeButton.HoldCompleted += async (_, _) => await ClosePaneAsync(pane).ConfigureAwait(true);
-
-        var header = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto,Auto"),
-            ColumnSpacing = 6,
-        };
-        header.Children.Add(new StackPanel
-        {
-            Spacing = 2,
-            Children =
-            {
-                new TextBlock { Text = $"{assignment.DisplayTitle} - {pane.Title}", FontWeight = FontWeight.SemiBold },
-                new TextBlock { Text = GetPaneWorkspaceStatusText(ActiveTab, pane), Foreground = Brush.Parse("#B8C2D0"), TextTrimming = TextTrimming.CharacterEllipsis },
-            },
-        });
-        Grid.SetColumn(overrideBox, 1);
-        Grid.SetColumn(startButton, 2);
-        Grid.SetColumn(resetButton, 3);
-        Grid.SetColumn(closeButton, 4);
-        header.Children.Add(overrideBox);
-        header.Children.Add(startButton);
-        header.Children.Add(resetButton);
-        header.Children.Add(closeButton);
+        pane.Control.ToolbarContent = closeButton;
+        UpdatePaneToolbarDetail(pane);
 
         return new Border
         {
@@ -585,29 +528,17 @@ layout {
             CornerRadius = new CornerRadius(10),
             Background = Brush.Parse("#0B1018"),
             ClipToBounds = true,
-            Child = new Grid
-            {
-                RowDefinitions = new RowDefinitions("Auto,*"),
-                Children =
-                {
-                    new Border
-                    {
-                        Background = Brush.Parse("#151F2C"),
-                        Padding = new Thickness(8),
-                        Child = header,
-                    },
-                    pane.Control,
-                },
-            },
+            Child = pane.Control,
         }.Also(border =>
         {
-            Grid.SetRow(pane.Control, 1);
             AutomationProperties.SetName(border, $"Pane chrome {pane.Title}");
         });
     }
 
-    private void ConfigurePaneForDisplay(ZellijSamplePane pane, bool force = false)
+    private void ConfigurePaneForDisplay(ZellijSamplePane pane, ZellijPaneAssignment? assignment = null, bool force = false)
     {
+        pane.Control.HeaderTitle = ResolvePaneHeaderTitle(pane, assignment);
+        pane.Control.PlaceholderText = $"Prompt {pane.Title} in {ResolvePaneHeaderTitle(pane, assignment)}";
         if (!force && (pane.IsStarted || pane.IsOperationInProgress))
         {
             return;
@@ -622,6 +553,26 @@ layout {
         pane.AppliedWorkspacePath = workspacePath;
     }
 
+    private bool TryApplyPaneRuntimeConfiguration(ZellijSamplePane pane, out string? errorMessage)
+    {
+        var workspacePath = GetEffectiveWorkspacePath(ActiveTab, pane);
+        if (!TryNormalizeExistingWorkspacePath(workspacePath, out var normalizedWorkspacePath, out errorMessage))
+        {
+            return false;
+        }
+
+        pane.Control.RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = normalizedWorkspacePath,
+            ServerEndpoint = null,
+        };
+        pane.AppliedWorkspacePath = normalizedWorkspacePath;
+        pane.Control.HeaderTitle = ResolvePaneHeaderTitle(pane);
+        pane.Control.PlaceholderText = $"Prompt {pane.Control.HeaderTitle}";
+        errorMessage = null;
+        return true;
+    }
+
     private async Task StartPaneAsync(ZellijSamplePane pane)
     {
         if (!TryBeginPaneOperation(pane))
@@ -634,6 +585,7 @@ layout {
             if (!ConfigurePaneForStart(pane.Id, out var errorMessage))
             {
                 _statusText.Text = errorMessage;
+                pane.StartupFailed = true;
                 return;
             }
 
@@ -641,11 +593,13 @@ layout {
             await pane.ResetControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
             await pane.StartControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
             pane.IsStarted = true;
+            pane.StartupFailed = false;
             _statusText.Text = $"Started {pane.Title} with workspace '{pane.AppliedWorkspacePath}'.";
         }
         catch (Exception ex)
         {
             pane.IsStarted = false;
+            pane.StartupFailed = true;
             _statusText.Text = $"Failed to start {pane.Title}: {ex.Message}";
         }
         finally
@@ -666,8 +620,10 @@ layout {
             _statusText.Text = $"Resetting {pane.Title}...";
             await pane.ResetControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
             pane.IsStarted = false;
+            pane.StartupFailed = false;
+            pane.HasRecordedUserPrompt = false;
             ConfigurePaneForDisplay(pane, force: true);
-            _statusText.Text = $"Reset {pane.Title}; workspace changes are staged for the next Start and no pane was killed or archived by the sample shell.";
+            _statusText.Text = $"Reset {pane.Title}; no pane was killed or archived by the sample shell.";
         }
         catch (Exception ex)
         {
@@ -683,7 +639,7 @@ layout {
     {
         if (pane.IsOperationInProgress)
         {
-            _statusText.Text = $"Close blocked for {pane.Title}; a Start, Reset, or Close operation is in progress.";
+            _statusText.Text = $"Close blocked for {pane.Title}; a pane operation is in progress.";
             UpdatePaneButtons(pane);
             return;
         }
@@ -721,7 +677,7 @@ layout {
     {
         if (pane.IsOperationInProgress)
         {
-            _statusText.Text = $"{pane.Title} already has a Start, Reset, or Close operation in progress.";
+            _statusText.Text = $"{pane.Title} already has a pane operation in progress.";
             return false;
         }
 
@@ -738,43 +694,286 @@ layout {
 
     private static void UpdatePaneButtons(ZellijSamplePane pane)
     {
-        var startButton = pane.CurrentStartButton;
-        var resetButton = pane.CurrentResetButton;
         var closeButton = pane.CurrentCloseButton;
-
-        if (startButton is not null)
-        {
-            startButton.IsEnabled = !pane.IsOperationInProgress && !pane.IsStarted;
-        }
-
-        if (resetButton is not null)
-        {
-            resetButton.IsEnabled = !pane.IsOperationInProgress;
-        }
+        var workspaceButton = pane.CurrentWorkspaceButton;
 
         if (closeButton is not null)
         {
             closeButton.IsEnabled = !pane.IsOperationInProgress;
         }
+
+        if (workspaceButton is not null)
+        {
+            workspaceButton.IsEnabled = !pane.IsOperationInProgress && IsWorkspaceSwitchAvailable(pane);
+            workspaceButton.IsVisible = IsWorkspaceSwitchAvailable(pane);
+        }
     }
 
-    private void UpdatePaneWorkspaceOverride(ZellijSamplePane pane, string? workspaceOverride)
+    private void UpdatePaneToolbarDetail(ZellijSamplePane pane)
     {
-        pane.WorkspaceOverride = string.IsNullOrWhiteSpace(workspaceOverride) ? null : workspaceOverride;
-        if (pane.IsStarted)
+        var pathText = new TextBlock
         {
-            _statusText.Text = $"Workspace change for {pane.Title} is pending; Reset then Start the pane to apply it.";
-            RenderActiveTab();
-            _statusText.Text = $"Workspace change for {pane.Title} is pending; Reset then Start the pane to apply it.";
+            Text = GetPaneWorkspaceStatusText(ActiveTab, pane),
+            Foreground = Brush.Parse("#B8C2D0"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+            MaxWidth = 520,
+        };
+        AutomationProperties.SetName(pathText, $"Workspace path for {pane.Title}");
+
+        var workspaceButton = new Button
+        {
+            Content = "WS",
+            IsVisible = IsWorkspaceSwitchAvailable(pane),
+            IsEnabled = !pane.IsOperationInProgress && IsWorkspaceSwitchAvailable(pane),
+        };
+        AutomationProperties.SetName(workspaceButton, $"Change workspace for {pane.Title}");
+        workspaceButton.Click += async (_, _) => await ShowWorkspaceDialogAndApplyAsync(pane).ConfigureAwait(true);
+        pane.CurrentWorkspaceButton = workspaceButton;
+
+        pane.Control.ToolbarDetailContent = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children =
+            {
+                pathText,
+                workspaceButton,
+            },
+        };
+    }
+
+    private async Task ShowWorkspaceDialogAndApplyAsync(ZellijSamplePane pane)
+    {
+        var selectedPath = await ShowWorkspaceDialogAsync(pane).ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(selectedPath))
+        {
             return;
         }
 
-        ConfigurePaneForDisplay(pane);
+        await ChangePaneWorkspaceAsync(pane, selectedPath).ConfigureAwait(true);
+    }
+
+    private async Task<string?> ShowWorkspaceDialogAsync(ZellijSamplePane pane)
+    {
+        var pathBox = new TextBox
+        {
+            Text = NormalizeDisplayWorkspace(GetEffectiveWorkspacePath(ActiveTab, pane)),
+            MinWidth = 440,
+        };
+        AutomationProperties.SetName(pathBox, $"Workspace path entry for {pane.Title}");
+
+        var errorText = new TextBlock
+        {
+            Foreground = Brush.Parse("#FCA5A5"),
+            TextWrapping = TextWrapping.Wrap,
+        };
+
+        var dialog = new Window
+        {
+            Title = $"Change workspace for {pane.Title}",
+            Width = 620,
+            Height = 220,
+            MinWidth = 560,
+            MinHeight = 200,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Brush.Parse("#0B1018"),
+        };
+
+        var browseButton = new Button { Content = "Browse..." };
+        AutomationProperties.SetName(browseButton, $"Browse workspace for {pane.Title}");
+        browseButton.Click += async (_, _) =>
+        {
+            var folders = await dialog.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = $"Select workspace for {pane.Title}",
+                AllowMultiple = false,
+            }).ConfigureAwait(true);
+            var selected = folders.FirstOrDefault();
+            var localPath = selected?.TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(localPath))
+            {
+                pathBox.Text = localPath;
+            }
+        };
+
+        var applyButton = new Button { Content = "Apply" };
+        AutomationProperties.SetName(applyButton, $"Apply workspace for {pane.Title}");
+        applyButton.Click += (_, _) =>
+        {
+            if (!TryNormalizeExistingWorkspacePath(pathBox.Text, out var normalized, out var errorMessage))
+            {
+                errorText.Text = errorMessage;
+                return;
+            }
+
+            dialog.Close(normalized);
+        };
+
+        var cancelButton = new Button { Content = "Cancel" };
+        cancelButton.Click += (_, _) => dialog.Close(null);
+
+        dialog.Content = new Border
+        {
+            Padding = new Thickness(16),
+            Child = new StackPanel
+            {
+                Spacing = 10,
+                Children =
+                {
+                    new TextBlock { Text = "Change only this pane's workspace. Existing local directories are required.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
+                    new DockPanel
+                    {
+                        LastChildFill = true,
+                        Children =
+                        {
+                            browseButton.Also(button => DockPanel.SetDock(button, Dock.Right)),
+                            pathBox,
+                        },
+                    },
+                    errorText,
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        HorizontalAlignment = HorizontalAlignment.Right,
+                        Spacing = 8,
+                        Children = { cancelButton, applyButton },
+                    },
+                },
+            },
+        };
+
+        return await dialog.ShowDialog<string?>(this).ConfigureAwait(true);
+    }
+
+    private async Task<bool> ChangePaneWorkspaceAsync(ZellijSamplePane pane, string workspacePath)
+    {
+        if (!IsWorkspaceSwitchAvailable(pane))
+        {
+            _statusText.Text = $"Workspace change is available for {pane.Title} only before the first recorded user message or after /new clears the pane.";
+            UpdatePaneToolbarDetail(pane);
+            return false;
+        }
+
+        if (!TryNormalizeExistingWorkspacePath(workspacePath, out var normalizedWorkspacePath, out var errorMessage))
+        {
+            _statusText.Text = errorMessage;
+            UpdatePaneToolbarDetail(pane);
+            return false;
+        }
+
+        if (!TryBeginPaneOperation(pane))
+        {
+            return false;
+        }
+
+        var previousOverride = pane.WorkspaceOverride;
+        var draft = pane.Control.GetDraftText();
+        try
+        {
+            pane.WorkspaceOverride = WorkspacePathsEqual(normalizedWorkspacePath, NormalizeDisplayWorkspace(ActiveTab.WorkspacePath))
+                ? null
+                : normalizedWorkspacePath;
+            if (!TryApplyPaneRuntimeConfiguration(pane, out errorMessage))
+            {
+                pane.WorkspaceOverride = previousOverride;
+                _statusText.Text = errorMessage;
+                return false;
+            }
+
+            _statusText.Text = $"Switching {pane.Title} to workspace '{normalizedWorkspacePath}'...";
+            if (pane.IsStarted)
+            {
+                await pane.ResetControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
+            }
+
+            await pane.StartControlAsync(pane.Control, CancellationToken.None).ConfigureAwait(true);
+            pane.IsStarted = true;
+            pane.StartupFailed = false;
+            pane.HasRecordedUserPrompt = false;
+            pane.Control.SetDraftText(draft);
+            _statusText.Text = $"Switched {pane.Title} to workspace '{pane.AppliedWorkspacePath}'.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            pane.IsStarted = false;
+            pane.StartupFailed = true;
+            pane.Control.SetDraftText(draft);
+            _statusText.Text = $"Failed to switch {pane.Title} workspace: {ex.Message}";
+            return false;
+        }
+        finally
+        {
+            EndPaneOperation(pane);
+            UpdatePaneToolbarDetail(pane);
+        }
     }
 
     private static Grid CreateChildGrid()
     {
         return new Grid { RowSpacing = 8, ColumnSpacing = 8 };
+    }
+
+    private void WirePaneControl(ZellijSamplePane pane)
+    {
+        pane.Control.StartupRequested += async (_, _) => await StartPaneAsync(pane).ConfigureAwait(true);
+        pane.Control.SessionStateChanged += (_, _) =>
+        {
+            pane.HasRecordedUserPrompt = pane.Control.ActiveSessionId is not null;
+            if (pane.IsStarted)
+            {
+                pane.StartupFailed = false;
+            }
+
+            UpdatePaneToolbarDetail(pane);
+        };
+    }
+
+    private string ResolvePaneHeaderTitle(ZellijSamplePane pane, ZellijPaneAssignment? assignment = null)
+    {
+        var displayTitle = assignment?.DisplayTitle
+            ?? CurrentArrangement?.VisiblePanes.FirstOrDefault(candidate => string.Equals(candidate.Pane.Id, pane.Id, StringComparison.Ordinal))?.DisplayTitle;
+        return string.IsNullOrWhiteSpace(displayTitle)
+            ? pane.Title
+            : $"{displayTitle} - {pane.Title}";
+    }
+
+    private static bool IsWorkspaceSwitchAvailable(ZellijSamplePane pane)
+    {
+        return !pane.IsOperationInProgress
+            && !pane.HasRecordedUserPrompt
+            && (pane.IsStarted || pane.StartupFailed);
+    }
+
+    private static bool TryNormalizeExistingWorkspacePath(string? workspacePath, out string normalizedWorkspacePath, out string? errorMessage)
+    {
+        if (string.IsNullOrWhiteSpace(workspacePath))
+        {
+            normalizedWorkspacePath = string.Empty;
+            errorMessage = "Workspace path is required before starting a pane.";
+            return false;
+        }
+
+        try
+        {
+            normalizedWorkspacePath = Path.GetFullPath(workspacePath);
+        }
+        catch (Exception ex)
+        {
+            normalizedWorkspacePath = string.Empty;
+            errorMessage = $"Workspace path is invalid: {ex.Message}";
+            return false;
+        }
+
+        if (!Directory.Exists(normalizedWorkspacePath))
+        {
+            errorMessage = "Workspace path must be an existing directory.";
+            return false;
+        }
+
+        errorMessage = null;
+        return true;
     }
 
     private static List<ZellijSampleTab> CreateTabs(string workspacePath)
@@ -826,7 +1025,7 @@ layout {
         var desiredWorkspacePath = NormalizeDisplayWorkspace(GetEffectiveWorkspacePath(tab, pane));
         if (HasPendingWorkspaceChange(tab, pane))
         {
-            return $"Running workspace: {pane.AppliedWorkspacePath}; pending after Reset/Start: {desiredWorkspacePath}";
+            return $"Running workspace: {pane.AppliedWorkspacePath}; next empty workspace: {desiredWorkspacePath}";
         }
 
         return desiredWorkspacePath;

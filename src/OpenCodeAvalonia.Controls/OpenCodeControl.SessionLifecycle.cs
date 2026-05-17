@@ -506,6 +506,16 @@ public partial class OpenCodeControl
         Dispatcher.UIThread.InvokeAsync(action).GetAwaiter().GetResult();
     }
 
+    private static T RunOnUiThread<T>(Func<T> action)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            return action();
+        }
+
+        return Dispatcher.UIThread.InvokeAsync(action).GetAwaiter().GetResult();
+    }
+
     private static async Task RunOnUiThreadAsync(Action action)
     {
         if (Dispatcher.UIThread.CheckAccess())
