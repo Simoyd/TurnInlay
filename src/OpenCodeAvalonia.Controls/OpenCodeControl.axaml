@@ -872,6 +872,7 @@
 
       <Grid x:Name="StartupOverlay"
             Focusable="True"
+            KeyDown="OnStartupOverlayPanelKeyDown"
             IsHitTestVisible="True"
             automation:AutomationProperties.Name="OpenCode startup overlay">
         <Grid.Transitions>
@@ -901,7 +902,6 @@
                 CornerRadius="26"
                 BoxShadow="0 22 60 0 #66000000"
                 PointerReleased="OnStartupOverlayPanelPointerReleased"
-                KeyDown="OnStartupOverlayPanelKeyDown"
                 Focusable="True"
                 automation:AutomationProperties.Name="Startup overlay panel">
           <StackPanel HorizontalAlignment="Center" Spacing="14">

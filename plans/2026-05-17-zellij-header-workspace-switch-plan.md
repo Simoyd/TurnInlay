@@ -98,6 +98,7 @@ User decisions captured after those reviews:
 | Remove header Start/Reset path | Complete | The outer header `Start` and `Reset` buttons were removed; the control startup overlay now raises `StartupRequested` so the sample can route the center affordance through its existing pane startup bookkeeping. |
 | Update docs | Complete | Updated `docs/reference/control-contract.md`, `docs/architecture/current-state.md`, and `samples/OpenCodeAvalonia.ZellijSampleHost/README.md` for the new toolbar slots and sample chrome behavior. |
 | Validate product/sample changes | Complete | Focused Zellij tests, focused control tests, and the fast solution suite passed after implementation; details are recorded in `Validation Evidence`. |
+| Fix final review lifecycle/input/retarget issues | Complete | `ResetAsync()`/`ShutdownAsync()` now clear `HasRecordedUserMessage`; startup overlay keyboard activation is bound to the focused overlay with a loaded-priority focus retry; pane workspace retargeting snapshots the owning tab workspace across awaited reset/start work. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -119,4 +120,10 @@ User decisions captured after those reviews:
 - Failed: follow-up `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` failed in unrelated runtime tests on separate runs: first `MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments` timed out, then exact rerun passed; second full rerun failed `RuntimeMergesSecondLiveCompactionWithPriorBoundaryWhenTurnsAreFirstOnly`, then exact rerun passed.
 - Passed: follow-up `git diff --check` returned no whitespace errors.
 - Passed: follow-up anchored conflict-marker scan `^(<<<<<<< |=======$|>>>>>>> )` over edited code/docs file types returned no files.
+- Failed then passed: first final-review `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj` run failed because `StartupOverlayPowerAffordanceRaisesStartupRequested` proved the overlay was not actually focused; after queuing the loaded-priority focus retry, the same focused control suite passed with 190 tests.
+- Failed: first parallel final-review `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj` run hit an MSBuild PDB file lock while the control tests were building concurrently; rerun sequentially instead.
+- Passed: final-review `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj` passed with 31 tests.
+- Failed then passed: final-review `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` first failed in `RawExternalOpenClassificationOnlyTreatsHttpAndHttpsAsUrls` with the known Avalonia headless-dispose `NullReferenceException`; exact rerun of that test passed, then the fast solution suite rerun passed.
+- Passed: final-review `git diff --check` returned no whitespace errors.
+- Passed: final-review anchored conflict-marker scan `^(<<<<<<< |=======$|>>>>>>> )` over edited code/docs file types returned no files.
 - Blocked/not run: manual visual/operator acceptance for the new Zellij header/workspace layout; no user/operator screenshot or manual smoke acceptance was supplied in this implementation turn.

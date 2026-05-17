@@ -91,6 +91,7 @@ public partial class OpenCodeControl
         _viewModel.ImportTranscriptPresentationState(null);
         _viewModel.SetStartupInProgress(false);
         _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, FeatureToggles, DiagnosticsEnabled, AllowUserInput, HeaderTitle);
+        UpdateRecordedUserMessageState(EmptySessionInstance.Messages);
         ApplyPropertyState();
         ResetTranscriptInteractionState();
 

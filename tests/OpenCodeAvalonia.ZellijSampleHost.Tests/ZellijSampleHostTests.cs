@@ -344,6 +344,42 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
+    public async Task WorkspaceSwitchUsesOwningTabWorkspaceWhenActiveTabChangesDuringRestart()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var nextWorkspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            var pane = window.Tabs[0].Panes[0];
+            pane.ResetControlAsync = (_, _) => Task.CompletedTask;
+            pane.StartControlAsync = (_, _) => Task.CompletedTask;
+
+            await window.StartPaneAsync("a-1");
+
+            var resetGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            pane.ResetControlAsync = (_, _) => resetGate.Task;
+            window.Tabs[1].WorkspacePath = nextWorkspace.Path;
+
+            var switchTask = window.ChangePaneWorkspaceAsync("a-1", nextWorkspace.Path);
+            await WaitUntilAsync(() => pane.IsOperationInProgress);
+
+            window.SelectTab(1);
+            resetGate.SetResult();
+
+            Assert.True(await switchTask);
+            Assert.Equal(Path.GetFullPath(nextWorkspace.Path), pane.WorkspaceOverride);
+            Assert.Equal(Path.GetFullPath(nextWorkspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath);
+            Assert.Equal(Path.GetFullPath(nextWorkspace.Path), pane.AppliedWorkspacePath);
+            Assert.Equal(Path.GetFullPath(workspace.Path), window.Tabs[0].WorkspacePath);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task AddPaneAppendsNotStartedPaneAndDoesNotStartSidecarOrSession()
     {
         using var workspace = TemporaryDirectory.Create();

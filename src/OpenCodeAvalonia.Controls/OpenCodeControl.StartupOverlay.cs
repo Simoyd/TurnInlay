@@ -61,6 +61,13 @@ public partial class OpenCodeControl
             _chromeRoot.IsEnabled = true;
             _chromeRoot.IsHitTestVisible = !_viewModel.IsStarting;
             _startupOverlay.Focus();
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_viewModel.ShowStartupOverlay && !_startupOverlay.IsFocused)
+                {
+                    _startupOverlay.Focus();
+                }
+            }, DispatcherPriority.Loaded);
             return;
         }
 

@@ -519,7 +519,7 @@ layout {
         pane.CurrentCloseButton = closeButton;
         closeButton.HoldCompleted += async (_, _) => await ClosePaneAsync(pane).ConfigureAwait(true);
         pane.Control.ToolbarContent = closeButton;
-        UpdatePaneToolbarDetail(pane);
+        UpdatePaneToolbarDetail(FindPaneOwner(pane), pane);
 
         return new Border
         {
@@ -723,9 +723,14 @@ layout {
 
     private void UpdatePaneToolbarDetail(ZellijSamplePane pane)
     {
+        UpdatePaneToolbarDetail(ActiveTab, pane);
+    }
+
+    private void UpdatePaneToolbarDetail(ZellijSampleTab tab, ZellijSamplePane pane)
+    {
         var pathText = new TextBlock
         {
-            Text = GetPaneWorkspaceStatusText(ActiveTab, pane),
+            Text = GetPaneWorkspaceStatusText(tab, pane),
             Foreground = Brush.Parse("#B8C2D0"),
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center,
@@ -860,17 +865,20 @@ layout {
 
     private async Task<bool> ChangePaneWorkspaceAsync(ZellijSamplePane pane, string workspacePath)
     {
+        var ownerTab = FindPaneOwner(pane);
+        var ownerWorkspacePath = NormalizeDisplayWorkspace(ownerTab.WorkspacePath);
+
         if (!IsWorkspaceSwitchAvailable(pane))
         {
             _statusText.Text = $"Workspace change is available for {pane.Title} only before the first recorded user message or after /new clears the pane.";
-            UpdatePaneToolbarDetail(pane);
+            UpdatePaneToolbarDetail(ownerTab, pane);
             return false;
         }
 
         if (!TryNormalizeExistingWorkspacePath(workspacePath, out var normalizedWorkspacePath, out var errorMessage))
         {
             _statusText.Text = errorMessage;
-            UpdatePaneToolbarDetail(pane);
+            UpdatePaneToolbarDetail(ownerTab, pane);
             return false;
         }
 
@@ -913,7 +921,7 @@ layout {
                 pane.HasRecordedUserPrompt = false;
             }
 
-            pane.WorkspaceOverride = WorkspacePathsEqual(normalizedWorkspacePath, NormalizeDisplayWorkspace(ActiveTab.WorkspacePath))
+            pane.WorkspaceOverride = WorkspacePathsEqual(normalizedWorkspacePath, ownerWorkspacePath)
                 ? null
                 : normalizedWorkspacePath;
             ApplyPaneRuntimeConfiguration(pane, normalizedWorkspacePath);
@@ -937,7 +945,7 @@ layout {
         finally
         {
             EndPaneOperation(pane);
-            UpdatePaneToolbarDetail(pane);
+            UpdatePaneToolbarDetail(ownerTab, pane);
         }
     }
 

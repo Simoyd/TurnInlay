@@ -85,10 +85,11 @@ public sealed partial class OpenCodeControlTests
             window.Show();
             await WaitForLayoutAsync(2);
 
-            var panel = control.FindControl<Border>("StartupOverlayPanel");
-            Assert.NotNull(panel);
+            var overlay = control.FindControl<Grid>("StartupOverlay");
+            Assert.NotNull(overlay);
+            await WaitUntilAsync(() => overlay!.IsFocused, TimeSpan.FromSeconds(2));
 
-            panel!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            overlay!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
 
             Assert.Equal(1, requested);
 
@@ -422,6 +423,7 @@ public sealed partial class OpenCodeControlTests
             control.SetDraftText("draft text");
             window.Show();
             await Task.Delay(50);
+            Assert.True(control.HasRecordedUserMessage);
             var scrollViewer = GetTranscriptScrollViewer(control);
             InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
             SetNonPublicField(control, "_transcriptBottomLocked", false);
@@ -445,6 +447,7 @@ public sealed partial class OpenCodeControlTests
 
             Assert.Equal(1, ownedSession.DisposeAsyncCallCount);
             Assert.Null(control.Session);
+            Assert.False(control.HasRecordedUserMessage);
             Assert.NotNull(transcript);
             Assert.NotNull(approvalCard);
             Assert.NotNull(toolItems);
@@ -511,6 +514,7 @@ public sealed partial class OpenCodeControlTests
             control.SetDraftText("draft text");
             window.Show();
             await Task.Delay(50);
+            Assert.True(control.HasRecordedUserMessage);
             var scrollViewer = GetTranscriptScrollViewer(control);
             InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
             SetNonPublicField(control, "_transcriptBottomLocked", false);
@@ -530,6 +534,7 @@ public sealed partial class OpenCodeControlTests
 
             Assert.Equal(1, ownedSession.DisposeAsyncCallCount);
             Assert.Null(control.Session);
+            Assert.False(control.HasRecordedUserMessage);
             Assert.NotNull(transcript);
             Assert.NotNull(transcript!.ItemsSource);
             Assert.Empty((IEnumerable<object>)transcript.ItemsSource!);
