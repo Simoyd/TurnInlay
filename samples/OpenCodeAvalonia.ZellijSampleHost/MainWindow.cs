@@ -470,7 +470,7 @@ layout {
     {
         if (node.Assignment is not null)
         {
-            parent.Children.Add(BuildPaneChrome(node.Assignment));
+            parent.Children.Add(BuildPaneControl(node.Assignment));
             return;
         }
 
@@ -531,7 +531,7 @@ layout {
         }
     }
 
-    private Border BuildPaneChrome(ZellijPaneAssignment assignment)
+    private OpenCodeControl BuildPaneControl(ZellijPaneAssignment assignment)
     {
         var pane = FindPane(assignment.Pane.Id);
         ConfigurePaneForDisplay(pane, assignment);
@@ -543,18 +543,8 @@ layout {
         pane.Control.ToolbarContent = closeButton;
         UpdatePaneToolbarDetail(FindPaneOwner(pane), pane);
 
-        return new Border
-        {
-            BorderBrush = Brush.Parse("#334155"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
-            Background = Brush.Parse("#0B1018"),
-            ClipToBounds = true,
-            Child = pane.Control,
-        }.Also(border =>
-        {
-            AutomationProperties.SetName(border, $"Pane chrome {pane.Title}");
-        });
+        AutomationProperties.SetName(pane.Control, $"Sample pane {pane.Title}");
+        return pane.Control;
     }
 
     private void ConfigurePaneForDisplay(ZellijSamplePane pane, ZellijPaneAssignment? assignment = null, bool force = false)

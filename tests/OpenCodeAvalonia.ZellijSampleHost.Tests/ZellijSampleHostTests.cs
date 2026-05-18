@@ -55,6 +55,17 @@ public sealed class ZellijSampleHostTests : IDisposable
                 Assert.Equal(Path.GetFullPath(workspace.Path), control.RuntimeConfiguration!.WorkspacePath);
                 Assert.Null(control.RuntimeConfiguration.ServerEndpoint);
             });
+            var operatorPane = window.Tabs[0].Panes[0];
+            var operatorPaneHost = Assert.IsType<Grid>(operatorPane.Control.Parent);
+            Assert.Equal(8, operatorPaneHost.RowSpacing);
+            Assert.Equal(8, operatorPaneHost.ColumnSpacing);
+            Assert.Equal(0, Grid.GetRow(operatorPane.Control));
+            Assert.Equal(0, Grid.GetColumn(operatorPane.Control));
+            Assert.Equal("Sample pane Operator", AutomationProperties.GetName(operatorPane.Control));
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Border>(), border => ReferenceEquals(border.Child, operatorPane.Control));
+            Assert.DoesNotContain(
+                window.GetVisualDescendants().OfType<Border>(),
+                border => AutomationProperties.GetName(border)?.StartsWith("Pane chrome ", StringComparison.Ordinal) == true);
             Assert.Equal("Lead - Operator", window.Tabs[0].Panes[0].Control.HeaderTitle);
             Assert.Empty(FindButtons(window, "Start Operator"));
             Assert.Empty(FindButtons(window, "Reset Operator"));
@@ -993,7 +1004,7 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task StartupRequestedAndWorkspaceButtonsUpdateCurrentlyRenderedToolbarChrome()
+    public async Task StartupRequestedAndWorkspaceButtonsUpdateCurrentlyRenderedToolbarContent()
     {
         using var workspace = TemporaryDirectory.Create();
         using var nextWorkspace = TemporaryDirectory.Create();
@@ -1068,6 +1079,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             var closeButton = Assert.IsType<HoldToCloseButton>(FindButton(window, "Hold to close sample pane Operator"));
 
             Assert.Equal(TimeSpan.FromMilliseconds(900), closeButton.HoldDuration);
+            Assert.Same(closeButton, pane.Control.ToolbarContent);
 
             closeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
