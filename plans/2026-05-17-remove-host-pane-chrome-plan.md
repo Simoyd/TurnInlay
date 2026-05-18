@@ -96,6 +96,8 @@ The change is intentionally sample-host-only. The reusable control-owned header 
 | Run fast-suite validation | Complete | First fast-suite run failed once on `WindowCloseShutsDownStartedAndPendingPanesIncludingHiddenPanes`; exact rerun passed; second full fast-suite run passed with 470 tests. |
 | Check slow-risk applicability | Complete | No documented Zellij or DebugHost sample-host-specific slow `Risk=...` group matched this sample-host-only wrapper removal. |
 | Prepare local handoff | Complete | Handoff lane verified the task worktree/branch, expected five-file dirty scope, no staged changes before staging, and no unresolved conflict paths before commit. |
+| Merge latest `origin/dev` for closeout | Complete | `origin/dev` was merged into the task branch; the `plans/README.md` conflict preserved both the pane-chrome Zellij routing reference and the incoming composer pre-prompt routing row. |
+| Validate after merge resolution | Complete | Post-merge Zellij and DebugHost targeted tests passed; the first post-merge fast-suite run failed once on `TranscriptDiagnosticsUseRailHoverPopup`, exact rerun passed, and the second full fast-suite run passed. |
 
 ## Validation Evidence
 
@@ -120,6 +122,13 @@ The change is intentionally sample-host-only. The reusable control-owned header 
 - Passed before local handoff commit: `git diff --staged` returned no staged changes before this handoff lane staged files.
 - Passed before local handoff commit: `git diff --name-only --diff-filter=U` returned no unresolved conflict paths.
 - Reviewed before local handoff commit: secret-indicator scan over changed files returned pre-existing DebugHost test fixture strings containing token/secret terms outside this task's modified hunks; changed file names and current diff added no secret or credential material.
+- Resolved during merge closeout: `plans/README.md` conflicted between the task branch's pane-chrome Zellij routing addition and `origin/dev`'s composer empty pre-prompt routing row; final resolution preserved both entries.
+- Passed after merge resolution: `git diff --check` returned no whitespace errors.
+- Passed after merge resolution: anchored conflict-marker scan over `plans/*.md` found no conflict markers.
+- Passed after merge resolution: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj` passed with 44 passed, 0 failed, 0 skipped.
+- Passed after merge resolution: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj` passed with 20 passed, 0 failed, 0 skipped.
+- Failed, then passed after merge resolution: first post-merge `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` failed once on `TranscriptDiagnosticsUseRailHoverPopup`; exact rerun passed with 1 passed, 0 failed, 0 skipped.
+- Passed after merge resolution: second post-merge `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed across the fast suite.
 
 ## Manual Blocker And Bypass Ledger
 

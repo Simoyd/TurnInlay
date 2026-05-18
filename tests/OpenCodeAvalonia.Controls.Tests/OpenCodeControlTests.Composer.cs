@@ -141,6 +141,108 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ComposerCollapsesEmptyPrePromptSurfaceAbovePrompt()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const double tolerance = 1.5;
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var inputSurface = control.FindControl<Border>("ComposerInputSurface");
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            Assert.NotNull(inputSurface);
+            Assert.NotNull(composer);
+            Assert.True(composer!.IsVisible);
+
+            var surfaceBounds = GetBoundsRelativeTo(inputSurface!, control);
+            var composerBounds = GetBoundsRelativeTo(composer, control);
+            var expectedPromptTop = inputSurface.BorderThickness.Top + inputSurface.Padding.Top;
+            var actualPromptTop = composerBounds.Top - surfaceBounds.Top;
+
+            Assert.InRange(Math.Abs(actualPromptTop - expectedPromptTop), 0, tolerance);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerVisibleSuggestionsOccupyPrePromptSpaceAbovePrompt()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const double tolerance = 1.5;
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var inputSurface = control.FindControl<Border>("ComposerInputSurface");
+            var suggestionCard = control.FindControl<Border>("ComposerSuggestionCard");
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+
+            Assert.NotNull(inputSurface);
+            Assert.NotNull(suggestionCard);
+            Assert.NotNull(composer);
+
+            composer!.Text = "/";
+            composer.CaretIndex = composer.Text.Length;
+            await WaitUntilAsync(() => suggestionCard!.IsVisible, TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(2);
+
+            var surfaceBounds = GetBoundsRelativeTo(inputSurface!, control);
+            var suggestionBounds = GetBoundsRelativeTo(suggestionCard!, control);
+            var composerBounds = GetBoundsRelativeTo(composer, control);
+            var expectedContentTop = inputSurface.BorderThickness.Top + inputSurface.Padding.Top;
+            var actualSuggestionTop = suggestionBounds.Top - surfaceBounds.Top;
+            var actualComposerTop = composerBounds.Top - surfaceBounds.Top;
+
+            Assert.InRange(Math.Abs(actualSuggestionTop - expectedContentTop), 0, tolerance);
+            Assert.True(suggestionBounds.Bottom <= composerBounds.Top + tolerance, "Visible composer suggestions should stay above the prompt input.");
+            Assert.True(actualComposerTop > expectedContentTop + suggestionBounds.Height - tolerance, "Visible composer suggestions should push the prompt input down.");
+
+            composer.Text = string.Empty;
+            composer.CaretIndex = 0;
+            await WaitUntilAsync(() => !suggestionCard.IsVisible, TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(2);
+
+            surfaceBounds = GetBoundsRelativeTo(inputSurface, control);
+            composerBounds = GetBoundsRelativeTo(composer, control);
+            actualComposerTop = composerBounds.Top - surfaceBounds.Top;
+            Assert.InRange(Math.Abs(actualComposerTop - expectedContentTop), 0, tolerance);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ComposerExecutesSlashAndShellCommandsThroughRuntimeSeams()
     {
         await _session.Dispatch(async () =>
