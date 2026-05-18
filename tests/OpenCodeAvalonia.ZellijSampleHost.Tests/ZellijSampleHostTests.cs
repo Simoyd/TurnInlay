@@ -202,13 +202,13 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Equal(2, Grid.GetColumnSpan(paneLayoutHost));
 
             var workspaceControls = FindControl<Border>(window, "Fixed workspace bar controls");
-            var firstPaneChrome = FindControl<Border>(window, "Pane chrome Operator");
+            var firstPane = FindControl<OpenCodeControl>(window, "Sample pane Operator");
             var workspaceControlsTopLeft = GetTopLeft(workspaceControls, root);
             var paneLayoutHostTopLeft = GetTopLeft(paneLayoutHost, root);
-            var firstPaneChromeTopLeft = GetTopLeft(firstPaneChrome, root);
+            var firstPaneTopLeft = GetTopLeft(firstPane, root);
             AssertAligned(workspaceControlsTopLeft.X, paneLayoutHostTopLeft.X);
-            AssertAligned(paneLayoutHostTopLeft.X, firstPaneChromeTopLeft.X);
-            AssertAligned(paneLayoutHostTopLeft.Y, firstPaneChromeTopLeft.Y);
+            AssertAligned(paneLayoutHostTopLeft.X, firstPaneTopLeft.X);
+            AssertAligned(paneLayoutHostTopLeft.Y, firstPaneTopLeft.Y);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "Previous Zellij layout");
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "Next Zellij layout");
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Zellij sample host");

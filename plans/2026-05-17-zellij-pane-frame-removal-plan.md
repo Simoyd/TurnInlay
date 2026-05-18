@@ -47,11 +47,13 @@ Fresh drift review: complete on 2026-05-18 after `origin/dev` advanced by `6c3c5
 | Validation/proof quality | `session-id-1047` | Normalize bounds/alignment assertions into one coordinate space via `TranslatePoint` or equivalent root-relative transforms; include updated auto-start tests in focused validation. |
 | Workflow/handoff | `session-id-1046` | Keep using this assigned worktree/branch; record the drift review and default open ledger items before implementation. |
 
+Closeout integration update: before pushing, the branch was reconciled with the newer `origin/dev` tip `c895fd0`, which already removed host pane chrome in a separate task. This implementation preserves that newer current truth and keeps the pane layout host direct while aligning the first visible `OpenCodeControl` pane, not a removed pane-chrome wrapper.
+
 ### Defaults And Decisions Made
 
 - Remove only the outer `_paneFrame` wrapper and all of its dark background, border, corner radius, and padding.
 - Do not add a replacement wrapper, background, padding, or border around the full pane layout.
-- Keep the app-wide root `Margin = 12`, root grid spacing, `_paneGrid.RowSpacing`/`ColumnSpacing`, `CreateChildGrid()` gutters, and individual `BuildPaneChrome()` borders/backgrounds.
+- Keep the app-wide root `Margin = 12`, root grid spacing, `_paneGrid.RowSpacing`/`ColumnSpacing`, and `CreateChildGrid()` gutters; after reconciling the newer `origin/dev`, preserve its direct `OpenCodeControl` pane rendering without reintroducing host pane chrome.
 - Add `AutomationProperties.SetName(_paneGrid, "Sample pane layout host")` for stable accessibility/test lookup without creating a new focus target.
 - Assert structure directly in tests instead of relying only on absent automation names.
 - Integrate or otherwise reconcile the current `origin/dev` tip before implementation, preserving the `+ Pane` auto-start behavior introduced by `6c3c5d8`.
@@ -72,7 +74,7 @@ Before step 1, bring the implementation branch up to the current `origin/dev` st
 1. Replace the outer `_paneFrame` wrapper with direct placement of `_paneGrid` in the root shell grid.
    - Delete the dedicated dark `Border` allocation around `_paneGrid`.
    - Keep `_paneGrid.RowSpacing` and `_paneGrid.ColumnSpacing` for split gutters between panes unless visual review proves those gutters are part of the reported extra wrapper.
-   - Keep per-pane chrome from `BuildPaneChrome()` unless the user asks to remove individual pane borders too.
+   - Preserve the current `origin/dev` pane rendering. If `origin/dev` has already removed host pane chrome, do not reintroduce it.
 2. Rename the backing field from `_paneFrame` to a more accurate layout host if needed, or eliminate the field entirely if `_paneGrid` can be positioned directly.
 3. Update `ApplyWorkspaceHeaderPlacement()` to set `Grid.Row`, `Grid.RowSpan`, `Grid.Column`, and `Grid.ColumnSpan` on `_paneGrid` instead of `_paneFrame`.
 4. Add an automation name to `_paneGrid` such as `Sample pane layout host` if tests need a stable accessible lookup after removing the frame border.
@@ -80,7 +82,7 @@ Before step 1, bring the implementation branch up to the current `origin/dev` st
    - Assert `Sample pane layout frame` no longer exists.
    - Assert the pane layout host occupies the same grid cells previously occupied by the frame in top-header mode and left-rail mode.
    - Assert the pane layout host is parented directly by the root shell `Grid`, not by a `Border` or padding wrapper.
-   - Assert the first visible pane chrome bounds align with the pane layout host and, in top-header mode, with the fixed workspace bar controls within a small tolerance after translating both visuals into a shared coordinate space.
+   - Assert the first visible pane/control bounds align with the pane layout host and, in top-header mode, with the fixed workspace bar controls within a small tolerance after translating both visuals into a shared coordinate space.
    - Add or use a non-throwing visual query helper for absent-frame assertions if the existing exact-name helper throws on missing controls.
    - Preserve and run the updated add-pane auto-start assertions from `origin/dev` after reconciling the branch.
 6. Run focused Zellij SampleHost tests first, then the repo's standard code-write validation if implementation proceeds.
@@ -96,7 +98,7 @@ Before step 1, bring the implementation branch up to the current `origin/dev` st
 ## Risks And Notes
 
 - The root shell still has its existing outer `Margin = 12`; this plan does not remove the app-wide window inset because the screenshot complaint is about the extra pane wrapper inside that shell.
-- `BuildPaneChrome()` still gives each individual pane a border/background. If the desired final look is borderless individual panes too, that is a separate visual choice and should be confirmed before changing pane-level chrome.
+- At original planning time, individual pane chrome was out of scope. The later `origin/dev` closeout state already removed host pane chrome in a separate task; this branch preserves that integrated state and does not reintroduce it.
 - Manual Windows visual acceptance is still useful because Avalonia rendering, DPI, and theme resources can make small spacing differences easier to judge from a screenshot than from headless tests.
 
 ## Done Ledger
@@ -107,17 +109,17 @@ Before step 1, bring the implementation branch up to the current `origin/dev` st
 | Inspect current Zellij pane layout structure | Complete | Reviewed `MainWindow.BuildShell()`, `BuildPaneChrome()`, `ApplyWorkspaceHeaderPlacement()`, and related Zellij SampleHost tests. |
 | Create structured implementation plan | Complete | This file records scope, implementation steps, acceptance criteria, risks, validation, and ledgers. |
 | Run max-confidence review lanes | Complete | Four initial read-only `investigate` lanes and four fresh drift-review lanes reviewed UX/scope, implementation fit, validation, and workflow/boundary risks; synthesis is recorded above. |
-| Reconcile local `origin/dev` | Complete | Merged local `origin/dev` into `ai/plan-zellij-pane-card` before implementation; merge completed without conflicts and preserved the add-pane auto-start behavior from `6c3c5d8`. |
+| Reconcile local `origin/dev` | Complete | Merged local `origin/dev` into `ai/plan-zellij-pane-card` before implementation and again during push closeout; merges completed without conflicts and preserved the add-pane auto-start behavior from `6c3c5d8` plus the host-pane-chrome removal already present by `c895fd0`. |
 | Implement pane-frame removal | Complete | `_paneGrid` is now named `Sample pane layout host`, parented directly by the shell root grid, and positioned by `ApplyWorkspaceHeaderPlacement()` without the outer `Sample pane layout frame` border. |
-| Validate implementation | Complete | Validation lane verdict was validated: focused layout tests, full Zellij SampleHost tests, solution build, and fast suite passed; manual Windows visual smoke was not run and remains optional/non-blocking. |
+| Validate implementation | Complete | Validation after latest `origin/dev` integration passed: focused layout tests, full Zellij SampleHost tests, solution build, and serial fast-suite rerun passed; initial parallel fast suite hit the known Avalonia headless disposal failure and is recorded below. Manual Windows visual smoke was not run and remains optional/non-blocking. |
 | Validate docs-only plan | Complete | `git diff --check`, conflict-marker scan, and status/diff review completed; see Validation Evidence. |
-| Commit task branch handoff | Deferred | Earlier plan commits remain on the branch, but the implementation changes are intentionally left uncommitted for coordinator review per the implementation-lane request. |
+| Commit task branch handoff | Complete | Local task-branch commits record the plan, implementation, and push-closeout integration fix; final response reports the pushed tip. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Exact boundary between outer frame and per-pane chrome | Avoid removing more visual structure than requested | User screenshot review only if individual pane borders should also disappear | The request names the dark extra card around panes, not necessarily each pane's own chrome | Remove only the outer layout frame first; keep pane chrome | Defaulted by max-confidence review | Defaulted, non-blocking | Implement the outer-frame removal first; treat borderless individual panes as a separate later request if raised. |
+| Exact boundary between outer frame and per-pane chrome | Avoid removing more visual structure than requested | User screenshot review only if individual pane borders should also disappear | The request names the dark extra card around panes, not necessarily each pane's own chrome | Remove only the outer layout frame first; preserve whatever pane-level rendering is current in `origin/dev` | Defaulted by max-confidence review; later `origin/dev` already removed host pane chrome separately | Integrated, non-blocking | Do not reintroduce removed host pane chrome during closeout; treat any further pane visual changes as separate later requests. |
 | Manual visual proof | Pixel alignment and perceived margin in Windows-rendered sample | User/operator Windows smoke screenshot after implementation | This plan-only task does not launch the Windows UI | Use headless layout tests and report manual smoke as not run until a visual run occurs | Not required for plan or automated correctness | Not run; optional, non-blocking | Run `run-windows.cmd`/screenshot review during or after implementation only if requested or available. |
 
 ## Validation Plan
@@ -161,3 +163,6 @@ For the later implementation:
 - Passed: validation lane solution build: `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed with 0 warnings and 0 errors.
 - Passed: validation lane fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed with 470 total passed across listed projects and 0 failed.
 - Not run: Manual Windows visual smoke/screenshot review; optional and non-blocking for automated correctness.
+- Passed: push-closeout post-merge whitespace check `git diff --check` returned no whitespace errors.
+- Passed: push-closeout post-merge conflict-marker scan over changed source/test/plan files returned no marker lines.
+- Failed then rerun passed: push-closeout post-merge fast suite initially hit the known Avalonia headless parallel disposal failure in `HeadlessUnitTestSession.Dispose()` after focused layout tests, full Zellij SampleHost tests, and solution build passed. The required serial rerun `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false -m:1` passed with 15 Core, 216 Runtime, 177 Controls, 20 DebugHost, and 44 Zellij SampleHost tests passed.
