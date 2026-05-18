@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: implementation-committed-local-handoff-ready
+- Phase: post-origin-dev-merge-validation-passed
 - Last updated: 2026-05-18
 - Current confidence: high
-- Next action: coordinator review and optional merge/push closeout; request a manual Windows visual checkpoint only if subjective screenshot-level visual acceptance is required.
+- Next action: complete the authorized merge/push closeout to `origin/dev`; request a manual Windows visual checkpoint only if subjective screenshot-level visual acceptance is required.
 
 ## Goal
 
@@ -92,6 +92,7 @@ Make the Zellij SampleHost workspace corner controls part of the same workspace 
 - passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj` passed 45/45 tests.
 - passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed 474/474 tests.
 - passed: `git diff --check`.
+- passed after integrating latest `origin/dev`: focused Zellij header tests passed 2/2, full `OpenCodeAvalonia.ZellijSampleHost.Tests` passed 45/45, and `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed 474/474.
 - not applicable: slow `Risk=` tests, because the implementation touched only sample/test/plan files and no `src/` product or shared area.
 - not run: manual Windows screenshot/smoke; this handoff makes no subjective visual-acceptance claim.
 
@@ -102,7 +103,8 @@ Make the Zellij SampleHost workspace corner controls part of the same workspace 
 - Preserve sample-local scope and avoid creating reusable product abstractions unless a real `src/` gap is proven.
 - Local implementation commit: `7158c7196d61b94c317347c14ddf50f2ebc4f557` (`Consolidate Zellij workspace header card`).
 - Post-implementation status before this plan correction was clean on `ai/workspace-header-card-plan`.
-- This plan correction is docs/handoff evidence only and should be committed as a new local commit without amending the implementation commit.
+- Final local handoff evidence correction commit: `89bee878fed872f84415661ae5f141bbbdc27ab4` (`Record Zellij header card handoff`).
+- During authorized push closeout, latest `origin/dev` was merged into the task branch; conflicts in `plans/README.md` and `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs` were resolved by preserving both the remote pane-density route/assertions and this task's workspace-header-card route/assertions.
 
 ## Lifecycle Ledger
 
@@ -118,6 +120,9 @@ Make the Zellij SampleHost workspace corner controls part of the same workspace 
 - 2026-05-18: Slow `Risk=` tests were not applicable because no `src/` product/shared area was touched.
 - 2026-05-18: Manual Windows screenshot/smoke was not run and remains out of scope for this automated handoff; no subjective visual-acceptance claim is made.
 - 2026-05-18: Local implementation handoff committed as `7158c7196d61b94c317347c14ddf50f2ebc4f557` (`Consolidate Zellij workspace header card`); post-commit status was clean before this plan correction.
+- 2026-05-18: Local handoff evidence correction committed as `89bee878fed872f84415661ae5f141bbbdc27ab4` (`Record Zellij header card handoff`).
+- 2026-05-18: Authorized push closeout found `origin/dev` had advanced with Zellij pane-density work; merged `origin/dev` into the task branch and resolved conflicts by retaining both the pane-density routing/assertions and workspace-header-card routing/assertions.
+- 2026-05-18: Post-merge validation passed: focused Zellij header tests 2/2, full `OpenCodeAvalonia.ZellijSampleHost.Tests` 45/45, `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` 474/474, and `git diff --check`.
 
 ## Manual Blocker And Bypass Ledger
 

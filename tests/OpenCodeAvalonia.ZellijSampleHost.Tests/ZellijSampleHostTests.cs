@@ -13,6 +13,9 @@ namespace OpenCodeAvalonia.ZellijSampleHost.Tests;
 
 public sealed class ZellijSampleHostTests : IDisposable
 {
+    private const double ThinPaneGap = 1;
+    private static readonly Thickness ThinPaneThickness = new(ThinPaneGap);
+
     private readonly HeadlessUnitTestSession _session = HeadlessUnitTestSession.StartNew(typeof(HeadlessZellijSampleHostTestApp));
 
     public void Dispose()
@@ -56,13 +59,21 @@ public sealed class ZellijSampleHostTests : IDisposable
                 Assert.Equal(Path.GetFullPath(workspace.Path), control.RuntimeConfiguration!.WorkspacePath);
                 Assert.Null(control.RuntimeConfiguration.ServerEndpoint);
             });
+            var root = Assert.IsType<Grid>(window.Content);
+            Assert.Equal(ThinPaneThickness, root.Margin);
+            Assert.Equal(ThinPaneGap, root.RowSpacing);
+            Assert.Equal(ThinPaneGap, root.ColumnSpacing);
+            var paneLayoutHost = FindControl<Grid>(window, "Sample pane layout host");
+            Assert.Equal(ThinPaneGap, paneLayoutHost.RowSpacing);
+            Assert.Equal(ThinPaneGap, paneLayoutHost.ColumnSpacing);
             var operatorPane = window.Tabs[0].Panes[0];
             var operatorPaneHost = Assert.IsType<Grid>(operatorPane.Control.Parent);
-            Assert.Equal(8, operatorPaneHost.RowSpacing);
-            Assert.Equal(8, operatorPaneHost.ColumnSpacing);
+            Assert.Equal(ThinPaneGap, operatorPaneHost.RowSpacing);
+            Assert.Equal(ThinPaneGap, operatorPaneHost.ColumnSpacing);
             Assert.Equal(0, Grid.GetRow(operatorPane.Control));
             Assert.Equal(0, Grid.GetColumn(operatorPane.Control));
             Assert.Equal("Sample pane Operator", AutomationProperties.GetName(operatorPane.Control));
+            Assert.Equal(ThinPaneThickness, operatorPane.Control.Resources["OpenCodeControlChromePadding"]);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Border>(), border => ReferenceEquals(border.Child, operatorPane.Control));
             Assert.DoesNotContain(
                 window.GetVisualDescendants().OfType<Border>(),
@@ -208,6 +219,9 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Empty(FindControls<Border>(window, "Sample pane layout frame"));
 
             var root = Assert.IsType<Grid>(window.Content);
+            Assert.Equal(ThinPaneThickness, root.Margin);
+            Assert.Equal(ThinPaneGap, root.RowSpacing);
+            Assert.Equal(ThinPaneGap, root.ColumnSpacing);
             var paneLayoutHost = FindControl<Grid>(window, "Sample pane layout host");
             Assert.Same(root, paneLayoutHost.Parent);
             Assert.Same(root, workspaceCard.Parent);
@@ -215,6 +229,8 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Equal(1, Grid.GetRowSpan(workspaceCard));
             Assert.Equal(0, Grid.GetColumn(workspaceCard));
             Assert.Equal(2, Grid.GetColumnSpan(workspaceCard));
+            Assert.Equal(ThinPaneGap, paneLayoutHost.RowSpacing);
+            Assert.Equal(ThinPaneGap, paneLayoutHost.ColumnSpacing);
             Assert.Equal(1, Grid.GetRow(paneLayoutHost));
             Assert.Equal(1, Grid.GetRowSpan(paneLayoutHost));
             Assert.Equal(0, Grid.GetColumn(paneLayoutHost));
@@ -486,6 +502,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Contains("but startup failed", window.StatusText, StringComparison.Ordinal);
             Assert.Contains("dynamic fake startup failure", window.StatusText, StringComparison.Ordinal);
             Assert.Contains("Use the center start affordance to retry", window.StatusText, StringComparison.Ordinal);
+            await WaitUntilAsync(() => FindButtons(window, "Change workspace for Pane 6").Length == 1);
             Assert.True(FindButton(window, "Change workspace for Pane 6").IsVisible);
 
             window.Close();

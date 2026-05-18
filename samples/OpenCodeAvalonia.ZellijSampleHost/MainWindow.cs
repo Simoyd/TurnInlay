@@ -12,6 +12,8 @@ namespace OpenCodeAvalonia.ZellijSampleHost;
 
 public sealed class MainWindow : Window
 {
+    private const double ThinPaneGap = 1;
+
     private const string BuiltInLayoutText = """
 layout {
   swap_tiled_layout name="columns" {
@@ -39,7 +41,7 @@ layout {
     private readonly List<ZellijSampleTab> _tabs;
     private readonly IReadOnlyList<ZellijSamplePane> _seededPanes;
     private readonly CancellationTokenSource _defaultStartupCts = new();
-    private readonly Grid _paneGrid = new() { RowSpacing = 8, ColumnSpacing = 8 };
+    private readonly Grid _paneGrid = new() { RowSpacing = ThinPaneGap, ColumnSpacing = ThinPaneGap };
     private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
     private readonly Border _workspaceHeaderCard = CreateWorkspaceHeaderHost("Workspace header card");
     private readonly StackPanel _workspaceHeaderContent = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
@@ -278,11 +280,11 @@ layout {
 
         var root = new Grid
         {
-            Margin = new Thickness(12),
+            Margin = new Thickness(ThinPaneGap),
             ColumnDefinitions = new ColumnDefinitions("Auto,*"),
             RowDefinitions = new RowDefinitions("Auto,*"),
-            RowSpacing = 10,
-            ColumnSpacing = 10,
+            RowSpacing = ThinPaneGap,
+            ColumnSpacing = ThinPaneGap,
         };
 
         var controls = BuildWorkspaceControls();
@@ -1214,7 +1216,7 @@ layout {
 
     private static Grid CreateChildGrid()
     {
-        return new Grid { RowSpacing = 8, ColumnSpacing = 8 };
+        return new Grid { RowSpacing = ThinPaneGap, ColumnSpacing = ThinPaneGap };
     }
 
     private void WirePaneControl(ZellijSamplePane pane)
