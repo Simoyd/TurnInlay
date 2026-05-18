@@ -2,6 +2,13 @@
 
 Date: 2026-05-17
 
+## Status
+
+- Phase: ready for implementation after max-confidence review.
+- Last updated: 2026-05-18.
+- Current confidence: high for a narrow sample-host-only removal with matching test updates.
+- Next action: implement in a separate prompt; do not expand into reusable-control styling or public contracts.
+
 ## Scope
 
 Remove the extra host-owned rounded card/border around each embedded `OpenCodeControl` so panes rely on existing shell/pane spacing instead of adding a second visual bubble around the reusable control.
@@ -19,20 +26,41 @@ The change is intentionally sample-host-only. The reusable control-owned header 
 - Zellij SampleHost wraps each visible pane control in a host `Border` from `BuildPaneChrome` with `BorderBrush`, `BorderThickness`, `CornerRadius`, `Background`, and `ClipToBounds` before setting `Child = pane.Control` (`samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs:544-568`).
 - Zellij split children already have spacing via `CreateChildGrid` returning `RowSpacing = 8` and `ColumnSpacing = 8` (`samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs:1247-1250`), so pane separation does not need the extra per-control bubble.
 - DebugHost wraps its single embedded `OpenCodeControl` in a host `Border` with `Background`, `CornerRadius`, and `ClipToBounds` (`samples/OpenCodeAvalonia.DebugHost/MainWindow.axaml:48-53`).
+- DebugHost tests currently assert that the control's visual parent is a `Border`, so implementation must update DebugHost tests along with the XAML (`tests/OpenCodeAvalonia.DebugHost.Tests/DebugHostTests.cs:65-70`).
 - `OpenCodeControl` itself owns the header card and composer card; this plan does not remove or restyle those control-internal surfaces.
+- Current slow-test risk traits do not include a Zellij or DebugHost sample-host risk group; use targeted sample-host test projects plus the normal fast suite after code changes (`docs/playbooks/test-selection.md:11-19`, `docs/playbooks/test-selection.md:115-127`).
 
 ## Implementation Plan
 
-1. In `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`, replace the host card wrapper returned by `BuildPaneChrome` with the pane `OpenCodeControl` itself, or with a borderless/minimal host container only if needed for layout/automation.
+1. In `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`, replace the host card wrapper returned by `BuildPaneChrome` with the pane `OpenCodeControl` itself.
+   - Rename the helper to a non-stale name such as `BuildPaneControl` if the `Border` is removed.
    - Preserve close-button injection through `pane.Control.ToolbarContent`.
    - Preserve toolbar detail updates and runtime configuration behavior.
-   - Preserve automation naming by moving the pane-level automation name to the returned control/container if the `Border` is removed.
-2. In `samples/OpenCodeAvalonia.DebugHost/MainWindow.axaml`, remove the left-side host `Border` around `OpenCodeSurface` or convert it to a non-card layout container only if XAML layout requires a single child wrapper.
+   - Move pane-level automation naming onto `pane.Control` and avoid stale `Pane chrome ...` wording; prefer a semantic name such as `Sample pane {pane.Title}` if a pane-level name is still useful.
+2. In `samples/OpenCodeAvalonia.DebugHost/MainWindow.axaml`, remove the left-side host `Border` around `OpenCodeSurface` and put the control directly in `Grid.Column="0"`.
    - Keep the existing two-column debug layout and right-side debug setup panel unchanged.
+   - Keep `x:Name="OpenCodeSurface"` and `AutomationProperties.Name="Embedded OpenCode control"` unchanged.
    - Do not change `OpenCodeControl` resources/styles for this request.
-3. Review affected Zellij tests under `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` for assertions tied to `Pane chrome ...` automation names or wrapper types.
+3. Review affected tests under `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` and `tests/OpenCodeAvalonia.DebugHost.Tests` for assertions tied to host wrapper types or stale automation names.
    - Update tests only to reflect the removed host-owned wrapper, not to loosen layout behavior broadly.
+   - Prefer structural assertions that prove the immediate host-owned wrapper is gone, the control remains in the expected pane/grid position, pane spacing remains unchanged, and toolbar close-button injection still works.
 4. Run sample-host-focused validation.
+
+## Max-Confidence Review Synthesis
+
+- Review lanes used on 2026-05-18:
+  - Product/scope boundary: `session-id-1053`.
+  - Avalonia implementation feasibility: `session-id-1052`.
+  - Validation/test strategy: `session-id-1051`.
+  - Workflow/handoff durability: `session-id-1050`.
+- Human-needed decisions before implementation: none.
+- True blockers or dangerous ambiguity before implementation: none.
+- Safe defaults chosen:
+  - Treat DebugHost wrapper removal as in scope because it is the same host-owned wrapper pattern around the whole control.
+  - Keep the change sample-local unless implementation exposes a concrete reusable-control gap.
+  - Remove the Zellij wrapper directly rather than replacing it with another host container.
+  - Use semantic automation naming on the returned control if pane-level automation remains useful; do not preserve stale chrome terminology.
+  - Treat manual visual acceptance as recommended but non-blocking unless screenshot-level/density acceptance is explicitly requested.
 
 ## Non-Goals
 
@@ -43,9 +71,10 @@ The change is intentionally sample-host-only. The reusable control-owned header 
 
 ## Validation Plan
 
-- `dotnet test OpenCodeAvalonia.sln --filter "Risk=ZellijSampleHost"` if that risk group exists for the touched sample-host behavior.
-- Otherwise run the Zellij SampleHost test project or exact affected tests under `tests/OpenCodeAvalonia.ZellijSampleHost.Tests`.
-- Run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` when the implementation touches shared code, project wiring, or test behavior beyond the sample-host wrapper assertions.
+- Run the Zellij SampleHost test project or exact affected tests under `tests/OpenCodeAvalonia.ZellijSampleHost.Tests`.
+- Run the DebugHost test project or exact affected tests under `tests/OpenCodeAvalonia.DebugHost.Tests`.
+- Run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` before the code-change handoff commit.
+- No sample-host-specific `Risk=...` slow group is currently documented; run matching slow risk groups only if implementation unexpectedly touches a documented slow-risk area.
 - For docs-only plan updates, run `git diff --check` and a conflict-marker scan; product tests are not applicable until code is changed.
 
 ## Done Ledger
@@ -57,6 +86,8 @@ The change is intentionally sample-host-only. The reusable control-owned header 
 | Define implementation route | Complete | Implementation plan removes sample-owned wrappers while preserving control internals and toolbar behavior. |
 | Validate docs-only plan update | Complete | `git diff --check` passed; anchored conflict-marker scan over Markdown found no markers. |
 | Commit task branch | Complete | This task-branch commit records the docs-only planning update; final response reports the commit hash. |
+| Run max-confidence review | Complete | Four read-only investigate lanes reviewed product scope, Avalonia implementation, validation, and workflow/handoff concerns on 2026-05-18. |
+| Resolve max-confidence findings | Complete | No human-needed decisions or true blockers remained; plan now defaults DebugHost inclusion, targeted DebugHost tests, semantic automation naming, and fast-suite validation. |
 
 ## Validation Evidence
 
@@ -64,10 +95,12 @@ The change is intentionally sample-host-only. The reusable control-owned header 
 - Passed: anchored conflict-marker scan over `plans/*.md` found no conflict markers.
 - Reviewed: `git status --short` showed only `plans/README.md` and this new plan file changed.
 - Product tests: not applicable; this task created/updated Markdown planning only and did not change product code, sample code, build/test files, public contracts, runtime behavior, or sidecar expectations.
+- Passed after max-confidence update: `git diff --check` returned no whitespace errors.
+- Passed after max-confidence update: anchored conflict-marker scan over `plans/*.md` found no conflict markers.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Final visual acceptance | Ensure the removed chrome matches desired density in live Windows sample host | User/operator screenshot or manual smoke after implementation | Headless tests cannot prove the exact visual density preference | Implement the narrow wrapper removal and report manual smoke as recommended if not run | User explicitly requested removing the extra bubble/margin | Open, non-blocking | After implementation, run available automated sample tests and request/record manual visual acceptance if a screenshot-level claim is needed. |
-| DebugHost wrapper interpretation | Whether DebugHost's single-control wrapper should be treated exactly like Zellij per-pane chrome | User asked “from both samples I guess” because both wrappers are host-owned | The request is directional but slightly qualified | Plan includes DebugHost wrapper removal because it is host-owned around the whole control; implementation can stop if inspection finds it is needed only for layout | User gave qualified inclusion | Open, non-blocking | Remove or neutralize the DebugHost control wrapper unless a concrete layout blocker appears. |
+| Final visual acceptance | Ensure the removed chrome matches desired density in live Windows sample host | User/operator screenshot or manual smoke after implementation, only if screenshot-level acceptance is required | Headless tests cannot prove the exact visual density preference | Implement the narrow wrapper removal and report manual smoke as recommended if not run | User explicitly requested removing the extra bubble/margin | Open, non-blocking and out of scope for automated completion unless explicitly requested | After implementation, run available automated sample tests and recommend manual visual acceptance only for screenshot-level claims. |
+| DebugHost wrapper interpretation | Whether DebugHost's single-control wrapper should be treated exactly like Zellij per-pane chrome | None remaining | Four max-confidence lanes agreed the wrapper is host-owned around the whole control and safely in scope | Remove the DebugHost wrapper directly and update its wrapper-specific test | User gave qualified inclusion; repo/code evidence supplies the safe default | Closed/defaulted | Implement DebugHost wrapper removal unless a concrete XAML layout blocker appears during implementation. |
