@@ -4,9 +4,9 @@ Date: 2026-05-17
 
 ## Status
 
-- Phase: max-confidence reviewed; ready for a separate implementation prompt.
-- Last updated: 2026-05-17.
-- Current confidence: High for a local `OpenCodeControl` layout/test change; runtime and public API risk is low.
+- Phase: second max-confidence review complete; ready for a separate implementation prompt.
+- Last updated: 2026-05-18.
+- Current confidence: High for a local `OpenCodeControl` layout/test change; runtime and public API risk is low; validation should include the controls rich-surface risk group.
 - Next action: implement the layout collapse and headless geometry tests in the assigned task worktree when explicitly requested.
 
 ## User Request
@@ -52,6 +52,8 @@ Remove the unused vertical space above the prompt input shown in the supplied sc
 
 - Review lanes used: 4 read-only `investigate` lanes (`session-id-1057`, `session-id-1056`, `session-id-1055`, `session-id-1054`).
 - Lens coverage: UX/product outcome, architecture/Avalonia fit, hidden coupling/sequencing, and validation/proof quality.
+- Second review lanes used: 4 read-only `investigate` lanes (`session-id-1045`, `session-id-1044`, `session-id-1043`, `session-id-1042`).
+- Second lens coverage: product/UX scope, Avalonia layout architecture, validation/proof quality, and hidden coupling/state sequencing.
 - Human-needed decisions: none.
 - True blockers or dangerous ambiguity: none.
 - Decided defaults:
@@ -61,6 +63,8 @@ Remove the unused vertical space above the prompt input shown in the supplied sc
   - Use in-surface visible content such as `ComposerSuggestionCard` or `ComposerCommandHintCard` for the visible-content regression.
   - Compare geometry against resolved border thickness plus padding, not a hard-coded top offset.
   - Use stable layout helpers such as `WaitForLayoutAsync`/`GetBoundsRelativeTo` where available.
+  - Keep `ComposerActionRow` available during pending interactions so Stop remains visible; do not gate the whole input/action section on `HasNoPendingInteraction`.
+  - Treat `Risk=ControlRichSurface` as required validation because the change touches composer layout inside the reusable control.
 
 ## Regression Tests
 
@@ -78,9 +82,9 @@ Remove the unused vertical space above the prompt input shown in the supplied sc
 ## Validation Plan
 
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Composer"`
-- `dotnet build src/OpenCodeAvalonia.Controls/OpenCodeAvalonia.Controls.csproj`
+- `dotnet build OpenCodeAvalonia.sln`
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`
-- Run `Risk=ControlRichSurface` only if implementation broadens into shared layout resources or non-composer rich-surface behavior.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"`
 - Optional/manual when available: run DebugHost or Zellij SampleHost and verify the screenshot scenario no longer shows the empty band above the prompt.
 
 ## Acceptance Criteria
@@ -100,6 +104,8 @@ Remove the unused vertical space above the prompt input shown in the supplied sc
 | Run docs-only validation | Complete | `git diff --check` passed; conflict-marker scan found no Markdown conflict markers. |
 | Run max-confidence review | Complete | Four read-only investigate lanes reviewed UX, architecture, hidden coupling, and validation; no human-needed decisions or blockers were found. |
 | Synthesize review findings | Complete | Plan now includes `DecisionReviewCard`, in-surface visible-content proof, border/padding geometry, and stable layout-wait defaults. |
+| Run second max-confidence review | Complete | Four additional read-only investigate lanes reviewed UX scope, Avalonia layout architecture, proof quality, and hidden coupling; no human-needed decisions or blockers were found. |
+| Strengthen validation handoff | Complete | Validation plan now requires solution build and `Risk=ControlRichSurface` for the implementation pass. |
 | Implement layout collapse | Pending | Planned for a follow-up implementation pass. |
 | Add regression coverage | Pending | Planned headless composer layout tests are described above. |
 | Run product validation | Pending | Validation commands are listed above; not applicable to this docs-only planning commit. |
