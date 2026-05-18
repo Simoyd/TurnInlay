@@ -20,13 +20,17 @@ Remove the unused vertical space above the prompt input shown in the supplied sc
 - Add regression coverage proving the prompt input moves up when the optional pre-prompt area is empty and still leaves room when optional content is visible.
 - Do not change public control APIs, runtime/session behavior, prompt submission behavior, or sample-host-only layout.
 
-## Current Evidence
+## Pre-Implementation Evidence
 
 - `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml` places optional composer content above `ComposerTextBox` inside `ComposerInputSurface`.
-- `ComposerInputSurface` currently uses a six-row `Grid` with `RowSpacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}"`.
+- `ComposerInputSurface` used a six-row `Grid` with `RowSpacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}"` before implementation commit `6558615`.
 - Rows `0` through `3` host optional content (`ApprovalCard`, `QuestionCard`, `DecisionReviewCard`, share cards, `ComposerSuggestionCard`, and `ComposerCommandHintCard`) while the prompt input starts at row `4`.
 - `ComposerAttachmentItems` is above and outside `ComposerInputSurface`, so attachment chips are visible pre-prompt content but not proof that the fixed rows inside the input surface have collapsed.
 - Even when optional controls are hidden, the grid row structure/spacing is the likely source of the blank band above the prompt input shown in the screenshot.
+
+## Post-Implementation Evidence
+
+- Implementation commit `6558615` replaced the fixed in-surface optional rows with a visible-child stack in `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml`, and the done ledger below records the corresponding regression coverage and passed validation.
 
 ## Desired Behavior
 
@@ -109,7 +113,7 @@ Remove the unused vertical space above the prompt input shown in the supplied sc
 | Implement layout collapse | Complete | `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml` now uses a visible-child stack inside `ComposerInputSurface` so hidden optional pre-prompt content no longer reserves fixed rows or row spacing. |
 | Add regression coverage | Complete | `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Composer.cs` covers collapsed empty input-surface geometry and visible in-surface suggestion spacing above `ComposerTextBox`. |
 | Run product validation | Complete | `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Composer"`, `dotnet build OpenCodeAvalonia.sln`, `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`, and `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` passed on 2026-05-18. |
-| Commit planning handoff | Complete | Current task-branch commit preserves this plan; final response reports the commit hash. |
+| Commit implementation handoff | Complete | Implementation commit `6558615` preserves the completed layout/test/plan state; this follow-up docs-only wording refresh remains uncommitted by request. |
 
 ## Manual Blocker And Bypass Ledger
 
