@@ -38,6 +38,15 @@ Review phase: complete on 2026-05-17. Four read-only `investigate` lanes reviewe
 | Validation/proof quality | `session-id-1059` | Strengthen tests with structural parent and bounds/alignment assertions; manual visual smoke remains useful but non-blocking. |
 | Workflow/boundaries | `session-id-1058` | Keep the change sample-local; no current-authority docs update is needed unless implementation scope expands. |
 
+Fresh drift review: complete on 2026-05-18 after `origin/dev` advanced by `6c3c5d8` (`Start added Zellij sample panes automatically`). Four read-only `investigate` lanes re-reviewed the plan through UX/scope, implementation fit, validation, and workflow/handoff lenses.
+
+| Lane | Task/session id | Material outcome |
+| --- | --- | --- |
+| UX/scope/accessibility | `session-id-1049` | No human-needed decision; keep outer-frame-only removal and preserve the new add-pane auto-start behavior from `origin/dev`. |
+| Implementation feasibility | `session-id-1048` | No blocker; integrate latest `origin/dev` before implementation because the newer commit touches `MainWindow.cs` and Zellij SampleHost tests. |
+| Validation/proof quality | `session-id-1047` | Normalize bounds/alignment assertions into one coordinate space via `TranslatePoint` or equivalent root-relative transforms; include updated auto-start tests in focused validation. |
+| Workflow/handoff | `session-id-1046` | Keep using this assigned worktree/branch; record the drift review and default open ledger items before implementation. |
+
 ### Defaults And Decisions Made
 
 - Remove only the outer `_paneFrame` wrapper and all of its dark background, border, corner radius, and padding.
@@ -45,6 +54,8 @@ Review phase: complete on 2026-05-17. Four read-only `investigate` lanes reviewe
 - Keep the app-wide root `Margin = 12`, root grid spacing, `_paneGrid.RowSpacing`/`ColumnSpacing`, `CreateChildGrid()` gutters, and individual `BuildPaneChrome()` borders/backgrounds.
 - Add `AutomationProperties.SetName(_paneGrid, "Sample pane layout host")` for stable accessibility/test lookup without creating a new focus target.
 - Assert structure directly in tests instead of relying only on absent automation names.
+- Integrate or otherwise reconcile the current `origin/dev` tip before implementation, preserving the `+ Pane` auto-start behavior introduced by `6c3c5d8`.
+- In bounds/alignment tests, compare visuals in one coordinate space, not raw `Bounds` from different parents.
 
 ### Human-Needed Decisions
 
@@ -55,6 +66,8 @@ None before implementation. If the user later wants borderless individual panes 
 Headless tests can prove structure, placement, and bounds alignment, but not perceived Windows/DPI/theme polish. Manual Windows screenshot smoke is recommended after implementation and should be reported as `not run` if skipped.
 
 ## Implementation Plan
+
+Before step 1, bring the implementation branch up to the current `origin/dev` state or start from a branch that already contains it. The current local tracking ref includes `6c3c5d8`, which updates the same sample host and test files for add-pane auto-start behavior.
 
 1. Replace the outer `_paneFrame` wrapper with direct placement of `_paneGrid` in the root shell grid.
    - Delete the dedicated dark `Border` allocation around `_paneGrid`.
@@ -67,8 +80,9 @@ Headless tests can prove structure, placement, and bounds alignment, but not per
    - Assert `Sample pane layout frame` no longer exists.
    - Assert the pane layout host occupies the same grid cells previously occupied by the frame in top-header mode and left-rail mode.
    - Assert the pane layout host is parented directly by the root shell `Grid`, not by a `Border` or padding wrapper.
-   - Assert the first visible pane chrome bounds align with the pane layout host and, in top-header mode, with the fixed workspace bar controls within a small tolerance.
+   - Assert the first visible pane chrome bounds align with the pane layout host and, in top-header mode, with the fixed workspace bar controls within a small tolerance after translating both visuals into a shared coordinate space.
    - Add or use a non-throwing visual query helper for absent-frame assertions if the existing exact-name helper throws on missing controls.
+   - Preserve and run the updated add-pane auto-start assertions from `origin/dev` after reconciling the branch.
 6. Run focused Zellij SampleHost tests first, then the repo's standard code-write validation if implementation proceeds.
 
 ## Acceptance Criteria
@@ -92,7 +106,7 @@ Headless tests can prove structure, placement, and bounds alignment, but not per
 | Create exclusive task worktree | Complete | Worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-plan-zellij-pane-card` on branch `ai/plan-zellij-pane-card` from `origin/dev`. |
 | Inspect current Zellij pane layout structure | Complete | Reviewed `MainWindow.BuildShell()`, `BuildPaneChrome()`, `ApplyWorkspaceHeaderPlacement()`, and related Zellij SampleHost tests. |
 | Create structured implementation plan | Complete | This file records scope, implementation steps, acceptance criteria, risks, validation, and ledgers. |
-| Run max-confidence review lanes | Complete | Four read-only `investigate` lanes reviewed UX/scope, implementation fit, validation, and workflow/boundary risks; synthesis is recorded above. |
+| Run max-confidence review lanes | Complete | Four initial read-only `investigate` lanes and four fresh drift-review lanes reviewed UX/scope, implementation fit, validation, and workflow/boundary risks; synthesis is recorded above. |
 | Implement pane-frame removal | Pending | Plan-only request; implementation is intentionally not performed in this task. |
 | Validate implementation | Pending | To be run when implementation proceeds. |
 | Validate docs-only plan | Complete | `git diff --check`, conflict-marker scan, and status/diff review completed; see Validation Evidence. |
@@ -102,8 +116,8 @@ Headless tests can prove structure, placement, and bounds alignment, but not per
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Exact boundary between outer frame and per-pane chrome | Avoid removing more visual structure than requested | User screenshot review if individual pane borders should also disappear | The request names the dark extra card around panes, not necessarily each pane's own chrome | Remove only the outer layout frame first; keep pane chrome | Not yet confirmed beyond screenshot annotation | Open, non-blocking | Implement the outer-frame removal first; ask only if user later wants borderless panes too. |
-| Manual visual proof | Pixel alignment and perceived margin in Windows-rendered sample | User/operator Windows smoke screenshot after implementation | This plan-only task does not launch the Windows UI | Use headless layout tests and report manual smoke as not run until a visual run occurs | Not requested for plan | Open, non-blocking | Run `run-windows.cmd`/screenshot review during or after implementation if requested. |
+| Exact boundary between outer frame and per-pane chrome | Avoid removing more visual structure than requested | User screenshot review only if individual pane borders should also disappear | The request names the dark extra card around panes, not necessarily each pane's own chrome | Remove only the outer layout frame first; keep pane chrome | Defaulted by max-confidence review | Defaulted, non-blocking | Implement the outer-frame removal first; treat borderless individual panes as a separate later request if raised. |
+| Manual visual proof | Pixel alignment and perceived margin in Windows-rendered sample | User/operator Windows smoke screenshot after implementation | This plan-only task does not launch the Windows UI | Use headless layout tests and report manual smoke as not run until a visual run occurs | Not required for plan or automated correctness | Optional, non-blocking | Run `run-windows.cmd`/screenshot review during or after implementation only if requested or available. |
 
 ## Validation Plan
 
@@ -117,6 +131,7 @@ For this plan-only docs task:
 For the later implementation:
 
 - Focused Zellij SampleHost tests covering compact workspace/pane host layout.
+- Updated Zellij SampleHost add-pane auto-start assertions from `origin/dev`, after branch reconciliation.
 - Full `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` project.
 - `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false`.
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false`, using `-m:1` if the known headless parallelism issue appears.
@@ -129,4 +144,7 @@ For the later implementation:
 - Passed: staged `git diff --cached --check` returned no whitespace errors before the initial plan commit; rerun before the max-confidence update commit.
 - Passed: initial and post-review conflict-marker scans over the edited plan returned no marker files.
 - Reviewed: `git status --short` and `git diff --stat` showed only this plan file for the initial plan and max-confidence update.
+- Passed: 2026-05-18 fresh drift-review update `git diff --check` returned no whitespace errors.
+- Passed: 2026-05-18 fresh drift-review update conflict-marker scan over the edited plan returned no marker files.
+- Reviewed: 2026-05-18 `git status --short --branch` showed only this modified plan file, with branch state `ahead 2, behind 1` relative to `origin/dev`.
 - Product build/tests: not applicable for this plan-only docs change.
