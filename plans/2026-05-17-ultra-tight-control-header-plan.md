@@ -89,6 +89,16 @@ Synthesis:
 - `Commands`, pane close `X`, title, status text, and automation names remain functional.
 - No product/runtime behavior changes are introduced.
 
+## First Slice Implementation Notes
+
+- Implemented the normal reusable-control header as a compact `StackPanel` row stack instead of a five-row toolbar `Grid`, so hidden optional activity/child/task rows do not reserve grid row spacing in the normal state.
+- Preserved `HeaderContent` as a separate optional public host row above the normal toolbar. It is hidden when null and remains outside the two-line normal Zellij target when supplied.
+- Kept broad/shared button and inline-gap resources intact where they are reused outside the header, and added header-specific compact resources/classes for the title row, status chip, status dot, toolbar radius, and header actions.
+- Added title and status text trimming in the reusable control, and changed the Zellij sample workspace detail content from a fixed-width horizontal `StackPanel` to a constrained `Grid` with a stretch/ellipsized path column and compact `WS` action column.
+- Compacted the sample-owned `HoldToCloseButton` to a 22 px header action and scaled its rendered progress radius/strokes to that smaller size.
+- Follow-up independent-review fix localized the compact task-progress stack gap to the header-only resource `OpenCodeControlHeaderTaskProgressGap` and gave the transcript diagnostics popup its own `OpenCodeControlDiagnosticsContentGap`, preserving the old non-header 6 px diagnostics spacing.
+- No runtime sidecar, provider/account, archive/recovery, sample orchestration, or final-Zellij-parity behavior was changed.
+
 ## Validation Plan
 
 - Focused control tests for header/toolbar visual tree and relevant style/resource behavior.
@@ -111,6 +121,12 @@ Synthesis:
 | Synthesize max-confidence findings | Complete | `Max-Confidence Review Synthesis` records material defaults, no human-needed pre-implementation decision, and no true pre-implementation blocker. |
 | Validate docs-only plan update | Complete | Validation evidence below records whitespace, conflict-marker, status, and diff review for this plan-only change. |
 | Commit task branch | Complete | This task-branch commit records the plan and routing update; final response reports the commit hash. |
+| Implement first compact-header slice | Complete | Reusable control header/resources/styles/code-behind were updated under `src/OpenCodeAvalonia.Controls`; Zellij sample toolbar detail and close affordance were updated under `samples/OpenCodeAvalonia.ZellijSampleHost`. |
+| Add focused structure/resource/sample tests | Complete | Added compact header assertions in `OpenCodeControlTests.BaselineLayout.cs` and Zellij toolbar detail/close compaction assertions in `ZellijSampleHostTests.cs`. |
+| Run focused and risk validation for first slice | Complete | Final automated validation after the resource-split fix passed; earlier intermittent Avalonia headless teardown failures remain documented below. |
+| Capture manual visual acceptance status | Complete | Manual/operator screenshot acceptance remains not run/blocked for this agent and is still open below. |
+| Apply independent review spacing fix | Complete | Header task progress now uses a header-only compact gap, while diagnostics popup content uses its own restored 6 px gap; focused affected control tests passed. |
+| Record final validation lane results | Complete | Coordinator validation after the resource-split fix is recorded below, including passing focused/risk/fast-suite checks, unavailable `rg`, passing `git grep` fallback, and manual visual acceptance not run. |
 
 ## Validation Evidence
 
@@ -123,9 +139,36 @@ Synthesis:
 - Reviewed: follow-up `git status --short` and `git diff --stat` showed only the plan synthesis update.
 - Product build/tests: not applicable; this is a docs-only planning update with no product code, public contract, build/test file, runtime behavior, sidecar expectation, or CI workflow change.
 
+First implementation slice validation evidence from 2026-05-18:
+
+- Failed then passed: first parallel focused test batch hit an MSBuild/Avalonia file lock on `src/OpenCodeAvalonia.Controls/obj/Debug/net10.0/OpenCodeAvalonia.Controls.pdb`; serial rerun of `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~HeaderUsesCompactNormalRowsAndDoesNotShowHiddenOptionalRows"` passed with 1/1 tests.
+- Passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~PaneToolbarDetailUsesCompactGridAndCompactHeaderActions"` passed with 1/1 tests.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` passed the matching Controls risk group with 7/7 tests; other projects reported no matching tests for that filter.
+- Failed with passing exact rerun: first `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` failed in `OpenCodeAvalonia.Controls.Tests.OpenCodeControlTests.TranscriptMessageActionsRenderCopyOnlyBesideMessages` during `Avalonia.Headless.HeadlessUnitTestSession.Dispose()` with `NullReferenceException`; exact rerun with `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptMessageActionsRenderCopyOnlyBesideMessages"` passed with 1/1 tests.
+- Failed with passing exact rerun: second `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` failed in `OpenCodeAvalonia.Controls.Tests.OpenCodeControlTests.ToolDetailExpansionRoundTripsThroughControlSnapshotPresentationState` during `Avalonia.Headless.HeadlessUnitTestSession.Dispose()` with `NullReferenceException`; exact rerun with `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ToolDetailExpansionRoundTripsThroughControlSnapshotPresentationState"` passed with 1/1 tests.
+- Passed: `git diff --check` returned no whitespace errors.
+- Passed: anchored conflict-marker scan over edited C#, AXAML, and Markdown files returned no files.
+- Not run / blocked: manual screenshot or operator visual-density acceptance was not available in this agent run, so subjective visual acceptance is not claimed.
+
+Follow-up independent-review spacing fix from 2026-05-18:
+
+- Passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~HeaderUsesCompactNormalRowsAndDoesNotShowHiddenOptionalRows|FullyQualifiedName~TranscriptDiagnosticsUseRailHoverPopup"` passed with 2/2 tests.
+
+Final coordinator validation after the resource-split fix from 2026-05-18:
+
+- Passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~HeaderUsesCompactNormalRowsAndDoesNotShowHiddenOptionalRows|FullyQualifiedName~TranscriptDiagnosticsUseRailHoverPopup"` passed with 2/2 tests.
+- Passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~PaneToolbarDetailUsesCompactGridAndCompactHeaderActions"` passed with 1/1 tests.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -- RunConfiguration.MaxCpuCount=1` passed the matching Controls risk group with 7/7 tests.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -- RunConfiguration.MaxCpuCount=1` passed with 470/470 tests across test projects.
+- Passed: `git diff --check` returned no whitespace errors.
+- Passed: `test -z "$(git diff --name-only --diff-filter=U)"` found no unresolved merge-conflict files.
+- Failed due to unavailable tool only: the planned `rg` conflict-marker scan could not run because `rg` was not installed (`rg: command not found`).
+- Passed fallback: `git grep -n -E "^(<<<<<<<|=======|>>>>>>>)" -- .` found no conflict markers.
+- Not run: manual visual/operator acceptance was not performed, so subjective visual acceptance is still not claimed.
+
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Exact final visual density acceptance | Avoid claiming subjective screenshot-driven polish complete from structural tests alone | User/operator screenshot or manual smoke after implementation | Automated headless tests cannot guarantee the visual feel is "tight as heck" on the target Windows render path | Implement smallest safe compact header, provide before/after screenshot or run instructions, and record user/operator acceptance separately | User requested the visual direction but has not accepted an implementation screenshot yet | Open, non-blocking for planning | Implementation handoff must report manual visual acceptance as blocked/not run unless supplied. |
+| Exact final visual density acceptance | Avoid claiming subjective screenshot-driven polish complete from structural tests alone | User/operator screenshot or manual smoke after implementation | Automated headless tests cannot guarantee the visual feel is "tight as heck" on the target Windows render path | Implement smallest safe compact header, provide before/after screenshot or run instructions, and record user/operator acceptance separately | User requested the visual direction but has not accepted an implementation screenshot yet | Open; final automated validation passed, but no screenshot/operator proof was available | Handoff must report manual visual acceptance as blocked/not run until supplied. |
 | Optional activity rows above transcript | Preserve feature behavior while making the normal header two lines | Product decision only if active tool/child/task rows must also be forced into two lines | Current request focuses on the shown header state; optional rows can legitimately add visible rows when active | Define normal idle/started pane as the two-line target and leave active conditional row compaction as follow-up unless directly adjacent | Not yet asked; plan narrows this slice | Open, non-blocking | Implementation should not remove activity/child/task rows just to satisfy the normal-state screenshot. |

@@ -258,6 +258,9 @@ public partial class OpenCodeControl : UserControl
         _headerPresenter = this.FindControl<ContentPresenter>("HeaderPresenter") ?? throw new InvalidOperationException("HeaderPresenter was not found.");
         _toolbarPresenter = this.FindControl<ContentPresenter>("ToolbarPresenter") ?? throw new InvalidOperationException("ToolbarPresenter was not found.");
         _toolbarDetailPresenter = this.FindControl<ContentPresenter>("ToolbarDetailPresenter") ?? throw new InvalidOperationException("ToolbarDetailPresenter was not found.");
+        _headerPresenter.IsVisible = false;
+        _toolbarPresenter.IsVisible = false;
+        _toolbarDetailPresenter.IsVisible = false;
         _attachButton = this.FindControl<Button>("AttachButton") ?? throw new InvalidOperationException("AttachButton was not found.");
         _runTargetButton = this.FindControl<Button>("RunTargetButton") ?? throw new InvalidOperationException("RunTargetButton was not found.");
         _cancelButton = this.FindControl<Button>("CancelButton") ?? throw new InvalidOperationException("CancelButton was not found.");
@@ -422,6 +425,7 @@ public partial class OpenCodeControl : UserControl
         {
             SetAndRaise(HeaderContentProperty, ref _headerContent, value);
             _headerPresenter.Content = value;
+            _headerPresenter.IsVisible = value is not null;
         }
     }
 
@@ -432,6 +436,7 @@ public partial class OpenCodeControl : UserControl
         {
             SetAndRaise(ToolbarContentProperty, ref _toolbarContent, value);
             _toolbarPresenter.Content = value;
+            _toolbarPresenter.IsVisible = value is not null;
         }
     }
 
@@ -442,6 +447,7 @@ public partial class OpenCodeControl : UserControl
         {
             SetAndRaise(ToolbarDetailContentProperty, ref _toolbarDetailContent, value);
             _toolbarDetailPresenter.Content = value;
+            _toolbarDetailPresenter.IsVisible = value is not null;
         }
     }
 

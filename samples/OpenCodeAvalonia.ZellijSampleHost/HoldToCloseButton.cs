@@ -11,6 +11,7 @@ namespace OpenCodeAvalonia.ZellijSampleHost;
 internal sealed class HoldToCloseButton : Button
 {
     internal static readonly TimeSpan DefaultHoldDuration = TimeSpan.FromMilliseconds(900);
+    internal const double CompactSize = 22;
 
     private readonly DispatcherTimer _timer;
     private readonly Stopwatch _holdStopwatch = new();
@@ -25,9 +26,10 @@ internal sealed class HoldToCloseButton : Button
     public HoldToCloseButton(TimeSpan holdDuration)
     {
         HoldDuration = holdDuration;
-        Width = 30;
-        MinWidth = 30;
-        Height = 30;
+        Width = CompactSize;
+        MinWidth = CompactSize;
+        Height = CompactSize;
+        MinHeight = CompactSize;
         Padding = new Thickness(0);
         HorizontalContentAlignment = HorizontalAlignment.Center;
         VerticalContentAlignment = VerticalAlignment.Center;
@@ -35,6 +37,7 @@ internal sealed class HoldToCloseButton : Button
         Content = new TextBlock
         {
             Text = "X",
+            FontSize = 11,
             FontWeight = FontWeight.Bold,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
@@ -67,8 +70,8 @@ internal sealed class HoldToCloseButton : Button
         base.Render(context);
 
         var center = new Point(Bounds.Width / 2, Bounds.Height / 2);
-        const double radius = 11;
-        context.DrawEllipse(null, new Pen(Brush.Parse("#64748B"), 1.2), center, radius, radius);
+        var radius = Math.Max(0, (Math.Min(Bounds.Width, Bounds.Height) / 2) - 3.5);
+        context.DrawEllipse(null, new Pen(Brush.Parse("#64748B"), 1), center, radius, radius);
         if (_progress <= 0)
         {
             return;
@@ -76,7 +79,7 @@ internal sealed class HoldToCloseButton : Button
 
         if (_progress >= 0.999)
         {
-            context.DrawEllipse(null, new Pen(Brush.Parse("#93C5FD"), 2.4), center, radius, radius);
+            context.DrawEllipse(null, new Pen(Brush.Parse("#93C5FD"), 1.8), center, radius, radius);
             return;
         }
 
@@ -89,7 +92,7 @@ internal sealed class HoldToCloseButton : Button
             stream.ArcTo(end, new Size(radius, radius), rotationAngle: 0, isLargeArc: _progress > 0.5, SweepDirection.Clockwise);
         }
 
-        context.DrawGeometry(null, new Pen(Brush.Parse("#93C5FD"), 2.4), geometry);
+        context.DrawGeometry(null, new Pen(Brush.Parse("#93C5FD"), 1.8), geometry);
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)

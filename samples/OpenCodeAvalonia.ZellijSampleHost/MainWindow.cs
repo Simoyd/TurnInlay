@@ -504,6 +504,8 @@ layout {
         ConfigurePaneForDisplay(pane, assignment);
 
         var closeButton = new HoldToCloseButton { IsEnabled = !pane.IsOperationInProgress };
+        closeButton.Classes.Add("ghost");
+        closeButton.Classes.Add("headerAction");
         AutomationProperties.SetName(closeButton, $"Hold to close sample pane {pane.Title}");
         pane.CurrentCloseButton = closeButton;
         closeButton.HoldCompleted += async (_, _) => await ClosePaneAsync(pane).ConfigureAwait(true);
@@ -784,9 +786,10 @@ layout {
         {
             Text = GetPaneWorkspaceStatusText(tab, pane),
             Foreground = Brush.Parse("#B8C2D0"),
+            FontSize = 12,
             TextTrimming = TextTrimming.CharacterEllipsis,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Center,
-            MaxWidth = 520,
         };
         AutomationProperties.SetName(pathText, $"Workspace path for {pane.Title}");
 
@@ -796,20 +799,26 @@ layout {
             IsVisible = IsWorkspaceSwitchAvailable(pane),
             IsEnabled = !pane.IsOperationInProgress && IsWorkspaceSwitchAvailable(pane),
         };
+        workspaceButton.Classes.Add("ghost");
+        workspaceButton.Classes.Add("headerAction");
         AutomationProperties.SetName(workspaceButton, $"Change workspace for {pane.Title}");
         workspaceButton.Click += async (_, _) => await ShowWorkspaceDialogAndApplyAsync(pane).ConfigureAwait(true);
         pane.CurrentWorkspaceButton = workspaceButton;
 
-        pane.Control.ToolbarDetailContent = new StackPanel
+        var toolbarDetail = new Grid
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 4,
+            ClipToBounds = true,
             Children =
             {
                 pathText,
                 workspaceButton,
             },
         };
+        Grid.SetColumn(workspaceButton, 1);
+        AutomationProperties.SetName(toolbarDetail, $"Pane toolbar detail for {pane.Title}");
+        pane.Control.ToolbarDetailContent = toolbarDetail;
     }
 
     private async Task ShowWorkspaceDialogAndApplyAsync(ZellijSamplePane pane)

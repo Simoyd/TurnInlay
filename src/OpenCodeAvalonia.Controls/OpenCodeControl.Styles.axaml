@@ -56,6 +56,16 @@
     <Setter Property="BorderBrush" Value="#303846" />
     <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
   </Style>
+  <Style Selector="Button.headerAction">
+    <Setter Property="Padding" Value="{DynamicResource OpenCodeControlHeaderActionPadding}" />
+    <Setter Property="MinHeight" Value="{DynamicResource OpenCodeControlHeaderActionMinHeight}" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
   <Style Selector="Button.toolDetailToggle">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />

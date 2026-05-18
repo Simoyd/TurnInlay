@@ -248,6 +248,10 @@ public sealed partial class OpenCodeControlTests
             Assert.Null(FlyoutBase.GetAttachedFlyout(diagnosticsRail));
             Assert.True(diagnosticsPopup.IsOpen);
             Assert.True(ReadBoolProperty(diagnosticsRail.DataContext!, "IsDiagnosticsDisclosureOpen"));
+            var diagnosticsBorder = Assert.IsType<Border>(diagnosticsPopup.Child);
+            var diagnosticsStack = Assert.IsType<StackPanel>(diagnosticsBorder.Child);
+            Assert.Equal(6, ReadResource<double>(control, "OpenCodeControlDiagnosticsContentGap"));
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlDiagnosticsContentGap"), diagnosticsStack.Spacing);
             var diagnosticItems = ReadProperty<IEnumerable<object>>(diagnosticsRail.DataContext!, "DiagnosticItems").ToArray();
             Assert.Equal(2, diagnosticItems.Length);
             Assert.Equal("Timestamp", ReadStringProperty(diagnosticItems[0], "Label"));
@@ -666,6 +670,90 @@ public sealed partial class OpenCodeControlTests
             Assert.Same(action, toolbarPresenter?.Content);
             Assert.Same(detail, detailPresenter?.Content);
             Assert.Equal("Commands", control.FindControl<Button>("CommandPaletteButton")?.Content);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HeaderUsesCompactNormalRowsAndDoesNotShowHiddenOptionalRows()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, statusText: "Ready with a deliberately long status that must trim");
+            var detail = new TextBlock { Text = "/workspace/sample/with/a/very/long/path", TextTrimming = TextTrimming.CharacterEllipsis };
+            var control = new OpenCodeControl
+            {
+                HeaderTitle = "Pinned host title that is intentionally long enough to require trimming",
+                ToolbarDetailContent = detail,
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 420,
+                Height = 520,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var toolbarPanel = control.FindControl<Border>("ToolbarPanel");
+            var toolbarRows = control.FindControl<StackPanel>("ToolbarRows");
+            var titleRow = control.FindControl<Grid>("ToolbarTitleRow");
+            var headerPresenter = control.FindControl<ContentPresenter>("HeaderPresenter");
+            var detailPresenter = control.FindControl<ContentPresenter>("ToolbarDetailPresenter");
+            var commandButton = control.FindControl<Button>("CommandPaletteButton");
+            var titleText = control.FindControl<TextBlock>("HeaderTitleTextBlock");
+            var statusText = control.FindControl<TextBlock>("StatusTextBlock");
+            var statusDot = control.FindControl<Border>("HeaderStatusDot");
+            var statusChip = control.FindControl<Border>("StatusChip");
+            var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
+            var childItems = control.FindControl<ItemsControl>("ChildSessionItems");
+            var taskProgress = control.FindControl<Border>("TaskProgressPanel");
+
+            Assert.NotNull(toolbarPanel);
+            Assert.NotNull(toolbarRows);
+            Assert.NotNull(titleRow);
+            Assert.NotNull(headerPresenter);
+            Assert.NotNull(detailPresenter);
+            Assert.NotNull(commandButton);
+            Assert.NotNull(titleText);
+            Assert.NotNull(statusText);
+            Assert.NotNull(statusDot);
+            Assert.NotNull(statusChip);
+            Assert.Equal(new Thickness(4, 2), ReadResource<Thickness>(control, "OpenCodeControlToolbarPadding"));
+            Assert.Equal(new CornerRadius(6), ReadResource<CornerRadius>(control, "OpenCodeControlToolbarCornerRadius"));
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlToolbarPadding"), toolbarPanel!.Padding);
+            Assert.Equal(ReadResource<CornerRadius>(control, "OpenCodeControlToolbarCornerRadius"), toolbarPanel.CornerRadius);
+            Assert.Equal(0, ReadResource<double>(control, "OpenCodeControlToolbarRowSpacing"));
+            Assert.Equal(0, toolbarRows!.Spacing);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlStatusDotSize"), statusDot!.Width);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlStatusDotSize"), statusDot.Height);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlHeaderStatusMaxWidth"), statusChip!.MaxWidth);
+            Assert.Equal(6, ReadResource<double>(control, "OpenCodeControlTaskProgressGap"));
+            Assert.Equal(3, ReadResource<double>(control, "OpenCodeControlHeaderTaskProgressGap"));
+            Assert.Equal(TextTrimming.CharacterEllipsis, titleText!.TextTrimming);
+            Assert.Equal(TextTrimming.CharacterEllipsis, statusText!.TextTrimming);
+            Assert.Contains("headerAction", commandButton!.Classes);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlHeaderActionPadding"), commandButton.Padding);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlHeaderActionMinHeight"), commandButton.MinHeight);
+            Assert.False(headerPresenter!.IsVisible);
+            Assert.True(detailPresenter!.IsVisible);
+            Assert.Same(detail, detailPresenter.Content);
+            Assert.False(toolItems!.IsVisible);
+            Assert.False(childItems!.IsVisible);
+            Assert.False(taskProgress!.IsVisible);
+            var taskProgressStack = Assert.IsType<StackPanel>(taskProgress.Child);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlHeaderTaskProgressGap"), taskProgressStack.Spacing);
+
+            var visibleRows = toolbarRows.Children.OfType<Control>().Where(IsEffectivelyVisible).ToArray();
+            Assert.Collection(
+                visibleRows,
+                row => Assert.Same(titleRow, row),
+                row => Assert.Same(detailPresenter, row));
 
             window.Close();
             await fakeSession.DisposeAsync();

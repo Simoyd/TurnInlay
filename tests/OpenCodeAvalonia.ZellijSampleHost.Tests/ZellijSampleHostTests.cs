@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
@@ -960,6 +961,45 @@ public sealed class ZellijSampleHostTests : IDisposable
             await Task.Delay(50);
 
             Assert.True(FindButton(window, "Change workspace for Operator").IsVisible);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PaneToolbarDetailUsesCompactGridAndCompactHeaderActions()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await Task.Delay(50);
+
+            var pane = window.Tabs[0].Panes[0];
+            var detailGrid = Assert.IsType<Grid>(pane.Control.ToolbarDetailContent);
+            var pathText = detailGrid.Children.OfType<TextBlock>().Single(block => AutomationProperties.GetName(block) == "Workspace path for Operator");
+            var workspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Change workspace for Operator"));
+            var closeButton = Assert.IsType<HoldToCloseButton>(FindButton(window, "Hold to close sample pane Operator"));
+
+            Assert.Equal("Pane toolbar detail for Operator", AutomationProperties.GetName(detailGrid));
+            Assert.Equal(2, detailGrid.ColumnDefinitions.Count);
+            Assert.Equal(4, detailGrid.ColumnSpacing);
+            Assert.True(detailGrid.ClipToBounds);
+            Assert.Equal(TextTrimming.CharacterEllipsis, pathText.TextTrimming);
+            Assert.True(double.IsPositiveInfinity(pathText.MaxWidth));
+            Assert.Equal(HorizontalAlignment.Stretch, pathText.HorizontalAlignment);
+            Assert.Equal(1, Grid.GetColumn(workspaceButton));
+            Assert.Contains("ghost", workspaceButton.Classes);
+            Assert.Contains("headerAction", workspaceButton.Classes);
+            Assert.Equal(HoldToCloseButton.CompactSize, closeButton.Width);
+            Assert.Equal(HoldToCloseButton.CompactSize, closeButton.Height);
+            Assert.Equal(HoldToCloseButton.CompactSize, closeButton.MinHeight);
+            Assert.Contains("ghost", closeButton.Classes);
+            Assert.Contains("headerAction", closeButton.Classes);
 
             window.Close();
             return true;
