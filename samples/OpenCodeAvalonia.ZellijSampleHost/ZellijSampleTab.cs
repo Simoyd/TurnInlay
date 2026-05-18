@@ -13,7 +13,7 @@ public sealed class ZellijSampleTab
 
     public string Id { get; }
 
-    public string Title { get; }
+    public string Title { get; set; }
 
     public string WorkspacePath { get; set; }
 

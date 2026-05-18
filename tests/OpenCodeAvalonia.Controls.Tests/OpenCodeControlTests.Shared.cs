@@ -362,6 +362,11 @@ console.log("markdown");
             };
         }
 
+        public void SetCanCancelForTest(bool canCancel)
+        {
+            CanCancel = canCancel;
+        }
+
         public static FakeSession CreateWithState(OpenCodeSessionState state, string? statusText = null)
         {
             return new FakeSession

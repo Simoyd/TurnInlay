@@ -360,7 +360,10 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlErrorCardPadding"), control.FindControl<Border>("ErrorCard")!.Padding);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerCardPadding"), control.FindControl<Border>("CommandPaletteCard")!.Padding);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSuggestionPadding"), control.FindControl<Border>("ComposerSuggestionCard")!.Padding);
-            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerControlMargin"), control.FindControl<Button>("RunTargetButton")!.Margin);
+            var composerPromptLayout = control.FindControl<ComposerPromptLayoutPanel>("ComposerPromptLayout");
+            Assert.NotNull(composerPromptLayout);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerInnerRowSpacing"), composerPromptLayout!.RowSpacing);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlToolbarInlineGap"), composerPromptLayout.ColumnSpacing);
 
             window.Close();
             await fakeSession.DisposeAsync();

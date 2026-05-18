@@ -92,6 +92,461 @@ internal sealed class MessageSideActionPanel : Panel
     }
 }
 
+internal sealed class ComposerPromptLayoutPanel : Panel
+{
+    public static readonly StyledProperty<double> RowSpacingProperty =
+        AvaloniaProperty.Register<ComposerPromptLayoutPanel, double>(nameof(RowSpacing), 8);
+
+    public static readonly StyledProperty<double> ColumnSpacingProperty =
+        AvaloniaProperty.Register<ComposerPromptLayoutPanel, double>(nameof(ColumnSpacing), 8);
+
+    public static readonly StyledProperty<double> PrimaryRailSpacingProperty =
+        AvaloniaProperty.Register<ComposerPromptLayoutPanel, double>(nameof(PrimaryRailSpacing), 6);
+
+    private bool _isCompact;
+
+    public double RowSpacing
+    {
+        get => GetValue(RowSpacingProperty);
+        set => SetValue(RowSpacingProperty, value);
+    }
+
+    public double ColumnSpacing
+    {
+        get => GetValue(ColumnSpacingProperty);
+        set => SetValue(ColumnSpacingProperty, value);
+    }
+
+    public double PrimaryRailSpacing
+    {
+        get => GetValue(PrimaryRailSpacingProperty);
+        set => SetValue(PrimaryRailSpacingProperty, value);
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var slots = GetSlots();
+        var availableWidth = double.IsInfinity(availableSize.Width) ? double.PositiveInfinity : Math.Max(0, availableSize.Width);
+        var infinite = new Size(double.PositiveInfinity, double.PositiveInfinity);
+
+        MeasureIfVisible(slots.Attach, infinite);
+        MeasureIfVisible(slots.Agent, infinite);
+        MeasureIfVisible(slots.RunTarget, infinite);
+        MeasureIfVisible(slots.Submit, infinite);
+        MeasureIfVisible(slots.Cancel, infinite);
+
+        var promptVisible = IsVisibleLayoutChild(slots.Prompt);
+        var rowVisible = AnyVisible(slots.Attach, slots.Agent, slots.RunTarget, slots.Cancel, slots.Submit);
+        var compact = promptVisible && ShouldUseCompactLayout(slots, availableWidth);
+        _isCompact = compact;
+        ApplyTabOrder(slots, compact);
+
+        if (promptVisible)
+        {
+            var promptWidth = compact
+                ? Math.Max(0, availableWidth - GetPrimaryRailWidth(slots) - ColumnSpacing)
+                : availableWidth;
+            MeasureIfVisible(slots.Prompt, new Size(promptWidth, double.PositiveInfinity));
+        }
+
+        var desiredHeight = 0d;
+        var desiredWidth = 0d;
+        if (!promptVisible)
+        {
+            desiredWidth = GetWideRowWidth(slots);
+            desiredHeight = rowVisible ? GetWideRowHeight(slots, availableWidth) : 0;
+        }
+        else if (compact)
+        {
+            var promptHeight = Math.Max(slots.Prompt!.DesiredSize.Height, GetPrimaryRailHeight(slots));
+            var secondaryRowHeight = GetSecondaryRowHeight(slots, availableWidth);
+            desiredWidth = slots.Prompt.DesiredSize.Width + ColumnSpacing + GetPrimaryRailWidth(slots);
+            desiredHeight = promptHeight + (secondaryRowHeight > 0 ? RowSpacing + secondaryRowHeight : 0);
+        }
+        else
+        {
+            var rowHeight = GetWideRowHeight(slots, availableWidth);
+            desiredWidth = Math.Max(slots.Prompt!.DesiredSize.Width, GetWideRowWidth(slots));
+            desiredHeight = slots.Prompt.DesiredSize.Height + (rowHeight > 0 ? RowSpacing + rowHeight : 0);
+        }
+
+        if (!double.IsInfinity(availableWidth))
+        {
+            desiredWidth = Math.Min(desiredWidth, availableWidth);
+        }
+
+        return new Size(desiredWidth, desiredHeight);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        var slots = GetSlots();
+        if (!IsVisibleLayoutChild(slots.Prompt))
+        {
+            ArrangeWideRow(slots, 0, finalSize.Width);
+            return finalSize;
+        }
+
+        if (_isCompact)
+        {
+            var railWidth = GetPrimaryRailWidth(slots);
+            var promptWidth = Math.Max(0, finalSize.Width - railWidth - ColumnSpacing);
+            var promptHeight = Math.Max(slots.Prompt!.DesiredSize.Height, GetPrimaryRailHeight(slots));
+            slots.Prompt.Arrange(new Rect(0, 0, promptWidth, promptHeight));
+            ArrangePrimaryRail(slots, promptWidth + ColumnSpacing, promptHeight, railWidth);
+
+            var rowHeight = GetMaxHeight(slots.Attach, slots.Agent, slots.RunTarget);
+            if (rowHeight > 0)
+            {
+                ArrangeSecondaryRow(slots, promptHeight + RowSpacing, finalSize.Width);
+            }
+        }
+        else
+        {
+            var promptHeight = slots.Prompt!.DesiredSize.Height;
+            slots.Prompt.Arrange(new Rect(0, 0, finalSize.Width, promptHeight));
+            var rowHeight = GetMaxHeight(slots.Attach, slots.Agent, slots.RunTarget, slots.Cancel, slots.Submit);
+            if (rowHeight > 0)
+            {
+                ArrangeWideRow(slots, promptHeight + RowSpacing, finalSize.Width);
+            }
+        }
+
+        return finalSize;
+    }
+
+    private bool ShouldUseCompactLayout(ComposerSlots slots, double availableWidth)
+    {
+        if (double.IsInfinity(availableWidth))
+        {
+            return false;
+        }
+
+        return GetWideRowWidth(slots) > availableWidth;
+    }
+
+    private double GetWideRowWidth(ComposerSlots slots)
+    {
+        var leftWidth = IsVisibleLayoutChild(slots.Attach) ? slots.Attach!.DesiredSize.Width : 0;
+        var rightWidth = SumHorizontal(slots.Agent, slots.RunTarget, slots.Cancel, slots.Submit);
+        if (leftWidth > 0 && rightWidth > 0)
+        {
+            return leftWidth + ColumnSpacing + rightWidth;
+        }
+
+        return leftWidth + rightWidth;
+    }
+
+    private double GetPrimaryRailWidth(ComposerSlots slots)
+    {
+        return Math.Max(GetVisibleWidth(slots.Submit), GetVisibleWidth(slots.Cancel));
+    }
+
+    private double GetPrimaryRailHeight(ComposerSlots slots)
+    {
+        var submitHeight = GetVisibleHeight(slots.Submit);
+        var cancelHeight = GetVisibleHeight(slots.Cancel);
+        if (submitHeight > 0 && cancelHeight > 0)
+        {
+            return submitHeight + PrimaryRailSpacing + cancelHeight;
+        }
+
+        return submitHeight + cancelHeight;
+    }
+
+    private void ArrangeWideRow(ComposerSlots slots, double y, double width)
+    {
+        var attach = slots.Attach;
+        var rightControls = VisibleControls(slots.Agent, slots.RunTarget, slots.Cancel, slots.Submit).ToArray();
+        ArrangeSplitAwareRow(attach, rightControls, y, width);
+    }
+
+    private void ArrangeSecondaryRow(ComposerSlots slots, double y, double width)
+    {
+        var secondaryControls = VisibleControls(slots.Agent, slots.RunTarget).ToArray();
+        ArrangeSplitAwareRow(slots.Attach, secondaryControls, y, width);
+    }
+
+    private void ArrangeSplitAwareRow(Control? leftControl, IReadOnlyList<Control> rightControls, double y, double width)
+    {
+        var leftVisible = IsVisibleLayoutChild(leftControl);
+        var leftWidth = leftVisible ? leftControl!.DesiredSize.Width : 0;
+        var leftHeight = leftVisible ? leftControl!.DesiredSize.Height : 0;
+        var rightWidth = SumHorizontal(rightControls);
+        var rightHeight = GetWrappedControlsHeight(rightControls, width);
+
+        if (ShouldSplitActionRow(leftWidth, rightWidth, width))
+        {
+            ArrangeCentered(leftControl!, 0, y, leftWidth, leftHeight);
+            ArrangeHorizontalWrapped(rightControls, y + leftHeight + RowSpacing, width);
+            return;
+        }
+
+        var rowHeight = Math.Max(leftHeight, rightHeight);
+        if (leftVisible)
+        {
+            ArrangeCentered(leftControl!, 0, y, leftWidth, rowHeight);
+        }
+
+        if (ShouldWrapControls(rightWidth, width))
+        {
+            ArrangeHorizontalWrapped(rightControls, y, width);
+        }
+        else
+        {
+            var x = Math.Max(0, width - rightWidth);
+            ArrangeHorizontal(rightControls, x, y, rowHeight);
+        }
+    }
+
+    private double GetWideRowHeight(ComposerSlots slots, double width)
+    {
+        var rightControls = VisibleControls(slots.Agent, slots.RunTarget, slots.Cancel, slots.Submit).ToArray();
+        return GetSplitAwareRowHeight(slots.Attach, rightControls, width);
+    }
+
+    private double GetSecondaryRowHeight(ComposerSlots slots, double width)
+    {
+        var secondaryControls = VisibleControls(slots.Agent, slots.RunTarget).ToArray();
+        return GetSplitAwareRowHeight(slots.Attach, secondaryControls, width);
+    }
+
+    private double GetSplitAwareRowHeight(Control? leftControl, IReadOnlyList<Control> rightControls, double width)
+    {
+        var leftWidth = GetVisibleWidth(leftControl);
+        var leftHeight = GetVisibleHeight(leftControl);
+        var rightWidth = SumHorizontal(rightControls);
+        var rightHeight = GetWrappedControlsHeight(rightControls, width);
+
+        if (ShouldSplitActionRow(leftWidth, rightWidth, width))
+        {
+            return leftHeight + RowSpacing + rightHeight;
+        }
+
+        return Math.Max(leftHeight, rightHeight);
+    }
+
+    private bool ShouldSplitActionRow(double leftWidth, double rightWidth, double width)
+    {
+        return leftWidth > 0
+            && rightWidth > 0
+            && !double.IsInfinity(width)
+            && leftWidth + ColumnSpacing + rightWidth > Math.Max(0, width);
+    }
+
+    private static bool ShouldWrapControls(double controlsWidth, double width)
+    {
+        return controlsWidth > 0
+            && !double.IsInfinity(width)
+            && controlsWidth > Math.Max(0, width);
+    }
+
+    private void ArrangePrimaryRail(ComposerSlots slots, double x, double promptHeight, double railWidth)
+    {
+        var railHeight = GetPrimaryRailHeight(slots);
+        var y = Math.Max(0, promptHeight - railHeight);
+        if (IsVisibleLayoutChild(slots.Submit))
+        {
+            slots.Submit!.Arrange(new Rect(x, y, railWidth, slots.Submit.DesiredSize.Height));
+            y += slots.Submit.DesiredSize.Height + (IsVisibleLayoutChild(slots.Cancel) ? PrimaryRailSpacing : 0);
+        }
+
+        if (IsVisibleLayoutChild(slots.Cancel))
+        {
+            slots.Cancel!.Arrange(new Rect(x, y, railWidth, slots.Cancel.DesiredSize.Height));
+        }
+    }
+
+    private void ArrangeHorizontal(IReadOnlyList<Control> controls, double x, double y, double rowHeight)
+    {
+        foreach (var control in controls)
+        {
+            ArrangeCentered(control, x, y, control.DesiredSize.Width, rowHeight);
+            x += control.DesiredSize.Width + ColumnSpacing;
+        }
+    }
+
+    private void ArrangeHorizontalWrapped(IReadOnlyList<Control> controls, double y, double width)
+    {
+        var rowControls = new List<Control>();
+        var rowWidth = 0d;
+        var rowHeight = 0d;
+
+        foreach (var control in controls)
+        {
+            var spacing = rowControls.Count > 0 ? ColumnSpacing : 0;
+            if (rowControls.Count > 0 && rowWidth + spacing + control.DesiredSize.Width > width)
+            {
+                ArrangeWrappedRow(rowControls, rowWidth, y, width, rowHeight);
+                y += rowHeight + RowSpacing;
+                rowControls.Clear();
+                rowWidth = 0;
+                rowHeight = 0;
+                spacing = 0;
+            }
+
+            rowControls.Add(control);
+            rowWidth += spacing + control.DesiredSize.Width;
+            rowHeight = Math.Max(rowHeight, control.DesiredSize.Height);
+        }
+
+        if (rowControls.Count > 0)
+        {
+            ArrangeWrappedRow(rowControls, rowWidth, y, width, rowHeight);
+        }
+    }
+
+    private void ArrangeWrappedRow(IReadOnlyList<Control> controls, double rowWidth, double y, double width, double rowHeight)
+    {
+        var x = Math.Max(0, width - rowWidth);
+        foreach (var control in controls)
+        {
+            var controlWidth = double.IsInfinity(width)
+                ? control.DesiredSize.Width
+                : Math.Min(control.DesiredSize.Width, Math.Max(0, width - x));
+            ArrangeCentered(control, x, y, controlWidth, rowHeight);
+            x += controlWidth + ColumnSpacing;
+        }
+    }
+
+    private static void ArrangeCentered(Control control, double x, double y, double width, double rowHeight)
+    {
+        var top = y + Math.Max(0, (rowHeight - control.DesiredSize.Height) / 2);
+        control.Arrange(new Rect(x, top, width, control.DesiredSize.Height));
+    }
+
+    private void ApplyTabOrder(ComposerSlots slots, bool compact)
+    {
+        if (compact)
+        {
+            SetTabIndex(slots.Prompt, 0);
+            SetTabIndex(slots.Submit, 1);
+            SetTabIndex(slots.Cancel, 2);
+            SetTabIndex(slots.Attach, 3);
+            SetTabIndex(slots.Agent, 4);
+            SetTabIndex(slots.RunTarget, 5);
+            return;
+        }
+
+        SetTabIndex(slots.Prompt, 0);
+        SetTabIndex(slots.Attach, 1);
+        SetTabIndex(slots.Agent, 2);
+        SetTabIndex(slots.RunTarget, 3);
+        SetTabIndex(slots.Cancel, 4);
+        SetTabIndex(slots.Submit, 5);
+    }
+
+    private static void SetTabIndex(Control? control, int tabIndex)
+    {
+        if (control is not null)
+        {
+            control.TabIndex = tabIndex;
+        }
+    }
+
+    private double SumHorizontal(params Control?[] controls)
+    {
+        return SumHorizontal((IReadOnlyList<Control>)VisibleControls(controls).ToArray());
+    }
+
+    private double SumHorizontal(IReadOnlyList<Control> controls)
+    {
+        var width = controls.Sum(control => control.DesiredSize.Width);
+        if (controls.Count > 1)
+        {
+            width += ColumnSpacing * (controls.Count - 1);
+        }
+
+        return width;
+    }
+
+    private double GetWrappedControlsHeight(IReadOnlyList<Control> controls, double width)
+    {
+        var totalHeight = 0d;
+        var rowWidth = 0d;
+        var rowHeight = 0d;
+
+        foreach (var control in controls)
+        {
+            var spacing = rowWidth > 0 ? ColumnSpacing : 0;
+            if (rowWidth > 0 && !double.IsInfinity(width) && rowWidth + spacing + control.DesiredSize.Width > Math.Max(0, width))
+            {
+                totalHeight += rowHeight + RowSpacing;
+                rowWidth = 0;
+                rowHeight = 0;
+                spacing = 0;
+            }
+
+            rowWidth += spacing + control.DesiredSize.Width;
+            rowHeight = Math.Max(rowHeight, control.DesiredSize.Height);
+        }
+
+        return totalHeight + rowHeight;
+    }
+
+    private static IEnumerable<Control> VisibleControls(params Control?[] controls)
+    {
+        return controls.Where(IsVisibleLayoutChild).Cast<Control>();
+    }
+
+    private static bool AnyVisible(params Control?[] controls)
+    {
+        return controls.Any(IsVisibleLayoutChild);
+    }
+
+    private static double GetMaxHeight(params Control?[] controls)
+    {
+        return controls.Where(IsVisibleLayoutChild).Select(control => control!.DesiredSize.Height).DefaultIfEmpty(0).Max();
+    }
+
+    private static double GetMaxHeight(IReadOnlyList<Control> controls)
+    {
+        return controls.Select(control => control.DesiredSize.Height).DefaultIfEmpty(0).Max();
+    }
+
+    private static double GetVisibleWidth(Control? control)
+    {
+        return IsVisibleLayoutChild(control) ? control!.DesiredSize.Width : 0;
+    }
+
+    private static double GetVisibleHeight(Control? control)
+    {
+        return IsVisibleLayoutChild(control) ? control!.DesiredSize.Height : 0;
+    }
+
+    private static void MeasureIfVisible(Control? control, Size size)
+    {
+        if (IsVisibleLayoutChild(control))
+        {
+            control!.Measure(size);
+        }
+    }
+
+    private static bool IsVisibleLayoutChild(Control? control)
+    {
+        return control?.IsVisible == true;
+    }
+
+    private ComposerSlots GetSlots()
+    {
+        return new ComposerSlots(
+            FindChild<TextBox>("ComposerTextBox"),
+            FindChild<Button>("AttachButton"),
+            FindChild<ComboBox>("AgentPicker"),
+            FindChild<Button>("RunTargetButton"),
+            FindChild<Button>("SubmitButton"),
+            FindChild<Button>("CancelButton"));
+    }
+
+    private T? FindChild<T>(string name)
+        where T : Control
+    {
+        return Children.OfType<T>().FirstOrDefault(child => string.Equals(child.Name, name, StringComparison.Ordinal));
+    }
+
+    private readonly record struct ComposerSlots(TextBox? Prompt, Button? Attach, ComboBox? Agent, Button? RunTarget, Button? Submit, Button? Cancel);
+}
+
 internal sealed class MessageHorizontalAlignmentConverter : Avalonia.Data.Converters.IValueConverter
 {
     public static MessageHorizontalAlignmentConverter Instance { get; } = new();

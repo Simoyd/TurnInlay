@@ -127,8 +127,37 @@ internal sealed class HoldToCloseButton : Button
         base.OnPointerExited(e);
     }
 
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (!IsEnabled || (e.Key != Key.Space && e.Key != Key.Enter))
+        {
+            base.OnKeyDown(e);
+            return;
+        }
+
+        BeginHold();
+        e.Handled = true;
+    }
+
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        if (e.Key != Key.Space && e.Key != Key.Enter)
+        {
+            base.OnKeyUp(e);
+            return;
+        }
+
+        CancelHold();
+        e.Handled = true;
+    }
+
     private void BeginHold()
     {
+        if (_isHolding)
+        {
+            return;
+        }
+
         _isHolding = true;
         _holdStopwatch.Restart();
         UpdateHoldProgress();

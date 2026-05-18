@@ -39,13 +39,16 @@ layout {
 
     private readonly ZellijLayoutDocument _layoutDocument;
     private readonly List<ZellijSampleTab> _tabs;
+    private readonly HashSet<string> _workspacesPendingRemoval = new(StringComparer.Ordinal);
     private readonly IReadOnlyList<ZellijSamplePane> _seededPanes;
     private readonly CancellationTokenSource _defaultStartupCts = new();
+    private readonly SemaphoreSlim _workspaceRemovalGate = new(1, 1);
     private readonly Grid _paneGrid = new() { RowSpacing = ThinPaneGap, ColumnSpacing = ThinPaneGap };
     private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
-    private readonly Border _topWorkspaceHeaderHost = CreateWorkspaceHeaderHost("Top workspace tabs");
-    private readonly Border _leftWorkspaceHeaderHost = CreateWorkspaceHeaderHost("Left workspace list");
+    private readonly Border _workspaceHeaderCard = CreateWorkspaceHeaderHost("Workspace header card");
+    private readonly StackPanel _workspaceHeaderContent = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
     private readonly ComboBox _layoutSelector = new() { MinWidth = 150 };
+    private readonly Button _addPaneButton = new() { Content = "+ Pane" };
     private string _statusText = string.Empty;
     private int _activeTabIndex;
     private bool _workspaceHeadersOnLeft;
@@ -53,6 +56,7 @@ layout {
     private bool _closeAfterShutdown;
     private bool _shutdownStarted;
     private bool _defaultStartupStarted;
+    private int _nextWorkspaceOrdinal;
 
     public MainWindow()
         : this(ZellijSampleHostSettings.CreateDefault())
@@ -63,6 +67,7 @@ layout {
     {
         _layoutDocument = ZellijLayoutParser.Parse(BuiltInLayoutText);
         _tabs = CreateTabs(settings.WorkspacePath);
+        _nextWorkspaceOrdinal = _tabs.Count + 1;
         _seededPanes = _tabs.SelectMany(tab => tab.Panes).ToArray();
         foreach (var pane in _tabs.SelectMany(tab => tab.Panes))
         {
@@ -102,6 +107,10 @@ layout {
 
     internal Func<Window, Task>? WorkspaceEditorOpenedForTesting { get; set; }
 
+    internal Func<Window, Task>? WorkspaceAddOpenedForTesting { get; set; }
+
+    internal Func<Window, Task>? WorkspaceRenameOpenedForTesting { get; set; }
+
     internal Func<Window, ZellijSampleTab, Task<string?>>? WorkspaceFolderPickerForTesting { get; set; }
 
     internal Func<Window, ZellijSamplePane, Task<string?>>? PaneWorkspaceFolderPickerForTesting { get; set; }
@@ -113,18 +122,45 @@ layout {
             throw new ArgumentOutOfRangeException(nameof(index));
         }
 
+        if (TryBlockWorkspaceRemovalPending(_tabs[index], "Select"))
+        {
+            return;
+        }
+
         _activeTabIndex = index;
         RenderActiveTab();
     }
 
+    private void SelectTabById(string tabId)
+    {
+        var index = FindTabIndexById(tabId);
+        if (index < 0)
+        {
+            _statusText = "Select blocked because the workspace is no longer open.";
+            return;
+        }
+
+        SelectTab(index);
+    }
+
     public void SelectLayout(string layoutName)
     {
+        if (TryBlockWorkspaceRemovalPending(ActiveTab, "Layout change"))
+        {
+            return;
+        }
+
         ActiveTab.SelectedLayoutName = layoutName;
         RenderActiveTab();
     }
 
     public void CycleLayout(int delta)
     {
+        if (TryBlockWorkspaceRemovalPending(ActiveTab, "Layout change"))
+        {
+            return;
+        }
+
         if (_layoutDocument.SwapLayouts.Count == 0)
         {
             return;
@@ -150,6 +186,12 @@ layout {
     public bool ConfigurePaneForStart(string paneId, out string? errorMessage)
     {
         var pane = FindPane(paneId);
+        if (TryFindPaneOwner(pane, out var ownerTab) && IsWorkspaceRemovalPending(ownerTab))
+        {
+            errorMessage = $"Start blocked for {pane.Title} because workspace removal is pending for {ownerTab.Title}.";
+            return false;
+        }
+
         if (pane.IsStarted)
         {
             errorMessage = $"{pane.Title} is already running; use /new and the pane workspace button before changing workspace.";
@@ -169,9 +211,14 @@ layout {
         return ResetPaneAsync(FindPane(paneId));
     }
 
-    internal ZellijSamplePane AddPaneToActiveTab()
+    internal ZellijSamplePane? AddPaneToActiveTab()
     {
         var tab = ActiveTab;
+        if (TryBlockWorkspaceRemovalPending(tab, "Add pane"))
+        {
+            return null;
+        }
+
         var pane = tab.CreateNextPane();
         WirePaneControl(pane);
         tab.Panes.Add(pane);
@@ -179,6 +226,218 @@ layout {
         _statusText = $"Added {pane.Title} to {tab.Title}; starting runtime session...";
         _ = StartAddedPaneAsync(tab, pane, _defaultStartupCts.Token);
         return pane;
+    }
+
+    internal ZellijSampleTab? AddWorkspace(string title, string workspacePath)
+    {
+        if (TryBlockAnyWorkspaceRemovalPending("Add workspace"))
+        {
+            return null;
+        }
+
+        if (!TryNormalizeWorkspaceTitle(title, null, out var normalizedTitle, out var titleError))
+        {
+            _statusText = titleError ?? string.Empty;
+            return null;
+        }
+
+        if (!TryNormalizeExistingWorkspacePath(workspacePath, out var normalizedWorkspacePath, out var pathError))
+        {
+            _statusText = pathError ?? string.Empty;
+            return null;
+        }
+
+        var ordinal = _nextWorkspaceOrdinal++;
+        var id = $"tab-dynamic-{ordinal}";
+        var pane = new ZellijSamplePane($"{id}-1", "Operator");
+        WirePaneControl(pane);
+        var tab = new ZellijSampleTab(id, normalizedTitle, normalizedWorkspacePath, new[] { pane })
+        {
+            SelectedLayoutName = _layoutDocument.SwapLayouts.FirstOrDefault()?.Name,
+        };
+
+        _tabs.Add(tab);
+        _activeTabIndex = _tabs.Count - 1;
+        RenderActiveTab();
+        _statusText = $"Added workspace {tab.Title}; starting initial pane...";
+        _ = StartAddedPaneAsync(tab, pane, _defaultStartupCts.Token);
+        return tab;
+    }
+
+    internal bool RenameWorkspace(string workspaceId, string title)
+    {
+        var tab = FindTabByIdOrDefault(workspaceId);
+        if (tab is null)
+        {
+            _statusText = "Rename blocked because the workspace is no longer open.";
+            return false;
+        }
+
+        if (TryBlockWorkspaceRemovalPending(tab, "Rename"))
+        {
+            return false;
+        }
+
+        if (!TryNormalizeWorkspaceTitle(title, tab, out var normalizedTitle, out var errorMessage))
+        {
+            _statusText = errorMessage ?? string.Empty;
+            return false;
+        }
+
+        var previousTitle = tab.Title;
+        tab.Title = normalizedTitle;
+        RenderActiveTab();
+        _statusText = $"Renamed workspace {previousTitle} to {tab.Title}. Pane titles and runtime sessions were not renamed.";
+        return true;
+    }
+
+    internal bool ChangeWorkspacePath(string workspaceId, string workspacePath)
+    {
+        var tab = FindTabByIdOrDefault(workspaceId);
+        if (tab is null)
+        {
+            _statusText = "Workspace path change blocked because the workspace is no longer open.";
+            return false;
+        }
+
+        if (TryBlockWorkspaceRemovalPending(tab, "Workspace path change"))
+        {
+            return false;
+        }
+
+        if (!TryNormalizeExistingWorkspacePath(workspacePath, out var normalizedWorkspacePath, out var errorMessage))
+        {
+            _statusText = errorMessage ?? string.Empty;
+            return false;
+        }
+
+        tab.WorkspacePath = normalizedWorkspacePath;
+        RenderActiveTab();
+        _statusText = $"Workspace path for {tab.Title} updated. Started panes keep their current workspace until an empty pane is switched or restarted.";
+        return true;
+    }
+
+    internal Task<bool> RemoveWorkspaceAsync(string workspaceId)
+    {
+        return RemoveWorkspaceAsync(workspaceId, CancellationToken.None);
+    }
+
+    private async Task<bool> RemoveWorkspaceAsync(string workspaceId, CancellationToken cancellationToken)
+    {
+        await _workspaceRemovalGate.WaitAsync(cancellationToken).ConfigureAwait(true);
+        try
+        {
+            var tab = FindTabByIdOrDefault(workspaceId);
+            if (tab is null)
+            {
+                _statusText = "Remove blocked because the workspace is no longer open.";
+                return false;
+            }
+
+            if (_tabs.Count == 1)
+            {
+                RenderActiveTab();
+                _statusText = "Remove blocked because at least one workspace is required.";
+                return false;
+            }
+
+            if (tab.Panes.Any(pane => pane.IsOperationInProgress))
+            {
+                RenderActiveTab();
+                _statusText = $"Remove blocked for {tab.Title}; a pane operation is in progress.";
+                return false;
+            }
+
+            _workspacesPendingRemoval.Add(tab.Id);
+            RenderActiveTab();
+
+            var paneSnapshot = tab.Panes.ToArray();
+            var titleSnapshot = tab.Title;
+            var workspacePathSnapshot = tab.WorkspacePath;
+            var startedPanes = tab.Panes.Where(pane => pane.IsStarted).ToArray();
+            var failures = new List<Exception>();
+            foreach (var pane in startedPanes)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                pane.IsOperationInProgress = true;
+                UpdatePaneButtons(pane);
+                try
+                {
+                    _statusText = $"Removing {tab.Title}; shutting down {pane.Title} first.";
+                    await pane.ShutdownControlAsync(pane.Control, cancellationToken).ConfigureAwait(true);
+                    pane.IsStarted = false;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    failures.Add(new InvalidOperationException($"Failed to shut down pane {pane.Title} ({pane.Id}).", ex));
+                }
+                finally
+                {
+                    pane.IsOperationInProgress = false;
+                    UpdatePaneButtons(pane);
+                }
+            }
+
+            if (failures.Count > 0)
+            {
+                _workspacesPendingRemoval.Remove(tab.Id);
+                RenderActiveTab();
+                _statusText = $"Failed to remove {tab.Title}: shutdown failed and the workspace was kept. No archive, delete, or runtime kill was performed. {failures[0].InnerException?.Message ?? failures[0].Message}";
+                return false;
+            }
+
+            if (HasWorkspaceChangedDuringRemoval(tab, paneSnapshot, titleSnapshot, workspacePathSnapshot, startedPanes))
+            {
+                _workspacesPendingRemoval.Remove(tab.Id);
+                RenderActiveTab();
+                _statusText = $"Remove blocked for {tab.Title}; the workspace changed while shutdown was pending, so it was kept.";
+                return false;
+            }
+
+            var tabIndex = _tabs.IndexOf(tab);
+            if (tabIndex < 0)
+            {
+                _workspacesPendingRemoval.Remove(tab.Id);
+                RenderActiveTab();
+                _statusText = "Remove blocked because the workspace is no longer open.";
+                return false;
+            }
+
+            if (_tabs.Count == 1)
+            {
+                _workspacesPendingRemoval.Remove(tab.Id);
+                RenderActiveTab();
+                _statusText = "Remove blocked because at least one workspace is required.";
+                return false;
+            }
+
+            var removedTitle = tab.Title;
+            var activeTab = _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count ? _tabs[_activeTabIndex] : null;
+            _tabs.RemoveAt(tabIndex);
+            if (ReferenceEquals(activeTab, tab))
+            {
+                _activeTabIndex = Math.Min(tabIndex, _tabs.Count - 1);
+            }
+            else if (activeTab is not null)
+            {
+                var activeIndex = _tabs.IndexOf(activeTab);
+                _activeTabIndex = activeIndex < 0 ? Math.Min(_activeTabIndex, _tabs.Count - 1) : activeIndex;
+            }
+            else
+            {
+                _activeTabIndex = Math.Min(_activeTabIndex, _tabs.Count - 1);
+            }
+
+            _workspacesPendingRemoval.Remove(tab.Id);
+            RenderActiveTab();
+            _statusText = $"Removed workspace {removedTitle} after shutting down {startedPanes.Length} started pane(s). No archive, delete, or runtime kill was performed.";
+            return true;
+        }
+        finally
+        {
+            _workspacesPendingRemoval.Remove(workspaceId);
+            _workspaceRemovalGate.Release();
+        }
     }
 
     private async Task StartAddedPaneAsync(ZellijSampleTab tab, ZellijSamplePane pane, CancellationToken cancellationToken)
@@ -192,9 +451,15 @@ layout {
                 return;
             }
 
-            if (!tab.Panes.Contains(pane))
+            if (!_tabs.Contains(tab) || !tab.Panes.Contains(pane))
             {
                 _statusText = $"Skipped startup for removed sample pane {pane.Title}.";
+                return;
+            }
+
+            if (IsWorkspaceRemovalPending(tab))
+            {
+                _statusText = $"Skipped startup for {pane.Title} because workspace removal is pending for {tab.Title}.";
                 return;
             }
 
@@ -288,17 +553,11 @@ layout {
         };
 
         var controls = BuildWorkspaceControls();
-        Grid.SetRow(controls, 0);
-        Grid.SetColumn(controls, 0);
-        root.Children.Add(controls);
-
-        Grid.SetRow(_topWorkspaceHeaderHost, 0);
-        Grid.SetColumn(_topWorkspaceHeaderHost, 1);
-        root.Children.Add(_topWorkspaceHeaderHost);
-
-        Grid.SetRow(_leftWorkspaceHeaderHost, 1);
-        Grid.SetColumn(_leftWorkspaceHeaderHost, 0);
-        root.Children.Add(_leftWorkspaceHeaderHost);
+        AutomationProperties.SetName(_workspaceHeaderContent, "Workspace header content");
+        _workspaceHeaderContent.Children.Add(controls);
+        _workspaceHeaderContent.Children.Add(_tabButtons);
+        _workspaceHeaderCard.Child = _workspaceHeaderContent;
+        root.Children.Add(_workspaceHeaderCard);
 
         AutomationProperties.SetName(_paneGrid, "Sample pane layout host");
         Grid.SetRow(_paneGrid, 1);
@@ -366,7 +625,10 @@ layout {
         _layoutSelector.ItemsSource = _layoutDocument.SwapLayouts.Select(layout => layout.Name).ToArray();
         _layoutSelector.SelectionChanged += (_, _) =>
         {
-            if (!_rendering && _layoutSelector.SelectedItem is string selected && !string.Equals(ActiveTab.SelectedLayoutName, selected, StringComparison.Ordinal))
+            if (!_rendering
+                && _layoutSelector.SelectedItem is string selected
+                && !IsWorkspaceRemovalPending(ActiveTab)
+                && !string.Equals(ActiveTab.SelectedLayoutName, selected, StringComparison.Ordinal))
             {
                 ActiveTab.SelectedLayoutName = selected;
                 RenderActiveTab();
@@ -378,33 +640,19 @@ layout {
         placementButton.Click += (_, _) => ToggleWorkspaceHeaderPlacement();
         AutomationProperties.SetName(placementButton, "Toggle workspace headers top or left");
 
-        var addPaneButton = new Button { Content = "+ Pane" };
-        addPaneButton.Click += (_, _) => AddPaneToActiveTab();
-        AutomationProperties.SetName(addPaneButton, "Add pane to active sample tab");
+        _addPaneButton.Click += (_, _) => AddPaneToActiveTab();
+        AutomationProperties.SetName(_addPaneButton, "Add pane to active sample tab");
 
-        var workspaceButton = new Button { Content = "WS" };
-        workspaceButton.Click += async (_, _) => await ShowWorkspaceEditorAsync(_activeTabIndex).ConfigureAwait(true);
-        AutomationProperties.SetName(workspaceButton, "Edit active workspace path");
-
-        return new Border
+        return new WrapPanel
         {
-            Background = Brush.Parse("#111925"),
-            BorderBrush = Brush.Parse("#2B3646"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(8),
-            Child = new WrapPanel
+            Orientation = Orientation.Horizontal,
+            Children =
             {
-                Orientation = Orientation.Horizontal,
-                Children =
-                {
-                    placementButton,
-                    addPaneButton,
-                    _layoutSelector,
-                    workspaceButton,
-                },
+                placementButton,
+                _addPaneButton,
+                _layoutSelector,
             },
-        }.Also(border => AutomationProperties.SetName(border, "Fixed workspace bar controls"));
+        }.Also(panel => AutomationProperties.SetName(panel, "Workspace header controls"));
     }
 
     private void RenderActiveTab()
@@ -419,33 +667,16 @@ layout {
         {
             _tabButtons.Children.Clear();
             _tabButtons.Orientation = _workspaceHeadersOnLeft ? Orientation.Vertical : Orientation.Horizontal;
-            for (var i = 0; i < _tabs.Count; i++)
+            foreach (var tab in _tabs)
             {
-                var tabIndex = i;
-                var selectButton = new Button
-                {
-                    Content = _tabs[i].Title,
-                    FontWeight = tabIndex == _activeTabIndex ? FontWeight.SemiBold : FontWeight.Normal,
-                };
-                selectButton.Click += (_, _) => SelectTab(tabIndex);
-                AutomationProperties.SetName(selectButton, $"Select sample tab {_tabs[i].Title}");
-
-                var workspaceButton = new Button { Content = "WS" };
-                workspaceButton.Click += async (_, _) => await ShowWorkspaceEditorAsync(tabIndex).ConfigureAwait(true);
-                AutomationProperties.SetName(workspaceButton, $"Edit workspace path for {_tabs[i].Title}");
-
-                _tabButtons.Children.Add(new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 2,
-                    Children =
-                    {
-                        selectButton,
-                        workspaceButton,
-                    },
-                });
+                _tabButtons.Children.Add(BuildWorkspaceHeaderItem(tab));
             }
 
+            _tabButtons.Children.Add(CreateAddWorkspaceButton());
+
+            var activeRemovalPending = IsWorkspaceRemovalPending(ActiveTab);
+            _addPaneButton.IsEnabled = !activeRemovalPending;
+            _layoutSelector.IsEnabled = !activeRemovalPending;
             _layoutSelector.SelectedItem = ActiveTab.SelectedLayoutName;
 
             CurrentArrangement = ZellijLayoutEngine.Arrange(
@@ -460,12 +691,108 @@ layout {
             BuildResolvedNode(CurrentArrangement.Root, _paneGrid);
             var pendingPanes = ActiveTab.Panes.Where(pane => HasPendingWorkspaceChange(ActiveTab, pane)).Select(pane => pane.Title).ToArray();
             var pendingText = pendingPanes.Length == 0 ? string.Empty : $" Workspace changes pending for empty-session retargeting: {string.Join(", ", pendingPanes)}.";
-            _statusText = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Constructor-seeded and added panes start automatically; failed startups keep the center affordance for retry.{pendingText}";
+            var removalText = activeRemovalPending ? " Workspace removal is pending; workspace actions are temporarily disabled." : string.Empty;
+            _statusText = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Constructor-seeded and added panes start automatically; failed startups keep the center affordance for retry.{pendingText}{removalText}";
         }
         finally
         {
             _rendering = false;
         }
+    }
+
+    private Control BuildWorkspaceHeaderItem(ZellijSampleTab tab)
+    {
+        var tabId = tab.Id;
+        var isActive = string.Equals(ActiveTab.Id, tabId, StringComparison.Ordinal);
+        var removalPending = IsWorkspaceRemovalPending(tab);
+        var titleText = new TextBlock
+        {
+            Text = tab.Title,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = _workspaceHeadersOnLeft ? 150 : 180,
+        };
+
+        var selectButton = new Button
+        {
+            Content = titleText,
+            FontWeight = isActive ? FontWeight.SemiBold : FontWeight.Normal,
+            MinWidth = 0,
+            IsEnabled = !removalPending,
+        };
+        selectButton.Click += (_, _) => SelectTabById(tabId);
+        AutomationProperties.SetName(selectButton, $"Select workspace {tab.Title}");
+        ToolTip.SetTip(selectButton, tab.Title);
+
+        var menuButton = new Button
+        {
+            Content = "⋮",
+            MinWidth = HoldToCloseButton.CompactSize,
+            Padding = new Thickness(4, 0),
+            IsEnabled = !removalPending,
+        };
+        var contextMenu = CreateWorkspaceContextMenu(tabId, tab.Title);
+        menuButton.ContextMenu = contextMenu;
+        menuButton.Click += (_, _) => contextMenu.Open(menuButton);
+        AutomationProperties.SetName(menuButton, $"Open workspace menu for {tab.Title}");
+        ToolTip.SetTip(menuButton, $"Workspace actions for {tab.Title}");
+
+        var removeButton = new HoldToCloseButton
+        {
+            IsEnabled = _tabs.Count > 1 && !removalPending,
+        };
+        removeButton.HoldCompleted += async (_, _) => await RemoveWorkspaceAsync(tabId).ConfigureAwait(true);
+        var removeTip = removalPending
+            ? $"Workspace removal is already pending for {tab.Title}."
+            : _tabs.Count > 1
+            ? $"Hold X, Space, or Enter to remove {tab.Title}."
+            : "At least one workspace is required.";
+        AutomationProperties.SetName(removeButton, removalPending
+            ? $"Removing workspace {tab.Title}"
+            : _tabs.Count > 1
+            ? $"Hold to remove workspace {tab.Title}"
+            : $"Cannot remove final workspace {tab.Title}");
+        ToolTip.SetTip(removeButton, removeTip);
+
+        var item = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
+            Children =
+            {
+                selectButton,
+                menuButton,
+                removeButton,
+            },
+        };
+        AutomationProperties.SetName(item, $"Workspace header item {tab.Title}");
+        ToolTip.SetTip(item, tab.Title);
+        return item;
+    }
+
+    private ContextMenu CreateWorkspaceContextMenu(string workspaceId, string title)
+    {
+        var removalPending = _workspacesPendingRemoval.Contains(workspaceId);
+        var renameItem = new MenuItem { Header = "Rename workspace", IsEnabled = !removalPending };
+        renameItem.Click += async (_, _) => await ShowWorkspaceRenameAsync(workspaceId).ConfigureAwait(true);
+        AutomationProperties.SetName(renameItem, $"Rename workspace {title}");
+
+        var pathItem = new MenuItem { Header = "Change workspace path", IsEnabled = !removalPending };
+        pathItem.Click += async (_, _) => await ShowWorkspaceEditorAsync(workspaceId).ConfigureAwait(true);
+        AutomationProperties.SetName(pathItem, $"Change workspace path for {title}");
+
+        return new ContextMenu
+        {
+            ItemsSource = new[] { renameItem, pathItem },
+        };
+    }
+
+    private Button CreateAddWorkspaceButton()
+    {
+        var button = new Button { Content = "+ Workspace", IsEnabled = !HasWorkspaceRemovalPending() };
+        button.Click += async (_, _) => await ShowAddWorkspaceAsync().ConfigureAwait(true);
+        AutomationProperties.SetName(button, "Add workspace");
+        ToolTip.SetTip(button, "Add a sample workspace with an existing local directory.");
+        return button;
     }
 
     private void BuildResolvedNode(ZellijResolvedNode node, Panel parent)
@@ -537,15 +864,16 @@ layout {
     {
         var pane = FindPane(assignment.Pane.Id);
         ConfigurePaneForDisplay(pane, assignment);
+        var ownerTab = FindPaneOwner(pane);
 
-        var closeButton = new HoldToCloseButton { IsEnabled = !pane.IsOperationInProgress };
+        var closeButton = new HoldToCloseButton { IsEnabled = !pane.IsOperationInProgress && !IsWorkspaceRemovalPending(ownerTab) };
         closeButton.Classes.Add("ghost");
         closeButton.Classes.Add("headerAction");
         AutomationProperties.SetName(closeButton, $"Hold to close sample pane {pane.Title}");
         pane.CurrentCloseButton = closeButton;
         closeButton.HoldCompleted += async (_, _) => await ClosePaneAsync(pane).ConfigureAwait(true);
         pane.Control.ToolbarContent = closeButton;
-        UpdatePaneToolbarDetail(FindPaneOwner(pane), pane);
+        UpdatePaneToolbarDetail(ownerTab, pane);
 
         AutomationProperties.SetName(pane.Control, $"Sample pane {pane.Title}");
         return pane.Control;
@@ -628,6 +956,20 @@ layout {
                 return;
             }
 
+            if (!TryFindPaneOwner(pane, out var ownerTab))
+            {
+                skipped++;
+                _statusText = $"Skipped startup for removed sample pane {pane.Title}.";
+                continue;
+            }
+
+            if (IsWorkspaceRemovalPending(ownerTab))
+            {
+                skipped++;
+                _statusText = $"Skipped startup for {pane.Title} because workspace removal is pending for {ownerTab.Title}.";
+                continue;
+            }
+
             if (pane.IsStarted || pane.IsOperationInProgress)
             {
                 skipped++;
@@ -656,6 +998,11 @@ layout {
 
     private async Task<bool> StartPaneAsync(ZellijSamplePane pane, CancellationToken cancellationToken = default)
     {
+        if (TryBlockPaneWorkspaceRemovalPending(pane, "Start"))
+        {
+            return false;
+        }
+
         if (!TryBeginPaneOperation(pane))
         {
             return false;
@@ -701,6 +1048,11 @@ layout {
 
     private async Task ResetPaneAsync(ZellijSamplePane pane)
     {
+        if (TryBlockPaneWorkspaceRemovalPending(pane, "Reset"))
+        {
+            return;
+        }
+
         if (!TryBeginPaneOperation(pane))
         {
             return;
@@ -728,6 +1080,12 @@ layout {
 
     private async Task ClosePaneAsync(ZellijSamplePane pane)
     {
+        if (TryBlockPaneWorkspaceRemovalPending(pane, "Close"))
+        {
+            UpdatePaneButtons(pane);
+            return;
+        }
+
         if (pane.IsOperationInProgress)
         {
             _statusText = $"Close blocked for {pane.Title}; a pane operation is in progress.";
@@ -783,19 +1141,20 @@ layout {
         UpdatePaneButtons(pane);
     }
 
-    private static void UpdatePaneButtons(ZellijSamplePane pane)
+    private void UpdatePaneButtons(ZellijSamplePane pane)
     {
         var closeButton = pane.CurrentCloseButton;
         var workspaceButton = pane.CurrentWorkspaceButton;
+        var removalPending = TryFindPaneOwner(pane, out var ownerTab) && IsWorkspaceRemovalPending(ownerTab);
 
         if (closeButton is not null)
         {
-            closeButton.IsEnabled = !pane.IsOperationInProgress;
+            closeButton.IsEnabled = !removalPending && !pane.IsOperationInProgress;
         }
 
         if (workspaceButton is not null)
         {
-            workspaceButton.IsEnabled = !pane.IsOperationInProgress && IsWorkspaceSwitchAvailable(pane);
+            workspaceButton.IsEnabled = !removalPending && !pane.IsOperationInProgress && IsWorkspaceSwitchAvailable(pane);
             workspaceButton.IsVisible = IsWorkspaceSwitchAvailable(pane);
         }
     }
@@ -807,6 +1166,7 @@ layout {
 
     private void UpdatePaneToolbarDetail(ZellijSampleTab tab, ZellijSamplePane pane)
     {
+        var removalPending = IsWorkspaceRemovalPending(tab);
         var pathText = new TextBlock
         {
             Text = GetPaneWorkspaceStatusText(tab, pane),
@@ -822,7 +1182,7 @@ layout {
         {
             Content = "WS",
             IsVisible = IsWorkspaceSwitchAvailable(pane),
-            IsEnabled = !pane.IsOperationInProgress && IsWorkspaceSwitchAvailable(pane),
+            IsEnabled = !removalPending && !pane.IsOperationInProgress && IsWorkspaceSwitchAvailable(pane),
         };
         workspaceButton.Classes.Add("ghost");
         workspaceButton.Classes.Add("headerAction");
@@ -983,6 +1343,12 @@ layout {
         var ownerTab = FindPaneOwner(pane);
         var ownerWorkspacePath = NormalizeDisplayWorkspace(ownerTab.WorkspacePath);
 
+        if (TryBlockWorkspaceRemovalPending(ownerTab, $"Workspace change for {pane.Title}"))
+        {
+            UpdatePaneToolbarDetail(ownerTab, pane);
+            return false;
+        }
+
         if (!IsWorkspaceSwitchAvailable(pane))
         {
             _statusText = $"Workspace change is available for {pane.Title} only before the first recorded user message or after /new clears the pane.";
@@ -1066,22 +1432,15 @@ layout {
 
     private void ApplyWorkspaceHeaderPlacement()
     {
-        _topWorkspaceHeaderHost.Child = null;
-        _leftWorkspaceHeaderHost.Child = null;
+        _workspaceHeaderContent.Orientation = _workspaceHeadersOnLeft ? Orientation.Vertical : Orientation.Horizontal;
         _tabButtons.Orientation = _workspaceHeadersOnLeft ? Orientation.Vertical : Orientation.Horizontal;
         if (_workspaceHeadersOnLeft)
         {
-            _leftWorkspaceHeaderHost.Child = _tabButtons;
-        }
-        else
-        {
-            _topWorkspaceHeaderHost.Child = _tabButtons;
-        }
+            Grid.SetRow(_workspaceHeaderCard, 0);
+            Grid.SetRowSpan(_workspaceHeaderCard, 2);
+            Grid.SetColumn(_workspaceHeaderCard, 0);
+            Grid.SetColumnSpan(_workspaceHeaderCard, 1);
 
-        _topWorkspaceHeaderHost.IsVisible = !_workspaceHeadersOnLeft;
-        _leftWorkspaceHeaderHost.IsVisible = _workspaceHeadersOnLeft;
-        if (_workspaceHeadersOnLeft)
-        {
             Grid.SetRow(_paneGrid, 0);
             Grid.SetRowSpan(_paneGrid, 2);
             Grid.SetColumn(_paneGrid, 1);
@@ -1089,6 +1448,11 @@ layout {
         }
         else
         {
+            Grid.SetRow(_workspaceHeaderCard, 0);
+            Grid.SetRowSpan(_workspaceHeaderCard, 1);
+            Grid.SetColumn(_workspaceHeaderCard, 0);
+            Grid.SetColumnSpan(_workspaceHeaderCard, 2);
+
             Grid.SetRow(_paneGrid, 1);
             Grid.SetRowSpan(_paneGrid, 1);
             Grid.SetColumn(_paneGrid, 0);
@@ -1096,10 +1460,72 @@ layout {
         }
     }
 
-    private async Task ShowWorkspaceEditorAsync(int tabIndex)
+    private async Task ShowAddWorkspaceAsync()
     {
-        SelectTab(tabIndex);
-        var tab = _tabs[tabIndex];
+        if (TryBlockAnyWorkspaceRemovalPending("Add workspace"))
+        {
+            return;
+        }
+
+        var defaultTitle = CreateDefaultWorkspaceTitle(_nextWorkspaceOrdinal);
+        var dialog = CreateAddWorkspaceDialog(defaultTitle, ActiveTab.WorkspacePath);
+        if (WorkspaceAddOpenedForTesting is { } addOpened)
+        {
+            dialog.Opened += async (_, _) => await addOpened(dialog).ConfigureAwait(true);
+        }
+
+        var draft = await dialog.ShowDialog<WorkspaceDraft?>(this).ConfigureAwait(true);
+        if (draft is null)
+        {
+            return;
+        }
+
+        AddWorkspace(draft.Title, draft.WorkspacePath);
+    }
+
+    private async Task ShowWorkspaceRenameAsync(string workspaceId)
+    {
+        var tab = FindTabByIdOrDefault(workspaceId);
+        if (tab is null)
+        {
+            _statusText = "Rename blocked because the workspace is no longer open.";
+            return;
+        }
+
+        if (TryBlockWorkspaceRemovalPending(tab, "Rename"))
+        {
+            return;
+        }
+
+        var dialog = CreateWorkspaceRenameDialog(tab);
+        if (WorkspaceRenameOpenedForTesting is { } renameOpened)
+        {
+            dialog.Opened += async (_, _) => await renameOpened(dialog).ConfigureAwait(true);
+        }
+
+        var title = await dialog.ShowDialog<string?>(this).ConfigureAwait(true);
+        if (title is null)
+        {
+            return;
+        }
+
+        RenameWorkspace(workspaceId, title);
+    }
+
+    private async Task ShowWorkspaceEditorAsync(string workspaceId)
+    {
+        var tab = FindTabByIdOrDefault(workspaceId);
+        if (tab is null)
+        {
+            _statusText = "Workspace path change blocked because the workspace is no longer open.";
+            return;
+        }
+
+        if (TryBlockWorkspaceRemovalPending(tab, "Workspace path change"))
+        {
+            return;
+        }
+
         var dialog = CreateWorkspaceEditorDialog(tab);
         if (WorkspaceEditorOpenedForTesting is { } editorOpened)
         {
@@ -1112,9 +1538,131 @@ layout {
             return;
         }
 
-        tab.WorkspacePath = selectedWorkspace;
-        RenderActiveTab();
-        _statusText = $"Workspace path for {tab.Title} updated. Started panes keep their current workspace until an empty pane is switched or restarted.";
+        ChangeWorkspacePath(workspaceId, selectedWorkspace);
+    }
+
+    internal Window CreateAddWorkspaceDialogForTesting()
+    {
+        return CreateAddWorkspaceDialog(CreateDefaultWorkspaceTitle(_nextWorkspaceOrdinal), ActiveTab.WorkspacePath);
+    }
+
+    private Window CreateAddWorkspaceDialog(string defaultTitle, string defaultWorkspacePath)
+    {
+        var titleBox = new TextBox
+        {
+            Text = defaultTitle,
+            MinWidth = 520,
+        };
+        AutomationProperties.SetName(titleBox, "New workspace title editor");
+
+        var pathBox = new TextBox
+        {
+            Text = defaultWorkspacePath,
+            MinWidth = 520,
+        };
+        AutomationProperties.SetName(pathBox, "New workspace path editor");
+
+        var statusText = new TextBlock
+        {
+            Foreground = Brush.Parse("#FCA5A5"),
+            TextWrapping = TextWrapping.Wrap,
+        };
+        AutomationProperties.SetName(statusText, "New workspace validation status");
+
+        var dialog = CreateWorkspaceDialogShell("Add workspace");
+        var browseButton = new Button { Content = "Browse" };
+        browseButton.Click += async (_, _) =>
+        {
+            statusText.Text = string.Empty;
+            var selectedPath = await PickWorkspaceFolderPathAsync(dialog, ActiveTab, "Choose new workspace path", statusText).ConfigureAwait(true);
+            if (!string.IsNullOrWhiteSpace(selectedPath))
+            {
+                pathBox.Text = selectedPath;
+            }
+        };
+        AutomationProperties.SetName(browseButton, "Browse new workspace folder");
+
+        var applyButton = new Button { Content = "Add" };
+        applyButton.Click += (_, _) =>
+        {
+            if (!TryNormalizeWorkspaceTitle(titleBox.Text, null, out var normalizedTitle, out var titleError))
+            {
+                statusText.Text = titleError;
+                return;
+            }
+
+            if (!TryNormalizeExistingWorkspacePath(pathBox.Text, out var normalizedPath, out var pathError))
+            {
+                statusText.Text = pathError;
+                return;
+            }
+
+            dialog.Close(new WorkspaceDraft(normalizedTitle, normalizedPath));
+        };
+        AutomationProperties.SetName(applyButton, "Add workspace from dialog");
+
+        var cancelButton = new Button { Content = "Cancel" };
+        cancelButton.Click += (_, _) => dialog.Close(null);
+        AutomationProperties.SetName(cancelButton, "Cancel add workspace");
+
+        dialog.Content = CreateWorkspaceDialogContent(
+            new TextBlock { Text = "Add a sample workspace. Existing local directories are required; no folder is created.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = "Workspace title" },
+            titleBox,
+            new TextBlock { Text = "Workspace path" },
+            CreatePathEditor(pathBox, browseButton),
+            statusText,
+            CreateDialogButtonRow(cancelButton, applyButton));
+        AutomationProperties.SetName(dialog, "Add workspace dialog");
+        return dialog;
+    }
+
+    internal Window CreateWorkspaceRenameDialogForTesting(int tabIndex)
+    {
+        return CreateWorkspaceRenameDialog(_tabs[tabIndex]);
+    }
+
+    private Window CreateWorkspaceRenameDialog(ZellijSampleTab tab)
+    {
+        var titleBox = new TextBox
+        {
+            Text = tab.Title,
+            MinWidth = 420,
+        };
+        AutomationProperties.SetName(titleBox, $"Workspace title editor for {tab.Title}");
+
+        var statusText = new TextBlock
+        {
+            Foreground = Brush.Parse("#FCA5A5"),
+            TextWrapping = TextWrapping.Wrap,
+        };
+        AutomationProperties.SetName(statusText, $"Workspace title status for {tab.Title}");
+
+        var dialog = CreateWorkspaceDialogShell($"Rename workspace - {tab.Title}");
+        var applyButton = new Button { Content = "Rename" };
+        applyButton.Click += (_, _) =>
+        {
+            if (!TryNormalizeWorkspaceTitle(titleBox.Text, tab, out var normalizedTitle, out var errorMessage))
+            {
+                statusText.Text = errorMessage;
+                return;
+            }
+
+            dialog.Close(normalizedTitle);
+        };
+        AutomationProperties.SetName(applyButton, $"Rename workspace {tab.Title}");
+
+        var cancelButton = new Button { Content = "Cancel" };
+        cancelButton.Click += (_, _) => dialog.Close(null);
+        AutomationProperties.SetName(cancelButton, $"Cancel rename workspace {tab.Title}");
+
+        dialog.Content = CreateWorkspaceDialogContent(
+            new TextBlock { Text = "Rename sample-shell workspace chrome only. Pane titles and runtime sessions are not renamed.", Foreground = Brush.Parse("#B8C2D0"), TextWrapping = TextWrapping.Wrap },
+            titleBox,
+            statusText,
+            CreateDialogButtonRow(cancelButton, applyButton));
+        AutomationProperties.SetName(dialog, $"Rename workspace dialog for {tab.Title}");
+        return dialog;
     }
 
     internal Window CreateWorkspaceEditorDialogForTesting(int tabIndex)
@@ -1151,7 +1699,7 @@ layout {
         browseButton.Click += async (_, _) =>
         {
             browseStatus.Text = string.Empty;
-            var selectedPath = await PickWorkspaceFolderPathAsync(dialog, tab).ConfigureAwait(true);
+            var selectedPath = await PickWorkspaceFolderPathAsync(dialog, tab, $"Choose workspace for {tab.Title}", browseStatus).ConfigureAwait(true);
             if (!string.IsNullOrWhiteSpace(selectedPath))
             {
                 pathBox.Text = selectedPath;
@@ -1160,7 +1708,16 @@ layout {
         AutomationProperties.SetName(browseButton, $"Browse workspace folder for {tab.Title}");
 
         var applyButton = new Button { Content = "Apply" };
-        applyButton.Click += (_, _) => dialog.Close(pathBox.Text ?? string.Empty);
+        applyButton.Click += (_, _) =>
+        {
+            if (!TryNormalizeExistingWorkspacePath(pathBox.Text, out var normalizedPath, out var errorMessage))
+            {
+                browseStatus.Text = errorMessage;
+                return;
+            }
+
+            dialog.Close(normalizedPath);
+        };
         AutomationProperties.SetName(applyButton, $"Apply workspace path for {tab.Title}");
 
         var cancelButton = new Button { Content = "Cancel" };
@@ -1179,15 +1736,7 @@ layout {
                 Children =
                 {
                     new TextBlock { Text = tab.Title, FontWeight = FontWeight.SemiBold },
-                    new DockPanel
-                    {
-                        LastChildFill = true,
-                        Children =
-                        {
-                            browseButton.Also(button => DockPanel.SetDock(button, Dock.Right)),
-                            pathBox,
-                        },
-                    },
+                    CreatePathEditor(pathBox, browseButton),
                     browseStatus,
                     new StackPanel
                     {
@@ -1205,29 +1754,80 @@ layout {
         };
         AutomationProperties.SetName(dialog, $"Workspace editor for {tab.Title}");
         return dialog;
+    }
 
-        async Task<string?> PickWorkspaceFolderPathAsync(Window owner, ZellijSampleTab workspaceTab)
+    private async Task<string?> PickWorkspaceFolderPathAsync(Window owner, ZellijSampleTab workspaceTab, string title, TextBlock statusText)
+    {
+        try
         {
-            try
+            if (WorkspaceFolderPickerForTesting is { } picker)
             {
-                if (WorkspaceFolderPickerForTesting is { } picker)
-                {
-                    return await picker(owner, workspaceTab).ConfigureAwait(true);
-                }
+                return await picker(owner, workspaceTab).ConfigureAwait(true);
+            }
 
-                var folders = await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-                {
-                    Title = $"Choose workspace for {workspaceTab.Title}",
-                    AllowMultiple = false,
-                }).ConfigureAwait(true);
-                return folders.FirstOrDefault()?.Path.LocalPath;
-            }
-            catch (Exception ex)
+            var folders = await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
-                browseStatus.Text = $"Browse failed: {ex.Message}";
-                return null;
-            }
+                Title = title,
+                AllowMultiple = false,
+            }).ConfigureAwait(true);
+            return folders.FirstOrDefault()?.Path.LocalPath;
         }
+        catch (Exception ex)
+        {
+            statusText.Text = $"Browse failed: {ex.Message}";
+            return null;
+        }
+    }
+
+    private static Window CreateWorkspaceDialogShell(string title)
+    {
+        return new Window
+        {
+            Title = title,
+            Width = 680,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            Background = Brush.Parse("#070A10"),
+        };
+    }
+
+    private static Border CreateWorkspaceDialogContent(params Control[] children)
+    {
+        var panel = new StackPanel { Spacing = 10 };
+        panel.Children.AddRange(children);
+        return new Border
+        {
+            Padding = new Thickness(14),
+            Background = Brush.Parse("#111925"),
+            BorderBrush = Brush.Parse("#2B3646"),
+            BorderThickness = new Thickness(1),
+            Child = panel,
+        };
+    }
+
+    private static DockPanel CreatePathEditor(TextBox pathBox, Button browseButton)
+    {
+        return new DockPanel
+        {
+            LastChildFill = true,
+            Children =
+            {
+                browseButton.Also(button => DockPanel.SetDock(button, Dock.Right)),
+                pathBox,
+            },
+        };
+    }
+
+    private static StackPanel CreateDialogButtonRow(params Button[] buttons)
+    {
+        var panel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 6,
+        };
+        panel.Children.AddRange(buttons);
+        return panel;
     }
 
     private static Grid CreateChildGrid()
@@ -1296,6 +1896,26 @@ layout {
         return true;
     }
 
+    private bool TryNormalizeWorkspaceTitle(string? title, ZellijSampleTab? currentTab, out string normalizedTitle, out string? errorMessage)
+    {
+        normalizedTitle = title?.Trim() ?? string.Empty;
+        if (normalizedTitle.Length == 0)
+        {
+            errorMessage = "Workspace title is required.";
+            return false;
+        }
+
+        var candidateTitle = normalizedTitle;
+        if (_tabs.Any(tab => !ReferenceEquals(tab, currentTab) && string.Equals(tab.Title.Trim(), candidateTitle, StringComparison.OrdinalIgnoreCase)))
+        {
+            errorMessage = "Workspace title must be unique.";
+            return false;
+        }
+
+        errorMessage = null;
+        return true;
+    }
+
     private static Border CreateWorkspaceHeaderHost(string automationName)
     {
         return new Border
@@ -1338,6 +1958,79 @@ layout {
         };
     }
 
+    private static string CreateDefaultWorkspaceTitle(int ordinal)
+    {
+        return $"Workspace {ordinal}";
+    }
+
+    private bool HasWorkspaceRemovalPending()
+    {
+        return _workspacesPendingRemoval.Count > 0;
+    }
+
+    private bool IsWorkspaceRemovalPending(ZellijSampleTab tab)
+    {
+        return _workspacesPendingRemoval.Contains(tab.Id);
+    }
+
+    private bool TryBlockAnyWorkspaceRemovalPending(string action)
+    {
+        if (!HasWorkspaceRemovalPending())
+        {
+            return false;
+        }
+
+        _statusText = $"{action} blocked because workspace removal is pending.";
+        return true;
+    }
+
+    private bool TryBlockWorkspaceRemovalPending(ZellijSampleTab tab, string action)
+    {
+        if (!IsWorkspaceRemovalPending(tab))
+        {
+            return false;
+        }
+
+        _statusText = $"{action} blocked for {tab.Title} because workspace removal is pending.";
+        return true;
+    }
+
+    private bool TryBlockPaneWorkspaceRemovalPending(ZellijSamplePane pane, string action)
+    {
+        if (!TryFindPaneOwner(pane, out var ownerTab))
+        {
+            _statusText = $"{action} blocked for removed sample pane {pane.Title}.";
+            return true;
+        }
+
+        return TryBlockWorkspaceRemovalPending(ownerTab, $"{action} {pane.Title}");
+    }
+
+    private static bool HasWorkspaceChangedDuringRemoval(
+        ZellijSampleTab tab,
+        IReadOnlyList<ZellijSamplePane> paneSnapshot,
+        string titleSnapshot,
+        string workspacePathSnapshot,
+        IReadOnlyList<ZellijSamplePane> startedPanes)
+    {
+        return !tab.Panes.SequenceEqual(paneSnapshot)
+            || !string.Equals(tab.Title, titleSnapshot, StringComparison.Ordinal)
+            || !string.Equals(tab.WorkspacePath, workspacePathSnapshot, StringComparison.Ordinal)
+            || tab.Panes.Any(pane => pane.IsOperationInProgress)
+            || tab.Panes.Any(pane => pane.IsStarted && !startedPanes.Contains(pane));
+    }
+
+    private int FindTabIndexById(string tabId)
+    {
+        return _tabs.FindIndex(tab => string.Equals(tab.Id, tabId, StringComparison.Ordinal));
+    }
+
+    private ZellijSampleTab? FindTabByIdOrDefault(string tabId)
+    {
+        var index = FindTabIndexById(tabId);
+        return index < 0 ? null : _tabs[index];
+    }
+
     private ZellijSamplePane FindPane(string paneId)
     {
         return _tabs.SelectMany(tab => tab.Panes).Single(pane => string.Equals(pane.Id, paneId, StringComparison.Ordinal));
@@ -1346,6 +2039,12 @@ layout {
     private ZellijSampleTab FindPaneOwner(ZellijSamplePane pane)
     {
         return _tabs.Single(tab => tab.Panes.Contains(pane));
+    }
+
+    private bool TryFindPaneOwner(ZellijSamplePane pane, out ZellijSampleTab owner)
+    {
+        owner = _tabs.FirstOrDefault(tab => tab.Panes.Contains(pane))!;
+        return owner is not null;
     }
 
     private static string GetEffectiveWorkspacePath(ZellijSampleTab tab, ZellijSamplePane pane)
@@ -1391,6 +2090,8 @@ layout {
     {
         return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
     }
+
+    private sealed record WorkspaceDraft(string Title, string WorkspacePath);
 }
 
 file static class ControlExtensions

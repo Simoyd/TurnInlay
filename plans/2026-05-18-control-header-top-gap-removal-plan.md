@@ -112,6 +112,8 @@ Out of scope:
 - [x] Implement the top-gap removal by grouping the optional `HeaderPresenter` and normal `ToolbarPanel` into one top chrome stack while preserving lower `OpenCodeControlChromeRowSpacing`.
 - [x] Add/update focused tests for the hidden-header top-gap behavior and visible-header spacing behavior.
 - [x] Run implementation validation available in this lane.
+- [x] Resolve latest `origin/dev` merge conflict in `plans/README.md` for push closeout while preserving remote plan routes and this plan route.
+- [x] Rerun post-merge validation after integrating latest `origin/dev`.
 - [ ] Capture manual screenshot-level acceptance if requested/available.
 
 ## Planning Validation Evidence
@@ -133,6 +135,13 @@ Out of scope:
 - Passed: handoff validation ran `dotnet test "OpenCodeAvalonia.sln" --filter "Risk=ControlRichSurface" -- RunConfiguration.MaxCpuCount=1`; the matching controls tests passed 7/7, with other assemblies reporting no matching tests.
 - Passed: handoff validation ran `dotnet test "OpenCodeAvalonia.sln" --filter "Speed!=Slow" -- RunConfiguration.MaxCpuCount=1`; all matching non-slow tests passed.
 - Passed: handoff validation reran `git diff --check`, changed-file conflict-marker scan, and `git diff --name-only --diff-filter=U`; no whitespace errors, conflict markers, or unresolved conflict files were found.
+- Push closeout integration: initial `git push origin HEAD:dev` was rejected as non-fast-forward because `origin/dev` had advanced; latest `origin/dev` was merged into this task branch.
+- Conflict resolution: `plans/README.md` had a mechanical routing-row conflict. Resolution preserved remote workspace-management, workspace-header-card, and prompt-actions responsive layout plan routes and this task's control header top-gap route.
+- Passed post-merge: focused header layout tests reran with `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~HeaderUsesCompactNormalRowsAndDoesNotShowHiddenOptionalRows|FullyQualifiedName~HeaderContentDisplaysAboveToolbarWithIntentionalChromeSpacing" -- RunConfiguration.MaxCpuCount=1` and passed 2/2.
+- Passed post-merge: `dotnet build OpenCodeAvalonia.sln -m:1` completed with 0 warnings and 0 errors.
+- Passed post-merge: `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -- RunConfiguration.MaxCpuCount=1` passed the matching controls tests 7/7, with other assemblies reporting no matching tests.
+- Passed post-merge: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -- RunConfiguration.MaxCpuCount=1` passed all matching non-slow tests: 494 total across assemblies.
+- Passed post-merge: `git diff --check` and `git diff --name-only --diff-filter=U` found no whitespace errors or unresolved conflict files.
 
 ## Manual Blocker And Bypass Ledger
 

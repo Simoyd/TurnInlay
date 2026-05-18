@@ -73,6 +73,357 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ComposerPromptDefaultsToOneLineAndExpandsInWideLayout()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var cancelButton = control.FindControl<Button>("CancelButton");
+            var submitButton = control.FindControl<Button>("SubmitButton");
+
+            Assert.NotNull(composer);
+            Assert.NotNull(cancelButton);
+            Assert.NotNull(submitButton);
+            Assert.True(composer!.IsVisible);
+            var oneLineHeight = composer.Bounds.Height;
+            Assert.InRange(oneLineHeight, 18, 45);
+
+            var composerBounds = GetBoundsRelativeTo(composer, control);
+            var cancelBounds = GetBoundsRelativeTo(cancelButton!, control);
+            var submitBounds = GetBoundsRelativeTo(submitButton!, control);
+            Assert.True(cancelBounds.Top > composerBounds.Bottom, "Wide Stop should stay in the lower action row.");
+            Assert.True(submitBounds.Top > composerBounds.Bottom, "Wide Send should stay in the lower action row.");
+            Assert.True(cancelBounds.Left < submitBounds.Left, "Wide primary actions should keep Stop before Send.");
+
+            composer.Text = CreateMultilineText("expanded prompt", 8);
+            composer.CaretIndex = composer.Text.Length;
+            await WaitForLayoutAsync(4);
+
+            Assert.True(composer.Bounds.Height > oneLineHeight + 20, "Multiline prompt text should expand the composer from the one-line baseline.");
+            Assert.True(composer.Bounds.Height <= 180 + 1, "Composer expansion should remain bounded by the existing max-height intent.");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerMovesPrimaryActionsToRightRailWhenNarrow()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const double tolerance = 1.5;
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.SetCanCancelForTest(true);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 360,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var cancelButton = control.FindControl<Button>("CancelButton");
+            var submitButton = control.FindControl<Button>("SubmitButton");
+
+            Assert.NotNull(composer);
+            Assert.NotNull(cancelButton);
+            Assert.NotNull(submitButton);
+            Assert.Equal("Submit prompt", AutomationProperties.GetName(submitButton!));
+            Assert.Equal("Stop current run", AutomationProperties.GetName(cancelButton!));
+            Assert.Single(window.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "SubmitButton"));
+            Assert.Single(window.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "CancelButton"));
+
+            var composerBounds = GetBoundsRelativeTo(composer!, control);
+            var submitBounds = GetBoundsRelativeTo(submitButton!, control);
+            var cancelBounds = GetBoundsRelativeTo(cancelButton!, control);
+            Assert.True(submitBounds.Left >= composerBounds.Right - tolerance, "Compact Send should sit to the right of the prompt.");
+            Assert.True(cancelBounds.Left >= composerBounds.Right - tolerance, "Compact Stop should sit to the right of the prompt.");
+            Assert.True(submitBounds.Top < cancelBounds.Top, "Compact rail should place Send above Stop.");
+            Assert.InRange(Math.Abs(cancelBounds.Bottom - composerBounds.Bottom), 0, tolerance);
+
+            composer.Focus();
+            await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            await WaitUntilAsync(() => submitButton.IsFocused, TimeSpan.FromSeconds(2));
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            await WaitUntilAsync(() => cancelButton.IsFocused, TimeSpan.FromSeconds(2));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerCompactRailStaysBottomAlignedWhenPromptExpands()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const double tolerance = 1.5;
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 360,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var cancelButton = control.FindControl<Button>("CancelButton");
+            var submitButton = control.FindControl<Button>("SubmitButton");
+            Assert.NotNull(composer);
+            Assert.NotNull(cancelButton);
+            Assert.NotNull(submitButton);
+            var initialHeight = composer!.Bounds.Height;
+
+            composer.Text = CreateMultilineText("expanded compact prompt", 10);
+            composer.CaretIndex = composer.Text.Length;
+            await WaitForLayoutAsync(4);
+
+            var composerBounds = GetBoundsRelativeTo(composer, control);
+            var submitBounds = GetBoundsRelativeTo(submitButton!, control);
+            var cancelBounds = GetBoundsRelativeTo(cancelButton!, control);
+            Assert.True(composerBounds.Height > initialHeight + 20, "Compact prompt should still expand for multiline input.");
+            Assert.True(submitBounds.Left >= composerBounds.Right - tolerance);
+            Assert.True(submitBounds.Top < cancelBounds.Top);
+            Assert.InRange(Math.Abs(cancelBounds.Bottom - composerBounds.Bottom), 0, tolerance);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerPrimaryActionsReturnToLowerRowAfterResize()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.SetCanCancelForTest(true);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var cancelButton = control.FindControl<Button>("CancelButton");
+            var submitButton = control.FindControl<Button>("SubmitButton");
+            Assert.NotNull(composer);
+            Assert.NotNull(cancelButton);
+            Assert.NotNull(submitButton);
+
+            window.Width = 360;
+            await WaitForLayoutAsync(4);
+            var compactComposerBounds = GetBoundsRelativeTo(composer!, control);
+            var compactSubmitBounds = GetBoundsRelativeTo(submitButton!, control);
+            Assert.True(compactSubmitBounds.Left >= compactComposerBounds.Right - 1.5);
+
+            window.Width = 900;
+            await WaitForLayoutAsync(4);
+            var wideComposerBounds = GetBoundsRelativeTo(composer, control);
+            var wideCancelBounds = GetBoundsRelativeTo(cancelButton!, control);
+            var wideSubmitBounds = GetBoundsRelativeTo(submitButton!, control);
+            Assert.True(wideCancelBounds.Top > wideComposerBounds.Bottom, "Stop should return to the lower action row after resizing wide.");
+            Assert.True(wideSubmitBounds.Top > wideComposerBounds.Bottom, "Send should return to the lower action row after resizing wide.");
+            Assert.True(wideCancelBounds.Left < wideSubmitBounds.Left);
+
+            composer.Focus();
+            await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            await WaitUntilAsync(() => control.FindControl<Button>("AttachButton")!.IsFocused, TimeSpan.FromSeconds(2));
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            await WaitUntilAsync(() => control.FindControl<ComboBox>("AgentPicker")!.IsFocused, TimeSpan.FromSeconds(2));
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            await WaitUntilAsync(() => control.FindControl<Button>("RunTargetButton")!.IsFocused, TimeSpan.FromSeconds(2));
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            await WaitUntilAsync(() => cancelButton.IsFocused, TimeSpan.FromSeconds(2));
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            await WaitUntilAsync(() => submitButton.IsFocused, TimeSpan.FromSeconds(2));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerCompactSecondaryActionsWrapWithoutOverlapWhenNarrow()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const double tolerance = 1.5;
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 240,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var attachButton = control.FindControl<Button>("AttachButton");
+            var agentPicker = control.FindControl<ComboBox>("AgentPicker");
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            Assert.NotNull(attachButton);
+            Assert.NotNull(agentPicker);
+            Assert.NotNull(runTargetButton);
+            Assert.True(attachButton!.IsVisible);
+            Assert.True(agentPicker!.IsVisible);
+            Assert.True(runTargetButton!.IsVisible);
+
+            var attachBounds = GetBoundsRelativeTo(attachButton, control);
+            var agentBounds = GetBoundsRelativeTo(agentPicker, control);
+            var runTargetBounds = GetBoundsRelativeTo(runTargetButton, control);
+
+            Assert.True(attachBounds.Bottom <= agentBounds.Top + tolerance, "Compact secondary selectors should wrap below Attach instead of overlapping it.");
+            Assert.True(agentBounds.Right <= runTargetBounds.Left + tolerance || agentBounds.Bottom <= runTargetBounds.Top + tolerance, "Agent and run-target selectors should remain ordered without overlap.");
+            AssertHorizontallyContainedInControl(attachBounds, control, "Compact Attach button");
+            AssertHorizontallyContainedInControl(agentBounds, control, "Compact agent selector");
+            AssertHorizontallyContainedInControl(runTargetBounds, control, "Compact run-target selector");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerPromptHiddenActionsWrapWithoutOverlapWhenNarrow()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const double tolerance = 1.5;
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 300,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            fakeSession.ReplacePendingQuestion("question-narrow");
+            await WaitForLayoutAsync(4);
+
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var agentPicker = control.FindControl<ComboBox>("AgentPicker");
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            var cancelButton = control.FindControl<Button>("CancelButton");
+            Assert.NotNull(composer);
+            Assert.NotNull(agentPicker);
+            Assert.NotNull(runTargetButton);
+            Assert.NotNull(cancelButton);
+            Assert.False(composer!.IsVisible);
+            Assert.True(agentPicker!.IsVisible);
+            Assert.True(runTargetButton!.IsVisible);
+            Assert.True(cancelButton!.IsVisible);
+
+            var agentBounds = GetBoundsRelativeTo(agentPicker, control);
+            var runTargetBounds = GetBoundsRelativeTo(runTargetButton, control);
+            var cancelBounds = GetBoundsRelativeTo(cancelButton, control);
+
+            Assert.True(agentBounds.Right <= runTargetBounds.Left + tolerance || agentBounds.Bottom <= runTargetBounds.Top + tolerance, "Prompt-hidden agent and run-target controls should not overlap.");
+            Assert.True(runTargetBounds.Right <= cancelBounds.Left + tolerance || runTargetBounds.Bottom <= cancelBounds.Top + tolerance, "Prompt-hidden run-target and Stop controls should not overlap.");
+            AssertHorizontallyContainedInControl(agentBounds, control, "Prompt-hidden agent selector");
+            AssertHorizontallyContainedInControl(runTargetBounds, control, "Prompt-hidden run-target selector");
+            AssertHorizontallyContainedInControl(cancelBounds, control, "Prompt-hidden Stop button");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerCompactPrimaryActionClicksKeepExistingSemantics()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var submitSession = FakeSession.CreatePowerUser();
+            var submitControl = new OpenCodeControl { Session = submitSession };
+            var submitWindow = new Window { Width = 360, Height = 700, Content = submitControl };
+            submitWindow.Show();
+            await WaitForLayoutAsync(4);
+
+            var composer = submitControl.FindControl<TextBox>("ComposerTextBox");
+            var submitButton = submitControl.FindControl<Button>("SubmitButton");
+            composer!.Text = "compact send";
+            composer.CaretIndex = composer.Text.Length;
+            submitButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => submitSession.SubmitAsyncCallCount == 1, TimeSpan.FromSeconds(2));
+            Assert.Equal("compact send", submitSession.LastSubmittedText);
+            submitWindow.Close();
+
+            var cancelSession = FakeSession.CreateRichWithActiveTool();
+            var cancelControl = new OpenCodeControl { Session = cancelSession };
+            var cancelWindow = new Window { Width = 360, Height = 700, Content = cancelControl };
+            cancelWindow.Show();
+            await WaitForLayoutAsync(4);
+
+            var cancelButton = cancelControl.FindControl<Button>("CancelButton");
+            cancelButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => cancelSession.CancelAsyncCallCount == 1, TimeSpan.FromSeconds(2));
+
+            cancelWindow.Close();
+            await submitSession.DisposeAsync();
+            await cancelSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ComposerShowsAgentSelectorBeforeRunTargetSelector()
     {
         await _session.Dispatch(async () =>
