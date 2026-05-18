@@ -4,10 +4,10 @@ Date: 2026-05-17
 
 ## Status
 
-- Phase: second max-confidence review complete; ready for a separate implementation prompt.
+- Phase: implementation lane complete; awaiting coordinator review/handoff.
 - Last updated: 2026-05-18.
 - Current confidence: High for a local `OpenCodeControl` layout/test change; runtime and public API risk is low; validation should include the controls rich-surface risk group.
-- Next action: implement the layout collapse and headless geometry tests in the assigned task worktree when explicitly requested.
+- Next action: coordinator review/handoff; optional manual screenshot smoke only if exact desktop pixel confirmation is required.
 
 ## User Request
 
@@ -106,9 +106,9 @@ Remove the unused vertical space above the prompt input shown in the supplied sc
 | Synthesize review findings | Complete | Plan now includes `DecisionReviewCard`, in-surface visible-content proof, border/padding geometry, and stable layout-wait defaults. |
 | Run second max-confidence review | Complete | Four additional read-only investigate lanes reviewed UX scope, Avalonia layout architecture, proof quality, and hidden coupling; no human-needed decisions or blockers were found. |
 | Strengthen validation handoff | Complete | Validation plan now requires solution build and `Risk=ControlRichSurface` for the implementation pass. |
-| Implement layout collapse | Pending | Planned for a follow-up implementation pass. |
-| Add regression coverage | Pending | Planned headless composer layout tests are described above. |
-| Run product validation | Pending | Validation commands are listed above; not applicable to this docs-only planning commit. |
+| Implement layout collapse | Complete | `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml` now uses a visible-child stack inside `ComposerInputSurface` so hidden optional pre-prompt content no longer reserves fixed rows or row spacing. |
+| Add regression coverage | Complete | `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Composer.cs` covers collapsed empty input-surface geometry and visible in-surface suggestion spacing above `ComposerTextBox`. |
+| Run product validation | Complete | `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Composer"`, `dotnet build OpenCodeAvalonia.sln`, `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`, and `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` passed on 2026-05-18. |
 | Commit planning handoff | Complete | Current task-branch commit preserves this plan; final response reports the commit hash. |
 
 ## Manual Blocker And Bypass Ledger
@@ -116,4 +116,4 @@ Remove the unused vertical space above the prompt input shown in the supplied sc
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Exact screenshot pixel proof | Pixel-perfect confirmation in the user's local theme/window size | Manual app run or screenshot from the operator environment | Headless tests can prove geometry but cannot verify the supplied desktop pixels directly | Use headless layout geometry tests; report manual screenshot proof as not run unless requested | Not requested | Non-blocking | Implement and validate with tests, then request/perform manual smoke only if exact pixel confirmation is required. |
-| Product implementation | Actual UI behavior change | Follow-up write task to edit `OpenCodeControl.axaml` and tests | This user request asked for a structured Markdown plan, not implementation | Record this plan as the handoff artifact | Requested plan only | Pending follow-up | Implement the plan in a later task when requested. |
+| Product implementation | Actual UI behavior change | Follow-up write task to edit `OpenCodeControl.axaml` and tests | Earlier user request asked for a structured Markdown plan, not implementation | Implementation was requested in this lane and completed inside the assigned worktree | Implementation requested | Cleared | Coordinator review/handoff remains. |
