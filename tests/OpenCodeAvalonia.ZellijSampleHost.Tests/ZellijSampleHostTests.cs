@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -179,11 +180,24 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.NotNull(FindButton(window, "Edit active workspace path"));
             Assert.NotNull(FindButton(window, "Edit workspace path for Workspace A"));
             Assert.NotNull(FindButton(window, "Edit workspace path for Workspace B"));
-            var paneFrame = FindControl<Border>(window, "Sample pane layout frame");
-            Assert.Equal(1, Grid.GetRow(paneFrame));
-            Assert.Equal(1, Grid.GetRowSpan(paneFrame));
-            Assert.Equal(0, Grid.GetColumn(paneFrame));
-            Assert.Equal(2, Grid.GetColumnSpan(paneFrame));
+            Assert.Empty(FindControls<Border>(window, "Sample pane layout frame"));
+
+            var root = Assert.IsType<Grid>(window.Content);
+            var paneLayoutHost = FindControl<Grid>(window, "Sample pane layout host");
+            Assert.Same(root, paneLayoutHost.Parent);
+            Assert.Equal(1, Grid.GetRow(paneLayoutHost));
+            Assert.Equal(1, Grid.GetRowSpan(paneLayoutHost));
+            Assert.Equal(0, Grid.GetColumn(paneLayoutHost));
+            Assert.Equal(2, Grid.GetColumnSpan(paneLayoutHost));
+
+            var workspaceControls = FindControl<Border>(window, "Fixed workspace bar controls");
+            var firstPaneChrome = FindControl<Border>(window, "Pane chrome Operator");
+            var workspaceControlsTopLeft = GetTopLeft(workspaceControls, root);
+            var paneLayoutHostTopLeft = GetTopLeft(paneLayoutHost, root);
+            var firstPaneChromeTopLeft = GetTopLeft(firstPaneChrome, root);
+            AssertAligned(workspaceControlsTopLeft.X, paneLayoutHostTopLeft.X);
+            AssertAligned(paneLayoutHostTopLeft.X, firstPaneChromeTopLeft.X);
+            AssertAligned(paneLayoutHostTopLeft.Y, firstPaneChromeTopLeft.Y);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "Previous Zellij layout");
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "Next Zellij layout");
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Zellij sample host");
@@ -206,17 +220,21 @@ public sealed class ZellijSampleHostTests : IDisposable
             window.Show();
             await Task.Delay(50);
 
+            var root = Assert.IsType<Grid>(window.Content);
+            var paneLayoutHost = FindControl<Grid>(window, "Sample pane layout host");
+            Assert.Empty(FindControls<Border>(window, "Sample pane layout frame"));
+            Assert.Same(root, paneLayoutHost.Parent);
+
             FindButton(window, "Toggle workspace headers top or left").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
             Assert.True(window.WorkspaceHeadersOnLeft);
             Assert.False(FindControl<Border>(window, "Top workspace tabs").IsVisible);
             Assert.True(FindControl<Border>(window, "Left workspace list").IsVisible);
             Assert.Equal(Orientation.Vertical, FindControl<StackPanel>(window, "Workspace header buttons").Orientation);
-            var paneFrame = FindControl<Border>(window, "Sample pane layout frame");
-            Assert.Equal(0, Grid.GetRow(paneFrame));
-            Assert.Equal(2, Grid.GetRowSpan(paneFrame));
-            Assert.Equal(1, Grid.GetColumn(paneFrame));
-            Assert.Equal(1, Grid.GetColumnSpan(paneFrame));
+            Assert.Equal(0, Grid.GetRow(paneLayoutHost));
+            Assert.Equal(2, Grid.GetRowSpan(paneLayoutHost));
+            Assert.Equal(1, Grid.GetColumn(paneLayoutHost));
+            Assert.Equal(1, Grid.GetColumnSpan(paneLayoutHost));
             Assert.Equal("Workspace A", window.ActiveTab.Title);
             Assert.Equal("stacked", window.CurrentArrangement.LayoutName);
             Assert.Equal(5, window.VisibleControls.Count);
@@ -228,10 +246,10 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.True(FindControl<Border>(window, "Top workspace tabs").IsVisible);
             Assert.False(FindControl<Border>(window, "Left workspace list").IsVisible);
             Assert.Equal(Orientation.Horizontal, FindControl<StackPanel>(window, "Workspace header buttons").Orientation);
-            Assert.Equal(1, Grid.GetRow(paneFrame));
-            Assert.Equal(1, Grid.GetRowSpan(paneFrame));
-            Assert.Equal(0, Grid.GetColumn(paneFrame));
-            Assert.Equal(2, Grid.GetColumnSpan(paneFrame));
+            Assert.Equal(1, Grid.GetRow(paneLayoutHost));
+            Assert.Equal(1, Grid.GetRowSpan(paneLayoutHost));
+            Assert.Equal(0, Grid.GetColumn(paneLayoutHost));
+            Assert.Equal(2, Grid.GetColumnSpan(paneLayoutHost));
 
             window.Close();
             return true;
@@ -1280,6 +1298,27 @@ public sealed class ZellijSampleHostTests : IDisposable
         return root.GetVisualDescendants()
             .OfType<T>()
             .Single(control => string.Equals(AutomationProperties.GetName(control), automationName, StringComparison.Ordinal));
+    }
+
+    private static T[] FindControls<T>(Control root, string automationName)
+        where T : Control
+    {
+        return root.GetVisualDescendants()
+            .OfType<T>()
+            .Where(control => string.Equals(AutomationProperties.GetName(control), automationName, StringComparison.Ordinal))
+            .ToArray();
+    }
+
+    private static Point GetTopLeft(Control control, Control relativeTo)
+    {
+        var point = control.TranslatePoint(new Point(0, 0), relativeTo);
+        Assert.NotNull(point);
+        return point.Value;
+    }
+
+    private static void AssertAligned(double expected, double actual)
+    {
+        Assert.InRange(Math.Abs(actual - expected), 0, 0.5);
     }
 
     private static Button[] FindButtons(Window window, string automationName)

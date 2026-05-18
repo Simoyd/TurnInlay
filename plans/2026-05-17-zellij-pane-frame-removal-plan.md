@@ -107,17 +107,18 @@ Before step 1, bring the implementation branch up to the current `origin/dev` st
 | Inspect current Zellij pane layout structure | Complete | Reviewed `MainWindow.BuildShell()`, `BuildPaneChrome()`, `ApplyWorkspaceHeaderPlacement()`, and related Zellij SampleHost tests. |
 | Create structured implementation plan | Complete | This file records scope, implementation steps, acceptance criteria, risks, validation, and ledgers. |
 | Run max-confidence review lanes | Complete | Four initial read-only `investigate` lanes and four fresh drift-review lanes reviewed UX/scope, implementation fit, validation, and workflow/boundary risks; synthesis is recorded above. |
-| Implement pane-frame removal | Pending | Plan-only request; implementation is intentionally not performed in this task. |
-| Validate implementation | Pending | To be run when implementation proceeds. |
+| Reconcile local `origin/dev` | Complete | Merged local `origin/dev` into `ai/plan-zellij-pane-card` before implementation; merge completed without conflicts and preserved the add-pane auto-start behavior from `6c3c5d8`. |
+| Implement pane-frame removal | Complete | `_paneGrid` is now named `Sample pane layout host`, parented directly by the shell root grid, and positioned by `ApplyWorkspaceHeaderPlacement()` without the outer `Sample pane layout frame` border. |
+| Validate implementation | Complete | Validation lane verdict was validated: focused layout tests, full Zellij SampleHost tests, solution build, and fast suite passed; manual Windows visual smoke was not run and remains optional/non-blocking. |
 | Validate docs-only plan | Complete | `git diff --check`, conflict-marker scan, and status/diff review completed; see Validation Evidence. |
-| Commit task branch handoff | Complete | Local task-branch commit records this plan; final response reports the commit hash. |
+| Commit task branch handoff | Deferred | Earlier plan commits remain on the branch, but the implementation changes are intentionally left uncommitted for coordinator review per the implementation-lane request. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Exact boundary between outer frame and per-pane chrome | Avoid removing more visual structure than requested | User screenshot review only if individual pane borders should also disappear | The request names the dark extra card around panes, not necessarily each pane's own chrome | Remove only the outer layout frame first; keep pane chrome | Defaulted by max-confidence review | Defaulted, non-blocking | Implement the outer-frame removal first; treat borderless individual panes as a separate later request if raised. |
-| Manual visual proof | Pixel alignment and perceived margin in Windows-rendered sample | User/operator Windows smoke screenshot after implementation | This plan-only task does not launch the Windows UI | Use headless layout tests and report manual smoke as not run until a visual run occurs | Not required for plan or automated correctness | Optional, non-blocking | Run `run-windows.cmd`/screenshot review during or after implementation only if requested or available. |
+| Manual visual proof | Pixel alignment and perceived margin in Windows-rendered sample | User/operator Windows smoke screenshot after implementation | This plan-only task does not launch the Windows UI | Use headless layout tests and report manual smoke as not run until a visual run occurs | Not required for plan or automated correctness | Not run; optional, non-blocking | Run `run-windows.cmd`/screenshot review during or after implementation only if requested or available. |
 
 ## Validation Plan
 
@@ -147,4 +148,16 @@ For the later implementation:
 - Passed: 2026-05-18 fresh drift-review update `git diff --check` returned no whitespace errors.
 - Passed: 2026-05-18 fresh drift-review update conflict-marker scan over the edited plan returned no marker files.
 - Reviewed: 2026-05-18 `git status --short --branch` showed only this modified plan file, with branch state `ahead 2, behind 1` relative to `origin/dev`.
-- Product build/tests: not applicable for this plan-only docs change.
+- Product build/tests for this ledger wording correction: not applicable because only this plan document changed.
+- Passed: 2026-05-18 ledger-correction docs check `git diff --check -- plans/2026-05-17-zellij-pane-frame-removal-plan.md` returned no whitespace errors; conflict-marker scan found no marker lines.
+- Passed: validation lane location check `git rev-parse --show-toplevel` returned `/home/operator/source/repos/worktrees/OpenCodeAvalonia-plan-zellij-pane-card`.
+- Passed: validation lane branch check `git branch --show-current` returned `ai/plan-zellij-pane-card`.
+- Passed: validation lane status check `git status --short --branch` showed branch `ai/plan-zellij-pane-card...origin/dev [ahead 4]`, only the three expected modified tracked files, and no untracked files.
+- Passed: validation lane unresolved-conflict check `git diff --name-only --diff-filter=U` returned no files.
+- Passed: validation lane whitespace check `git diff --check` returned no whitespace errors.
+- Passed: validation lane conflict-marker scan `git grep -n -E '^(<<<<<<<|=======|>>>>>>>)' -- samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs plans/2026-05-17-zellij-pane-frame-removal-plan.md` returned no marker lines.
+- Passed: validation lane focused layout tests: `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" --filter "FullyQualifiedName~MainWindowUsesCompactWorkspaceBarWithoutLegacyHeaderChrome|FullyQualifiedName~WorkspaceHeaderToggleMovesHeadersToLeftRailAndPreservesPaneState" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed with 2 passed and 0 failed.
+- Passed: validation lane project tests: `dotnet test "tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed with 44 passed and 0 failed.
+- Passed: validation lane solution build: `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed with 0 warnings and 0 errors.
+- Passed: validation lane fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed with 470 total passed across listed projects and 0 failed.
+- Not run: Manual Windows visual smoke/screenshot review; optional and non-blocking for automated correctness.

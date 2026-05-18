@@ -44,7 +44,6 @@ layout {
     private readonly Border _topWorkspaceHeaderHost = CreateWorkspaceHeaderHost("Top workspace tabs");
     private readonly Border _leftWorkspaceHeaderHost = CreateWorkspaceHeaderHost("Left workspace list");
     private readonly ComboBox _layoutSelector = new() { MinWidth = 150 };
-    private Border? _paneFrame;
     private string _statusText = string.Empty;
     private int _activeTabIndex;
     private bool _workspaceHeadersOnLeft;
@@ -299,18 +298,9 @@ layout {
         Grid.SetColumn(_leftWorkspaceHeaderHost, 0);
         root.Children.Add(_leftWorkspaceHeaderHost);
 
-        _paneFrame = new Border
-        {
-            Background = Brush.Parse("#05080D"),
-            BorderBrush = Brush.Parse("#283241"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(10),
-            ClipToBounds = true,
-            Child = _paneGrid,
-        }.Also(border => AutomationProperties.SetName(border, "Sample pane layout frame"));
-        Grid.SetRow(_paneFrame, 1);
-        root.Children.Add(_paneFrame);
+        AutomationProperties.SetName(_paneGrid, "Sample pane layout host");
+        Grid.SetRow(_paneGrid, 1);
+        root.Children.Add(_paneGrid);
 
         ApplyWorkspaceHeaderPlacement();
 
@@ -1089,24 +1079,19 @@ layout {
 
         _topWorkspaceHeaderHost.IsVisible = !_workspaceHeadersOnLeft;
         _leftWorkspaceHeaderHost.IsVisible = _workspaceHeadersOnLeft;
-        if (_paneFrame is null)
-        {
-            return;
-        }
-
         if (_workspaceHeadersOnLeft)
         {
-            Grid.SetRow(_paneFrame, 0);
-            Grid.SetRowSpan(_paneFrame, 2);
-            Grid.SetColumn(_paneFrame, 1);
-            Grid.SetColumnSpan(_paneFrame, 1);
+            Grid.SetRow(_paneGrid, 0);
+            Grid.SetRowSpan(_paneGrid, 2);
+            Grid.SetColumn(_paneGrid, 1);
+            Grid.SetColumnSpan(_paneGrid, 1);
         }
         else
         {
-            Grid.SetRow(_paneFrame, 1);
-            Grid.SetRowSpan(_paneFrame, 1);
-            Grid.SetColumn(_paneFrame, 0);
-            Grid.SetColumnSpan(_paneFrame, 2);
+            Grid.SetRow(_paneGrid, 1);
+            Grid.SetRowSpan(_paneGrid, 1);
+            Grid.SetColumn(_paneGrid, 0);
+            Grid.SetColumnSpan(_paneGrid, 2);
         }
     }
 
