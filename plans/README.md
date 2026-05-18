@@ -40,7 +40,7 @@ Plans are dated execution records. They are not automatically current authority 
 | DebugHost usability/layout pass | `plans/2026-05-03-debug-host-usability-pass-plan.md` |
 | Zellij sample percent layout sizing fix | `plans/2026-05-07-zellij-percent-layout-fix-plan.md` |
 | Zellij hold-to-close pointer capture fix | `plans/2026-05-08-zellij-hold-close-pointer-capture-plan.md` |
-| Zellij current visual/layout polish routing | `plans/2026-05-17-zellij-polish-routing-plan.md`; header/workspace switch planning in `plans/2026-05-17-zellij-header-workspace-switch-plan.md`; default started panes planning in `plans/2026-05-17-zellij-default-started-panes-plan.md` |
+| Zellij current visual/layout polish routing | `plans/2026-05-17-zellij-polish-routing-plan.md`; header/workspace switch planning in `plans/2026-05-17-zellij-header-workspace-switch-plan.md`; default started panes planning in `plans/2026-05-17-zellij-default-started-panes-plan.md`; dynamic `+ Pane` auto-start planning in `plans/2026-05-17-zellij-add-pane-autostart-plan.md` |
 | Composer empty pre-prompt space | `plans/2026-05-17-collapse-empty-composer-preprompt-space-plan.md` |
 | Cross-workspace shared-sidecar doc drift cleanup | `plans/2026-05-16-cross-workspace-doc-drift-plan.md` |
 | .NET sidecar ensure tool migration and warm-launch optimization | `plans/2026-05-16-dotnet-sidecar-ensure-tool-plan.md`; follow-up warm-launch plan in `plans/2026-05-17-sidecar-ensure-fast-warm-launch-plan.md` |
