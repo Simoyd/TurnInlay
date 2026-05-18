@@ -4,24 +4,26 @@ Date: 2026-05-18
 
 ## Status
 
-- Phase: planning only.
-- User request: do not implement yet; create a Markdown plan for removing the empty space in the control above the header shown in the screenshot.
-- Current confidence: high after max-confidence review that the visible gap is caused by reusable `OpenCodeControl` chrome row spacing before a hidden optional header row, with Zellij SampleHost proof needed because the screenshot is from the sample shell.
+- Phase: implementation lane changes applied; uncommitted for review/validation handoff per user request.
+- User request: implement the existing plan-only top-gap removal in the assigned task worktree without unrelated visual polish.
+- Current confidence: high after focused headless geometry tests proved the default no-header toolbar starts at `ChromeRoot` top while lower chrome spacing and visible-header spacing are preserved.
 
 ## User Request
 
 Remove the blank vertical space inside each `OpenCodeControl` above the compact header/title row. In the provided screenshot, the pane/header content starts lower than the pane's top edge even after prior header and pane-density work.
 
-This plan intentionally does not implement the change.
+This plan originally did not implement the change; the later implementation lane updated it with execution evidence.
 
-## Current Evidence
+## Pre-Implementation Evidence
+
+This evidence was captured before the implementation lane changed the control XAML and tests; it is retained as historical rationale, not a description of the current worktree state.
 
 - The screenshot shows empty space above the header row containing the status dot, title (`Planner - Planner`), runtime status chip, `Commands`, close `X`, and workspace detail row.
-- Current Zellij sample pane construction already overrides `OpenCodeControlChromePadding` to `1` in `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSamplePane.cs`, so the remaining top gap is unlikely to be ordinary sample pane padding.
-- `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml` renders the main control chrome as a five-row `Grid` named `ChromeRoot` with `RowDefinitions="Auto,Auto,*,Auto,Auto"` and `RowSpacing="{DynamicResource OpenCodeControlChromeRowSpacing}"`.
-- `HeaderPresenter` is in `ChromeRoot` row `0` and is normally hidden when `HeaderContent` is null.
-- `ToolbarPanel` is in row `1`; with `OpenCodeControlChromeRowSpacing=8`, Avalonia grid spacing can still reserve space between the hidden row `0` and visible row `1`, which matches the screenshot's blank strip above the toolbar/header.
-- Existing compact-header tests assert that hidden optional toolbar rows are not visible, but they do not currently prove that the hidden `HeaderPresenter` row creates no top chrome gap before the toolbar.
+- At planning time, Zellij sample pane construction already overrode `OpenCodeControlChromePadding` to `1` in `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSamplePane.cs`, so the remaining top gap was unlikely to be ordinary sample pane padding.
+- Before implementation, `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml` rendered the main control chrome as a five-row `Grid` named `ChromeRoot` with `RowDefinitions="Auto,Auto,*,Auto,Auto"` and `RowSpacing="{DynamicResource OpenCodeControlChromeRowSpacing}"`.
+- Before implementation, `HeaderPresenter` was in `ChromeRoot` row `0` and normally hidden when `HeaderContent` was null.
+- Before implementation, `ToolbarPanel` was in row `1`; with `OpenCodeControlChromeRowSpacing=8`, Avalonia grid spacing could still reserve space between the hidden row `0` and visible row `1`, which matched the screenshot's blank strip above the toolbar/header.
+- Before implementation, existing compact-header tests asserted that hidden optional toolbar rows were not visible, but did not prove that the hidden `HeaderPresenter` row created no top chrome gap before the toolbar.
 
 ## Max-Confidence Review Synthesis
 
@@ -53,7 +55,7 @@ In scope:
 
 Out of scope:
 
-- Do not implement this plan in the planning-only task.
+- Do not broaden beyond the requested top-gap implementation.
 - Do not remove `HeaderContent` support or change what hosts can put above the toolbar.
 - Do not redesign transcript, composer, pane archive/reopen, retention, provider/account UI, recovery, final Zellij parity, or runtime/sidecar behavior.
 - Do not globally change dense pane spacing or reusable control chrome padding unless implementation evidence shows that is a separate remaining defect and the user promotes it.
@@ -107,9 +109,9 @@ Out of scope:
 - [x] Wrote this Markdown plan without implementation changes.
 - [x] Ran four read-only investigate/xhigh max-confidence review lanes.
 - [x] Updated the plan with synthesized review defaults, lane identifiers, and stronger validation handoff notes.
-- [ ] Implement the top-gap removal.
-- [ ] Add/update focused tests for the hidden-header top-gap behavior.
-- [ ] Run implementation validation.
+- [x] Implement the top-gap removal by grouping the optional `HeaderPresenter` and normal `ToolbarPanel` into one top chrome stack while preserving lower `OpenCodeControlChromeRowSpacing`.
+- [x] Add/update focused tests for the hidden-header top-gap behavior and visible-header spacing behavior.
+- [x] Run implementation validation available in this lane.
 - [ ] Capture manual screenshot-level acceptance if requested/available.
 
 ## Planning Validation Evidence
@@ -119,10 +121,23 @@ Out of scope:
 - Reviewed: `git status --short`, `git diff --stat`, and `git diff` showed only this plan update for the max-confidence pass.
 - Product build/tests: not applicable for this planning-only Markdown update; no product code, public contract, build/test file, runtime behavior, sidecar expectation, or CI workflow changed.
 
+## Implementation Validation Evidence
+
+- Passed: `dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --filter "FullyQualifiedName~HeaderUsesCompactNormalRowsAndDoesNotShowHiddenOptionalRows|FullyQualifiedName~HeaderContentDisplaysAboveToolbarWithIntentionalChromeSpacing" -- RunConfiguration.MaxCpuCount=1` passed 2/2 focused header layout tests.
+- Failed then superseded: `dotnet build "OpenCodeAvalonia.sln"` failed in the DebugHost sidecar ensure step because parallel sidecar initialization reported `fatal: Unable to find current revision in submodule path 'upstream/opencode'`.
+- Passed: `dotnet build "OpenCodeAvalonia.sln" -m:1` passed after the sidecar/submodule state was initialized by the first build attempt.
+- Passed: `git diff --check` returned no whitespace errors after the implementation and plan update.
+- Passed: anchored conflict-marker scan over edited `.axaml`, `.cs`, and `.md` files returned no files after the implementation and plan update.
+- Passed: handoff validation reran the focused header layout test command and passed 2/2 tests.
+- Passed: handoff validation reran `dotnet build "OpenCodeAvalonia.sln" -m:1` successfully.
+- Passed: handoff validation ran `dotnet test "OpenCodeAvalonia.sln" --filter "Risk=ControlRichSurface" -- RunConfiguration.MaxCpuCount=1`; the matching controls tests passed 7/7, with other assemblies reporting no matching tests.
+- Passed: handoff validation ran `dotnet test "OpenCodeAvalonia.sln" --filter "Speed!=Slow" -- RunConfiguration.MaxCpuCount=1`; all matching non-slow tests passed.
+- Passed: handoff validation reran `git diff --check`, changed-file conflict-marker scan, and `git diff --name-only --diff-filter=U`; no whitespace errors, conflict markers, or unresolved conflict files were found.
+
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Implementation | User explicitly requested planning only | User approval or later implementation request | This task must not edit product/sample code | Write a precise implementation plan and stop before code changes | User said `do not implement` | Blocked by scope | Wait for a future implementation request before editing code. |
-| Screenshot-level visual acceptance | Avoid claiming the visible top strip is gone from structural code/tests alone | Windows/sample-host screenshot or operator visual acceptance after implementation | Headless tests can prove structure, not final screenshot feel | Plan requires manual screenshot/operator confirmation for visual acceptance | Not yet supplied for this specific gap | Open, non-blocking for planning | Future implementer should report manual acceptance as not run/blocked unless supplied. |
+| Implementation scope transition | User initially requested planning only | User approval or later implementation request | This task could not infer implementation approval before the user supplied it | Wrote the plan first, then implemented only after the later `implement` request | User said `implement` | Cleared | No action. |
+| Screenshot-level visual acceptance | Avoid claiming the visible top strip is gone from structural code/tests alone | Windows/sample-host screenshot or operator visual acceptance after implementation | Headless tests can prove structure, not final screenshot feel | Plan requires manual screenshot/operator confirmation for visual acceptance | Not yet supplied for this specific gap | Open, non-blocking for implementation | Report manual acceptance as not run unless supplied. |
 | Product-wide spacing tradeoff | Avoid accidentally collapsing toolbar/transcript/composer separation while removing only the top gap | Product decision only if the minimal structural fix cannot preserve lower chrome spacing | Current evidence points to a narrow hidden-header spacing bug | Prefer structural/top-only fix; do not set all chrome row spacing to zero as the first move | Not requested | Clear for default route | Escalate only if implementation cannot isolate the top gap. |

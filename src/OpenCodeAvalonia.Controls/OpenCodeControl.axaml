@@ -22,10 +22,11 @@
 
   <Border Background="{DynamicResource OpenCodeControlBackgroundBrush}" Padding="{DynamicResource OpenCodeControlChromePadding}" ClipToBounds="True">
     <Grid>
-      <Grid x:Name="ChromeRoot" RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="{DynamicResource OpenCodeControlChromeRowSpacing}">
-      <ContentPresenter x:Name="HeaderPresenter" Grid.Row="0" IsVisible="False" />
+      <Grid x:Name="ChromeRoot" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="{DynamicResource OpenCodeControlChromeRowSpacing}">
+      <StackPanel x:Name="TopChromeRows" Grid.Row="0" Spacing="{DynamicResource OpenCodeControlChromeRowSpacing}">
+      <ContentPresenter x:Name="HeaderPresenter" IsVisible="False" />
 
-      <Border x:Name="ToolbarPanel" Grid.Row="1" Padding="{DynamicResource OpenCodeControlToolbarPadding}" Background="{DynamicResource OpenCodeControlPanelBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlToolbarCornerRadius}">
+      <Border x:Name="ToolbarPanel" Padding="{DynamicResource OpenCodeControlToolbarPadding}" Background="{DynamicResource OpenCodeControlPanelBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlToolbarCornerRadius}">
         <StackPanel x:Name="ToolbarRows" Spacing="{DynamicResource OpenCodeControlToolbarRowSpacing}">
           <Grid x:Name="ToolbarTitleRow" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{DynamicResource OpenCodeControlHeaderInlineGap}">
             <Grid x:Name="HeaderIdentityCluster" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlHeaderIdentityGap}" VerticalAlignment="Center" ClipToBounds="True">
@@ -112,9 +113,10 @@
           </Border>
         </StackPanel>
       </Border>
+      </StackPanel>
 
       <ScrollViewer x:Name="TranscriptScrollViewer"
-                    Grid.Row="2"
+                    Grid.Row="1"
                     HorizontalScrollBarVisibility="Disabled"
                     VerticalScrollBarVisibility="Auto"
                     AllowAutoHide="False"
@@ -532,7 +534,7 @@
         </ItemsRepeater>
       </ScrollViewer>
 
-      <StackPanel Grid.Row="3" Spacing="{DynamicResource OpenCodeControlComposerSpacing}">
+      <StackPanel Grid.Row="2" Spacing="{DynamicResource OpenCodeControlComposerSpacing}">
         <Border x:Name="ErrorCard" Padding="{DynamicResource OpenCodeControlErrorCardPadding}" Background="{DynamicResource OpenCodeControlErrorBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlErrorStrokeBrush}" BorderThickness="1" CornerRadius="16" IsVisible="{Binding HasError}">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlErrorCardGap}">
             <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailSectionGap}">
@@ -544,7 +546,7 @@
         </Border>
       </StackPanel>
 
-      <StackPanel x:Name="ComposerRoot" Grid.Row="4" Spacing="{DynamicResource OpenCodeControlComposerSpacing}">
+      <StackPanel x:Name="ComposerRoot" Grid.Row="3" Spacing="{DynamicResource OpenCodeControlComposerSpacing}">
           <Border x:Name="CommandPaletteCard"
                   HorizontalAlignment="Stretch"
                   IsVisible="False"

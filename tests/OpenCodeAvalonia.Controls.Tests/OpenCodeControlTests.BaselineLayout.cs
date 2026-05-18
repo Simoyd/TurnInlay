@@ -700,11 +700,14 @@ public sealed partial class OpenCodeControlTests
             window.Show();
             await WaitForLayoutAsync(2);
 
+            var chromeRoot = control.FindControl<Grid>("ChromeRoot");
+            var topChromeRows = control.FindControl<StackPanel>("TopChromeRows");
             var toolbarPanel = control.FindControl<Border>("ToolbarPanel");
             var toolbarRows = control.FindControl<StackPanel>("ToolbarRows");
             var titleRow = control.FindControl<Grid>("ToolbarTitleRow");
             var headerPresenter = control.FindControl<ContentPresenter>("HeaderPresenter");
             var detailPresenter = control.FindControl<ContentPresenter>("ToolbarDetailPresenter");
+            var transcript = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
             var commandButton = control.FindControl<Button>("CommandPaletteButton");
             var titleText = control.FindControl<TextBlock>("HeaderTitleTextBlock");
             var statusText = control.FindControl<TextBlock>("StatusTextBlock");
@@ -714,16 +717,27 @@ public sealed partial class OpenCodeControlTests
             var childItems = control.FindControl<ItemsControl>("ChildSessionItems");
             var taskProgress = control.FindControl<Border>("TaskProgressPanel");
 
+            Assert.NotNull(chromeRoot);
+            Assert.NotNull(topChromeRows);
             Assert.NotNull(toolbarPanel);
             Assert.NotNull(toolbarRows);
             Assert.NotNull(titleRow);
             Assert.NotNull(headerPresenter);
             Assert.NotNull(detailPresenter);
+            Assert.NotNull(transcript);
             Assert.NotNull(commandButton);
             Assert.NotNull(titleText);
             Assert.NotNull(statusText);
             Assert.NotNull(statusDot);
             Assert.NotNull(statusChip);
+            var chromeSpacing = ReadResource<double>(control, "OpenCodeControlChromeRowSpacing");
+            Assert.Equal(4, chromeRoot!.RowDefinitions.Count);
+            Assert.Equal(chromeSpacing, chromeRoot.RowSpacing);
+            Assert.Equal(chromeSpacing, topChromeRows!.Spacing);
+            Assert.Collection(
+                topChromeRows.Children.OfType<Control>(),
+                row => Assert.Same(headerPresenter, row),
+                row => Assert.Same(toolbarPanel, row));
             Assert.Equal(new Thickness(4, 2), ReadResource<Thickness>(control, "OpenCodeControlToolbarPadding"));
             Assert.Equal(new CornerRadius(6), ReadResource<CornerRadius>(control, "OpenCodeControlToolbarCornerRadius"));
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlToolbarPadding"), toolbarPanel!.Padding);
@@ -749,11 +763,77 @@ public sealed partial class OpenCodeControlTests
             var taskProgressStack = Assert.IsType<StackPanel>(taskProgress.Child);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlHeaderTaskProgressGap"), taskProgressStack.Spacing);
 
+            var visibleTopRows = topChromeRows.Children.OfType<Control>().Where(IsEffectivelyVisible).ToArray();
+            Assert.Collection(visibleTopRows, row => Assert.Same(toolbarPanel, row));
+            var toolbarBounds = GetBoundsRelativeTo(toolbarPanel, chromeRoot);
+            var transcriptBounds = GetBoundsRelativeTo(transcript!, chromeRoot);
+            Assert.InRange(Math.Abs(toolbarBounds.Top), 0, 1);
+            Assert.InRange(transcriptBounds.Top - toolbarBounds.Bottom, chromeSpacing - 1, chromeSpacing + 1);
+
             var visibleRows = toolbarRows.Children.OfType<Control>().Where(IsEffectivelyVisible).ToArray();
             Assert.Collection(
                 visibleRows,
                 row => Assert.Same(titleRow, row),
                 row => Assert.Same(detailPresenter, row));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HeaderContentDisplaysAboveToolbarWithIntentionalChromeSpacing()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready);
+            var header = new Border
+            {
+                Height = 20,
+                Child = new TextBlock { Text = "Host header" },
+            };
+            var control = new OpenCodeControl
+            {
+                HeaderContent = header,
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 420,
+                Height = 520,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var chromeRoot = control.FindControl<Grid>("ChromeRoot");
+            var topChromeRows = control.FindControl<StackPanel>("TopChromeRows");
+            var headerPresenter = control.FindControl<ContentPresenter>("HeaderPresenter");
+            var toolbarPanel = control.FindControl<Border>("ToolbarPanel");
+            var transcript = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
+
+            Assert.NotNull(chromeRoot);
+            Assert.NotNull(topChromeRows);
+            Assert.NotNull(headerPresenter);
+            Assert.NotNull(toolbarPanel);
+            Assert.NotNull(transcript);
+            Assert.True(headerPresenter!.IsVisible);
+            Assert.Same(header, headerPresenter.Content);
+            var chromeSpacing = ReadResource<double>(control, "OpenCodeControlChromeRowSpacing");
+            Assert.Equal(chromeSpacing, topChromeRows!.Spacing);
+            Assert.Collection(
+                topChromeRows.Children.OfType<Control>().Where(IsEffectivelyVisible),
+                row => Assert.Same(headerPresenter, row),
+                row => Assert.Same(toolbarPanel, row));
+
+            var headerBounds = GetBoundsRelativeTo(headerPresenter, chromeRoot!);
+            var toolbarBounds = GetBoundsRelativeTo(toolbarPanel!, chromeRoot);
+            var transcriptBounds = GetBoundsRelativeTo(transcript!, chromeRoot);
+            Assert.InRange(Math.Abs(headerBounds.Top), 0, 1);
+            Assert.InRange(toolbarBounds.Top - headerBounds.Bottom, chromeSpacing - 1, chromeSpacing + 1);
+            Assert.InRange(transcriptBounds.Top - toolbarBounds.Bottom, chromeSpacing - 1, chromeSpacing + 1);
 
             window.Close();
             await fakeSession.DisposeAsync();
