@@ -4,10 +4,10 @@ Date: 2026-05-18
 
 ## Status
 
-- Phase: plan-only handoff requested; implementation intentionally not started.
+- Phase: max-confidence plan review complete; implementation intentionally not started.
 - Last updated: 2026-05-18.
-- Current confidence: Medium-high for a reusable `OpenCodeControl` layout/test change; the main risk is choosing a stable responsive trigger that matches actual button fit rather than a brittle fixed window breakpoint.
-- Next action: after user approval for implementation, update the control composer layout and add headless layout regression tests.
+- Current confidence: High for a reusable `OpenCodeControl` layout/test change; remaining uncertainty is implementation proof of Avalonia `TextBox` natural one-line measurement, compact threshold stability, and focus order after responsive repositioning.
+- Next action: after a separate implementation request, update the control composer layout and add headless layout regression tests.
 
 ## User Request
 
@@ -51,6 +51,7 @@ The user explicitly requested a Markdown plan only and said not to implement in 
 - All states:
   - Stop remains available when cancellation is possible.
   - Send remains hidden for pending approval/question states as it is today.
+  - Pending approval/question states should preserve current replacement semantics: prompt input and normal Send are hidden, Stop remains available/enabled when cancellable, and compact right-of-prompt rail geometry is only required when the prompt itself is visible.
   - Accessibility names remain equivalent: `Submit prompt` for Send and `Stop current run` for Stop.
 
 ## Implementation Approach
@@ -62,12 +63,14 @@ The user explicitly requested a Markdown plan only and said not to implement in 
    - Preferred first attempt: let the styled `TextBox` measure naturally with `AcceptsReturn`, `TextWrapping`, and `MaxHeight="180"` unchanged.
    - If natural measurement is inconsistent, add a narrow control resource for the composer one-line minimum after verifying the Avalonia TextBox API and actual headless layout.
 3. Keep one logical Send button and one logical Stop button if possible.
-   - Preferred shape: place `SubmitButton` and `CancelButton` in a named primary-action container whose grid position/orientation is updated by internal control layout state.
+   - Preferred shape: place `SubmitButton` and `CancelButton` in a named primary-action grid whose position and child placement are updated by internal control layout state.
    - In wide mode, preserve current visual order: Stop then Send in the lower action row.
    - In compact mode, arrange the same controls vertically as Send then Stop to the right of the prompt.
    - Avoid duplicated visible or named buttons because duplicate controls can confuse tests, automation, focus order, and command state.
+   - Keep keyboard focus order aligned with the visible operator flow: wide mode should preserve the current lower-row order, while compact mode should focus Send before Stop after the prompt unless implementation evidence proves a safer accessible order.
 4. Use an internal responsive trigger based on actual fit, not a hard-coded host/window breakpoint.
-   - Measure the available composer action width against the desired width of Attach, agent/run-target selectors, Send, Stop, margins, and spacing.
+   - Measure the available composer action width against the desired width of the currently effective visible controls, including Attach, agent/run-target selectors, Send, Stop, margins, and spacing.
+   - Continue accounting for Send/Stop in the wide-row fit calculation even while compact, so the mode does not oscillate merely because the primary buttons were removed from the row.
    - Switch to compact Send/Stop placement when the horizontal action row cannot fit the primary buttons without wrapping.
    - Use a small hysteresis or deferred layout update if needed to avoid mode oscillation near the threshold.
    - Keep this state internal to `OpenCodeControl` or its private view model; do not expose it as a public property.
@@ -75,15 +78,34 @@ The user explicitly requested a Markdown plan only and said not to implement in 
    - Existing `OnSubmitClick`, `OnCancelClick`, Enter-to-send, Shift/Ctrl+Enter newline behavior, and prompt history navigation should be unchanged.
    - Do not alter pending approval/question handling except for layout placement of the existing controls.
 
+## Max-Confidence Review Findings
+
+- Review lanes used: 4 read-only `investigate` lanes (`session-id-1037`, `session-id-1036`, `session-id-1035`, `session-id-1034`).
+- Lens coverage: UX/accessibility/focus order, Avalonia layout architecture, state/cancellation/pending-interaction coupling, and validation/proof quality.
+- Human-needed decisions: none.
+- True blockers or dangerous ambiguity: none for planning; implementation remains intentionally blocked until a separate implementation request.
+- Decided defaults:
+  - Keep the change entirely in the reusable `OpenCodeControl` and matching controls tests; do not introduce public APIs, runtime changes, sample-host workarounds, or host settings.
+  - Preserve existing control names, handlers, visibility/enabled bindings, and automation names.
+  - Use one logical `SubmitButton` and one logical `CancelButton`; do not duplicate hidden or named Send/Stop controls.
+  - Prefer a compact primary-action grid over a simple orientation switch because wide order is Stop then Send while compact order is Send above Stop.
+  - Base compact switching on measured fit of effective visible controls, with Send/Stop included in the wide-row fit calculation even while compact to avoid self-toggle oscillation.
+  - Preserve pending approval/question semantics: prompt input and normal Send stay hidden; Stop remains available when cancellable; do not require right-of-prompt rail geometry when the prompt is absent.
+  - Treat focus order and exactly-one visible/effective Send/Stop controls as testable acceptance details, not visual polish.
+
 ## Regression Tests
 
 - Add or update headless composer layout tests in `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Composer.cs`:
   - Wide empty/default prompt: at a wide window width, assert `ComposerTextBox` starts materially below the old 76px minimum and remains in the wide lower-toolbar layout.
+  - Empty/single-line prompt baseline: assert the default prompt is one-line tall, not merely shorter than the old hard-coded 76px minimum.
   - Prompt expansion: set multiline or wrapping text and assert `ComposerTextBox` height increases while respecting the max-height behavior.
   - Wide action order: keep coverage that Attach is left, agent/run-target selectors precede primary actions, Stop is before Send, and all controls are vertically aligned in the lower row.
   - Narrow compact actions: at a narrow width, assert `SubmitButton` is to the right of `ComposerTextBox`, above `CancelButton`, and both are inside the prompt row rather than wrapped below it.
   - Compact bottom alignment: at the same narrow width with expanded prompt text, assert the bottom of the vertical Send/Stop rail aligns with the bottom of the prompt box within a small layout tolerance.
-  - Pending interaction state: with approval/question pending, assert Stop remains placed in the compact rail when applicable and Send remains hidden.
+  - Compact focus/accessibility: assert visual and focus order agree for Send then Stop, automation names are unchanged, and exactly one effective visible Send and Stop control instance exists.
+  - Resize stability: resize wide to narrow to wide and assert the primary actions return to the correct placement without stale compact state or layout oscillation.
+  - Pending interaction state: with approval/question pending, assert prompt input and Send remain hidden while Stop remains visible/enabled when cancellable; do not require right-of-prompt rail geometry when no prompt box is visible.
+  - Compact click behavior: click compact Send and Stop and assert they still invoke the existing submission/cancellation paths.
 - Prefer geometry assertions using existing helpers such as `WaitForLayoutAsync` and `GetBoundsRelativeTo`; avoid screenshot-only proof.
 
 ## Validation Plan For Implementation Pass
@@ -114,6 +136,8 @@ The user explicitly requested a Markdown plan only and said not to implement in 
 | Run product validation | Not applicable for plan-only task | No product code, tests, contracts, runtime, build, or sample behavior changed. |
 | Run docs-only validation | Complete | `git diff --check` passed; edited Markdown conflict-marker scan found no matches. The documented `rg` command was unavailable in this environment, so the dedicated content search tool was used for the marker scan. |
 | Commit plan handoff | Complete | Local task-branch commit is required by repo workflow; final response records the commit hash. |
+| Run max-confidence review | Complete | Four read-only investigate lanes reviewed UX/accessibility, Avalonia layout architecture, hidden state coupling, and validation/proof quality. |
+| Synthesize max-confidence findings | Complete | Plan now records no human-needed decisions, no planning blockers, pending-state defaults, measured-fit defaults, focus-order proof, and stronger compact/wide regression expectations. |
 
 ## Manual Blocker And Bypass Ledger
 
