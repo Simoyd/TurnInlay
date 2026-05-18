@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: implementation-applied-awaiting-coordinator-handoff
+- Phase: implementation-committed-local-handoff-ready
 - Last updated: 2026-05-18
 - Current confidence: high
-- Next action: coordinator review, optional broader validation, local commit/handoff, and optional manual visual acceptance checkpoint.
+- Next action: coordinator review and optional merge/push closeout; request a manual Windows visual checkpoint only if subjective screenshot-level visual acceptance is required.
 
 ## Goal
 
@@ -84,13 +84,25 @@ Make the Zellij SampleHost workspace corner controls part of the same workspace 
 - Run the full `OpenCodeAvalonia.ZellijSampleHost.Tests` project.
 - Before commit for code work, run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
 - No slow `Risk=` group is expected unless implementation touches `src/` product controls/runtime or other shared infrastructure.
-- Manual Windows screenshot/smoke is recommended before claiming subjective visual acceptance.
+- Manual Windows screenshot/smoke was not run and is out of scope for this automated handoff; do not claim subjective visual acceptance from the automated evidence.
+
+## Final Validation Evidence
+
+- passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~MainWindowUsesCompactWorkspaceBarWithoutLegacyHeaderChrome|FullyQualifiedName~WorkspaceHeaderToggleMovesHeadersToLeftRailAndPreservesPaneState"` passed 2/2 tests.
+- passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj` passed 45/45 tests.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed 474/474 tests.
+- passed: `git diff --check`.
+- not applicable: slow `Risk=` tests, because the implementation touched only sample/test/plan files and no `src/` product or shared area.
+- not run: manual Windows screenshot/smoke; this handoff makes no subjective visual-acceptance claim.
 
 ## Implementation Handoff
 
 - Start in task worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-workspace-header-card-plan` on branch `ai/workspace-header-card-plan`, or create a new implementation worktree if this planning branch has already been finalized/closed.
 - Likely files: `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`, `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs`, and this plan if implementation evidence/ledger changes.
 - Preserve sample-local scope and avoid creating reusable product abstractions unless a real `src/` gap is proven.
+- Local implementation commit: `7158c7196d61b94c317347c14ddf50f2ebc4f557` (`Consolidate Zellij workspace header card`).
+- Post-implementation status before this plan correction was clean on `ai/workspace-header-card-plan`.
+- This plan correction is docs/handoff evidence only and should be committed as a new local commit without amending the implementation commit.
 
 ## Lifecycle Ledger
 
@@ -101,9 +113,14 @@ Make the Zellij SampleHost workspace corner controls part of the same workspace 
 - 2026-05-18: Updated focused Zellij SampleHost tests in `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs` to assert shared card containment, grid placement, and preserved toggle behavior.
 - 2026-05-18: Validation passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~MainWindowUsesCompactWorkspaceBarWithoutLegacyHeaderChrome|FullyQualifiedName~WorkspaceHeaderToggleMovesHeadersToLeftRailAndPreservesPaneState"` passed 2/2 tests.
 - 2026-05-18: Validation passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj` passed 45/45 tests.
+- 2026-05-18: Validation passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed 474/474 tests.
+- 2026-05-18: Validation passed: `git diff --check`.
+- 2026-05-18: Slow `Risk=` tests were not applicable because no `src/` product/shared area was touched.
+- 2026-05-18: Manual Windows screenshot/smoke was not run and remains out of scope for this automated handoff; no subjective visual-acceptance claim is made.
+- 2026-05-18: Local implementation handoff committed as `7158c7196d61b94c317347c14ddf50f2ebc4f557` (`Consolidate Zellij workspace header card`); post-commit status was clean before this plan correction.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Windows visual acceptance | Claiming final screenshot-level visual fit/density | User/operator acceptance of a rendered Windows screenshot or smoke | Planning lane is read-only and automated headless tests cannot prove subjective visual fit | Use structural/headless tests for implementation correctness; defer visual acceptance claim | Not requested for this planning pass | Open only if final handoff claims subjective visual acceptance | After implementation, ask for or record an explicit manual visual checkpoint if needed |
+| None | None | None | None | None | Not needed | Clear | Continue |
