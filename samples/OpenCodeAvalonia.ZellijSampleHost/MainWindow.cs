@@ -44,7 +44,6 @@ layout {
     private readonly Border _topWorkspaceHeaderHost = CreateWorkspaceHeaderHost("Top workspace tabs");
     private readonly Border _leftWorkspaceHeaderHost = CreateWorkspaceHeaderHost("Left workspace list");
     private readonly ComboBox _layoutSelector = new() { MinWidth = 150 };
-    private Border? _paneFrame;
     private string _statusText = string.Empty;
     private int _activeTabIndex;
     private bool _workspaceHeadersOnLeft;
@@ -175,8 +174,51 @@ layout {
         WirePaneControl(pane);
         tab.Panes.Add(pane);
         RenderActiveTab();
-        _statusText = $"Added {pane.Title} to {tab.Title}. Use the center start affordance to create a runtime session.";
+        _statusText = $"Added {pane.Title} to {tab.Title}; starting runtime session...";
+        _ = StartAddedPaneAsync(tab, pane, _defaultStartupCts.Token);
         return pane;
+    }
+
+    private async Task StartAddedPaneAsync(ZellijSampleTab tab, ZellijSamplePane pane, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Yield();
+            if (_shutdownStarted || cancellationToken.IsCancellationRequested)
+            {
+                _statusText = $"Skipped startup for {pane.Title} because sample host shutdown has started.";
+                return;
+            }
+
+            if (!tab.Panes.Contains(pane))
+            {
+                _statusText = $"Skipped startup for removed sample pane {pane.Title}.";
+                return;
+            }
+
+            var paneStarted = await StartPaneAsync(pane, cancellationToken).ConfigureAwait(true);
+            if (paneStarted)
+            {
+                _statusText = $"Added and started {pane.Title} in {tab.Title} with workspace '{pane.AppliedWorkspacePath}'.";
+            }
+            else if (pane.StartupFailed)
+            {
+                var startupStatus = _statusText;
+                _statusText = $"Added {pane.Title} to {tab.Title}, but startup failed. {startupStatus} Use the center start affordance to retry.";
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _statusText = $"Canceled startup for {pane.Title} during sample host shutdown.";
+        }
+        catch (Exception ex)
+        {
+            pane.IsStarted = false;
+            pane.StartupFailed = true;
+            pane.IsOperationInProgress = false;
+            UpdatePaneButtons(pane);
+            _statusText = $"Added {pane.Title} to {tab.Title}, but startup failed. {ex.Message} Use the center start affordance to retry.";
+        }
     }
 
     internal void ToggleWorkspaceHeaderPlacement()
@@ -256,18 +298,9 @@ layout {
         Grid.SetColumn(_leftWorkspaceHeaderHost, 0);
         root.Children.Add(_leftWorkspaceHeaderHost);
 
-        _paneFrame = new Border
-        {
-            Background = Brush.Parse("#05080D"),
-            BorderBrush = Brush.Parse("#283241"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(10),
-            ClipToBounds = true,
-            Child = _paneGrid,
-        }.Also(border => AutomationProperties.SetName(border, "Sample pane layout frame"));
-        Grid.SetRow(_paneFrame, 1);
-        root.Children.Add(_paneFrame);
+        AutomationProperties.SetName(_paneGrid, "Sample pane layout host");
+        Grid.SetRow(_paneGrid, 1);
+        root.Children.Add(_paneGrid);
 
         ApplyWorkspaceHeaderPlacement();
 
@@ -425,7 +458,7 @@ layout {
             BuildResolvedNode(CurrentArrangement.Root, _paneGrid);
             var pendingPanes = ActiveTab.Panes.Where(pane => HasPendingWorkspaceChange(ActiveTab, pane)).Select(pane => pane.Title).ToArray();
             var pendingText = pendingPanes.Length == 0 ? string.Empty : $" Workspace changes pending for empty-session retargeting: {string.Join(", ", pendingPanes)}.";
-            _statusText = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Constructor-seeded panes start automatically on window open; added panes stay manual-start for layout testing.{pendingText}";
+            _statusText = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Constructor-seeded and added panes start automatically; failed startups keep the center affordance for retry.{pendingText}";
         }
         finally
         {
@@ -437,7 +470,7 @@ layout {
     {
         if (node.Assignment is not null)
         {
-            parent.Children.Add(BuildPaneChrome(node.Assignment));
+            parent.Children.Add(BuildPaneControl(node.Assignment));
             return;
         }
 
@@ -498,7 +531,7 @@ layout {
         }
     }
 
-    private Border BuildPaneChrome(ZellijPaneAssignment assignment)
+    private OpenCodeControl BuildPaneControl(ZellijPaneAssignment assignment)
     {
         var pane = FindPane(assignment.Pane.Id);
         ConfigurePaneForDisplay(pane, assignment);
@@ -512,18 +545,8 @@ layout {
         pane.Control.ToolbarContent = closeButton;
         UpdatePaneToolbarDetail(FindPaneOwner(pane), pane);
 
-        return new Border
-        {
-            BorderBrush = Brush.Parse("#334155"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
-            Background = Brush.Parse("#0B1018"),
-            ClipToBounds = true,
-            Child = pane.Control,
-        }.Also(border =>
-        {
-            AutomationProperties.SetName(border, $"Pane chrome {pane.Title}");
-        });
+        AutomationProperties.SetName(pane.Control, $"Sample pane {pane.Title}");
+        return pane.Control;
     }
 
     private void ConfigurePaneForDisplay(ZellijSamplePane pane, ZellijPaneAssignment? assignment = null, bool force = false)
@@ -1055,24 +1078,19 @@ layout {
 
         _topWorkspaceHeaderHost.IsVisible = !_workspaceHeadersOnLeft;
         _leftWorkspaceHeaderHost.IsVisible = _workspaceHeadersOnLeft;
-        if (_paneFrame is null)
-        {
-            return;
-        }
-
         if (_workspaceHeadersOnLeft)
         {
-            Grid.SetRow(_paneFrame, 0);
-            Grid.SetRowSpan(_paneFrame, 2);
-            Grid.SetColumn(_paneFrame, 1);
-            Grid.SetColumnSpan(_paneFrame, 1);
+            Grid.SetRow(_paneGrid, 0);
+            Grid.SetRowSpan(_paneGrid, 2);
+            Grid.SetColumn(_paneGrid, 1);
+            Grid.SetColumnSpan(_paneGrid, 1);
         }
         else
         {
-            Grid.SetRow(_paneFrame, 1);
-            Grid.SetRowSpan(_paneFrame, 1);
-            Grid.SetColumn(_paneFrame, 0);
-            Grid.SetColumnSpan(_paneFrame, 2);
+            Grid.SetRow(_paneGrid, 1);
+            Grid.SetRowSpan(_paneGrid, 1);
+            Grid.SetColumn(_paneGrid, 0);
+            Grid.SetColumnSpan(_paneGrid, 2);
         }
     }
 

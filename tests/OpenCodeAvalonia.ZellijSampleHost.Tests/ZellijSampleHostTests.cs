@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -55,6 +56,17 @@ public sealed class ZellijSampleHostTests : IDisposable
                 Assert.Equal(Path.GetFullPath(workspace.Path), control.RuntimeConfiguration!.WorkspacePath);
                 Assert.Null(control.RuntimeConfiguration.ServerEndpoint);
             });
+            var operatorPane = window.Tabs[0].Panes[0];
+            var operatorPaneHost = Assert.IsType<Grid>(operatorPane.Control.Parent);
+            Assert.Equal(8, operatorPaneHost.RowSpacing);
+            Assert.Equal(8, operatorPaneHost.ColumnSpacing);
+            Assert.Equal(0, Grid.GetRow(operatorPane.Control));
+            Assert.Equal(0, Grid.GetColumn(operatorPane.Control));
+            Assert.Equal("Sample pane Operator", AutomationProperties.GetName(operatorPane.Control));
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Border>(), border => ReferenceEquals(border.Child, operatorPane.Control));
+            Assert.DoesNotContain(
+                window.GetVisualDescendants().OfType<Border>(),
+                border => AutomationProperties.GetName(border)?.StartsWith("Pane chrome ", StringComparison.Ordinal) == true);
             Assert.Equal("Lead - Operator", window.Tabs[0].Panes[0].Control.HeaderTitle);
             Assert.Empty(FindButtons(window, "Start Operator"));
             Assert.Empty(FindButtons(window, "Reset Operator"));
@@ -180,11 +192,24 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.NotNull(FindButton(window, "Edit active workspace path"));
             Assert.NotNull(FindButton(window, "Edit workspace path for Workspace A"));
             Assert.NotNull(FindButton(window, "Edit workspace path for Workspace B"));
-            var paneFrame = FindControl<Border>(window, "Sample pane layout frame");
-            Assert.Equal(1, Grid.GetRow(paneFrame));
-            Assert.Equal(1, Grid.GetRowSpan(paneFrame));
-            Assert.Equal(0, Grid.GetColumn(paneFrame));
-            Assert.Equal(2, Grid.GetColumnSpan(paneFrame));
+            Assert.Empty(FindControls<Border>(window, "Sample pane layout frame"));
+
+            var root = Assert.IsType<Grid>(window.Content);
+            var paneLayoutHost = FindControl<Grid>(window, "Sample pane layout host");
+            Assert.Same(root, paneLayoutHost.Parent);
+            Assert.Equal(1, Grid.GetRow(paneLayoutHost));
+            Assert.Equal(1, Grid.GetRowSpan(paneLayoutHost));
+            Assert.Equal(0, Grid.GetColumn(paneLayoutHost));
+            Assert.Equal(2, Grid.GetColumnSpan(paneLayoutHost));
+
+            var workspaceControls = FindControl<Border>(window, "Fixed workspace bar controls");
+            var firstPane = FindControl<OpenCodeControl>(window, "Sample pane Operator");
+            var workspaceControlsTopLeft = GetTopLeft(workspaceControls, root);
+            var paneLayoutHostTopLeft = GetTopLeft(paneLayoutHost, root);
+            var firstPaneTopLeft = GetTopLeft(firstPane, root);
+            AssertAligned(workspaceControlsTopLeft.X, paneLayoutHostTopLeft.X);
+            AssertAligned(paneLayoutHostTopLeft.X, firstPaneTopLeft.X);
+            AssertAligned(paneLayoutHostTopLeft.Y, firstPaneTopLeft.Y);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "Previous Zellij layout");
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "Next Zellij layout");
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Zellij sample host");
@@ -207,17 +232,21 @@ public sealed class ZellijSampleHostTests : IDisposable
             window.Show();
             await Task.Delay(50);
 
+            var root = Assert.IsType<Grid>(window.Content);
+            var paneLayoutHost = FindControl<Grid>(window, "Sample pane layout host");
+            Assert.Empty(FindControls<Border>(window, "Sample pane layout frame"));
+            Assert.Same(root, paneLayoutHost.Parent);
+
             FindButton(window, "Toggle workspace headers top or left").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
             Assert.True(window.WorkspaceHeadersOnLeft);
             Assert.False(FindControl<Border>(window, "Top workspace tabs").IsVisible);
             Assert.True(FindControl<Border>(window, "Left workspace list").IsVisible);
             Assert.Equal(Orientation.Vertical, FindControl<StackPanel>(window, "Workspace header buttons").Orientation);
-            var paneFrame = FindControl<Border>(window, "Sample pane layout frame");
-            Assert.Equal(0, Grid.GetRow(paneFrame));
-            Assert.Equal(2, Grid.GetRowSpan(paneFrame));
-            Assert.Equal(1, Grid.GetColumn(paneFrame));
-            Assert.Equal(1, Grid.GetColumnSpan(paneFrame));
+            Assert.Equal(0, Grid.GetRow(paneLayoutHost));
+            Assert.Equal(2, Grid.GetRowSpan(paneLayoutHost));
+            Assert.Equal(1, Grid.GetColumn(paneLayoutHost));
+            Assert.Equal(1, Grid.GetColumnSpan(paneLayoutHost));
             Assert.Equal("Workspace A", window.ActiveTab.Title);
             Assert.Equal("stacked", window.CurrentArrangement.LayoutName);
             Assert.Equal(5, window.VisibleControls.Count);
@@ -229,10 +258,10 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.True(FindControl<Border>(window, "Top workspace tabs").IsVisible);
             Assert.False(FindControl<Border>(window, "Left workspace list").IsVisible);
             Assert.Equal(Orientation.Horizontal, FindControl<StackPanel>(window, "Workspace header buttons").Orientation);
-            Assert.Equal(1, Grid.GetRow(paneFrame));
-            Assert.Equal(1, Grid.GetRowSpan(paneFrame));
-            Assert.Equal(0, Grid.GetColumn(paneFrame));
-            Assert.Equal(2, Grid.GetColumnSpan(paneFrame));
+            Assert.Equal(1, Grid.GetRow(paneLayoutHost));
+            Assert.Equal(1, Grid.GetRowSpan(paneLayoutHost));
+            Assert.Equal(0, Grid.GetColumn(paneLayoutHost));
+            Assert.Equal(2, Grid.GetColumnSpan(paneLayoutHost));
 
             window.Close();
             return true;
@@ -368,7 +397,7 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task AddPaneButtonLeavesNewPaneManualStartWithoutRealSidecar()
+    public async Task AddPaneButtonAutoStartsNewPaneWithFakeLifecycle()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -382,15 +411,79 @@ public sealed class ZellijSampleHostTests : IDisposable
             FindButton(window, "Add pane to active sample tab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
             var pane = window.ActiveTab.Panes.Last();
+            StubPaneLifecycle(pane, createVisibleSession: true);
+            await WaitUntilAsync(() => pane.IsStarted);
+
             Assert.Equal(6, window.ActiveTab.Panes.Count);
             Assert.Equal("tab-a-dynamic-6", pane.Id);
-            Assert.False(pane.IsStarted);
             Assert.False(pane.IsOperationInProgress);
-            Assert.Null(pane.Control.Session);
+            Assert.NotNull(pane.Control.Session);
+            Assert.Equal(Path.GetFullPath(workspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath);
             Assert.Contains(pane.Control, window.VisibleControls);
-            Assert.Contains("Use the center start affordance", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("Added and started Pane 6", window.StatusText, StringComparison.Ordinal);
 
             window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AddPaneAutoStartFailureKeepsRetryFallbackWithoutRealSidecar()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await Task.Delay(50);
+
+            var pane = window.AddPaneToActiveTab();
+            StubPaneLifecycle(pane, startOverride: (_, _, _) => throw new InvalidOperationException("dynamic fake startup failure"));
+
+            await WaitUntilAsync(() => pane.StartupFailed && !pane.IsOperationInProgress);
+
+            Assert.False(pane.IsStarted);
+            Assert.Null(pane.Control.Session);
+            Assert.Contains(pane.Control, window.VisibleControls);
+            Assert.Contains("but startup failed", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("dynamic fake startup failure", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("Use the center start affordance to retry", window.StatusText, StringComparison.Ordinal);
+            Assert.True(FindButton(window, "Change workspace for Pane 6").IsVisible);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WindowCloseCancelsQueuedAddPaneStartupBeforeStart()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await Task.Delay(50);
+
+            var pane = window.AddPaneToActiveTab();
+            var attempts = 0;
+            StubPaneLifecycle(pane, startOverride: (_, _, _) =>
+            {
+                attempts++;
+                return Task.CompletedTask;
+            });
+
+            window.Close();
+            await Task.Delay(100);
+
+            Assert.Equal(0, attempts);
+            Assert.False(pane.IsStarted);
+            Assert.False(pane.IsOperationInProgress);
+
             return true;
         }, CancellationToken.None);
     }
@@ -739,7 +832,7 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task AddPaneAppendsManualStartPaneWithoutRealSidecar()
+    public async Task AddPaneAppendsAutoStartedPaneWithoutRealSidecar()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -751,22 +844,26 @@ public sealed class ZellijSampleHostTests : IDisposable
             await Task.Delay(50);
 
             var pane = window.AddPaneToActiveTab();
+            StubPaneLifecycle(pane);
+            await WaitUntilAsync(() => pane.IsStarted);
 
             Assert.Equal(6, window.ActiveTab.Panes.Count);
             Assert.Equal("tab-a-dynamic-6", pane.Id);
             Assert.Equal("Pane 6", pane.Title);
-            Assert.False(pane.IsStarted);
+            Assert.True(pane.IsStarted);
             Assert.False(pane.IsOperationInProgress);
             Assert.Null(pane.Control.Session);
             Assert.Contains(pane.Control, window.VisibleControls);
-            Assert.Contains("Use the center start affordance", window.StatusText, StringComparison.Ordinal);
+            Assert.Contains("Added and started Pane 6", window.StatusText, StringComparison.Ordinal);
 
             await window.ClosePaneAsync(pane.Id);
             var nextPane = window.AddPaneToActiveTab();
+            StubPaneLifecycle(nextPane);
+            await WaitUntilAsync(() => nextPane.IsStarted);
 
             Assert.Equal("tab-a-dynamic-7", nextPane.Id);
             Assert.Equal("Pane 7", nextPane.Title);
-            Assert.False(nextPane.IsStarted);
+            Assert.True(nextPane.IsStarted);
             Assert.Null(nextPane.Control.Session);
 
             window.Close();
@@ -908,7 +1005,7 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task StartupRequestedAndWorkspaceButtonsUpdateCurrentlyRenderedToolbarChrome()
+    public async Task StartupRequestedAndWorkspaceButtonsUpdateCurrentlyRenderedToolbarContent()
     {
         using var workspace = TemporaryDirectory.Create();
         using var nextWorkspace = TemporaryDirectory.Create();
@@ -1022,6 +1119,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             var closeButton = Assert.IsType<HoldToCloseButton>(FindButton(window, "Hold to close sample pane Operator"));
 
             Assert.Equal(TimeSpan.FromMilliseconds(900), closeButton.HoldDuration);
+            Assert.Same(closeButton, pane.Control.ToolbarContent);
 
             closeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
@@ -1205,24 +1303,31 @@ public sealed class ZellijSampleHostTests : IDisposable
     {
         foreach (var pane in window.Tabs.SelectMany(tab => tab.Panes))
         {
-            var capturedPane = pane;
-            capturedPane.ResetControlAsync = (_, _) => Task.CompletedTask;
-            capturedPane.StartControlAsync = (control, cancellationToken) =>
-            {
-                if (startOverride is not null)
-                {
-                    return startOverride(capturedPane, control, cancellationToken);
-                }
-
-                if (createVisibleSessions)
-                {
-                    control.Session = new ZellijTestSession($"seeded-{capturedPane.Id}");
-                }
-
-                return Task.CompletedTask;
-            };
-            capturedPane.ShutdownControlAsync = (_, _) => Task.CompletedTask;
+            StubPaneLifecycle(pane, createVisibleSessions, startOverride);
         }
+    }
+
+    private static void StubPaneLifecycle(
+        ZellijSamplePane pane,
+        bool createVisibleSession = false,
+        Func<ZellijSamplePane, OpenCodeControl, CancellationToken, Task>? startOverride = null)
+    {
+        pane.ResetControlAsync = (_, _) => Task.CompletedTask;
+        pane.StartControlAsync = (control, cancellationToken) =>
+        {
+            if (startOverride is not null)
+            {
+                return startOverride(pane, control, cancellationToken);
+            }
+
+            if (createVisibleSession)
+            {
+                control.Session = new ZellijTestSession($"fake-{pane.Id}");
+            }
+
+            return Task.CompletedTask;
+        };
+        pane.ShutdownControlAsync = (_, _) => Task.CompletedTask;
     }
 
     private static Task WaitForDefaultStartupAsync(MainWindow window)
@@ -1245,6 +1350,27 @@ public sealed class ZellijSampleHostTests : IDisposable
         return root.GetVisualDescendants()
             .OfType<T>()
             .Single(control => string.Equals(AutomationProperties.GetName(control), automationName, StringComparison.Ordinal));
+    }
+
+    private static T[] FindControls<T>(Control root, string automationName)
+        where T : Control
+    {
+        return root.GetVisualDescendants()
+            .OfType<T>()
+            .Where(control => string.Equals(AutomationProperties.GetName(control), automationName, StringComparison.Ordinal))
+            .ToArray();
+    }
+
+    private static Point GetTopLeft(Control control, Control relativeTo)
+    {
+        var point = control.TranslatePoint(new Point(0, 0), relativeTo);
+        Assert.NotNull(point);
+        return point.Value;
+    }
+
+    private static void AssertAligned(double expected, double actual)
+    {
+        Assert.InRange(Math.Abs(actual - expected), 0, 0.5);
     }
 
     private static Button[] FindButtons(Window window, string automationName)

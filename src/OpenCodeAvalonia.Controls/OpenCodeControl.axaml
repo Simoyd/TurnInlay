@@ -601,7 +601,7 @@
           </ItemsControl>
 
           <Border x:Name="ComposerInputSurface" Padding="{DynamicResource OpenCodeControlComposerInnerPadding}" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16" HorizontalAlignment="Stretch">
-            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}">
+            <StackPanel Spacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}">
               <Border x:Name="ApprovalCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="#19202A" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingApproval}">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlErrorCardGap}">
                   <StackPanel Spacing="{DynamicResource OpenCodeControlDiagnosticsIndicatorGap}">
@@ -617,7 +617,7 @@
                 </Grid>
               </Border>
 
-              <Border x:Name="QuestionCard" Grid.Row="0" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="{DynamicResource OpenCodeControlQuestionBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlQuestionStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingQuestion}" automation:AutomationProperties.Name="Pending question composer input">
+              <Border x:Name="QuestionCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="{DynamicResource OpenCodeControlQuestionBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlQuestionStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingQuestion}" automation:AutomationProperties.Name="Pending question composer input">
                 <StackPanel DataContext="{Binding PendingQuestion}" Spacing="{DynamicResource OpenCodeControlCommandRowColumnGap}">
                   <TextBlock FontSize="14" FontWeight="SemiBold" Text="Input required" />
                   <ItemsControl ItemsSource="{Binding Prompts}">
@@ -655,7 +655,6 @@
               </Border>
 
               <Border x:Name="DecisionReviewCard"
-                       Grid.Row="1"
                        IsVisible="{Binding HasDecisionReviewItems}"
                        Padding="{DynamicResource OpenCodeControlComposerCardPadding}"
                       Background="#171F2A"
@@ -684,7 +683,7 @@
                 </StackPanel>
               </Border>
 
-              <Border x:Name="ShareConfirmationCard" Grid.Row="2" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="#172A3A" BorderBrush="#2C5877" BorderThickness="1" CornerRadius="14" IsVisible="{Binding ShowShareConfirmation}">
+              <Border x:Name="ShareConfirmationCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="#172A3A" BorderBrush="#2C5877" BorderThickness="1" CornerRadius="14" IsVisible="{Binding ShowShareConfirmation}">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlErrorCardGap}">
                   <StackPanel Spacing="{DynamicResource OpenCodeControlDiagnosticsIndicatorGap}">
                     <TextBlock FontSize="14" FontWeight="SemiBold" Text="Publish share link?" />
@@ -697,7 +696,7 @@
                 </Grid>
               </Border>
 
-              <Border x:Name="ShareNoticeCard" Grid.Row="2" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="#182130" BorderBrush="#314156" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasShareNotice}">
+              <Border x:Name="ShareNoticeCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="#182130" BorderBrush="#314156" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasShareNotice}">
                 <StackPanel Spacing="{DynamicResource OpenCodeControlComposerCardGap}">
                   <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="Share" />
                   <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ShareNoticeText}" TextWrapping="Wrap" />
@@ -709,7 +708,6 @@
               </Border>
 
               <Border x:Name="ComposerSuggestionCard"
-                      Grid.Row="3"
                       IsVisible="False"
                       Padding="{DynamicResource OpenCodeControlComposerSuggestionPadding}"
                       Background="#182130"
@@ -736,7 +734,6 @@
               </Border>
 
               <Border x:Name="ComposerCommandHintCard"
-                      Grid.Row="3"
                       IsVisible="False"
                       Padding="{DynamicResource OpenCodeControlComposerCommandHintPadding}"
                       Background="#161E2A"
@@ -755,7 +752,6 @@
               </Border>
 
               <TextBox x:Name="ComposerTextBox"
-                       Grid.Row="4"
                        AcceptsReturn="True"
                        IsVisible="{Binding HasNoPendingInteraction}"
                        MinHeight="76"
@@ -764,7 +760,7 @@
                        PlaceholderText="Ask about your code, paste files/images, or attach context"
                        automation:AutomationProperties.Name="Prompt composer" />
 
-              <Grid x:Name="ComposerActionRow" Grid.Row="5" ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}">
+              <Grid x:Name="ComposerActionRow" ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}">
                 <Button x:Name="AttachButton" Classes="ghost" Margin="{DynamicResource OpenCodeControlComposerTerminalControlMargin}" Click="OnAttachClick" Content="Attach" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Attach prompt file" />
 
                 <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -855,7 +851,7 @@
                   <Button x:Name="SubmitButton" Classes="primary" Margin="{DynamicResource OpenCodeControlComposerTerminalControlMargin}" Click="OnSubmitClick" Content="Send" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Submit prompt" />
                 </WrapPanel>
               </Grid>
-            </Grid>
+            </StackPanel>
           </Border>
 
           <Grid x:Name="ComposerHelperRow" ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlFooterHelperGap}" HorizontalAlignment="Stretch">

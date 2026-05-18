@@ -46,11 +46,10 @@
   </Window.Styles>
 
   <Grid Background="{StaticResource DebugHostWindowBrush}" ColumnDefinitions="*,440" ColumnSpacing="14" Margin="14">
-    <Border Grid.Column="0" Background="#05080D" CornerRadius="14" ClipToBounds="True">
-      <controls:OpenCodeControl
-          x:Name="OpenCodeSurface"
-          AutomationProperties.Name="Embedded OpenCode control" />
-    </Border>
+    <controls:OpenCodeControl
+        x:Name="OpenCodeSurface"
+        Grid.Column="0"
+        AutomationProperties.Name="Embedded OpenCode control" />
 
     <Border Grid.Column="1" Background="{StaticResource DebugHostPanelBrush}" BorderBrush="{StaticResource DebugHostBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="14">
       <Grid RowDefinitions="Auto,*" RowSpacing="12">
