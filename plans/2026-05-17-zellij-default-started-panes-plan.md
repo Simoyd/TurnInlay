@@ -2,6 +2,8 @@
 
 Date: 2026-05-17
 
+Supersession note: The dynamic `+ Pane` manual-start assumptions in this plan were superseded later on 2026-05-17 by `plans/2026-05-17-zellij-add-pane-autostart-plan.md`. Current Zellij SampleHost behavior auto-starts constructor-seeded panes and panes added later with `+ Pane`; this file remains the historical implementation record for the seeded-pane startup slice.
+
 ## Scope
 
 Plan and implement the requested Zellij SampleHost change so the sample's default panes are started automatically instead of opening with the `OpenCode is off` center affordance in each pane.
@@ -18,7 +20,7 @@ User request summary:
 - Do not change the reusable `OpenCodeControl` public contract just to make the sample auto-start; use the existing `StartAsync`, `ResetAsync`, `ShutdownAsync`, and `StartupRequested` paths unless a separate narrow gap is proven.
 - Do not create `samples/OpenCodeAvalonia.SampleOrchestration`, matching tests, or a shared sample orchestration layer.
 - Do not change archive/reopen, destructive delete/kill/retention, persistence/recovery, provider/account UI, host tool mediation, final fork/select-turn parity, or WU11 validation scope.
-- Keep dynamically added panes as explicit sample-local behavior: default seeded panes should auto-start, while newly added panes can remain manually startable unless the user later asks for every future pane to auto-start too.
+- Historical seeded-pane slice boundary: this pass kept dynamically added panes manual-start. Later `plans/2026-05-17-zellij-add-pane-autostart-plan.md` superseded that behavior so `+ Pane` additions now auto-start too.
 
 ## Current Code Evidence
 

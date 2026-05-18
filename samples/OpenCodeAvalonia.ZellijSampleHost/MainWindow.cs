@@ -175,8 +175,51 @@ layout {
         WirePaneControl(pane);
         tab.Panes.Add(pane);
         RenderActiveTab();
-        _statusText = $"Added {pane.Title} to {tab.Title}. Use the center start affordance to create a runtime session.";
+        _statusText = $"Added {pane.Title} to {tab.Title}; starting runtime session...";
+        _ = StartAddedPaneAsync(tab, pane, _defaultStartupCts.Token);
         return pane;
+    }
+
+    private async Task StartAddedPaneAsync(ZellijSampleTab tab, ZellijSamplePane pane, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Yield();
+            if (_shutdownStarted || cancellationToken.IsCancellationRequested)
+            {
+                _statusText = $"Skipped startup for {pane.Title} because sample host shutdown has started.";
+                return;
+            }
+
+            if (!tab.Panes.Contains(pane))
+            {
+                _statusText = $"Skipped startup for removed sample pane {pane.Title}.";
+                return;
+            }
+
+            var paneStarted = await StartPaneAsync(pane, cancellationToken).ConfigureAwait(true);
+            if (paneStarted)
+            {
+                _statusText = $"Added and started {pane.Title} in {tab.Title} with workspace '{pane.AppliedWorkspacePath}'.";
+            }
+            else if (pane.StartupFailed)
+            {
+                var startupStatus = _statusText;
+                _statusText = $"Added {pane.Title} to {tab.Title}, but startup failed. {startupStatus} Use the center start affordance to retry.";
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _statusText = $"Canceled startup for {pane.Title} during sample host shutdown.";
+        }
+        catch (Exception ex)
+        {
+            pane.IsStarted = false;
+            pane.StartupFailed = true;
+            pane.IsOperationInProgress = false;
+            UpdatePaneButtons(pane);
+            _statusText = $"Added {pane.Title} to {tab.Title}, but startup failed. {ex.Message} Use the center start affordance to retry.";
+        }
     }
 
     internal void ToggleWorkspaceHeaderPlacement()
@@ -425,7 +468,7 @@ layout {
             BuildResolvedNode(CurrentArrangement.Root, _paneGrid);
             var pendingPanes = ActiveTab.Panes.Where(pane => HasPendingWorkspaceChange(ActiveTab, pane)).Select(pane => pane.Title).ToArray();
             var pendingText = pendingPanes.Length == 0 ? string.Empty : $" Workspace changes pending for empty-session retargeting: {string.Join(", ", pendingPanes)}.";
-            _statusText = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Constructor-seeded panes start automatically on window open; added panes stay manual-start for layout testing.{pendingText}";
+            _statusText = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Constructor-seeded and added panes start automatically; failed startups keep the center affordance for retry.{pendingText}";
         }
         finally
         {
