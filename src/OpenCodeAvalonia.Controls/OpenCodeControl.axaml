@@ -751,22 +751,24 @@
                 </Grid>
               </Border>
 
-              <TextBox x:Name="ComposerTextBox"
-                       AcceptsReturn="True"
-                       IsVisible="{Binding HasNoPendingInteraction}"
-                       MinHeight="76"
-                       MaxHeight="180"
-                       TextWrapping="Wrap"
-                       PlaceholderText="Ask about your code, paste files/images, or attach context"
-                       automation:AutomationProperties.Name="Prompt composer" />
+              <Grid x:Name="ComposerActionRow">
+                <controls:ComposerPromptLayoutPanel x:Name="ComposerPromptLayout"
+                                                    RowSpacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}"
+                                                    ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}"
+                                                    PrimaryRailSpacing="6"
+                                                    KeyboardNavigation.TabNavigation="Local">
+                  <TextBox x:Name="ComposerTextBox"
+                           AcceptsReturn="True"
+                           IsVisible="{Binding HasNoPendingInteraction}"
+                           MaxHeight="180"
+                           TextWrapping="Wrap"
+                           PlaceholderText="Ask about your code, paste files/images, or attach context"
+                           automation:AutomationProperties.Name="Prompt composer" />
 
-              <Grid x:Name="ComposerActionRow" ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}">
-                <Button x:Name="AttachButton" Classes="ghost" Margin="{DynamicResource OpenCodeControlComposerTerminalControlMargin}" Click="OnAttachClick" Content="Attach" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Attach prompt file" />
+                  <Button x:Name="AttachButton" Classes="ghost" Click="OnAttachClick" Content="Attach" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Attach prompt file" />
 
-                <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                   <ComboBox x:Name="AgentPicker"
                             Classes="inlineSelector"
-                            Margin="{DynamicResource OpenCodeControlComposerControlMargin}"
                             automation:AutomationProperties.Name="Agent selector"
                             Width="96"
                             IsVisible="{Binding ShowAgentPicker}"
@@ -780,7 +782,6 @@
                   </ComboBox>
                   <Button x:Name="RunTargetButton"
                           Classes="inlineSelector"
-                          Margin="{DynamicResource OpenCodeControlComposerControlMargin}"
                           Click="OnRunTargetClick"
                           IsVisible="{Binding ShowRunTargetSelector}"
                           automation:AutomationProperties.Name="Run target selector">
@@ -847,9 +848,9 @@
                       </Flyout>
                     </primitives:FlyoutBase.AttachedFlyout>
                   </Button>
-                  <Button x:Name="CancelButton" Classes="danger" Margin="{DynamicResource OpenCodeControlComposerControlMargin}" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
-                  <Button x:Name="SubmitButton" Classes="primary" Margin="{DynamicResource OpenCodeControlComposerTerminalControlMargin}" Click="OnSubmitClick" Content="Send" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Submit prompt" />
-                </WrapPanel>
+                  <Button x:Name="CancelButton" Classes="danger" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
+                  <Button x:Name="SubmitButton" Classes="primary" Click="OnSubmitClick" Content="Send" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Submit prompt" />
+                </controls:ComposerPromptLayoutPanel>
               </Grid>
             </StackPanel>
           </Border>

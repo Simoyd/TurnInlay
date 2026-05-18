@@ -4,16 +4,16 @@ Date: 2026-05-18
 
 ## Status
 
-- Phase: max-confidence plan review complete; implementation intentionally not started.
+- Phase: implementation/review/validation complete; awaiting local task-branch handoff commit.
 - Last updated: 2026-05-18.
-- Current confidence: High for a reusable `OpenCodeControl` layout/test change; remaining uncertainty is implementation proof of Avalonia `TextBox` natural one-line measurement, compact threshold stability, and focus order after responsive repositioning.
-- Next action: after a separate implementation request, update the control composer layout and add headless layout regression tests.
+- Current confidence: High for the reusable `OpenCodeControl` layout/test change based on focused headless composer, solution build, fast-suite, and control-rich-surface validation.
+- Next action: create one normal local commit on branch `ai/prompt-actions-responsive-plan`; do not push, merge, cleanup, rebase, reset, amend, bypass hooks, or change git config.
 
 ## User Request
 
 Make the prompt input one line tall by default and allow it to expand from there as it does today. When the composer is narrow enough that the Send and Stop buttons no longer fit in the lower action row, collapse those buttons up into a vertical rail to the right of the prompt input, with Send on top and Stop underneath. In that compact state, the default prompt row may become thicker than one line because of the two-button rail. If the prompt input expands, the vertical Send/Stop rail should remain bottom-aligned with the prompt box.
 
-The user explicitly requested a Markdown plan only and said not to implement in this task.
+The user originally requested a Markdown plan only, then followed up with an implementation request for the assigned task worktree.
 
 ## Scope
 
@@ -24,7 +24,7 @@ The user explicitly requested a Markdown plan only and said not to implement in 
 
 ## Non-Goals
 
-- No implementation in this plan-only task.
+- No implementation was allowed in the original plan-only task; implementation is now limited to the explicit follow-up scope.
 - No public API, runtime/session, sidecar, provider/account, or sample shell behavior changes.
 - No arbitrary host-facing responsive setting unless implementation evidence shows a real reusable-control need.
 - No duplicate named Send/Stop controls if the same visual elements can be moved or restyled safely.
@@ -108,6 +108,14 @@ The user explicitly requested a Markdown plan only and said not to implement in 
   - Compact click behavior: click compact Send and Stop and assert they still invoke the existing submission/cancellation paths.
 - Prefer geometry assertions using existing helpers such as `WaitForLayoutAsync` and `GetBoundsRelativeTo`; avoid screenshot-only proof.
 
+## Post-Implementation Evidence
+
+- Implemented a private `ComposerPromptLayoutPanel` in `src/OpenCodeAvalonia.Controls/OpenCodeControl.XamlHelpers.cs` that measures effective visible composer controls, keeps Send/Stop in the lower row while the measured wide action row fits, and moves the same logical Submit/Cancel controls to a right-side vertical rail when the wide row no longer fits.
+- Updated `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml` so `ComposerTextBox` no longer has the hard-coded `MinHeight="76"`; it keeps `AcceptsReturn`, wrapping, placeholder, automation name, and `MaxHeight="180"`.
+- Preserved the existing `SubmitButton` and `CancelButton` names, click handlers, bindings, content, and automation names; no duplicate named or visible Send/Stop controls were introduced.
+- Added headless composer tests covering one-line wide default, multiline expansion, compact right rail geometry, compact bottom alignment, resize restoration, focus/tab ordering, automation names, single logical Send/Stop instances, and compact click semantics.
+- Needs-fix follow-up preserved resource-backed spacing through `ComposerPromptLayoutPanel.RowSpacing` and `ColumnSpacing`, added split-row fallback so compact secondary controls and prompt-hidden pending controls do not overlap when narrow, scoped composer tab-index ordering with local keyboard navigation, and replaced TabIndex-only assertions with actual headless Tab traversal proof.
+
 ## Validation Plan For Implementation Pass
 
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Composer"`
@@ -115,6 +123,16 @@ The user explicitly requested a Markdown plan only and said not to implement in 
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`
 - `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"`
 - Optional/manual if exact visual confirmation is needed: run DebugHost or Zellij SampleHost at a narrow width matching the supplied screenshot and verify Send/Stop collapse into the right-side vertical rail.
+
+## Final Validation Evidence
+
+- passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Composer"` => 33 passed, 0 failed.
+- passed: `dotnet build OpenCodeAvalonia.sln` => 0 warnings, 0 errors.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` => 481 passed, 0 failed.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` => 7 matching controls tests passed; other assemblies had no matching tests.
+- passed: `git diff --check` => no output.
+- passed: conflict-marker scan over edited `src`, `tests`, and `plans` areas found no markers; `rg` CLI was unavailable, so the dedicated search fallback was used.
+- Handoff boundary: one normal local task-branch commit should include only this plan, `OpenCodeControl.XamlHelpers.cs`, `OpenCodeControl.axaml`, and matching controls tests; no push, merge, cleanup, rebase, reset, amend, hook bypass, or git config change is in scope.
 
 ## Acceptance Criteria
 
@@ -132,9 +150,15 @@ The user explicitly requested a Markdown plan only and said not to implement in 
 | --- | --- | --- |
 | Create plan-only handoff | Complete | This file records the requested behavior, evidence, approach, tests, validation, and acceptance criteria. |
 | Link plan from plan index | Complete | `plans/README.md` routes prompt composer responsive action layout work to this plan. |
-| Implement UI change | Not started by request | User explicitly said `do not implement`. |
-| Run product validation | Not applicable for plan-only task | No product code, tests, contracts, runtime, build, or sample behavior changed. |
-| Run docs-only validation | Complete | `git diff --check` passed; edited Markdown conflict-marker scan found no matches. The documented `rg` command was unavailable in this environment, so the dedicated content search tool was used for the marker scan. |
+| Implement UI change | Complete | `OpenCodeControl.axaml` now hosts the prompt/action controls in `ComposerPromptLayoutPanel`; `OpenCodeControl.XamlHelpers.cs` implements measured wide-vs-compact layout without public API changes. |
+| Add composer regression tests | Complete | `OpenCodeControlTests.Composer.cs` covers wide one-line/expansion, compact rail placement/alignment, compact secondary-row wrapping, prompt-hidden narrow placement, resize restoration, actual Tab traversal, automation names, single Send/Stop instances, and compact click behavior. |
+| Address needs-fix review findings | Complete | Follow-up fixed the stale baseline spacing contract, compact secondary-row overlap risk, prompt-hidden narrow row overlap risk, and focus proof gap without public API/runtime/sample behavior changes. |
+| Run focused needs-fix validation | Complete | `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ComposerCompactSecondaryActionsWrapWithoutOverlapWhenNarrow|FullyQualifiedName~ComposerPromptHiddenActionsWrapWithoutOverlapWhenNarrow|FullyQualifiedName~ComposerMovesPrimaryActionsToRightRailWhenNarrow|FullyQualifiedName~ComposerPrimaryActionsReturnToLowerRowAfterResize|FullyQualifiedName~VerticalitySpacingResourcesAreAppliedToRepresentativeSurfaces"` passed: 5 passed, 0 failed, 0 skipped after correcting the test compile issues. |
+| Run focused composer validation | Complete | `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Composer"` passed: 33 passed, 0 failed, 0 skipped. |
+| Run affected risk validation | Complete | `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` passed for the matching controls tests: 7 passed, 0 failed, 0 skipped; other test assemblies reported no matching tests. |
+| Run product validation | Complete | Independent validation lane reported `dotnet build OpenCodeAvalonia.sln` passed with 0 warnings and 0 errors, and `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed: 481 passed, 0 failed. |
+| Run docs-only validation | Complete | `git diff --check` passed; dedicated search over edited `src`, `tests`, and `plans` areas found no conflict markers after `rg` CLI was unavailable. |
+| Commit implementation handoff | Ready | Current handoff request requires one normal local task-branch commit containing only current-task changes and no push/merge/cleanup/rebase/reset/amend/hook bypass/git-config change. |
 | Commit plan handoff | Complete | Local task-branch commit is required by repo workflow; final response records the commit hash. |
 | Run max-confidence review | Complete | Four read-only investigate lanes reviewed UX/accessibility, Avalonia layout architecture, hidden state coupling, and validation/proof quality. |
 | Synthesize max-confidence findings | Complete | Plan now records no human-needed decisions, no planning blockers, pending-state defaults, measured-fit defaults, focus-order proof, and stronger compact/wide regression expectations. |
@@ -144,4 +168,4 @@ The user explicitly requested a Markdown plan only and said not to implement in 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Exact screenshot pixel confirmation | Pixel-perfect match at the user's local theme/window width | Manual screenshot or operator-run app smoke | Headless tests can prove geometry but not exact local pixels | Use headless geometry tests; run manual smoke only if requested | Not requested | Non-blocking for plan; optional for implementation | Implement with tests later, then request/manual-run only if exact pixel proof is needed. |
-| Implementation authorization | Actual UI behavior change | User approval or follow-up request to implement | Current user explicitly requested planning only | Stop after committing the Markdown plan | User said `do not implement` | Blocked for implementation, clear for plan-only handoff | Wait for a follow-up implementation request. |
+| Implementation authorization | Actual UI behavior change | User approval or follow-up request to implement | The earlier plan-only request blocked implementation until a follow-up | Implement only after explicit implementation request | User requested implementation in assigned task worktree on 2026-05-18 | Clear for this implementation lane | Commit current-task changes locally for durable handoff as requested. |
