@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready-for-implementation
+- Phase: implementation-applied-awaiting-coordinator-handoff
 - Last updated: 2026-05-18
 - Current confidence: high
-- Next action: wait for a separate explicit implementation prompt; do not implement from this planning pass.
+- Next action: coordinator review, optional broader validation, local commit/handoff, and optional manual visual acceptance checkpoint.
 
 ## Goal
 
@@ -22,11 +22,12 @@ Make the Zellij SampleHost workspace corner controls part of the same workspace 
 - Product control/runtime changes under `src/` unless implementation uncovers a real reusable gap.
 - New sample orchestration layers or shared sample framework.
 - Archive/reopen, destructive delete/kill/retention, persistence/recovery, provider/account UI, final fork/select-turn parity, or WU11 validation.
-- Manual Windows screenshot acceptance during this planning-only pass.
+- Manual Windows screenshot acceptance during this implementation lane unless the coordinator explicitly requests it.
 
 ## Authority Inputs
 
 - User request: the separate corner card should be part of the same card the workspaces are on; use all available space; no extra card margins; do not implement.
+- Implementation prompt: implement the planned sample-local workspace-header card consolidation in the existing task worktree without commit, push, merge, cleanup, protected-root edits, or `src/` changes unless a real reusable gap is found.
 - `AGENTS.md`: Zellij visual/layout polish is sample-local; use task worktrees and active plans for nontrivial/multi-agent work.
 - `docs/architecture/current-state.md`: Zellij SampleHost is sample-owned, non-authoritative, and currently open for bounded visual/layout polish.
 - `plans/README.md`: dated plans need a flat ledger and `Manual Blocker And Bypass Ledger`.
@@ -65,7 +66,7 @@ Make the Zellij SampleHost workspace corner controls part of the same workspace 
 ## Gaps, Concerns, And Blockers
 
 - No engineering blocker found.
-- Manual screenshot acceptance is not available during planning and should not be claimed unless a later user/operator checkpoint explicitly accepts it.
+- Manual screenshot acceptance is not available in this automated implementation lane and should not be claimed unless a later user/operator checkpoint explicitly accepts it.
 
 ## Acceptance Criteria
 
@@ -96,6 +97,10 @@ Make the Zellij SampleHost workspace corner controls part of the same workspace 
 - 2026-05-18: Created planning worktree from `origin/dev` at `/home/operator/source/repos/worktrees/OpenCodeAvalonia-workspace-header-card-plan` on `ai/workspace-header-card-plan`.
 - 2026-05-18: Ran four read-only max-confidence investigate lanes covering UX/scope, Avalonia feasibility, validation, and workflow/docs.
 - 2026-05-18: Synthesized lanes into this implementation handoff plan.
+- 2026-05-18: Applied sample-local implementation in `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`: one `Workspace header card` now owns the compact controls and workspace buttons in top and left placements.
+- 2026-05-18: Updated focused Zellij SampleHost tests in `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs` to assert shared card containment, grid placement, and preserved toggle behavior.
+- 2026-05-18: Validation passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "FullyQualifiedName~MainWindowUsesCompactWorkspaceBarWithoutLegacyHeaderChrome|FullyQualifiedName~WorkspaceHeaderToggleMovesHeadersToLeftRailAndPreservesPaneState"` passed 2/2 tests.
+- 2026-05-18: Validation passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj` passed 45/45 tests.
 
 ## Manual Blocker And Bypass Ledger
 

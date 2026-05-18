@@ -182,32 +182,49 @@ public sealed class ZellijSampleHostTests : IDisposable
             await Task.Delay(50);
 
             Assert.False(window.WorkspaceHeadersOnLeft);
-            Assert.NotNull(FindControl<Border>(window, "Fixed workspace bar controls"));
-            Assert.True(FindControl<Border>(window, "Top workspace tabs").IsVisible);
-            Assert.False(FindControl<Border>(window, "Left workspace list").IsVisible);
-            Assert.Equal(Orientation.Horizontal, FindControl<StackPanel>(window, "Workspace header buttons").Orientation);
+            var workspaceCard = Assert.Single(FindControls<Border>(window, "Workspace header card"));
+            var workspaceContent = FindControl<StackPanel>(window, "Workspace header content");
+            var workspaceControls = FindControl<WrapPanel>(window, "Workspace header controls");
+            var workspaceButtons = FindControl<StackPanel>(window, "Workspace header buttons");
+            Assert.Empty(FindControls<Border>(window, "Fixed workspace bar controls"));
+            Assert.Empty(FindControls<Border>(window, "Top workspace tabs"));
+            Assert.Empty(FindControls<Border>(window, "Left workspace list"));
+            Assert.Equal(Orientation.Horizontal, workspaceContent.Orientation);
+            Assert.Equal(Orientation.Horizontal, workspaceButtons.Orientation);
+            AssertDescendantOf(workspaceControls, workspaceCard);
+            AssertDescendantOf(workspaceButtons, workspaceCard);
+            Assert.Same(workspaceContent, workspaceControls.Parent);
+            Assert.Same(workspaceContent, workspaceButtons.Parent);
             Assert.NotNull(FindButton(window, "Toggle workspace headers top or left"));
             Assert.NotNull(FindButton(window, "Add pane to active sample tab"));
             Assert.NotNull(FindControl<ComboBox>(window, "Zellij swap layout selector"));
             Assert.NotNull(FindButton(window, "Edit active workspace path"));
             Assert.NotNull(FindButton(window, "Edit workspace path for Workspace A"));
             Assert.NotNull(FindButton(window, "Edit workspace path for Workspace B"));
+            Assert.Same(workspaceControls, FindButton(window, "Toggle workspace headers top or left").Parent);
+            Assert.Same(workspaceControls, FindButton(window, "Add pane to active sample tab").Parent);
+            Assert.Same(workspaceControls, FindControl<ComboBox>(window, "Zellij swap layout selector").Parent);
+            Assert.Same(workspaceControls, FindButton(window, "Edit active workspace path").Parent);
             Assert.Empty(FindControls<Border>(window, "Sample pane layout frame"));
 
             var root = Assert.IsType<Grid>(window.Content);
             var paneLayoutHost = FindControl<Grid>(window, "Sample pane layout host");
             Assert.Same(root, paneLayoutHost.Parent);
+            Assert.Same(root, workspaceCard.Parent);
+            Assert.Equal(0, Grid.GetRow(workspaceCard));
+            Assert.Equal(1, Grid.GetRowSpan(workspaceCard));
+            Assert.Equal(0, Grid.GetColumn(workspaceCard));
+            Assert.Equal(2, Grid.GetColumnSpan(workspaceCard));
             Assert.Equal(1, Grid.GetRow(paneLayoutHost));
             Assert.Equal(1, Grid.GetRowSpan(paneLayoutHost));
             Assert.Equal(0, Grid.GetColumn(paneLayoutHost));
             Assert.Equal(2, Grid.GetColumnSpan(paneLayoutHost));
 
-            var workspaceControls = FindControl<Border>(window, "Fixed workspace bar controls");
             var firstPane = FindControl<OpenCodeControl>(window, "Sample pane Operator");
-            var workspaceControlsTopLeft = GetTopLeft(workspaceControls, root);
+            var workspaceCardTopLeft = GetTopLeft(workspaceCard, root);
             var paneLayoutHostTopLeft = GetTopLeft(paneLayoutHost, root);
             var firstPaneTopLeft = GetTopLeft(firstPane, root);
-            AssertAligned(workspaceControlsTopLeft.X, paneLayoutHostTopLeft.X);
+            AssertAligned(workspaceCardTopLeft.X, paneLayoutHostTopLeft.X);
             AssertAligned(paneLayoutHostTopLeft.X, firstPaneTopLeft.X);
             AssertAligned(paneLayoutHostTopLeft.Y, firstPaneTopLeft.Y);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "Previous Zellij layout");
@@ -233,16 +250,31 @@ public sealed class ZellijSampleHostTests : IDisposable
             await Task.Delay(50);
 
             var root = Assert.IsType<Grid>(window.Content);
+            var workspaceCard = FindControl<Border>(window, "Workspace header card");
+            var workspaceContent = FindControl<StackPanel>(window, "Workspace header content");
+            var workspaceControls = FindControl<WrapPanel>(window, "Workspace header controls");
+            var workspaceButtons = FindControl<StackPanel>(window, "Workspace header buttons");
             var paneLayoutHost = FindControl<Grid>(window, "Sample pane layout host");
             Assert.Empty(FindControls<Border>(window, "Sample pane layout frame"));
             Assert.Same(root, paneLayoutHost.Parent);
+            Assert.Same(root, workspaceCard.Parent);
+            AssertDescendantOf(workspaceControls, workspaceCard);
+            AssertDescendantOf(workspaceButtons, workspaceCard);
 
             FindButton(window, "Toggle workspace headers top or left").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
             Assert.True(window.WorkspaceHeadersOnLeft);
-            Assert.False(FindControl<Border>(window, "Top workspace tabs").IsVisible);
-            Assert.True(FindControl<Border>(window, "Left workspace list").IsVisible);
-            Assert.Equal(Orientation.Vertical, FindControl<StackPanel>(window, "Workspace header buttons").Orientation);
+            Assert.Empty(FindControls<Border>(window, "Top workspace tabs"));
+            Assert.Empty(FindControls<Border>(window, "Left workspace list"));
+            Assert.Same(workspaceCard, FindControl<Border>(window, "Workspace header card"));
+            Assert.Equal(Orientation.Vertical, workspaceContent.Orientation);
+            Assert.Equal(Orientation.Vertical, workspaceButtons.Orientation);
+            Assert.Same(workspaceContent, workspaceControls.Parent);
+            Assert.Same(workspaceContent, workspaceButtons.Parent);
+            Assert.Equal(0, Grid.GetRow(workspaceCard));
+            Assert.Equal(2, Grid.GetRowSpan(workspaceCard));
+            Assert.Equal(0, Grid.GetColumn(workspaceCard));
+            Assert.Equal(1, Grid.GetColumnSpan(workspaceCard));
             Assert.Equal(0, Grid.GetRow(paneLayoutHost));
             Assert.Equal(2, Grid.GetRowSpan(paneLayoutHost));
             Assert.Equal(1, Grid.GetColumn(paneLayoutHost));
@@ -255,9 +287,13 @@ public sealed class ZellijSampleHostTests : IDisposable
             FindButton(window, "Toggle workspace headers top or left").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
             Assert.False(window.WorkspaceHeadersOnLeft);
-            Assert.True(FindControl<Border>(window, "Top workspace tabs").IsVisible);
-            Assert.False(FindControl<Border>(window, "Left workspace list").IsVisible);
-            Assert.Equal(Orientation.Horizontal, FindControl<StackPanel>(window, "Workspace header buttons").Orientation);
+            Assert.Same(workspaceCard, FindControl<Border>(window, "Workspace header card"));
+            Assert.Equal(Orientation.Horizontal, workspaceContent.Orientation);
+            Assert.Equal(Orientation.Horizontal, workspaceButtons.Orientation);
+            Assert.Equal(0, Grid.GetRow(workspaceCard));
+            Assert.Equal(1, Grid.GetRowSpan(workspaceCard));
+            Assert.Equal(0, Grid.GetColumn(workspaceCard));
+            Assert.Equal(2, Grid.GetColumnSpan(workspaceCard));
             Assert.Equal(1, Grid.GetRow(paneLayoutHost));
             Assert.Equal(1, Grid.GetRowSpan(paneLayoutHost));
             Assert.Equal(0, Grid.GetColumn(paneLayoutHost));
@@ -1366,6 +1402,11 @@ public sealed class ZellijSampleHostTests : IDisposable
         var point = control.TranslatePoint(new Point(0, 0), relativeTo);
         Assert.NotNull(point);
         return point.Value;
+    }
+
+    private static void AssertDescendantOf(Control descendant, Control ancestor)
+    {
+        Assert.Contains(ancestor, descendant.GetVisualAncestors());
     }
 
     private static void AssertAligned(double expected, double actual)

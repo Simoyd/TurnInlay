@@ -41,8 +41,8 @@ layout {
     private readonly CancellationTokenSource _defaultStartupCts = new();
     private readonly Grid _paneGrid = new() { RowSpacing = 8, ColumnSpacing = 8 };
     private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
-    private readonly Border _topWorkspaceHeaderHost = CreateWorkspaceHeaderHost("Top workspace tabs");
-    private readonly Border _leftWorkspaceHeaderHost = CreateWorkspaceHeaderHost("Left workspace list");
+    private readonly Border _workspaceHeaderCard = CreateWorkspaceHeaderHost("Workspace header card");
+    private readonly StackPanel _workspaceHeaderContent = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
     private readonly ComboBox _layoutSelector = new() { MinWidth = 150 };
     private string _statusText = string.Empty;
     private int _activeTabIndex;
@@ -286,17 +286,11 @@ layout {
         };
 
         var controls = BuildWorkspaceControls();
-        Grid.SetRow(controls, 0);
-        Grid.SetColumn(controls, 0);
-        root.Children.Add(controls);
-
-        Grid.SetRow(_topWorkspaceHeaderHost, 0);
-        Grid.SetColumn(_topWorkspaceHeaderHost, 1);
-        root.Children.Add(_topWorkspaceHeaderHost);
-
-        Grid.SetRow(_leftWorkspaceHeaderHost, 1);
-        Grid.SetColumn(_leftWorkspaceHeaderHost, 0);
-        root.Children.Add(_leftWorkspaceHeaderHost);
+        AutomationProperties.SetName(_workspaceHeaderContent, "Workspace header content");
+        _workspaceHeaderContent.Children.Add(controls);
+        _workspaceHeaderContent.Children.Add(_tabButtons);
+        _workspaceHeaderCard.Child = _workspaceHeaderContent;
+        root.Children.Add(_workspaceHeaderCard);
 
         AutomationProperties.SetName(_paneGrid, "Sample pane layout host");
         Grid.SetRow(_paneGrid, 1);
@@ -384,25 +378,17 @@ layout {
         workspaceButton.Click += async (_, _) => await ShowWorkspaceEditorAsync(_activeTabIndex).ConfigureAwait(true);
         AutomationProperties.SetName(workspaceButton, "Edit active workspace path");
 
-        return new Border
+        return new WrapPanel
         {
-            Background = Brush.Parse("#111925"),
-            BorderBrush = Brush.Parse("#2B3646"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(8),
-            Child = new WrapPanel
+            Orientation = Orientation.Horizontal,
+            Children =
             {
-                Orientation = Orientation.Horizontal,
-                Children =
-                {
-                    placementButton,
-                    addPaneButton,
-                    _layoutSelector,
-                    workspaceButton,
-                },
+                placementButton,
+                addPaneButton,
+                _layoutSelector,
+                workspaceButton,
             },
-        }.Also(border => AutomationProperties.SetName(border, "Fixed workspace bar controls"));
+        }.Also(panel => AutomationProperties.SetName(panel, "Workspace header controls"));
     }
 
     private void RenderActiveTab()
@@ -1064,22 +1050,15 @@ layout {
 
     private void ApplyWorkspaceHeaderPlacement()
     {
-        _topWorkspaceHeaderHost.Child = null;
-        _leftWorkspaceHeaderHost.Child = null;
+        _workspaceHeaderContent.Orientation = _workspaceHeadersOnLeft ? Orientation.Vertical : Orientation.Horizontal;
         _tabButtons.Orientation = _workspaceHeadersOnLeft ? Orientation.Vertical : Orientation.Horizontal;
         if (_workspaceHeadersOnLeft)
         {
-            _leftWorkspaceHeaderHost.Child = _tabButtons;
-        }
-        else
-        {
-            _topWorkspaceHeaderHost.Child = _tabButtons;
-        }
+            Grid.SetRow(_workspaceHeaderCard, 0);
+            Grid.SetRowSpan(_workspaceHeaderCard, 2);
+            Grid.SetColumn(_workspaceHeaderCard, 0);
+            Grid.SetColumnSpan(_workspaceHeaderCard, 1);
 
-        _topWorkspaceHeaderHost.IsVisible = !_workspaceHeadersOnLeft;
-        _leftWorkspaceHeaderHost.IsVisible = _workspaceHeadersOnLeft;
-        if (_workspaceHeadersOnLeft)
-        {
             Grid.SetRow(_paneGrid, 0);
             Grid.SetRowSpan(_paneGrid, 2);
             Grid.SetColumn(_paneGrid, 1);
@@ -1087,6 +1066,11 @@ layout {
         }
         else
         {
+            Grid.SetRow(_workspaceHeaderCard, 0);
+            Grid.SetRowSpan(_workspaceHeaderCard, 1);
+            Grid.SetColumn(_workspaceHeaderCard, 0);
+            Grid.SetColumnSpan(_workspaceHeaderCard, 2);
+
             Grid.SetRow(_paneGrid, 1);
             Grid.SetRowSpan(_paneGrid, 1);
             Grid.SetColumn(_paneGrid, 0);
