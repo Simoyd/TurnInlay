@@ -4,10 +4,10 @@ Date: 2026-05-17
 
 ## Status
 
-- Phase: ready for implementation after max-confidence review.
+- Phase: implementation, review, and validation complete; local handoff commit pending.
 - Last updated: 2026-05-18.
 - Current confidence: high for a narrow sample-host-only removal with matching test updates.
-- Next action: implement in a separate prompt; do not expand into reusable-control styling or public contracts.
+- Next action: create the local task-branch handoff commit; do not expand into reusable-control styling or public contracts.
 
 ## Scope
 
@@ -88,6 +88,14 @@ The change is intentionally sample-host-only. The reusable control-owned header 
 | Commit task branch | Complete | This task-branch commit records the docs-only planning update; final response reports the commit hash. |
 | Run max-confidence review | Complete | Four read-only investigate lanes reviewed product scope, Avalonia implementation, validation, and workflow/handoff concerns on 2026-05-18. |
 | Resolve max-confidence findings | Complete | No human-needed decisions or true blockers remained; plan now defaults DebugHost inclusion, targeted DebugHost tests, semantic automation naming, and fast-suite validation. |
+| Remove Zellij host pane chrome | Complete | `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs` now returns each `pane.Control` directly from pane rendering, with semantic `Sample pane ...` automation naming on the control. |
+| Remove DebugHost host control chrome | Complete | `samples/OpenCodeAvalonia.DebugHost/MainWindow.axaml` now places `OpenCodeSurface` directly in the left grid column. |
+| Update structural tests | Complete | Zellij and DebugHost tests now assert the removed immediate host wrappers, retained grid spacing/layout, and preserved toolbar close-button injection. |
+| Run targeted sample-host validation | Complete | Zellij SampleHost tests passed with 44 tests; DebugHost tests passed with 20 tests. |
+| Complete implementation review | Complete | Review lane approved the sample-local diff with no critical, major, or minor findings; no `src/` files changed. |
+| Run fast-suite validation | Complete | First fast-suite run failed once on `WindowCloseShutsDownStartedAndPendingPanesIncludingHiddenPanes`; exact rerun passed; second full fast-suite run passed with 470 tests. |
+| Check slow-risk applicability | Complete | No documented Zellij or DebugHost sample-host-specific slow `Risk=...` group matched this sample-host-only wrapper removal. |
+| Prepare local handoff | Complete | Handoff lane verified the task worktree/branch, expected five-file dirty scope, no staged changes before staging, and no unresolved conflict paths before commit. |
 
 ## Validation Evidence
 
@@ -97,10 +105,25 @@ The change is intentionally sample-host-only. The reusable control-owned header 
 - Product tests: not applicable; this task created/updated Markdown planning only and did not change product code, sample code, build/test files, public contracts, runtime behavior, or sidecar expectations.
 - Passed after max-confidence update: `git diff --check` returned no whitespace errors.
 - Passed after max-confidence update: anchored conflict-marker scan over `plans/*.md` found no conflict markers.
+- Passed after implementation: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj` passed with 44 passed, 0 failed, 0 skipped.
+- Passed after implementation: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj` passed with 20 passed, 0 failed, 0 skipped.
+- Passed after implementation: `git diff --check` returned no whitespace errors.
+- Passed after implementation: anchored conflict-marker scan over `*.cs`, `*.axaml`, and `*.md` found no conflict markers.
+- Failed, then passed after implementation: first `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` run failed with 1 failed and 469 passed.
+- Passed after implementation: exact rerun of `WindowCloseShutsDownStartedAndPendingPanesIncludingHiddenPanes` passed with 1 passed, 0 failed, 0 skipped.
+- Passed after implementation: second `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` run passed with 470 passed, 0 failed, 0 skipped.
+- Not applicable after implementation: no documented sample-host-specific slow risk group matched this change, so no slow `Risk=...` group was run.
+- Approved after implementation: review lane reported no critical, major, or minor findings and confirmed scope stayed limited to expected plan, sample, and test files.
+- Passed before local handoff commit: `git status --short --branch` showed branch `ai/remove-pane-chrome` ahead of `origin/dev` with only the five expected modified files and no untracked files.
+- Passed before local handoff commit: `git diff --check` returned no whitespace errors after the final plan evidence update.
+- Passed before local handoff commit: anchored `git grep` conflict-marker scan over tracked files returned no conflict markers.
+- Passed before local handoff commit: `git diff --staged` returned no staged changes before this handoff lane staged files.
+- Passed before local handoff commit: `git diff --name-only --diff-filter=U` returned no unresolved conflict paths.
+- Reviewed before local handoff commit: secret-indicator scan over changed files returned pre-existing DebugHost test fixture strings containing token/secret terms outside this task's modified hunks; changed file names and current diff added no secret or credential material.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Final visual acceptance | Ensure the removed chrome matches desired density in live Windows sample host | User/operator screenshot or manual smoke after implementation, only if screenshot-level acceptance is required | Headless tests cannot prove the exact visual density preference | Implement the narrow wrapper removal and report manual smoke as recommended if not run | User explicitly requested removing the extra bubble/margin | Open, non-blocking and out of scope for automated completion unless explicitly requested | After implementation, run available automated sample tests and recommend manual visual acceptance only for screenshot-level claims. |
-| DebugHost wrapper interpretation | Whether DebugHost's single-control wrapper should be treated exactly like Zellij per-pane chrome | None remaining | Four max-confidence lanes agreed the wrapper is host-owned around the whole control and safely in scope | Remove the DebugHost wrapper directly and update its wrapper-specific test | User gave qualified inclusion; repo/code evidence supplies the safe default | Closed/defaulted | Implement DebugHost wrapper removal unless a concrete XAML layout blocker appears during implementation. |
+| Final visual acceptance | Ensure the removed chrome matches desired density in live Windows sample host | User/operator screenshot or manual smoke after implementation, only if screenshot-level acceptance is required | Headless tests cannot prove the exact visual density preference | Implemented the narrow wrapper removal and reported manual smoke as recommended if not run | User explicitly requested removing the extra bubble/margin | Open, non-blocking and out of scope for automated completion unless explicitly requested | Dedicated validation/handoff lane can recommend manual visual acceptance only for screenshot-level claims. |
+| DebugHost wrapper interpretation | Whether DebugHost's single-control wrapper should be treated exactly like Zellij per-pane chrome | None remaining | Four max-confidence lanes agreed the wrapper is host-owned around the whole control and safely in scope | Removed the DebugHost wrapper directly and updated its wrapper-specific test | User gave qualified inclusion; repo/code evidence supplies the safe default | Closed/defaulted | No further action. |

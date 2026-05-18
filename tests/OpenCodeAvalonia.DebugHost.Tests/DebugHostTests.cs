@@ -63,10 +63,10 @@ public sealed class DebugHostTests : IDisposable
             Assert.Single(window.GetVisualDescendants().OfType<OpenCodeControl>());
 
             var control = window.ControlSurface;
-            var controlHost = control.GetVisualParent<Border>();
-            Assert.NotNull(controlHost);
-            Assert.Equal(0, Grid.GetColumn(controlHost!));
-            Assert.Equal(new Avalonia.Thickness(0), controlHost.BorderThickness);
+            var controlHost = Assert.IsType<Grid>(control.Parent);
+            Assert.Equal(14, controlHost.ColumnSpacing);
+            Assert.Equal(0, Grid.GetColumn(control));
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Border>(), border => ReferenceEquals(border.Child, control));
             Assert.Equal("Embedded OpenCode control", AutomationProperties.GetName(control));
 
             var workspaceBox = window.GetVisualDescendants().OfType<TextBox>().Single(textBox => textBox.Name == "WorkspacePathBox");
