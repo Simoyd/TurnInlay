@@ -6,7 +6,7 @@ Date: 2026-05-18
 
 - Phase: planning only.
 - User request: do not implement yet; create a Markdown plan for removing the empty space in the control above the header shown in the screenshot.
-- Current confidence: high that the visible gap is caused by reusable `OpenCodeControl` chrome row spacing, with Zellij SampleHost proof needed because the screenshot is from the sample shell.
+- Current confidence: high after max-confidence review that the visible gap is caused by reusable `OpenCodeControl` chrome row spacing before a hidden optional header row, with Zellij SampleHost proof needed because the screenshot is from the sample shell.
 
 ## User Request
 
@@ -22,6 +22,25 @@ This plan intentionally does not implement the change.
 - `HeaderPresenter` is in `ChromeRoot` row `0` and is normally hidden when `HeaderContent` is null.
 - `ToolbarPanel` is in row `1`; with `OpenCodeControlChromeRowSpacing=8`, Avalonia grid spacing can still reserve space between the hidden row `0` and visible row `1`, which matches the screenshot's blank strip above the toolbar/header.
 - Existing compact-header tests assert that hidden optional toolbar rows are not visible, but they do not currently prove that the hidden `HeaderPresenter` row creates no top chrome gap before the toolbar.
+
+## Max-Confidence Review Synthesis
+
+Four read-only investigate/xhigh review lanes were run before implementation:
+
+- UX/accessibility and screenshot outcome lane: `session-id-1029`
+- Reusable control architecture and product/sample boundary lane: `session-id-1028`
+- Implementation feasibility and hidden coupling lane: `session-id-1027`
+- Validation, proof quality, and handoff lane: `session-id-1026`
+
+Synthesis:
+
+- No human-needed decision is required before implementation. Default to a top-gap-only, reversible reusable-control fix.
+- The strongest default is to group or otherwise structurally couple `HeaderPresenter` with `ToolbarPanel` so a hidden header cannot reserve a row gap before the toolbar, while preserving `OpenCodeControlChromeRowSpacing` for lower chrome separation.
+- Do not make a Zellij SampleHost workaround first. The sample already uses real `OpenCodeControl` instances and overrides only `OpenCodeControlChromePadding` to `1`; the remaining gap is in product control chrome.
+- Do not remove, rename, or globally zero `OpenCodeControlChromeRowSpacing` as the first move. That risks changing toolbar/transcript/error/composer spacing and hidden-row behavior below the header.
+- Add geometry-based headless assertions when possible: with `HeaderContent == null`, `ToolbarPanel` should align to `ChromeRoot` top after intentional chrome padding; with `HeaderContent` supplied, it should still appear above the toolbar with intentional spacing.
+- Treat "top of control chrome" as `ChromeRoot` top, not the absolute `OpenCodeControl` top: the Zellij sample's `1` DIP chrome padding, toolbar border, and toolbar padding remain intentional unless the user later promotes a stronger zero-chrome request.
+- Final screenshot feel remains manual/operator evidence. Headless tests can prove the structural gap is gone, but cannot honestly claim the Windows screenshot is visually accepted.
 
 ## Scope
 
@@ -42,11 +61,11 @@ Out of scope:
 ## Proposed Implementation Shape
 
 1. Inspect `OpenCodeControl.axaml`, `OpenCodeControl.Resources.axaml`, and compact-header tests immediately before editing to confirm no newer branch already fixed the top-gap behavior.
-2. Prefer a structural fix over simply setting `OpenCodeControlChromeRowSpacing` to `0`, because that resource also controls spacing between toolbar, transcript, error area, and composer rows.
+2. Prefer a localized structural fix over setting `OpenCodeControlChromeRowSpacing` to `0`, because that resource also controls spacing between toolbar, transcript, error area, and composer rows.
 3. Make `ChromeRoot` stop applying row spacing between a hidden optional header row and the visible toolbar. Safe candidate approaches, in preferred order:
-   - Replace the top-level `Grid.RowSpacing` with explicit margins/spacers on the visible lower sections that actually need separation, leaving no margin before `ToolbarPanel` unless `HeaderContent` is visible.
-   - Move the optional `HeaderPresenter` into a vertical stack above `ToolbarPanel` where spacing is applied only when the presenter is visible.
-   - Introduce a header-specific spacing resource or style that is applied only to `HeaderPresenter` when it has content, instead of using whole-grid row spacing before the toolbar.
+   - Put `HeaderPresenter` and `ToolbarPanel` into one top chrome group, or otherwise remove the separate hidden header grid row, so hidden `HeaderContent` cannot reserve a pre-toolbar gap while lower `ChromeRoot` spacing remains intact.
+   - Introduce a header-specific spacing resource or margin that is applied only when `HeaderPresenter` has visible content.
+   - Replace the top-level `Grid.RowSpacing` with explicit margins/spacers on the visible lower sections only if the localized top-group fix cannot preserve the intended layout; this is a fallback because it is broader and can affect lower chrome rhythm.
 4. Preserve the existing visual separation between toolbar, transcript, error card area, and composer after removing only the top blank gap.
 5. Keep Zellij-specific layout changes out of the implementation unless visual proof shows the remaining gap is sample-owned rather than reusable-control-owned.
 6. Update or add focused control tests that prove:
@@ -70,8 +89,11 @@ Out of scope:
 - Focused reusable control tests around compact header/top-gap behavior, for example the existing `HeaderUsesCompactNormalRowsAndDoesNotShowHiddenOptionalRows` test plus new assertions or a new targeted test.
 - If Zellij sample test coverage is touched, run focused `OpenCodeAvalonia.ZellijSampleHost.Tests` tests for pane density/header placement.
 - Because the likely implementation touches product control XAML/resources, run:
+  - `dotnet build OpenCodeAvalonia.sln`
   - `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -- RunConfiguration.MaxCpuCount=1`
   - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -- RunConfiguration.MaxCpuCount=1`
+- Use the timeout guidance in `docs/playbooks/test-selection.md`; current guidance supports longer timeouts such as `600000ms` for the fast suite and control-rich-surface risk group.
+- If implementation changes lower row spacing, `TranscriptScrollViewer`, composer row geometry, or any layout beyond the local header/toolbar grouping, also run the matching transcript/scroll or exact affected layout tests.
 - Run docs/code hygiene checks:
   - `git diff --check`
   - conflict-marker scan over edited files.
@@ -83,10 +105,19 @@ Out of scope:
 - [x] Created planning-only task worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-control-header-gap-plan` on branch `ai/control-header-gap-plan` from `origin/dev`.
 - [x] Inspected current Zellij pane chrome override, reusable control chrome/top rows, and compact-header test coverage.
 - [x] Wrote this Markdown plan without implementation changes.
+- [x] Ran four read-only investigate/xhigh max-confidence review lanes.
+- [x] Updated the plan with synthesized review defaults, lane identifiers, and stronger validation handoff notes.
 - [ ] Implement the top-gap removal.
 - [ ] Add/update focused tests for the hidden-header top-gap behavior.
 - [ ] Run implementation validation.
 - [ ] Capture manual screenshot-level acceptance if requested/available.
+
+## Planning Validation Evidence
+
+- Passed: `git diff --check` returned no whitespace errors after the max-confidence synthesis update.
+- Passed: anchored conflict-marker scan over Markdown under `plans/` returned no files after the max-confidence synthesis update.
+- Reviewed: `git status --short`, `git diff --stat`, and `git diff` showed only this plan update for the max-confidence pass.
+- Product build/tests: not applicable for this planning-only Markdown update; no product code, public contract, build/test file, runtime behavior, sidecar expectation, or CI workflow changed.
 
 ## Manual Blocker And Bypass Ledger
 
