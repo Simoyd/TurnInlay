@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using OpenCodeAvalonia.Controls;
 
@@ -5,6 +6,8 @@ namespace OpenCodeAvalonia.ZellijSampleHost;
 
 public sealed class ZellijSamplePane
 {
+    private static readonly Thickness ThinPaneChromePadding = new(1);
+
     public ZellijSamplePane(string id, string title, string? workspaceOverride = null)
     {
         Id = id;
@@ -16,6 +19,7 @@ public sealed class ZellijSamplePane
             PlaceholderText = $"Prompt {title}",
             AllowUserInput = true,
         };
+        Control.Resources["OpenCodeControlChromePadding"] = ThinPaneChromePadding;
     }
 
     public string Id { get; }

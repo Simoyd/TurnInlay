@@ -4,7 +4,7 @@ Date: 2026-05-18
 
 ## Status
 
-- Phase: max-confidence reviewed; ready for separate implementation prompt.
+- Phase: implementation lane applied; awaiting coordinator review/handoff.
 - Current confidence: high for a conservative sample-local density pass.
 - Review lanes: 4 read-only `investigate` lanes covering UX/accessibility scope, architecture/product boundary, implementation coupling, and validation/handoff.
 - Human-needed decisions: none for the default sample-local route. Ask only if implementation needs to promote dense padding to the global reusable `OpenCodeControl` default.
@@ -88,16 +88,16 @@ Out of scope:
 - [x] Inspected Zellij SampleHost layout code, reusable control resource padding, and current tests that assert pane spacing.
 - [x] Wrote this planning-only Markdown record.
 - [x] Ran 4 read-only max-confidence review lanes and synthesized findings into this plan.
-- [ ] Implement dense pane spacing.
-- [ ] Update tests for dense spacing.
-- [ ] Run implementation validation.
+- [x] Implement dense pane spacing.
+- [x] Update tests for dense spacing.
+- [x] Run implementation validation.
 - [ ] Capture manual screenshot-level smoke evidence if requested/available.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Notes |
 | --- | --- | --- |
-| Implementation | Not started | User explicitly requested a plan only and no implementation. |
-| Manual screenshot smoke | Blocked for this planning pass | Requires a later implementation build/run on the target desktop runtime. No bypass used. |
+| Implementation | Applied in implementation lane | Sample-local spacing and per-pane control chrome override applied; no global reusable control defaults changed. |
+| Manual screenshot smoke | Blocked for this implementation lane | Requires a later run on the target desktop runtime. No bypass used. |
 | Product/API decision | Clear for sample-local route | Plan avoids new public API and avoids global reusable-control density changes unless a future user request explicitly promotes that broader behavior. |
 | External credentials/tools | Not applicable | No provider credentials or sidecar proof needed for planning. |
