@@ -4,7 +4,7 @@ Date: 2026-05-18
 
 ## Scope
 
-Plan only; do not implement in this pass.
+Implementation pass for the existing plan handoff. The original plan-only pass is preserved in this file's evidence and ledger history.
 
 User request summary:
 
@@ -142,12 +142,14 @@ True blockers after review: none for a later implementation pass. Manual visual/
 | Capture user-requested plan without implementation | Complete | This plan records the requested `+ Workspace`, hold-`X`, and vertical-ellipsis context-menu behavior while explicitly leaving implementation for a later pass. |
 | Run max-confidence review lanes | Complete | Four read-only `investigate` lanes reviewed UX/scope, lifecycle/state, validation/testability, and destructive/data-safety concerns; lane ids are recorded in `Max-Confidence Review`. |
 | Synthesize max-confidence refinements | Complete | The plan now records conservative defaults for pane-level `WS`, fixed-bar `WS`, path validation, removal fail-closed behavior, keyboard accessibility, id generation, rename scope, and final validation. |
-| Implement workspace add/remove/context-menu behavior | Not started | Out of scope for this planning-only request. |
-| Validate implemented UI behavior | Not started | Out of scope until a later implementation pass. |
+| Implement workspace add/remove/context-menu behavior | Complete | Sample-local implementation in `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`, `ZellijSampleTab.cs`, and `HoldToCloseButton.cs`; no reusable `src/` contracts changed. |
+| Validate implemented UI behavior | Needs follow-up | Focused SampleHost tests passed with 53 tests before review; fast suite failed twice in different Controls tests with Avalonia headless dispose `NullReferenceException`, and exact rerun of the first failed test passed. |
+| Fix review findings | Complete | Removal now serializes overlapping workspace removals, marks the target workspace pending during awaited shutdown, blocks target workspace/pane mutations while pending, and rechecks the workspace snapshot before mutating `_tabs`; docs date/wording were refreshed; focused tests were added for overlap/final guard, pending-removal mutation blocking, keyboard hold removal, and add/remove/add generated id/title uniqueness. |
+| Validate review-fix pass | Complete | `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj -m:1` passed with 57 tests after the pending-removal mutation fix; previous fix-pass evidence: focused SampleHost tests passed with 56 tests, `git diff --check` passed, and conflict-marker scan passed via built-in content search after shell `rg` was unavailable. Fast suite was not rerun in this lane because the prior failure was recorded as unrelated Controls headless disposal instability and a later validation lane must rerun after this fix. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Implementation | Requested UI behavior exists in the app | A later implementation request | User explicitly said `do not implement` | Plan only | Confirmed by user request | Blocked by scope | Implement only after a follow-up implementation request. |
-| Visual/operator acceptance | Final spacing, menu placement, and hold affordance feel correct in both views | User/operator visual smoke or screenshot review after implementation | Automated tests cannot prove subjective visual acceptance | Record as blocked/not run if unavailable | Not requested for this plan-only pass | Not run | Run/sample visually in the implementation pass if the user wants acceptance evidence. |
+| Implementation | Requested UI behavior exists in the app | Follow-up implementation request | User originally asked for plan-only; follow-up request said `implement` | Implemented in assigned task worktree only | Confirmed by user follow-up | Closed | Coordinator handoff lane should review, validate as needed, and commit. |
+| Visual/operator acceptance | Final spacing, menu placement, and hold affordance feel correct in both views | User/operator visual smoke or screenshot review after implementation | Automated tests cannot prove subjective visual acceptance | Report as not run unless a human performs it | Not requested for this implementation lane | Not run | Run the sample visually if operator acceptance is required before merge. |
