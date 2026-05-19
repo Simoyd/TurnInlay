@@ -4,9 +4,9 @@ Date: 2026-05-19
 
 ## Status
 
-- Phase: plan-only handoff; no implementation in this task by user request.
+- Phase: max-confidence planning complete; no implementation in this task by user request.
 - Last updated: 2026-05-19.
-- Current confidence: Medium-high that the flicker is a runtime optimistic-submit/reconciliation issue, based on current `OpenCodeRuntimeSession.SubmitAsync` and live refresh merge code. Final confidence requires a focused reproducer that captures the duplicate message IDs during the brief `Submitting prompt...` / working transition.
+- Current confidence: High for the implementation route after four read-only investigate review lanes. The likely fix is runtime pending-submit coalescing across optimistic, SSE, and refresh-snapshot representations; final diagnosis still requires a focused reproducer that records where duplication first appears.
 - Next action: after explicit implementation approval, add the focused runtime regression first, then fix reconciliation so a submitted user prompt has one transcript representation from submit through sidecar acknowledgement and refresh catch-up.
 
 ## User Request
@@ -45,7 +45,28 @@ The brief duplicate likely happens when the runtime has both:
 
 Because pending/live reconciliation is keyed primarily by exact message ID, a sidecar-visible prompt with matching role/text/parts but a mismatched or not-yet-associated ID can be kept beside the optimistic message. A later refresh/status transition catches up and removes or merges the optimistic state, making the duplicate disappear.
 
-The implementation pass should confirm this with diagnostics before changing behavior. If both visible rows share the same message ID, the bug is likely in control projection/rendering. If the IDs differ, the fix belongs in runtime reconciliation.
+The implementation pass should confirm this with diagnostics before changing behavior. Decide runtime-vs-control ownership by the first boundary where duplication appears: if `session.Messages` contains two rows, fix runtime even if the IDs are unexpectedly the same; only fix control/projection if `session.Messages` is unique but the view model or visual tree renders two prompt bubbles.
+
+## Max-Confidence Review Findings
+
+- Review lanes used: 4 read-only `investigate` lanes:
+  - runtime optimistic-submit/reconciliation (`session-id-0979`)
+  - control projection/rendering (`session-id-0978`)
+  - regression-test/proof quality (`session-id-0977`)
+  - product scope/edge-case risk (`session-id-0976`)
+- Human-needed decisions: none.
+- True blockers: none for planning.
+- Dangerous ambiguity: diagnostic only. The observed duplicate may originate from different-ID runtime reconciliation, stale refresh content, live SSE ordering, or control projection. The implementation must record where duplication first appears before choosing the fix path.
+- Decided defaults:
+  - Keep runtime-first. Touch control/projection only if runtime messages are unique and the UI still duplicates.
+  - Treat this as pending-submit coalescing, not generic transcript deduplication.
+  - Cover both refresh-snapshot and live-SSE ingress paths if the fix changes runtime reconciliation.
+  - Match only the active pending submitted prompt; never collapse older completed same-text turns or later same-text turns.
+  - Compare normalized prompt structure, including text and file/attachment parts, not just joined text.
+  - Prefer the sidecar/authoritative message ID after acceptance if the sidecar uses a different ID, while keeping exactly one visible row during the pending window.
+  - Preserve rollback semantics, including the case where an authoritative equivalent arrives and then the POST fails.
+  - Use event-recording tests that track the maximum duplicate count during the held request, not only final stable state.
+  - Treat fake-server tests as proof of reconciliation mechanics; require live/manual smoke or an explicitly recorded bypass before claiming the user-visible app flicker is fixed against the current sidecar path.
 
 ## Desired Behavior
 
@@ -59,13 +80,17 @@ The implementation pass should confirm this with diagnostics before changing beh
 
 1. Add a failing runtime regression that recreates the transient duplicate window.
    - Use `FakeOpenCodeServer`, `DelayNextPromptAsyncRequest`, and `session.SubmitAsync("...")` to hold the prompt request after optimistic insertion.
-   - While the submit request is in flight, introduce the sidecar/refreshed representation that currently creates a duplicate. Prefer the smallest realistic sequence: a `message.updated` / `message.part.updated` event or a delayed refresh snapshot containing the same user prompt.
-   - Assert that `session.Messages` never contains more than one user message with the submitted prompt text during the in-flight window.
-   - Capture whether the duplicate rows have the same or different IDs to choose the runtime-vs-control fix path.
+   - Subscribe to `Changed` and record the maximum count of user messages matching the submitted prompt while the `/prompt_async` request is held.
+   - Capture `LastPromptBodyJson` so the test knows the optimistic `messageID` generated for the POST.
+   - Prefer a refresh-snapshot reproducer first: set the fake server snapshot to include an equivalent sidecar-visible prompt with a different ID, then trigger a refresh while the submit request is held.
+   - Add an SSE-path reproducer too if the implementation changes `TryApplyMessageUpdatedAsync` or `TryApplyPartUpdatedAsync`, using a different-ID `message.updated` plus `message.part.updated` sequence.
+   - Assert that `session.Messages` never contains more than one active user message for the submitted prompt during the in-flight window.
+   - Capture whether duplication first appears in `session.Messages`, `OpenCodeControlViewModel.Messages`, or only the visual tree to choose the runtime-vs-control fix path.
 2. Fix runtime reconciliation if the duplicate has different IDs.
    - Keep the optimistic message keyed by the submitted `messageID` as the authoritative local identity while the request is pending.
    - When a refreshed/live user message appears to represent the same pending submitted prompt, merge/replace instead of preserving both rows.
-   - Limit matching to pending submitted prompts only, using role, prompt parts, recent submit identity/window, and ordering around `_latestSubmittedPromptMessageId`; do not globally deduplicate same text.
+   - Limit matching to pending submitted prompts only, using role, normalized prompt parts, recent submit identity/window, and ordering around `_latestSubmittedPromptMessageId`; do not globally deduplicate same text.
+   - Prefer the sidecar/authoritative ID after acceptance if the sidecar uses a different ID, because later sidecar-referenced parent/turn/work-boundary facts may point at that ID.
    - Clear `_optimisticRollbackMessageIds` only when the sidecar has accepted the prompt identity or the equivalent authoritative row has been merged safely, preserving failure rollback behavior.
 3. Fix control/projection only if runtime messages are already unique.
    - Inspect `OpenCodeControlViewModel.SyncMessages` and work-boundary projection for duplicate view items from one user message.
@@ -77,21 +102,24 @@ The implementation pass should confirm this with diagnostics before changing beh
 ## Regression Tests
 
 - Add to `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSessionTests.cs`:
-  - `SubmittedPromptDoesNotDuplicateWhilePromptAsyncRequestIsPending`: optimistic prompt appears immediately; sidecar/refreshed same prompt arrives while request is held; assert exactly one matching user prompt remains visible until the gate releases.
+  - `SubmittedPromptDoesNotDuplicateWhenRefreshContainsEquivalentPromptWhileRequestIsPending`: optimistic prompt appears immediately; a refresh snapshot contains an equivalent different-ID sidecar prompt while the request is held; assert the recorded maximum matching active prompt count stays at one until the gate releases.
+  - `SubmittedPromptDoesNotDuplicateWhenSseContainsEquivalentPromptWhileRequestIsPending`: add if the fix touches live SSE paths; optimistic prompt appears immediately; equivalent different-ID `message.updated` / `message.part.updated` events arrive while the request is held; assert one active prompt row.
   - `SubmittedPromptRollbackStillRemovesUnacceptedOptimisticPrompt`: keep or extend existing failure coverage so the no-duplicate fix does not leave failed optimistic prompts behind.
-  - `RepeatedSameTextSubmissionsRemainSeparateTurns`: submit the same prompt text twice after the first turn is no longer pending; assert two distinct user turns remain visible.
+  - `SubmittedPromptAcceptedWithDifferentIdSurvivesFailedPromptPost`: if the sidecar equivalent is treated as accepted before POST completion, fail the held POST and assert the accepted authoritative row remains while the unaccepted optimistic representation does not reappear.
+  - `SubmittedPromptSameTextHistoryDoesNotCoalesceWithPendingSubmit`: seed an older completed prompt with the same text, submit the same text again, then introduce the equivalent pending representation and assert history plus the pending turn remain distinct.
+  - `SubmittedPromptRepeatedSameTextSubmissionsRemainSeparateTurns`: submit the same prompt text twice after the first turn is no longer pending; assert two distinct user turns remain visible.
   - If the reproducer uses authoritative sidecar IDs, add an assertion that the final stable transcript preserves the accepted/authoritative ID policy chosen by implementation.
 - Add controls tests only if runtime uniqueness is proven and UI still duplicates:
   - one message in `session.Messages` during busy/submitting state renders one original prompt bubble in `OpenCodeControl`.
 
 ## Validation Plan For Implementation Pass
 
-- Focused first: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPrompt"`
+- Focused first: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPrompt"` after naming all new focused tests with a `SubmittedPrompt` prefix; otherwise use an explicit OR filter covering every new test.
 - Broader runtime: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj`
 - Normal code validation: `dotnet build OpenCodeAvalonia.sln`
 - Normal fast suite: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`
-- Risk-targeted validation if touched paths affect transcript/control rendering: `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"`
-- Optional/manual: run DebugHost or Zellij SampleHost, submit a prompt, and visually confirm the prompt never appears twice during the sending-to-working transition.
+- Risk-targeted validation if touched paths affect transcript/control rendering: prefer exact affected controls/transcript tests first, then the matching documented risk group if present; use `Risk=ControlRichSurface` only when the touched control surface overlaps that group.
+- Manual/live proof before claiming the end-user flicker fixed: run DebugHost or Zellij SampleHost against the repo-selected current sidecar path, submit a prompt, and visually confirm the prompt never appears twice during the sending-to-working transition. If manual/live proof is unavailable, record it as an explicit validation bypass rather than claiming visual proof.
 
 ## Acceptance Criteria
 
@@ -108,10 +136,12 @@ The implementation pass should confirm this with diagnostics before changing beh
 | --- | --- | --- |
 | Create plan-only handoff | Complete | This file records the requested behavior, evidence, suspected cause, implementation route, tests, validation, and acceptance criteria. |
 | Link plan from plan index | Complete | `plans/README.md` routes submitted prompt duplication work to this plan. |
+| Run max-confidence review | Complete | Four read-only investigate lanes reviewed runtime reconciliation, control projection, validation proof, and product/scope risk. |
+| Synthesize max-confidence findings | Complete | Plan records runtime-first ownership, pending-submit-only coalescing, refresh/SSE coverage, normalized prompt matching, authoritative-ID default, rollback guards, focused test naming, and live/manual proof expectations. |
 | Implement runtime/control fix | Not started | Explicitly out of scope for this plan-only task. |
 | Add regression tests | Not started | Planned for follow-up implementation task. |
 | Run implementation validation | Not started | Planned validation commands are listed above; product validation is not applicable to this plan-only task. |
-| Commit plan handoff | Pending | Repo workflow requires a local task-branch commit for this plan-only write. |
+| Commit plan handoff | Complete | Repo workflow requires a local task-branch commit; final response records the commit hash for this max-confidence update. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -119,4 +149,4 @@ The implementation pass should confirm this with diagnostics before changing beh
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Implementation authorization | Actual behavior change | User approval or follow-up request to implement | Current request explicitly says do not implement | Plan only; implement later only after explicit request | User requested plan-only on 2026-05-19 | Blocking implementation, not blocking plan | Stop after committing this plan. |
 | Exact observed status wording | Matching the user's local text during flicker | User screenshot/log or implementation-time diagnostic capture | User did not remember exact words | Use runtime status values seen in code and capture actual status in regression/manual smoke later | Not provided | Non-blocking for plan | Confirm during implementation if wording matters. |
-| Manual visual proof | Human-visible no-flicker confirmation in the local app | Operator-run DebugHost/Zellij smoke | Automated tests can prove message count, not local visual perception | Make manual smoke optional unless automated evidence is insufficient | Not requested | Non-blocking for plan | Run only if requested or if implementation evidence remains ambiguous. |
+| Manual visual proof | Human-visible no-flicker confirmation in the local app | Operator-run DebugHost/Zellij smoke against the current sidecar path | Automated tests can prove message count, not local visual perception against the sidecar artifact | Require manual/live smoke before claiming visual flicker fixed, or record an explicit bypass if unavailable | Not requested for this plan-only task | Non-blocking for plan; required or bypassed for implementation completion wording | Run during implementation validation if the follow-up asks to fix the app-visible flicker. |
