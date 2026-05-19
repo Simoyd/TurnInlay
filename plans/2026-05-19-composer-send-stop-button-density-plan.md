@@ -4,9 +4,9 @@ Date: 2026-05-19
 
 ## Status
 
-- Phase: plan-only handoff committed; no product implementation in this task.
+- Phase: max-confidence plan-only review complete; no product implementation in this task.
 - Last updated: 2026-05-19.
-- Current confidence: High for the scoped reusable-control styling/layout plan based on inspection of `OpenCodeControl.axaml`, `OpenCodeControl.Styles.axaml`, `OpenCodeControl.Resources.axaml`, `ComposerPromptLayoutPanel`, and existing controls tests.
+- Current confidence: High after four read-only investigate review lanes covering UX/accessibility, Avalonia styling/layout, test proof, and scope/state coupling.
 - Next action: wait for an explicit implementation request before changing product XAML, styles, resources, helper layout code, or tests.
 
 ## User Request
@@ -69,11 +69,12 @@ The supplied screenshots show:
 2. Add dedicated resource keys in `OpenCodeControl.Resources.axaml`.
    - Candidate starting point: `OpenCodeControlComposerPrimaryActionPadding` around `10,2` or `10,3`.
    - Candidate starting point: `OpenCodeControlComposerPrimaryActionMinHeight` around `28` or another value proven by headless layout to be visibly narrower without clipping text.
-   - Candidate starting point: `OpenCodeControlComposerPrimaryActionMinWidth` only if geometry tests show the compact rail or wide-row visual consistency needs a floor beyond natural content width.
+   - Candidate starting point: `OpenCodeControlComposerPrimaryActionMinWidth` around `52` or `56` so semantic differences such as `Send` using `SemiBold` do not create avoidable width drift.
    - Keep values resource-backed so future theme/density tuning stays local to the control.
 3. Preserve color/state styling.
    - Let existing `Button.primary`, `Button.primary:pointerover`, and `Button.danger` colors continue to own semantic color treatment.
-   - The new composer action style should only own density/alignment values: padding, min-height, optional min-width, content alignment, and possibly corner radius if the reduced height makes the current radius look visually oversized.
+   - The new composer action style should only own density/alignment values: padding, min-height, min-width, and content alignment.
+   - Do not change corner radius initially; add a composer-specific radius only if later visual review shows the current radius looks oversized after height reduction.
 4. Confirm whether code changes are needed in `ComposerPromptLayoutPanel`.
    - First preference: no panel logic change if equal stacked width remains guaranteed by the existing `GetPrimaryRailWidth` and `ArrangePrimaryRail` behavior.
    - If tests reveal unequal compact widths, fix the existing rail measurement/arrangement in the panel rather than duplicating buttons or adding host-level workarounds.
@@ -86,12 +87,29 @@ The supplied screenshots show:
 
 - Add focused headless tests under `tests/OpenCodeAvalonia.Controls.Tests`, preferably in the existing composer or baseline layout coverage:
   - Wide button density: at a wide width, assert `SubmitButton` and `CancelButton` actual heights are below the old 34px minimum or equal the new resource-backed min-height within layout tolerance.
-  - Wide consistency: assert `SubmitButton` and `CancelButton` have the same actual height and use the same composer action padding resource.
-  - Compact equal width: at a narrow width that triggers the right rail, assert the arranged widths of `SubmitButton` and `CancelButton` are equal within a small tolerance.
+  - Wide consistency: assert `SubmitButton` and `CancelButton` have the same actual height and use the same composer action padding/min-width resources; do not require exact equal wide-row actual width unless the final selected values intentionally produce it.
+  - Explicit padding proof: assert the new composer action padding is below the current broad `12,7` default and is applied to both target buttons.
+  - Compact equal width: at a narrow width that triggers the right rail, assert the arranged left, width, and right edge of `SubmitButton` and `CancelButton` are equal within a small tolerance.
   - Compact ordering: keep/assert `SubmitButton` above `CancelButton`.
   - Compact bottom alignment: keep/assert the stacked rail remains bottom-aligned with the prompt after density changes.
-  - State preservation: with cancellation disabled/enabled, assert geometry remains stable; with pending question/approval states, assert existing visibility semantics are unchanged.
+  - State preservation: with cancellation disabled/enabled and blocked-submit states, assert geometry remains stable while both buttons are visible; with pending question/approval states, assert existing visibility semantics are unchanged instead of requiring equal width when `SubmitButton` is hidden.
 - Run these tests together with existing composer layout tests so the density change cannot regress the recently added responsive behavior.
+
+## Max-Confidence Review Findings
+
+- Review lanes used: four read-only `investigate` lanes (`session-id-1014`, `session-id-1013`, `session-id-1012`, `session-id-1011`).
+- Lens coverage: UX/accessibility/density, Avalonia styling/resource/layout integration, regression proof quality, and scope/state/workflow coupling.
+- Human-needed decisions: none.
+- True blockers or dangerous ambiguity: none.
+- Decided defaults:
+  - Keep the change composer-specific; do not change the global `Button` density.
+  - Use one existing `SubmitButton` and one existing `CancelButton`; do not duplicate, rename, or reroute handlers/bindings/automation names.
+  - Add a density-only class such as `composerPrimaryAction` to both buttons while preserving `primary`/`danger` semantic classes.
+  - Add resource-backed defaults around `Padding=10,2`, `MinHeight=28`, and `MinWidth=52` or `56`, then prove the actual rendered values headlessly.
+  - Leave `ComposerPromptLayoutPanel` unchanged unless tests prove equal compact rail widths are not preserved by the existing max-width/arrange logic.
+  - Treat horizontal consistency in wide layout as shared padding/alignment/min-width resources; compact stacked layout is the hard equal-width requirement.
+  - Leave `PrimaryRailSpacing` and corner radius unchanged initially; tune only if later visual review shows a real issue.
+  - Keep exact pixel preference as optional manual/screenshot review, not a blocking implementation decision.
 
 ## Validation Plan For Later Implementation Pass
 
@@ -106,6 +124,7 @@ The supplied screenshots show:
 - `Send` and `Stop` in the wide composer row are visibly narrower vertically than the current `OpenCodeControlButtonPadding=12,7` / `OpenCodeControlButtonMinHeight=34` treatment.
 - `Send` and `Stop` use consistent composer-specific horizontal and vertical density values.
 - In the compact stacked rail, `Send` and `Stop` have the same arranged width.
+- In the wide lower row, `Send` and `Stop` share the same composer-specific padding, min-height, min-width, and content alignment resources.
 - Existing submission, cancellation, pending interaction, focus/tab order intent, and automation names remain unchanged.
 - Tests prove the wide and compact geometry without relying solely on screenshots.
 - No public API, runtime/session, sidecar, or sample-only workaround is introduced.
@@ -123,6 +142,8 @@ The supplied screenshots show:
 | Inspect target control and style seams | Complete | Reviewed `OpenCodeControl.axaml`, `OpenCodeControl.Styles.axaml`, `OpenCodeControl.Resources.axaml`, and `ComposerPromptLayoutPanel`. |
 | Create plan-only handoff | Complete | This file records scope, evidence, implementation approach, tests, validation plan, and acceptance criteria. |
 | Link plan from plan index | Complete | `plans/README.md` routes composer Send/Stop button density work to this plan. |
+| Run max-confidence review | Complete | Four read-only investigate lanes reviewed UX/accessibility, Avalonia styling/layout, test proof, and scope/state coupling. |
+| Synthesize max-confidence findings | Complete | Plan now records no human-needed decisions, no blockers, composer-specific style defaults, resource-backed min-width default, and stronger geometry/state test expectations. |
 | Implement UI change | Blocked by user scope | User explicitly requested plan only and no implementation. |
 | Run product validation | Not applicable | No product code changes in this task. |
 | Run docs-only validation | Complete | `git diff --check` passed; conflict-marker scan over `plans/**/*.md` found no unresolved conflict markers. |
