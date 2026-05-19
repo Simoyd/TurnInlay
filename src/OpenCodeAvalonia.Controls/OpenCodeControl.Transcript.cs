@@ -966,6 +966,7 @@ public partial class OpenCodeControl
             return;
         }
 
+        CloseSessionMenu();
         RaiseOnUiThread(
             SessionNavigationRequested,
             new OpenCodeSessionNavigationRequestedEventArgs(new OpenCodeSessionNavigationRequest(reference, OpenCodeSessionNavigationDirection.Specific, "child-session")));

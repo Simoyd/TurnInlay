@@ -25,6 +25,7 @@ public partial class OpenCodeControl
 
     private void OnCommandPaletteClick(object? sender, RoutedEventArgs e)
     {
+        CloseSessionMenu();
         OpenCommandPalette();
     }
 

@@ -1446,6 +1446,7 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await Task.Delay(75);
+            await OpenSessionMenuAsync(control);
 
             var status = control.FindControl<TextBlock>("StatusTextBlock");
             Assert.NotNull(status);
@@ -1558,6 +1559,7 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await Task.Delay(100);
+            await OpenSessionMenuAsync(control);
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.Equal(3, messages.Length);

@@ -63,6 +63,10 @@
   <CornerRadius x:Key="OpenCodeControlTaskProgressCornerRadius">6</CornerRadius>
   <Thickness x:Key="OpenCodeControlHeaderActionPadding">4,0</Thickness>
   <sys:Double x:Key="OpenCodeControlHeaderActionMinHeight">22</sys:Double>
+  <Thickness x:Key="OpenCodeControlSessionMenuPadding">10</Thickness>
+  <CornerRadius x:Key="OpenCodeControlSessionMenuCornerRadius">14</CornerRadius>
+  <sys:Double x:Key="OpenCodeControlSessionMenuSectionGap">10</sys:Double>
+  <sys:Double x:Key="OpenCodeControlSessionMenuItemGap">5</sys:Double>
   <Thickness x:Key="OpenCodeControlToolbarOptionalRowMargin">0,2,0,0</Thickness>
   <sys:Double x:Key="OpenCodeControlToolbarInlineGap">8</sys:Double>
   <Thickness x:Key="OpenCodeControlToolbarChipMargin">0,0,6,0</Thickness>

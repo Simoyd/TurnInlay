@@ -42,6 +42,8 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await Task.Delay(50);
+            FlyoutBase.ShowAttachedFlyout(control.FindControl<Button>("SessionMenuButton")!);
+            await WaitForLayoutAsync(2);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             var approvalCard = control.FindControl<Border>("ApprovalCard");
@@ -415,15 +417,15 @@ public sealed partial class OpenCodeControlTests
             var composer = control.FindControl<TextBox>("ComposerTextBox");
             var attachButton = control.FindControl<Button>("AttachButton");
             var submitButton = control.FindControl<Button>("SubmitButton");
-            var commandButton = control.FindControl<Button>("CommandPaletteButton");
+            var sessionMenuButton = control.FindControl<Button>("SessionMenuButton");
             Assert.NotNull(composer);
             Assert.NotNull(attachButton);
             Assert.NotNull(submitButton);
-            Assert.NotNull(commandButton);
+            Assert.NotNull(sessionMenuButton);
             AssertContainedInControl(GetBoundsRelativeTo(composer!, control), control, "composer text box");
             AssertContainedInControl(GetBoundsRelativeTo(attachButton!, control), control, "attach button");
             AssertContainedInControl(GetBoundsRelativeTo(submitButton!, control), control, "submit button");
-            AssertContainedInControl(GetBoundsRelativeTo(commandButton!, control), control, "command palette button");
+            AssertContainedInControl(GetBoundsRelativeTo(sessionMenuButton!, control), control, "session menu button");
 
             Assert.DoesNotContain(
                 window.GetVisualDescendants().OfType<TextBlock>(),
@@ -510,6 +512,8 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await Task.Delay(75);
+            FlyoutBase.ShowAttachedFlyout(control.FindControl<Button>("SessionMenuButton")!);
+            await WaitForLayoutAsync(2);
 
             var panel = control.FindControl<Border>("TaskProgressPanel");
             Assert.NotNull(panel);
@@ -558,8 +562,13 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await WaitForLayoutAsync(2);
+            FlyoutBase.ShowAttachedFlyout(unsupportedControl.FindControl<Button>("SessionMenuButton")!);
+            await WaitForLayoutAsync(2);
 
             Assert.False(unsupportedControl.FindControl<Border>("TaskProgressPanel")!.IsVisible);
+            FlyoutBase.GetAttachedFlyout(unsupportedControl.FindControl<Button>("SessionMenuButton")!)?.Hide();
+            FlyoutBase.ShowAttachedFlyout(disabledControl.FindControl<Button>("SessionMenuButton")!);
+            await WaitForLayoutAsync(2);
             Assert.False(disabledControl.FindControl<Border>("TaskProgressPanel")!.IsVisible);
 
             window.Close();
@@ -643,7 +652,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task HostToolbarContentRendersAfterCommandButtonAndDetailUnderTitle()
+    public async Task HostToolbarContentStaysVisibleAndDetailMovesIntoSessionMenu()
     {
         await _session.Dispatch(async () =>
         {
@@ -670,9 +679,27 @@ public sealed partial class OpenCodeControlTests
 
             var toolbarPresenter = control.FindControl<ContentPresenter>("ToolbarPresenter");
             var detailPresenter = control.FindControl<ContentPresenter>("ToolbarDetailPresenter");
+            var detailSection = control.FindControl<StackPanel>("ToolbarDetailMenuSection");
+            var commandButton = control.FindControl<Button>("CommandPaletteButton");
             Assert.Same(action, toolbarPresenter?.Content);
             Assert.Same(detail, detailPresenter?.Content);
-            Assert.Equal("Commands", control.FindControl<Button>("CommandPaletteButton")?.Content);
+            Assert.True(toolbarPresenter!.IsVisible);
+            Assert.True(detailSection!.IsVisible);
+            Assert.Equal("Command palette...", commandButton?.Content);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), block => ReferenceEquals(block, detail));
+
+            FlyoutBase.ShowAttachedFlyout(control.FindControl<Button>("SessionMenuButton")!);
+            await WaitForLayoutAsync(2);
+
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => ReferenceEquals(block, detail));
+
+            var replacementDetail = new TextBlock { Text = "/workspace/replacement" };
+            control.ToolbarDetailContent = replacementDetail;
+            await WaitForLayoutAsync(2);
+
+            Assert.Same(replacementDetail, detailPresenter!.Content);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), block => ReferenceEquals(block, detail));
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => ReferenceEquals(block, replacementDetail));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -712,6 +739,7 @@ public sealed partial class OpenCodeControlTests
             var detailPresenter = control.FindControl<ContentPresenter>("ToolbarDetailPresenter");
             var transcript = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
             var commandButton = control.FindControl<Button>("CommandPaletteButton");
+            var sessionMenuButton = control.FindControl<Button>("SessionMenuButton");
             var titleText = control.FindControl<TextBlock>("HeaderTitleTextBlock");
             var statusText = control.FindControl<TextBlock>("StatusTextBlock");
             var statusDot = control.FindControl<Border>("HeaderStatusDot");
@@ -729,6 +757,7 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(detailPresenter);
             Assert.NotNull(transcript);
             Assert.NotNull(commandButton);
+            Assert.NotNull(sessionMenuButton);
             Assert.NotNull(titleText);
             Assert.NotNull(statusText);
             Assert.NotNull(statusDot);
@@ -749,22 +778,20 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(0, toolbarRows!.Spacing);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlStatusDotSize"), statusDot!.Width);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlStatusDotSize"), statusDot.Height);
-            Assert.Equal(ReadResource<double>(control, "OpenCodeControlHeaderStatusMaxWidth"), statusChip!.MaxWidth);
+            Assert.NotNull(statusChip);
             Assert.Equal(6, ReadResource<double>(control, "OpenCodeControlTaskProgressGap"));
             Assert.Equal(3, ReadResource<double>(control, "OpenCodeControlHeaderTaskProgressGap"));
             Assert.Equal(TextTrimming.CharacterEllipsis, titleText!.TextTrimming);
             Assert.Equal(TextTrimming.CharacterEllipsis, statusText!.TextTrimming);
+            Assert.Equal("Ready with a deliberately long status that must trim", ToolTip.GetTip(statusDot));
+            Assert.Equal("Ready with a deliberately long status that must trim", AutomationProperties.GetHelpText(statusDot));
             Assert.Contains("headerAction", commandButton!.Classes);
-            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlHeaderActionPadding"), commandButton.Padding);
-            Assert.Equal(ReadResource<double>(control, "OpenCodeControlHeaderActionMinHeight"), commandButton.MinHeight);
+            Assert.Contains("headerAction", sessionMenuButton!.Classes);
+            Assert.Equal("Open session menu", AutomationProperties.GetName(sessionMenuButton));
+            Assert.Equal("Session details and actions", ToolTip.GetTip(sessionMenuButton));
             Assert.False(headerPresenter!.IsVisible);
             Assert.True(detailPresenter!.IsVisible);
             Assert.Same(detail, detailPresenter.Content);
-            Assert.False(toolItems!.IsVisible);
-            Assert.False(childItems!.IsVisible);
-            Assert.False(taskProgress!.IsVisible);
-            var taskProgressStack = Assert.IsType<StackPanel>(taskProgress.Child);
-            Assert.Equal(ReadResource<double>(control, "OpenCodeControlHeaderTaskProgressGap"), taskProgressStack.Spacing);
 
             var visibleTopRows = topChromeRows.Children.OfType<Control>().Where(IsEffectivelyVisible).ToArray();
             Assert.Collection(visibleTopRows, row => Assert.Same(toolbarPanel, row));
@@ -776,8 +803,60 @@ public sealed partial class OpenCodeControlTests
             var visibleRows = toolbarRows.Children.OfType<Control>().Where(IsEffectivelyVisible).ToArray();
             Assert.Collection(
                 visibleRows,
-                row => Assert.Same(titleRow, row),
-                row => Assert.Same(detailPresenter, row));
+                row => Assert.Same(titleRow, row));
+
+            FlyoutBase.ShowAttachedFlyout(sessionMenuButton);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(toolItems!.IsVisible);
+            Assert.False(childItems!.IsVisible);
+            Assert.False(taskProgress!.IsVisible);
+            var taskProgressStack = Assert.IsType<StackPanel>(taskProgress.Child);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlHeaderTaskProgressGap"), taskProgressStack.Spacing);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => ReferenceEquals(block, detail));
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "Details");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HeaderMenuButtonStaysAdjacentToTitleAndToolbarContentRightAligned()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, statusText: "Ready");
+            var action = new Button { Content = "X", Width = 24 };
+            var control = new OpenCodeControl
+            {
+                HeaderTitle = "Short",
+                ToolbarContent = action,
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 520,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var toolbarPanel = control.FindControl<Border>("ToolbarPanel")!;
+            var titleText = control.FindControl<TextBlock>("HeaderTitleTextBlock")!;
+            var sessionMenuButton = control.FindControl<Button>("SessionMenuButton")!;
+            var toolbarPresenter = control.FindControl<ContentPresenter>("ToolbarPresenter")!;
+
+            var titleBounds = GetBoundsRelativeTo(titleText, control);
+            var menuBounds = GetBoundsRelativeTo(sessionMenuButton, control);
+            var toolbarBounds = GetBoundsRelativeTo(toolbarPanel, control);
+            var presenterBounds = GetBoundsRelativeTo(toolbarPresenter, control);
+
+            Assert.InRange(menuBounds.Left - titleBounds.Right, 0, ReadResource<double>(control, "OpenCodeControlHeaderIdentityGap") + 1);
+            Assert.InRange(toolbarBounds.Right - presenterBounds.Right, 0, toolbarPanel.Padding.Right + 2);
 
             window.Close();
             await fakeSession.DisposeAsync();

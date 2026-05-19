@@ -4,7 +4,7 @@ Date: 2026-05-19
 
 ## Status
 
-- Phase: max-confidence plan-only handoff; no product, sample, or test implementation changes in this task.
+- Phase: implementation/test-failure triage lane validated; product, sample, focused tests, docs, and stale-test fixes changed in the assigned task worktree. This lane must not commit, push, merge, or clean up.
 - User request: reduce the visible session header to one line: status dot, session name, vertical three-dot menu immediately after the name, and the close `X` at the top right. Move the current extra header content into the vertical three-dot menu in some form.
 - Requested review lane: one read-only investigate/xhigh lane reviewed the current implementation and menu approach. Agent session: `session-id-1023`.
 - Max-confidence review lanes: four additional read-only investigate/xhigh lanes reviewed UX/accessibility (`session-id-1018`), architecture/contracts (`session-id-1017`), implementation coupling (`session-id-1016`), and validation/proof (`session-id-1015`).
@@ -174,6 +174,25 @@ Four additional read-only investigate/xhigh lanes reviewed the plan after the in
 - Contract/docs defaults: update all current `control-contract.md` wording that assumes inline `Commands`, `ToolbarContent`, or `ToolbarDetailContent`; update `current-state.md` only after implementation changes live truth; do not touch `repo-map.md` unless layout paths change.
 - Validation defaults: focused control and Zellij tests should prove menu reachability, adjacency/right-align geometry, content-parent ownership, command palette behavior, child navigation, and workspace menu availability before build/risk/fast-suite validation.
 
+## Implementation Notes
+
+- Added a compact one-line `OpenCodeControl` header with status dot, title, adjacent session-menu ellipsis, and visible right-edge `ToolbarContent`.
+- Moved status text, command-palette entry, `ToolbarDetailContent`, active tool chips, child-session navigation, and read-only task progress into a rich attached `Flyout` on the session-menu button.
+- Preserved public API shape: `HeaderContent` remains an optional host-supplied top row, `ToolbarContent` remains visible at the right edge, and `ToolbarDetailContent` now has one active presenter in the session menu/details surface.
+- Added status-dot tooltip and automation help text bound to session status so the closed header is not color-only.
+- Added a narrow internal `HeaderIdentityPanel` so the ellipsis stays adjacent to the rendered title instead of being pinned away by a star title column.
+- Preserved `Ctrl+P` command-palette behavior and changed the menu action to `Command palette...`, dismissing the session menu before opening the command palette.
+- Updated Zellij SampleHost pane workspace detail content to remain sample-owned while showing `Change workspace...` inside the control session menu; the hold-to-close `X` stays in `ToolbarContent`.
+- Fixed independent review finding `session-id-0975` by dismissing the session flyout before the Zellij pane `Change workspace...` menu action opens its dialog.
+- Updated control contract/current-state docs and focused control/Zellij tests for the new placement.
+
+## Test-Failure Triage Notes
+
+- The reset/shutdown status failures, legacy status-normalization failures, and active-tool chip failures were stale test assumptions: the status text and tool chips now live inside the session flyout, and closed detached flyout content can have null/unapplied bindings.
+- The active-tool narrow-layout assertion was also stale: chips are no longer inline toolbar content, so the proof now verifies effective visibility inside `ToolActivityMenuSection` rather than containment inside the control chrome.
+- The provisional compaction replay dispatcher failure did not reproduce in the exact eight-test triage run before fixes or after fixes; no product dispatcher code change was made for that non-reproducible failure.
+- No real status normalization, menu content, or tool-activity projection regression remained after the tests exercised the moved flyout surface.
+
 ## Flat Done Ledger
 
 - [x] Read repo workflow authority from `AGENTS.md` in the active instruction stack.
@@ -188,6 +207,16 @@ Four additional read-only investigate/xhigh lanes reviewed the plan after the in
 - [x] Validated the docs-only plan update.
 - [x] Commit the plan-only task branch.
 - [x] Validate and commit the max-confidence plan update.
+- [x] Resumed implementation in assigned worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-header-menu-plan` on branch `ai/header-menu-plan` without creating another worktree.
+- [x] Implemented the one-line session header/menu in `OpenCodeControl`.
+- [x] Updated Zellij SampleHost pane workspace detail content for menu placement while preserving close `X` via `ToolbarContent`.
+- [x] Updated focused control and Zellij tests for menu reachability, host slot placement, detail replacement, status accessibility, title/menu adjacency, task progress, command palette behavior, workspace detail availability, and close-button preservation.
+- [x] Updated `docs/reference/control-contract.md`, `docs/architecture/current-state.md`, and this plan for implementation truth and validation evidence.
+- [x] Applied review fix for `session-id-0975`: the Zellij pane workspace action now dismisses the session flyout before opening the pane workspace dialog, with a focused headless test proving the dialog path starts after the flyout content leaves the visual tree.
+- [x] Resumed implementation/test-failure triage in assigned worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-header-menu-plan` on branch `ai/header-menu-plan` without creating another worktree.
+- [x] Reproduced the reported controls failures with the exact eight-test filter: seven stale closed-menu selector failures reproduced and the provisional compaction replay dispatcher failure passed.
+- [x] Updated stale controls tests to open the session menu before asserting moved status/tool content and to verify active tool chips inside the menu section.
+- [x] Reran the exact eight-test filter and the full fast suite after the stale-test fixes.
 
 ## Planning Validation Evidence
 
@@ -202,10 +231,37 @@ Max-confidence update validation:
 - Passed: anchored conflict-marker scan over Markdown under `plans/` returned no files after the max-confidence synthesis update.
 - Reviewed: `git status --short`, `git diff --stat`, and `git diff -- plans/2026-05-19-one-line-session-header-menu-plan.md` showed only this plan synthesis update before commit.
 
+Implementation lane validation:
+
+- Failed then superseded: `dotnet build OpenCodeAvalonia.sln` failed on a parallel Avalonia PDB file lock and sidecar ensure exit after sidecar ensure work had run; no product compile errors were reported before the infrastructure failure.
+- Passed: `dotnet build OpenCodeAvalonia.sln --no-restore -m:1`.
+- Passed: `dotnet build tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-restore -m:1`.
+- Passed: focused control tests with filter `FullyQualifiedName~ControlRendersBaselineTranscriptApprovalAndToolState|FullyQualifiedName~ControlRendersReadOnlyTaskProgressWhenCapabilityIsEnabled|FullyQualifiedName~ControlHidesTaskProgressWhenUnsupportedOrDisabled|FullyQualifiedName~HostToolbarContentStaysVisibleAndDetailMovesIntoSessionMenu|FullyQualifiedName~HeaderUsesCompactNormalRowsAndDoesNotShowHiddenOptionalRows|FullyQualifiedName~HeaderMenuButtonStaysAdjacentToTitleAndToolbarContentRightAligned|FullyQualifiedName~CommandPalette` and `RunConfiguration.MaxCpuCount=1`.
+- Passed: `dotnet build tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --no-restore -m:1`.
+- Passed: focused Zellij tests with filter `FullyQualifiedName~AddPaneAutoStartFailureKeepsRetryFallbackWithoutRealSidecar|FullyQualifiedName~WorkspaceButtonShowsAfterStartupFailureAndValidatesTypedPathBeforeApplying|FullyQualifiedName~WorkspaceButtonFollowsRecordedUserMessagesNotSessionCreation|FullyQualifiedName~StartupRequestedAndWorkspaceButtonsUpdateCurrentlyRenderedToolbarContent|FullyQualifiedName~PaneToolbarDetailUsesCompactGridAndCompactHeaderActions|FullyQualifiedName~HoldToCloseButtonHasAutomationNameDurationAndNormalClickDoesNotClose` and `RunConfiguration.MaxCpuCount=1`.
+- Passed: `git diff --check` returned no whitespace errors.
+- Passed: anchored conflict-marker scan `^(<<<<<<<|=======|>>>>>>>)` over `*.cs`, `*.axaml`, and `*.md` returned no files.
+
+Review fix validation for `session-id-0975`:
+
+- Passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --no-restore -m:1 --filter FullyQualifiedName~PaneWorkspaceMenuActionDismissesSessionFlyoutBeforeDialogOpens`.
+- Passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~PaneWorkspaceMenuActionDismissesSessionFlyoutBeforeDialogOpens|FullyQualifiedName~PaneToolbarDetailUsesCompactGridAndCompactHeaderActions"`.
+- Passed: `git diff --check` returned no whitespace errors after the review fix.
+- Passed: anchored conflict-marker scan `^(<<<<<<<|=======|>>>>>>>)` over `*.cs` and `*.md` returned no files after the review fix.
+
+Implementation/test-failure triage validation:
+
+- Failed then superseded: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~ShutdownAsyncDisposesOwnedSessionsAndClearsControlState|FullyQualifiedName~CompletedToolActivityDisappearsFromToolbarChips|FullyQualifiedName~ToolActivityRemainsVisibleForOwnedSessionPath|FullyQualifiedName~LegacyCompactionFallbackUsesLatestPostCompactionAssistantActivity|FullyQualifiedName~ActiveToolActivityChipsRemainVisibleWithModelControls|FullyQualifiedName~ResetAsyncDisposesOwnedSessionsAndClearsControlState|FullyQualifiedName~LegacyWaitingForFinalResponseStatusIsNormalizedBeforeDisplay|FullyQualifiedName~TranscriptProjectsProvisionalCompactionReplayMetadataWithOriginalPromptAndHiddenReplay" -- RunConfiguration.MaxCpuCount=1` reproduced seven stale closed-menu selector failures; `TranscriptProjectsProvisionalCompactionReplayMetadataWithOriginalPromptAndHiddenReplay` passed in that diagnostic run.
+- Passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~ShutdownAsyncDisposesOwnedSessionsAndClearsControlState|FullyQualifiedName~CompletedToolActivityDisappearsFromToolbarChips|FullyQualifiedName~ToolActivityRemainsVisibleForOwnedSessionPath|FullyQualifiedName~LegacyCompactionFallbackUsesLatestPostCompactionAssistantActivity|FullyQualifiedName~ActiveToolActivityChipsRemainVisibleWithModelControls|FullyQualifiedName~ResetAsyncDisposesOwnedSessionsAndClearsControlState|FullyQualifiedName~LegacyWaitingForFinalResponseStatusIsNormalizedBeforeDisplay|FullyQualifiedName~TranscriptProjectsProvisionalCompactionReplayMetadataWithOriginalPromptAndHiddenReplay" -- RunConfiguration.MaxCpuCount=1`.
+- Passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -- RunConfiguration.MaxCpuCount=1`.
+- Passed: `git diff --check` returned no whitespace errors after the triage fixes.
+- Passed: anchored conflict-marker scan `^(<<<<<<<|=======|>>>>>>>)` over `*.cs`, `*.axaml`, and `*.md` returned no files after the triage fixes.
+
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Implementation authorization | Avoid implementing when user requested plan only | Later explicit implementation request | User explicitly said `do not implement` for this task | Plan-only artifact; no UI/code/test implementation | User requested plan only | Clear for this task | Wait for a later implementation request before editing UI/code/tests. |
-| Visual screenshot acceptance | Avoid claiming the new one-line header satisfies the screenshot feel from plan text alone | User/operator screenshot or manual smoke after future implementation | This task does not implement or run the app | Future implementation must include manual screenshot/operator acceptance if visual feel is completion evidence | Not supplied | Open, non-blocking for plan-only task | Record as not run until a future implemented build is visually checked. |
+| Implementation authorization | Avoid implementing when user requested plan only | Later explicit implementation request | User explicitly said `do not implement` for the earlier plan-only task | Implementation started only after explicit user `implement` request | User explicitly requested implementation | Clear | No further action. |
+| Visual screenshot acceptance | Avoid claiming the new one-line header satisfies the screenshot feel from plan text alone | User/operator screenshot or manual smoke after implementation | Headless tests prove layout contracts but not subjective screenshot acceptance | No screenshot/manual smoke was run in this lane | Not supplied | Open, non-blocking for this implementation lane | Coordinator or later validation lane should run visual/operator acceptance before claiming screenshot acceptance. |
+| Local task-branch commit | Repo workflow normally wants a local task-branch commit as durable handoff for completed write work | Commit authorization or changed user instruction | User explicitly instructed this lane: `Do not commit` | Leave validated changes uncommitted in the assigned task worktree and report exact state | User explicitly instructed no commit | Clear, intentional bypass | Do not commit unless the user later authorizes it. |
 | Menu richness choice | Balance plain context menu vs rich flyout content | Product decision only if future implementation cannot satisfy moved content with the recommended flyout/menu shape | Planning can recommend but not prove exact UX fit without implementation | Default to rich flyout/menu owned by `OpenCodeControl`; use flat `MenuItem`s only for pure actions | Not separately requested | Clear default | Escalate only if future implementation must choose between losing rich content and adding a broader custom menu surface. |
