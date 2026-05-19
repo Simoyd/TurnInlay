@@ -6,6 +6,7 @@ if not defined ARTIFACT_BASE set "ARTIFACT_BASE=%TMP%"
 if not defined ARTIFACT_BASE set "ARTIFACT_BASE=%USERPROFILE%\AppData\Local\Temp"
 set "ARTIFACT_ROOT=%ARTIFACT_BASE%\OpenCodeAvalonia\dotnet-artifacts\debug-windows"
 set "SIDECAR_TARGET_DIR=%ARTIFACT_ROOT%\bin\OpenCodeAvalonia.DebugHost\debug"
+set "DEBUGHOST_EXE=%SIDECAR_TARGET_DIR%\OpenCodeAvalonia.DebugHost.exe"
 
 pushd "%~dp0" >nul
 if errorlevel 1 (
@@ -31,8 +32,24 @@ if errorlevel 1 (
 
 set "OpenCodeAvaloniaEnsureDevSidecar=false"
 
-dotnet run --project "samples\OpenCodeAvalonia.DebugHost\OpenCodeAvalonia.DebugHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" -- --diagnostics-http true --diagnostics-port 51234 --diagnostics-token local-debug %*
-set "EXIT_CODE=%ERRORLEVEL%"
+echo Building DebugHost...
+dotnet build "samples\OpenCodeAvalonia.DebugHost\OpenCodeAvalonia.DebugHost.csproj" --artifacts-path "%ARTIFACT_ROOT%" --configuration "Debug" -p:OpenCodeAvaloniaEnsureDevSidecar=false
+if errorlevel 1 (
+    set "EXIT_CODE=!ERRORLEVEL!"
+    echo DebugHost build failed with exit code !EXIT_CODE!. 1>&2
+    popd >nul
+    exit /b !EXIT_CODE!
+)
+
+if not exist "%DEBUGHOST_EXE%" (
+    echo DebugHost executable was not found: %DEBUGHOST_EXE% 1>&2
+    popd >nul
+    exit /b 1
+)
+
+echo Launching DebugHost with diagnostics on http://127.0.0.1:51234/debug/health
+start "OpenCodeAvalonia.DebugHost" /wait "%DEBUGHOST_EXE%" --workspace "%CD%" --diagnostics-http true --diagnostics-port 51234 --diagnostics-token local-debug %*
+set "EXIT_CODE=!ERRORLEVEL!"
 
 popd >nul
-exit /b %EXIT_CODE%
+exit /b !EXIT_CODE!
