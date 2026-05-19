@@ -664,6 +664,77 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task SubmittedPromptDoesNotDuplicateWhenSseContainsEquivalentStructuredTextFilePromptWhileRequestIsPending()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string promptText = "Review ";
+        const string fileTarget = "file:///repo/src/App.cs";
+        const string fileMimeType = "text/plain";
+        const string fileName = "App.cs";
+        const string authoritativeMessageId = "msg_authoritative_sse_structured_prompt";
+        var maxPromptCount = 0;
+
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                maxPromptCount = Math.Max(
+                    maxPromptCount,
+                    CountStructuredTextFileUserMessages(session, promptText, fileTarget, fileMimeType, fileName));
+            }
+        };
+
+        var submitTask = ((IOpenCodePromptSubmissionSession)session).SubmitAsync(new OpenCodePromptSubmission(string.Empty, Array.Empty<OpenCodePromptAttachment>())
+        {
+            Parts = new OpenCodePromptPart[]
+            {
+                new OpenCodePromptTextPart(promptText),
+                new OpenCodePromptFilePart(fileTarget, fileMimeType, fileName),
+            },
+        });
+
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var optimisticMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(optimisticMessageId));
+            maxPromptCount = Math.Max(
+                maxPromptCount,
+                CountStructuredTextFileUserMessages(session, promptText, fileTarget, fileMimeType, fileName));
+            PushStructuredTextFileUserMessageEvents(
+                server,
+                session.SessionId,
+                authoritativeMessageId,
+                promptText,
+                fileTarget,
+                fileMimeType,
+                fileName);
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal))
+                    && CountStructuredTextFileUserMessages(session, promptText, fileTarget, fileMimeType, fileName) == 1,
+                TimeSpan.FromSeconds(3));
+
+            maxPromptCount = Math.Max(
+                maxPromptCount,
+                CountStructuredTextFileUserMessages(session, promptText, fileTarget, fileMimeType, fileName));
+            Assert.Equal(1, maxPromptCount);
+            Assert.DoesNotContain(session.Messages, message => string.Equals(message.Id, optimisticMessageId, StringComparison.Ordinal));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal));
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
     public async Task SubmittedPromptAcceptedWithDifferentIdSurvivesFailedPromptPost()
     {
         using var server = new FakeOpenCodeServer();
@@ -800,6 +871,54 @@ public sealed class OpenCodeRuntimeSessionTests
                 () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBeforeStaleRefresh,
                 TimeSpan.FromSeconds(3));
             Assert.Equal(2, CountUserMessagesWithText(session, promptText));
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
+    public async Task SubmittedPromptSameTextHistorySseReplayDoesNotCoalescePendingSubmit()
+    {
+        using var server = new FakeOpenCodeServer();
+        const string promptText = "repeatable stale sse history prompt";
+        const string historyMessageId = "msg_history_sse_same_text";
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage(historyMessageId, promptText),
+            server.CreateAssistantMessage("msg_history_sse_answer", "done", historyMessageId),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(
+            () => CountUserMessagesWithText(session, promptText) == 1,
+            TimeSpan.FromSeconds(3));
+        var gate = server.DelayNextPromptAsyncRequest();
+
+        var submitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var optimisticMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(optimisticMessageId));
+            await WaitUntilAsync(
+                () => CountUserMessagesWithText(session, promptText) == 2,
+                TimeSpan.FromSeconds(3));
+
+            var staleCreatedAt = DateTimeOffset.UnixEpoch;
+            PushUserMessageEvents(server, session.SessionId, historyMessageId, promptText, staleCreatedAt);
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message => string.Equals(message.Id, historyMessageId, StringComparison.Ordinal)
+                    && message.CreatedAt == staleCreatedAt),
+                TimeSpan.FromSeconds(3));
+            Assert.Equal(2, CountUserMessagesWithText(session, promptText));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, optimisticMessageId, StringComparison.Ordinal));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, historyMessageId, StringComparison.Ordinal));
         }
         finally
         {
@@ -5578,7 +5697,64 @@ public sealed class OpenCodeRuntimeSessionTests
             && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => string.Equals(part.Text, text, StringComparison.Ordinal)));
     }
 
-    private static void PushUserMessageEvents(FakeOpenCodeServer server, string sessionId, string messageId, string text)
+    private static int CountStructuredTextFileUserMessages(
+        OpenCodeRuntimeSession session,
+        string text,
+        string fileTarget,
+        string fileMimeType,
+        string fileName)
+    {
+        return session.Messages.Count(message => message.Role == OpenCodeMessageRole.User
+            && message.Parts.Count == 2
+            && message.Parts[0] is OpenCodeTextMessagePart textPart
+            && string.Equals(textPart.Text, text, StringComparison.Ordinal)
+            && message.Parts[1] is OpenCodeFileMessagePart filePart
+            && string.Equals(filePart.Target, fileTarget, StringComparison.Ordinal)
+            && string.Equals(filePart.MimeType, fileMimeType, StringComparison.Ordinal)
+            && string.Equals(filePart.FileName, fileName, StringComparison.Ordinal));
+    }
+
+    private static void PushUserMessageEvents(
+        FakeOpenCodeServer server,
+        string sessionId,
+        string messageId,
+        string text,
+        DateTimeOffset? createdAt = null)
+    {
+        server.PushEvent("message.updated", new
+        {
+            sessionID = sessionId,
+            info = new
+            {
+                id = messageId,
+                role = "user",
+                time = new
+                {
+                    created = (createdAt ?? DateTimeOffset.UtcNow).ToUnixTimeMilliseconds(),
+                },
+            },
+        });
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = sessionId,
+            part = new
+            {
+                id = "0",
+                messageID = messageId,
+                type = "text",
+                text,
+            },
+        });
+    }
+
+    private static void PushStructuredTextFileUserMessageEvents(
+        FakeOpenCodeServer server,
+        string sessionId,
+        string messageId,
+        string text,
+        string fileTarget,
+        string fileMimeType,
+        string fileName)
     {
         server.PushEvent("message.updated", new
         {
@@ -5602,6 +5778,19 @@ public sealed class OpenCodeRuntimeSessionTests
                 messageID = messageId,
                 type = "text",
                 text,
+            },
+        });
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = sessionId,
+            part = new
+            {
+                id = "1",
+                messageID = messageId,
+                type = "file",
+                url = fileTarget,
+                mime = fileMimeType,
+                filename = fileName,
             },
         });
     }

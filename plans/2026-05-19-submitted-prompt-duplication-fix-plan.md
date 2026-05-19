@@ -4,9 +4,9 @@ Date: 2026-05-19
 
 ## Status
 
-- Phase: implementation complete in this task branch; coordinator validation/live-smoke remains separate.
+- Phase: needs-fix review findings addressed in this task branch; coordinator validation/live-smoke remains separate.
 - Last updated: 2026-05-19.
-- Current confidence: High for fake-server runtime reconciliation coverage. Focused regressions now prove duplicate prevention across refresh and SSE ingress while preserving rollback and same-text turn separation.
+- Current confidence: High for fake-server runtime reconciliation coverage. Focused regressions now prove duplicate prevention across refresh and SSE ingress while preserving rollback, same-text turn separation, stale SSE history protection, and structured text/file matching.
 - Next action: coordinator validation lane should run any requested broader suite and live/manual app smoke against the current sidecar artifact before claiming user-visible flicker proof.
 
 ## User Request
@@ -139,8 +139,9 @@ The implementation pass should confirm this with diagnostics before changing beh
 | Run max-confidence review | Complete | Four read-only investigate lanes reviewed runtime reconciliation, control projection, validation proof, and product/scope risk. |
 | Synthesize max-confidence findings | Complete | Plan records runtime-first ownership, pending-submit-only coalescing, refresh/SSE coverage, normalized prompt matching, authoritative-ID default, rollback guards, focused test naming, and live/manual proof expectations. |
 | Implement runtime/control fix | Complete | Runtime pending-submit coalescing is implemented in `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs` for refresh snapshots and live SSE message/part updates. |
-| Add regression tests | Complete | `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSessionTests.cs` adds refresh, SSE, different-ID failed-POST rollback, same-text history, and stale same-text history regressions. |
-| Run implementation validation | Partial | Focused submitted-prompt tests passed; runtime tests excluding artifact smoke tests passed; full runtime project failed only on `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`-gated smoke tests. |
+| Add regression tests | Complete | `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSessionTests.cs` adds refresh, SSE, different-ID failed-POST rollback, same-text history, stale refresh/SSE same-text history, and structured text/file matching regressions. |
+| Address needs-fix review findings | Complete | SSE coalescing now uses the active pending-submit order window, different-ID adoption transitions latest submitted prompt tracking, and focused regressions cover stale SSE history plus structured text/file matching. |
+| Run implementation validation | Partial | Focused submitted-prompt tests passed after needs-fix updates; prior runtime tests excluding artifact smoke tests passed; prior full runtime project failed only on `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`-gated smoke tests. |
 | Commit plan handoff | Complete | Repo workflow requires a local task-branch commit; final response records the commit hash for this max-confidence update. |
 | Commit implementation handoff | Complete | This implementation commit records the runtime fix, regressions, validation results, and blocker ledger update. |
 
