@@ -2,6 +2,13 @@
 
 Date: 2026-05-19
 
+## Status
+
+- Phase: max-confidence reviewed; ready for implementation planning handoff.
+- Last updated: 2026-05-19 after five read-only xhigh review lanes.
+- Current confidence: high for the product/API direction, implementation seams, and validation route; live current-RID behavior remains unproven until the later implementation runs runtime and sidecar validation.
+- Next action: implement in a separate write slice, starting with contract/runtime tests that prove cold parallel startup before changing Zellij seeded startup.
+
 ## Scope
 
 Capture the user-corrected requirement that host/sample code should be able to call multiple `OpenCodeControl.StartAsync(...)` operations in parallel, while OpenCodeAvalonia's hidden runtime-owned coordination handles shared sidecar startup and safe multi-session initialization.
@@ -56,30 +63,37 @@ The supported shape should be:
 ## Proposed Implementation Route
 
 1. Add tests that lock the intended host API contract before changing sample behavior.
-   - Controls fast test: create several `OpenCodeControl` instances, inject gated built-in startup delegates, call `StartAsync(...)` for all controls with `Task.WhenAll`, prove startup delegates enter concurrently, and prove each control binds its own session or safely reports its own failure.
+   - Controls fast test: create several `OpenCodeControl` instances, inject gated built-in startup delegates, call `StartAsync(...)` for all controls with `Task.WhenAll`, prove startup delegates enter concurrently, and prove each control binds its own control-owned runtime session object or safely reports its own failure. Do not conflate that with an upstream active conversation id, because default startup may leave `ActiveSessionId == null` until first prompt.
+   - Controls cancellation/failure isolation test: one control startup can fail or cancel without preventing other concurrently started controls from binding.
    - Runtime manager test: start many same-key lease acquires concurrently, including fixed-port same-key, and assert one process startup, shared endpoint/credentials/hub, correct refcounts, and clean disposal.
    - Cancellation race test: begin multiple same-key acquires, cancel one waiter before startup completes, then prove remaining waiters still succeed and the shared startup is not incorrectly cancelled.
-   - Runtime/session fake-server test: start one runtime first, then concurrently start several more against the already-active lease and prove unique sessions, one global event stream, one bootstrap load per workspace, and isolated state.
+   - Runtime/session cold-parallel fake-server test: start several runtimes concurrently from no active lease/hub/cache and prove one process/hub, one bootstrap load per workspace, unique session objects or upstream session ids when `CreateSessionOnStart = true`, and isolated state.
+   - Runtime/session cancellation-after-lease test: cancel one concurrent startup after lease acquisition but during health/bootstrap/global-event setup and prove remaining starts still get coherent capabilities and event subscriptions.
 
 2. Add or harden an internal runtime startup coordinator only where tests expose gaps.
    - Preferred location: `src/OpenCodeAvalonia.Runtime`, behind `OpenCodeRuntime.StartSessionAsync(...)` and before/around `OpenCodeRuntimeSession.InitializeAsync(...)`.
+   - Cover `OpenCodeRuntimeSessionRunner` automatically through its existing `OpenCodeRuntime.StartSessionAsync(...)` use.
+   - Decide during implementation whether public advanced direct `OpenCodeRuntimeSession.InitializeAsync(...)` should share the same internal coordination seam or be explicitly documented as an advanced bypass; conservative default is to avoid divergent behavior when it can be covered internally without public API expansion.
    - Keep `OpenCodeSharedSidecarLeaseManager` focused on process/lease topology; do not turn it into host workflow orchestration.
-   - Consider coalescing launch resolution/provenance for compatible launch keys, bounding pressure on health/bootstrap/session-create work, and prewarming or safely sharing global-event startup where necessary.
+   - Prefer minimal hardening of shared prerequisites before introducing a broad new object: coalesce launch resolution/provenance for compatible launch keys only if tests show pressure, bound health/bootstrap/global-event startup pressure where needed, and do not coalesce or serialize independent per-control upstream session creation unless tests prove the sidecar requires it.
    - Preserve cancellation isolation: one cancelled host/control startup must not cancel the shared startup required by other controls.
+   - If bootstrap facts are single-flighted, avoid letting the first caller's cancellation/disposal poison the shared load or cache successful transient `Unknown` results indefinitely without an intentional recovery story.
 
 3. Update Zellij SampleHost seeded startup after product tests are in place.
-   - Start all eligible seeded panes through the normal public control API in parallel.
+   - Capture a stable eligible seeded-pane snapshot and start all eligible panes through the normal public control API in parallel with `Task.WhenAll`.
    - Keep sample-local bookkeeping only for pane ownership, workspace configuration, failure aggregation, close/shutdown cancellation, and UI status summaries.
-   - Remove or replace tests that encode sequential seeded startup as expected behavior; retain tests for shutdown safety and per-pane failure isolation.
+   - Keep workspace removal conservative while pane operations are in progress rather than adding a sample-side scheduler/cancellation policy.
+   - Remove or replace tests that encode sequential seeded startup as expected behavior; retain tests for shutdown safety, aggregate status, close during in-flight startup, and per-pane failure isolation.
 
 4. Clarify docs.
    - Update `docs/reference/control-contract.md` so the lifecycle rule saying concurrent `StartAsync(...)` calls are serialized explicitly means concurrent calls on the same control instance.
    - Add a positive statement that multiple different controls may be started concurrently in the normal built-in path and runtime-owned coordination handles compatible sidecar sharing internally.
+   - Update Zellij SampleHost docs and current-state wording after implementation so they describe parallel seeded startup through normal control startup without promoting Zellij shell behavior into the reusable product API.
    - Keep host-owned shell boundaries intact: the host chooses panes/tabs/workspaces, but does not own sidecar/startup coordination for the normal black-box path.
 
 5. Validate with the right layers.
    - Focused controls tests for public `OpenCodeControl.StartAsync(...)` concurrency.
-   - Focused runtime tests for lease/coordinator concurrency, cancellation, bootstrap, and global event fanout.
+   - Focused runtime tests for cold parallel lease/coordinator concurrency, cancellation, bootstrap, and global event fanout.
    - Zellij SampleHost tests for parallel seeded startup and close/failure behavior without real sidecar provisioning.
    - Fast suite after implementation.
    - `Risk=RuntimeSidecar` or equivalent live current-RID proof if runtime startup/coordinator semantics change or release claims are updated.
@@ -90,8 +104,8 @@ The supported shape should be:
 - Do not add sample-only runtime fallbacks or sidecar endpoint plumbing.
 - Do not use separate sidecar pools as a speculative fix; current authority targets one compatible app/process sidecar with per-directory/session isolation.
 - Keep duplicate writable attachment to the same upstream session unsupported until an explicit block/serialize/mirror policy is implemented.
-- Protect shared `/global/event` fanout from one slow/faulting subscriber delaying or breaking unrelated sessions, or record that risk with tests if not addressed in the first slice.
-- Avoid caching transient unknown/empty bootstrap facts indefinitely if concurrent startup exposes provider/agent/command route flakiness.
+- Protect shared `/global/event` fanout from one slow/faulting subscriber delaying or breaking unrelated sessions if the implementation touches global-event fanout or claims broader fanout failure isolation. Do not silently defer this while making stronger multi-control resilience claims.
+- Avoid caching transient unknown/empty bootstrap facts indefinitely if concurrent startup exposes provider/agent/command route flakiness; promote this to acceptance criteria if bootstrap coordination changes.
 
 ## Investigation Lanes
 
@@ -103,8 +117,27 @@ Read-only xhigh investigation lanes used for this planning decision:
 - Earlier runtime startup audit lane: `session-id-0994`.
 - Earlier UI startup audit lane: `session-id-0993`.
 - Earlier sidecar concurrency risk lane: `session-id-0992`.
+- Max-confidence contract/API lane: `session-id-0984`.
+- Max-confidence runtime concurrency lane: `session-id-0983`.
+- Max-confidence validation lane: `session-id-0982`.
+- Max-confidence Zellij/sample UX lane: `session-id-0981`.
+- Max-confidence sequencing/minimality lane: `session-id-0980`.
 
 Synthesis: the hidden coordinator requirement exists and is partially implemented at the shared sidecar lease/event/bootstrap layer. The missing gap is broader runtime startup coordination plus tests and sample behavior that demonstrate hosts can simply start many controls in parallel.
+
+## Max-Confidence Review Synthesis
+
+Human-needed decisions: none. All review lanes converged on the same safe defaults: no public coordinator API, no sample-local sidecar orchestration, no separate sidecar pools, no duplicate-writable-session support expansion, same-control `StartAsync(...)` remains guarded, and different control instances should be startable concurrently through the normal built-in path.
+
+Material refinements from review:
+
+- Add cold parallel runtime/session tests, not only warm tests after one runtime is already active.
+- Distinguish control-owned runtime session objects from upstream active session ids in tests and docs because lazy startup can succeed with `ActiveSessionId == null`.
+- Treat cancellation isolation as a shared-task invariant across lease acquisition, health checks, bootstrap, and global-event startup.
+- Prefer minimal hardening of existing shared prerequisites before adding a broad new coordinator object; introduce a named internal coordinator only if tests show that lease/bootstrap/hub-local hardening is not enough.
+- If global-event fanout is touched or stronger fanout resilience is claimed, per-subscriber slow/fault isolation must be tested or the claim must be narrowed.
+- Switch Zellij seeded startup to parallel `Task.WhenAll` only after product/runtime tests lock the intended public host behavior.
+- Update `plans/README.md` because this plan is now a current routing artifact for the parallel control startup gap.
 
 ## Flat Done Ledger
 
@@ -114,6 +147,8 @@ Synthesis: the hidden coordinator requirement exists and is partially implemente
 - [x] Identified missing coverage for many public `OpenCodeControl.StartAsync(...)` calls running concurrently.
 - [x] Identified Zellij sequential seeded startup as the wrong host-contract signal for the corrected requirement.
 - [x] Captured the recommended implementation and validation route in this plan.
+- [x] Ran five max-confidence read-only xhigh lanes and incorporated their synthesized refinements.
+- [x] Updated current plan routing so future agents can find this handoff.
 
 ## Manual Blocker And Bypass Ledger
 
