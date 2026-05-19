@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -134,7 +135,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSelectorPadding"), runTargetButton.Padding);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSelectorMinHeight"), runTargetButton.MinHeight);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSelectorFontSize"), runTargetButton.FontSize);
-            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerInnerRowSpacing"), composerPromptLayout!.RowSpacing);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerPromptRowSpacing"), composerPromptLayout!.RowSpacing);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerActionGap"), composerPromptLayout.ColumnSpacing);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerPrimaryRailGap"), composerPromptLayout.PrimaryRailSpacing);
 
@@ -151,6 +152,124 @@ public sealed partial class OpenCodeControlTests
             Assert.True(runTargetButton.MinHeight <= 24);
             Assert.True(cancelButton.MinHeight <= 24);
             Assert.True(submitButton.MinHeight <= 24);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerPromptSurfaceUsesHeaderLikeCornerRadii()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var inputSurface = control.FindControl<Border>("ComposerInputSurface");
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(inputSurface);
+            Assert.NotNull(composer);
+
+            var surfaceRadius = ReadResource<CornerRadius>(control, "OpenCodeControlComposerSurfaceCornerRadius");
+            var promptRadius = ReadResource<CornerRadius>(control, "OpenCodeControlComposerPromptCornerRadius");
+            var toolbarRadius = ReadResource<CornerRadius>(control, "OpenCodeControlToolbarCornerRadius");
+            var statusChipRadius = ReadResource<CornerRadius>(control, "OpenCodeControlStatusChipCornerRadius");
+
+            Assert.Equal(surfaceRadius, inputSurface!.CornerRadius);
+            Assert.Equal(toolbarRadius, surfaceRadius);
+            Assert.True(surfaceRadius.TopLeft <= 6, "Composer surface should use the tighter header radius, not the former 16px pill shape.");
+            Assert.Equal(promptRadius, composer!.CornerRadius);
+            Assert.Equal(statusChipRadius, promptRadius);
+            Assert.True(composer.CornerRadius.TopLeft < surfaceRadius.TopLeft, "The transparent prompt box should not inherit the broad base TextBox radius.");
+            Assert.Equal(Brushes.Transparent, composer.Background);
+            Assert.Equal(Brushes.Transparent, composer.BorderBrush);
+            Assert.Equal(new Thickness(0), composer.BorderThickness);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerReadySurfaceFitsTwoTightRows()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const double tolerance = 2;
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.SetCanCancelForTest(true);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var inputSurface = control.FindControl<Border>("ComposerInputSurface");
+            var composerPromptLayout = control.FindControl<ComposerPromptLayoutPanel>("ComposerPromptLayout");
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var attachButton = control.FindControl<Button>("AttachButton");
+            var agentPicker = control.FindControl<ComboBox>("AgentPicker");
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            var cancelButton = control.FindControl<Button>("CancelButton");
+            var submitButton = control.FindControl<Button>("SubmitButton");
+            Assert.NotNull(inputSurface);
+            Assert.NotNull(composerPromptLayout);
+            Assert.NotNull(composer);
+            Assert.NotNull(attachButton);
+            Assert.NotNull(agentPicker);
+            Assert.NotNull(runTargetButton);
+            Assert.NotNull(cancelButton);
+            Assert.NotNull(submitButton);
+
+            var surfacePadding = ReadResource<Thickness>(control, "OpenCodeControlComposerSurfacePadding");
+            var promptRowSpacing = ReadResource<double>(control, "OpenCodeControlComposerPromptRowSpacing");
+            var actionRowHeight = new[]
+            {
+                attachButton!.Bounds.Height,
+                agentPicker!.Bounds.Height,
+                runTargetButton!.Bounds.Height,
+                cancelButton!.Bounds.Height,
+                submitButton!.Bounds.Height,
+            }.Max();
+            var expectedSurfaceHeight = inputSurface!.BorderThickness.Top
+                + surfacePadding.Top
+                + composer!.Bounds.Height
+                + promptRowSpacing
+                + actionRowHeight
+                + surfacePadding.Bottom
+                + inputSurface.BorderThickness.Bottom;
+
+            Assert.Equal(surfacePadding, inputSurface.Padding);
+            Assert.Equal(promptRowSpacing, composerPromptLayout!.RowSpacing);
+            Assert.True(promptRowSpacing < ReadResource<double>(control, "OpenCodeControlComposerInnerRowSpacing"));
+            Assert.InRange(composer.Bounds.Height, 18, 26.5);
+            Assert.InRange(inputSurface.Bounds.Height, 48, 58.5);
+            Assert.InRange(Math.Abs(inputSurface.Bounds.Height - expectedSurfaceHeight), 0, tolerance);
+            Assert.True(GetBoundsRelativeTo(cancelButton, control).Top > GetBoundsRelativeTo(composer, control).Bottom);
+            Assert.True(GetBoundsRelativeTo(submitButton, control).Top > GetBoundsRelativeTo(composer, control).Bottom);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -197,8 +316,9 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(11, contextSize!.FontSize);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlFooterHelperGap"), helperRow.ColumnSpacing);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSpacing"), composerRoot!.Spacing);
-            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerInnerPadding"), inputSurface!.Padding);
-            Assert.True(ReadResource<Thickness>(control, "OpenCodeControlComposerInnerPadding").Top < 8);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSurfacePadding"), inputSurface!.Padding);
+            Assert.True(ReadResource<Thickness>(control, "OpenCodeControlComposerSurfacePadding").Top < ReadResource<Thickness>(control, "OpenCodeControlComposerInnerPadding").Top);
+            Assert.True(ReadResource<double>(control, "OpenCodeControlComposerPromptRowSpacing") < ReadResource<double>(control, "OpenCodeControlComposerInnerRowSpacing"));
             Assert.True(ReadResource<double>(control, "OpenCodeControlComposerInnerRowSpacing") < 8);
             Assert.True(ReadResource<double>(control, "OpenCodeControlFooterHelperGap") < 10);
 
@@ -207,12 +327,70 @@ public sealed partial class OpenCodeControlTests
             var helperBounds = GetBoundsRelativeTo(helperRow, control);
             var helperTextBounds = GetBoundsRelativeTo(helperText, control);
             var contextBounds = GetBoundsRelativeTo(contextSize, control);
-            Assert.True(inputBounds.Height < 86, "The ready composer input surface should stay below the old broad composer footprint.");
+            Assert.True(inputBounds.Height <= 58.5, "The ready composer input surface should stay within the compact two-row target.");
             Assert.True(helperBounds.Height < 18, "The helper/context row should stay compact after density tightening.");
             Assert.True(helperBounds.Top >= actionBounds.Bottom - tolerance);
             Assert.True(helperTextBounds.Right <= contextBounds.Left + tolerance, "Trimmed helper text should not push the context size offscreen.");
             Assert.True(contextBounds.Right <= helperBounds.Right + tolerance);
             Assert.True(contextSize.IsVisible);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerOneLinePromptDoesNotConsumeTwoRows()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const double tolerance = 1.5;
+            var fakeSession = FakeSession.CreateRich();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(composer);
+            Assert.True(composer!.IsVisible);
+            Assert.Equal(15, composer.FontSize);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight"), composer.LineHeight);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerTextBoxMinHeight"), composer.MinHeight);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerTextBoxPadding"), composer.Padding);
+            Assert.True(composer.Padding.Top <= 0 && composer.Padding.Bottom <= 0, "One-line prompt height should come from text metrics, not vertical padding.");
+            var placeholder = Assert.Single(composer.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => block.Name == "PART_Placeholder"));
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight"), placeholder.Height);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight"), placeholder.MaxHeight);
+            Assert.InRange(composer.Bounds.Height, 18, 26.5);
+            Assert.True(composer.Bounds.Height < ReadResource<double>(control, "OpenCodeControlComposerPrimaryActionMinHeight") + 3);
+            var emptyPromptHeight = composer.Bounds.Height;
+
+            composer.Text = "Summarize this change";
+            composer.CaretIndex = composer.Text.Length;
+            await WaitForLayoutAsync(4);
+
+            var textPresenter = Assert.Single(composer.GetVisualDescendants().OfType<TextPresenter>());
+            var textPresenterBounds = GetBoundsRelativeTo(textPresenter, composer);
+            Assert.True(textPresenter.IsVisible);
+            Assert.True(textPresenter.Bounds.Height > 0, "A non-empty one-line prompt should arrange the live text presenter.");
+            Assert.InRange(composer.Bounds.Height, 18, 26.5);
+            Assert.True(composer.Bounds.Height <= emptyPromptHeight + tolerance, "A short non-empty one-line prompt should not expand beyond the compact empty baseline.");
+            Assert.True(composer.Bounds.Height < ReadResource<double>(control, "OpenCodeControlComposerPrimaryActionMinHeight") + 3);
+            Assert.True(textPresenterBounds.Top >= -tolerance, "The one-line text presenter should not clip above the prompt bounds.");
+            Assert.True(textPresenterBounds.Bottom <= composer.Bounds.Height + tolerance, "The one-line text presenter should fit inside the compact prompt bounds.");
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -376,7 +554,7 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(submitButton);
             Assert.True(composer!.IsVisible);
             var oneLineHeight = composer.Bounds.Height;
-            Assert.InRange(oneLineHeight, 18, 45);
+            Assert.InRange(oneLineHeight, 18, 26.5);
 
             var composerBounds = GetBoundsRelativeTo(composer, control);
             var cancelBounds = GetBoundsRelativeTo(cancelButton!, control);
@@ -893,6 +1071,7 @@ public sealed partial class OpenCodeControlTests
 
             Assert.InRange(Math.Abs(actualSuggestionTop - expectedContentTop), 0, tolerance);
             Assert.True(suggestionBounds.Bottom <= composerBounds.Top + tolerance, "Visible composer suggestions should stay above the prompt input.");
+            Assert.InRange(Math.Abs(actualComposerTop - (expectedContentTop + suggestionBounds.Height + ReadResource<double>(control, "OpenCodeControlComposerInnerRowSpacing"))), 0, tolerance);
             Assert.True(actualComposerTop > expectedContentTop + suggestionBounds.Height - tolerance, "Visible composer suggestions should push the prompt input down.");
 
             composer.Text = string.Empty;
