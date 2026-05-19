@@ -4,9 +4,9 @@ Date: 2026-05-19
 
 ## Status
 
-- Phase: plan-only handoff committed; no product implementation in this task.
+- Phase: max-confidence plan-only review complete; no product implementation in this task.
 - Last updated: 2026-05-19.
-- Current confidence: High for a reusable-control, resource-backed density pass after coordinator inspection plus three read-only xhigh/investigate review lanes.
+- Current confidence: High after coordinator inspection, the user-requested three read-only xhigh/investigate planning lanes, and a four-lane max-confidence review pass.
 - Next action: wait for an explicit implementation request before changing product XAML, styles, resources, layout helpers, or tests.
 
 ## User Request
@@ -76,6 +76,26 @@ The user explicitly requested `3` xhigh agents to figure out the plan.
   - Make the bottom control group consistent as a unit: action controls, prompt surface, helper/context row, attachment chips, suggestion/hint rows, and compact rail spacing.
   - Keep `ComposerPromptLayoutPanel` logic unchanged unless headless tests prove the tighter resources break wrapping or compact rail geometry.
 
+## Additional Max-Confidence Review Findings
+
+- Additional review lanes used after the user's `max confidence` request: four read-only `investigate` lanes (`session-id-0998`, `session-id-0997`, `session-id-0996`, `session-id-0995`).
+- Lens coverage:
+  - UX/accessibility and screenshot fit.
+  - Avalonia resource/style/layout integration.
+  - Regression proof and validation quality.
+  - Scope/boundary, sequencing, and hidden coupling.
+- Human-needed decisions: none.
+- True blockers or dangerous ambiguity: none.
+- Synthesis updates:
+  - Keep the interactive minimum-height target around `24px`; do not force literal passive-chip or `22px` header-action sizing.
+  - Treat selector width caps as part of the first implementation pass because the user asked for the whole bottom row to be super tight. Default to `AgentPicker` around `80-84` and the closed run-target affordance around `200-220`, with ellipsis and readable flyout preservation.
+  - Make suggestion and command-hint rows explicitly in scope, but use composer-specific row padding/gap resources instead of shrinking shared `OpenCodeControlCommandRowPadding` if that shared resource also affects command palette rows.
+  - Resource-back and test the compact primary rail gap; replace the hard-coded `PrimaryRailSpacing="6"` with a composer-specific resource during implementation.
+  - Make helper text trimming explicit so the helper row tightens without pushing `ContextSizeTextBlock` offscreen.
+  - Resource-back and tighten the closed run-target trigger's internal chevron gap rather than leaving its `ColumnSpacing="6"` hard-coded.
+  - Prefer a composer-specific selector class/resource even though `inlineSelector` is currently composer-local; direct `inlineSelector` tightening is acceptable only after confirming no non-composer use has appeared.
+  - Ensure focused validation covers any updated baseline/resource tests, not only tests whose names contain `Composer`.
+
 ## Planned Implementation Approach For Later Pass
 
 1. Add composer-local density resources in `OpenCodeControl.Resources.axaml`.
@@ -92,28 +112,31 @@ The user explicitly requested `3` xhigh agents to figure out the plan.
      - `OpenCodeControlComposerRootSpacing` / inner spacing around `4`.
      - `OpenCodeControlFooterHelperGap` or a composer-local helper gap around `4-6`.
      - attachment chip padding/gap values closer to `4,1` / `4`.
+     - composer-specific suggestion/hint row padding/gap values that do not shrink shared command-palette rows.
+     - a closed run-target chevron/content gap around `3-4`.
 2. Apply density through local styles/classes.
    - Add a composer-only class for `AttachButton`, for example `composerSecondaryAction`, rather than shrinking all `Button.ghost` controls.
-   - Tighten `inlineSelector` only if implementation confirms the class is used only by composer agent/run-target selectors; otherwise introduce a composer-specific selector class.
+   - Prefer adding a composer-specific selector class/resource for `AgentPicker` and `RunTargetButton`; direct `inlineSelector` tightening remains acceptable only if implementation confirms the class is still composer-only.
    - Keep `Button.composerPrimaryAction` semantic-color-neutral and update only density/alignment resources.
    - Keep `primary`, `danger`, and `ghost` semantic visual intent intact.
 3. Wire tighter spacing into the existing composer layout.
    - Change `ComposerPromptLayoutPanel.ColumnSpacing` from the broad toolbar gap to a composer-specific action gap.
    - Change `ComposerPromptLayoutPanel.RowSpacing` from the broader inner row spacing to a tighter composer row gap.
-   - Replace the hard-coded `PrimaryRailSpacing="6"` with a resource-backed compact primary rail gap.
+   - Replace the hard-coded `PrimaryRailSpacing="6"` with a resource-backed compact primary rail gap and assert the layout panel reads that resource.
    - Tighten `ComposerInputSurface` padding and root spacing with composer-local resources.
    - Keep prompt expansion behavior and max height unchanged.
 4. Decide selector width caps conservatively during implementation.
-   - Conservative first pass: keep `AgentPicker Width="96"` and `RunTargetButton` content `MaxWidth="260"`; rely on tighter padding/height/gaps first.
-   - If headless and visual evidence still show the row too loose, reduce `AgentPicker` to roughly `80-84` and run-target max width to roughly `180-220` with ellipsis.
+   - Default first pass: reduce `AgentPicker Width="96"` to roughly `80-84` and run-target max width from `260` to roughly `200-220`, with ellipsis and tests for readable containment.
+   - If implementation evidence shows clipping or excessive context loss, back off the closed run-target max width toward `220` before changing any opened flyout layout.
    - Keep the opened run-target flyout readable; tighten only the closed bottom-row affordance unless separate evidence supports flyout changes.
 5. Tighten helper/context row without hiding important information.
    - Reduce helper/context row font size to roughly `11` if needed.
-   - Reduce row gap and ensure the helper text trims safely while context size remains visible on the right.
+   - Reduce row gap and make helper text trimming explicit so context size remains visible on the right.
    - Preserve `ContextSizeTextBlock` automation name and binding.
 6. Include transient composer surfaces.
    - Reduce attachment chip padding/gap/remove-button density so visible attachments do not look oversized next to the tightened controls.
-   - Consider suggestion and command-hint row padding only if the plan's “bottom controls” scope is interpreted as visible bottom composer affordances when those surfaces are open; keep row readability and keyboard target size reasonable.
+   - Tighten suggestion and command-hint row padding with composer-specific resources; do not shrink shared command-palette row padding unless implementation intentionally brings command palette rows into scope.
+   - Keep row readability and keyboard target size reasonable.
 
 ## Regression Tests For Later Pass
 
@@ -133,7 +156,7 @@ The user explicitly requested `3` xhigh agents to figure out the plan.
 
 ## Validation Plan For Later Implementation Pass
 
-- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Composer"`
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Composer|FullyQualifiedName~VerticalitySpacingResourcesAreAppliedToRepresentativeSurfaces|FullyQualifiedName~ComposerUsesSingleInputSurfaceWithHelperBelowActionRow"`
 - `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"`
 - `dotnet build OpenCodeAvalonia.sln`
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`
@@ -163,6 +186,8 @@ The user explicitly requested `3` xhigh agents to figure out the plan.
 | --- | --- | --- |
 | Inspect target composer seams | Complete | Reviewed `OpenCodeControl.axaml`, `OpenCodeControl.Styles.axaml`, `OpenCodeControl.Resources.axaml`, `ComposerPromptLayoutPanel`, and relevant controls tests. |
 | Run 3 xhigh review lanes | Complete | Three read-only investigate lanes reviewed UX/accessibility, Avalonia layout/resources, and validation strategy. |
+| Run max-confidence review pass | Complete | Four additional read-only investigate lanes reviewed UX/accessibility, Avalonia integration, validation proof, and scope/coupling. |
+| Synthesize max-confidence updates | Complete | Plan now records no human-needed decisions, no blockers, width-cap defaults, suggestion/hint scope, rail-gap resource proof, helper trimming, and focused baseline-test validation coverage. |
 | Create plan-only handoff | Complete | This file records scope, evidence, synthesized defaults, implementation approach, tests, validation plan, and acceptance criteria. |
 | Link plan from plan index | Complete | `plans/README.md` routes bottom composer controls density work to this plan. |
 | Implement UI change | Blocked by user scope | User explicitly requested a Markdown plan only and no implementation. |
