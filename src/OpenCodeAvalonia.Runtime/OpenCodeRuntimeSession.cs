@@ -1025,7 +1025,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         try
         {
             await SendAsync(HttpMethod.Post, $"/session/{SessionId}/abort", null, cancellationToken).ConfigureAwait(false);
-            await MarkLatestSubmittedPromptCancelledAsync(cancellationToken).ConfigureAwait(false);
+            await MarkLatestSubmittedPromptCancelledAsync(CancellationToken.None).ConfigureAwait(false);
             QueueRefresh(OpenCodeSessionChangeKind.State);
             EnsurePollingLoop();
         }

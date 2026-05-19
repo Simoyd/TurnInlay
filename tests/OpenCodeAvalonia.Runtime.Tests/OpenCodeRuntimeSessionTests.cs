@@ -984,6 +984,68 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task SubmittedPromptCancelMarksPromptCancelledWhenCallerTokenCancelsAfterAbortSucceeds()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        const string firstPromptText = "cancelled prompt can be replaced";
+        const string secondPromptText = "replacement prompt after cancellation";
+
+        await session.SubmitAsync(firstPromptText);
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Running
+                && CountUserMessagesWithText(session, firstPromptText) == 1,
+            TimeSpan.FromSeconds(3));
+
+        var stateLock = GetStateLock(session);
+        await stateLock.WaitAsync();
+        var stateLockHeld = true;
+        using var cancellation = new CancellationTokenSource();
+        try
+        {
+            var cancelTask = session.CancelAsync(cancellation.Token);
+            await WaitUntilAsync(
+                () => server.AbortRequestCount == 1,
+                TimeSpan.FromSeconds(3));
+
+            cancellation.Cancel();
+            await Task.Delay(100);
+            Assert.False(cancelTask.IsCompleted);
+
+            stateLock.Release();
+            stateLockHeld = false;
+            await cancelTask;
+        }
+        catch
+        {
+            if (stateLockHeld)
+            {
+                stateLock.Release();
+            }
+
+            throw;
+        }
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Ready,
+            TimeSpan.FromSeconds(3));
+
+        var secondGate = server.DelayNextPromptAsyncRequest();
+        var submitTask = session.SubmitAsync(secondPromptText);
+        try
+        {
+            await secondGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(1, CountUserMessagesWithText(session, secondPromptText));
+        }
+        finally
+        {
+            secondGate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
     public async Task CallerCancellationRollsBackUnacceptedOptimisticPrompt()
     {
         using var server = new FakeOpenCodeServer();
@@ -5752,6 +5814,16 @@ public sealed class OpenCodeRuntimeSessionTests
             && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => string.Equals(part.Text, text, StringComparison.Ordinal)));
     }
 
+    private static SemaphoreSlim GetStateLock(OpenCodeRuntimeSession session)
+    {
+        var field = typeof(OpenCodeRuntimeSession).GetField(
+            "_stateLock",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        var stateLock = Assert.IsType<SemaphoreSlim>(field!.GetValue(session));
+        return stateLock;
+    }
+
     private static int CountStructuredTextFileUserMessages(
         OpenCodeRuntimeSession session,
         string text,
@@ -6076,6 +6148,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private Uri? _shareUri;
         private int _eventConnectionCount;
         private int _createSessionRequestCount;
+        private int _abortRequestCount;
         private int _permissionReplyCount;
         private int _questionReplyCount;
         private int _failNextPrompt;
@@ -6170,6 +6243,8 @@ public sealed class OpenCodeRuntimeSessionTests
         public string? LastCreateSessionBodyJson { get; private set; }
 
         public int CreateSessionRequestCount => Volatile.Read(ref _createSessionRequestCount);
+
+        public int AbortRequestCount => Volatile.Read(ref _abortRequestCount);
 
         public string? LastRuntimeActionPath { get; private set; }
 
@@ -7648,6 +7723,7 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/abort")
             {
+                Interlocked.Increment(ref _abortRequestCount);
                 SetStatus(SessionId, new { type = "idle" });
                 return JsonResponse(new { ok = true });
             }
