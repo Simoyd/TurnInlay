@@ -62,6 +62,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly SemaphoreSlim _sessionLifecycleLock = new(1, 1);
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
+    // Serializes live transcript/session refresh merge state shared by refresh, SSE handlers, and submit rollback.
+    // Callers must release it before raising Changed; route-state updates under this lock suppress direct notification.
+    private readonly SemaphoreSlim _stateLock = new(1, 1);
     private readonly object _pollingSync = new();
     private readonly object _eventLoopSync = new();
     private readonly object _refreshSync = new();
@@ -99,6 +102,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private Dictionary<string, List<string>> _livePartIdsByMessageId = new(StringComparer.Ordinal);
     private readonly HashSet<string> _pendingLiveMessageIds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<string>> _pendingLivePartIdsByMessageId = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _optimisticRollbackMessageIds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> _removedLiveMessageRevisions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Dictionary<string, long>> _removedLivePartRevisionsByMessageId = new(StringComparer.Ordinal);
     private OpenCodeApprovalRequest? _livePendingApproval;
     private OpenCodeQuestionRequest? _livePendingQuestion;
     private OpenCodeApprovalRequest? _restoredPendingApproval;
@@ -113,6 +119,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private int _pendingStreamingDeltaCharacters;
     private DateTimeOffset _lastStreamingDeltaNotificationUtc = DateTimeOffset.MinValue;
     private long _diagnosticSequence;
+    private long _liveTranscriptRevision;
+    private long _refreshGeneration;
+    private DateTimeOffset _lastOptimisticMessageCreatedAtUtc = DateTimeOffset.MinValue;
 
     [EditorBrowsable(EditorBrowsableState.Advanced)]
     public OpenCodeRuntimeSession(OpenCodeRuntimeConfiguration configuration)
@@ -410,8 +419,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                ClearQueuedRefresh();
-                ClearActiveSessionState();
+                await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    ClearQueuedRefresh();
+                    ClearActiveSessionState();
+                }
+                finally
+                {
+                    _stateLock.Release();
+                }
             }
             finally
             {
@@ -423,6 +440,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             _sessionLifecycleLock.Release();
         }
 
+        NotifyChanged(OpenCodeSessionChangeKind.All);
         await StartCatalogGlobalEventSubscriptionIfNeededAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -446,13 +464,22 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         var model = submission.Model ?? GetExecutableCurrentModel();
+        var agent = string.IsNullOrWhiteSpace(submission.Agent) ? _preferredAgent : submission.Agent;
         var parts = BuildPromptPartPayloads(text, attachments, promptParts);
 
         var promptMessageId = CreateUpstreamMessageId();
         _latestSubmittedPromptMessageId = promptMessageId;
         _cancelledPromptMessageId = null;
 
-        SetState(OpenCodeSessionState.Running, "Submitting prompt...");
+        await ApplyOptimisticSubmittedMessageAsync(
+            promptMessageId,
+            text,
+            attachments,
+            promptParts,
+            model,
+            agent,
+            cancellationToken).ConfigureAwait(false);
+        NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Capabilities);
 
         var body = new Dictionary<string, object?>
         {
@@ -475,7 +502,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             body["variant"] = variant;
         }
 
-        var agent = string.IsNullOrWhiteSpace(submission.Agent) ? _preferredAgent : submission.Agent;
         if (!string.IsNullOrWhiteSpace(agent))
         {
             body["agent"] = agent;
@@ -489,8 +515,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State);
             EnsurePollingLoop();
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await RollBackOptimisticSubmittedMessageAsync(promptMessageId, _disposeCts.Token).ConfigureAwait(false);
+            throw;
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            await RollBackOptimisticSubmittedMessageAsync(promptMessageId, _disposeCts.Token).ConfigureAwait(false);
             await RecoverFromCommandFailureAsync(
                 ex,
                 OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State,
@@ -778,6 +810,143 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             ["url"] = attachment.Url,
         }));
         return payloads;
+    }
+
+    private async Task ApplyOptimisticSubmittedMessageAsync(
+        string messageId,
+        string text,
+        IReadOnlyList<OpenCodePromptAttachment> attachments,
+        IReadOnlyList<OpenCodePromptPart> promptParts,
+        OpenCodeModelSelection? model,
+        string? agent,
+        CancellationToken cancellationToken)
+    {
+        var parts = BuildOptimisticSubmittedMessageParts(text, attachments, promptParts);
+        var actions = OpenCodeMessageActionAvailability.None;
+        if (parts.OfType<OpenCodeTextMessagePart>().Any())
+        {
+            actions |= OpenCodeMessageActionAvailability.Copy;
+        }
+
+        if (parts.OfType<OpenCodeFileMessagePart>().Any())
+        {
+            actions |= OpenCodeMessageActionAvailability.OpenExternal;
+        }
+
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            EnsureInitialized();
+            SetState(OpenCodeSessionState.Running, "Submitting prompt...");
+            var createdAt = GetNextOptimisticMessageCreatedAtUtc();
+            var message = new OpenCodeMessage(
+                messageId,
+                OpenCodeMessageRole.User,
+                createdAt,
+                parts,
+                new OpenCodeMessageMetadata(model, string.IsNullOrWhiteSpace(agent) ? null : agent),
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                actions);
+            _liveMessages = UpsertLiveMessage(_liveMessages, message);
+            _livePartIdsByMessageId[messageId] = Enumerable.Range(0, parts.Count)
+                .Select(index => index.ToString(CultureInfo.InvariantCulture))
+                .ToList();
+            MarkPendingLiveMessage(messageId);
+            _optimisticRollbackMessageIds.Add(messageId);
+            ApplyLiveTranscriptMutation();
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+    }
+
+    private async Task RollBackOptimisticSubmittedMessageAsync(string messageId, CancellationToken cancellationToken)
+    {
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var changed = false;
+        try
+        {
+            if (!_optimisticRollbackMessageIds.Remove(messageId))
+            {
+                return;
+            }
+
+            ClearPendingLiveMessage(messageId);
+            var messages = _liveMessages.ToList();
+            if (messages.RemoveAll(message => string.Equals(message.Id, messageId, StringComparison.Ordinal)) > 0)
+            {
+                _liveMessages = messages.ToReadOnly();
+                _livePartIdsByMessageId.Remove(messageId);
+                ApplyLiveTranscriptMutation();
+                changed = true;
+            }
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+
+        if (changed)
+        {
+            NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities);
+        }
+    }
+
+    private DateTimeOffset GetNextOptimisticMessageCreatedAtUtc()
+    {
+        var createdAt = DateTimeOffset.UtcNow;
+        if (_liveMessages.Count > 0 && _liveMessages[^1].CreatedAt >= createdAt)
+        {
+            createdAt = _liveMessages[^1].CreatedAt.AddTicks(1);
+        }
+
+        if (_lastOptimisticMessageCreatedAtUtc >= createdAt)
+        {
+            createdAt = _lastOptimisticMessageCreatedAtUtc.AddTicks(1);
+        }
+
+        _lastOptimisticMessageCreatedAtUtc = createdAt;
+        return createdAt;
+    }
+
+    private static IReadOnlyList<OpenCodeMessagePart> BuildOptimisticSubmittedMessageParts(
+        string text,
+        IReadOnlyList<OpenCodePromptAttachment> attachments,
+        IReadOnlyList<OpenCodePromptPart> promptParts)
+    {
+        var parts = new List<OpenCodeMessagePart>();
+        if (promptParts.Count > 0)
+        {
+            foreach (var promptPart in promptParts)
+            {
+                switch (promptPart)
+                {
+                    case OpenCodePromptTextPart textPart when !string.IsNullOrEmpty(textPart.Text):
+                        parts.Add(new OpenCodeTextMessagePart(textPart.Text));
+                        break;
+                    case OpenCodePromptFilePart filePart:
+                        parts.Add(new OpenCodeFileMessagePart(filePart.Url, filePart.MimeType, filePart.FileName));
+                        break;
+                    case OpenCodePromptAgentMentionPart agentMention when !string.IsNullOrWhiteSpace(agentMention.SourceText):
+                        parts.Add(new OpenCodeTextMessagePart(agentMention.SourceText));
+                        break;
+                }
+            }
+
+            return parts.ToReadOnly();
+        }
+
+        if (!string.IsNullOrEmpty(text))
+        {
+            parts.Add(new OpenCodeTextMessagePart(text));
+        }
+
+        parts.AddRange(attachments.Select(attachment => new OpenCodeFileMessagePart(
+            attachment.Url,
+            attachment.MimeType,
+            attachment.FileName)));
+        return parts.ToReadOnly();
     }
 
     private static Dictionary<string, object?> SerializePromptPart(OpenCodePromptPart part)
@@ -1495,8 +1664,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             await _serverLease.DisposeAsync().ConfigureAwait(false);
         }
 
+        _pendingLiveMessageIds.Clear();
+        _pendingLivePartIdsByMessageId.Clear();
+        _optimisticRollbackMessageIds.Clear();
+        _removedLiveMessageRevisions.Clear();
+        _removedLivePartRevisionsByMessageId.Clear();
         _sessionLifecycleLock.Dispose();
         _refreshLock.Dispose();
+        _stateLock.Dispose();
         _disposeCts.Dispose();
         SetState(OpenCodeSessionState.Disposed, "Disposed");
     }
@@ -1791,6 +1966,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void ApplySessionInfo(UpstreamSessionInfo sessionInfo)
     {
+        if (!string.Equals(SessionId, sessionInfo.Id, StringComparison.Ordinal))
+        {
+            _refreshGeneration++;
+        }
+
         SessionId = sessionInfo.Id;
         _shareUri = sessionInfo.ShareUri;
         _revertMessageId = sessionInfo.RevertMessageId;
@@ -1830,7 +2010,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return ParseSessionInfo(document.RootElement);
     }
 
-    private bool TryApplySessionInfoFromProperties(JsonElement properties)
+    private async Task<bool> TryApplySessionInfoFromPropertiesAsync(JsonElement properties, CancellationToken cancellationToken)
     {
         if (!properties.TryGetProperty("info", out var info) || info.ValueKind != JsonValueKind.Object)
         {
@@ -1838,10 +2018,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         var parsed = ParseSessionInfo(info);
-        _shareUri = parsed.ShareUri;
-        _revertMessageId = parsed.RevertMessageId;
-        Capabilities = ApplySessionScopedCapabilities(Capabilities);
-        return UpdateTitle(parsed.Title);
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _shareUri = parsed.ShareUri;
+            _revertMessageId = parsed.RevertMessageId;
+            Capabilities = ApplySessionScopedCapabilities(Capabilities);
+            return UpdateTitle(parsed.Title);
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
     }
 
     private bool UpdateTitle(string? title)
@@ -2064,11 +2252,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     return;
                 }
 
-                UpdateUpstreamStatus(status);
+                await ApplyUpstreamStatusAsync(status, cancellationToken).ConfigureAwait(false);
                 QueueRefresh(OpenCodeSessionChangeKind.State);
                 return;
             case "session.idle":
-                UpdateUpstreamStatus(IdleStatus);
+                await ApplyUpstreamStatusAsync(IdleStatus, cancellationToken).ConfigureAwait(false);
                 QueueRefresh(OpenCodeSessionChangeKind.State);
                 return;
             case "permission.asked":
@@ -2117,7 +2305,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
                 return;
             case "session.updated":
-                if (TryApplySessionInfoFromProperties(properties))
+                if (await TryApplySessionInfoFromPropertiesAsync(properties, cancellationToken).ConfigureAwait(false))
                 {
                     NotifyChanged(OpenCodeSessionChangeKind.Title);
                 }
@@ -2125,7 +2313,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 QueueRefresh(OpenCodeSessionChangeKind.Transcript);
                 return;
             case "todo.updated":
-                if (TryApplyTodoUpdated(properties))
+                if (await TryApplyTodoUpdatedAsync(properties, cancellationToken).ConfigureAwait(false))
                 {
                     NotifyChanged(OpenCodeSessionChangeKind.TaskProgress | OpenCodeSessionChangeKind.Capabilities);
                     return;
@@ -2247,6 +2435,19 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _retryMessage = null;
     }
 
+    private async Task ApplyUpstreamStatusAsync(UpstreamSessionStatus status, CancellationToken cancellationToken)
+    {
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            UpdateUpstreamStatus(status);
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+    }
+
     private async Task<bool> TryApplyMessageUpdatedAsync(JsonElement properties, CancellationToken cancellationToken)
     {
         if (!properties.TryGetProperty("info", out var info) || info.ValueKind != JsonValueKind.Object)
@@ -2260,24 +2461,26 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return false;
         }
 
-        await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             EnsureInitialized();
             var existing = _liveMessages.FirstOrDefault(message => string.Equals(message.Id, messageId, StringComparison.Ordinal));
             var message = ParseMessageInfo(info, existing?.Parts ?? Array.Empty<OpenCodeMessagePart>());
             _liveMessages = UpsertLiveMessage(_liveMessages, message);
+            _optimisticRollbackMessageIds.Remove(message.Id);
             if (!_livePartIdsByMessageId.ContainsKey(message.Id))
             {
                 _livePartIdsByMessageId[message.Id] = [];
             }
 
+            ClearLiveMessageRemovalTombstone(message.Id);
             MarkPendingLiveMessage(message.Id);
             ApplyLiveTranscriptMutation();
         }
         finally
         {
-            _refreshLock.Release();
+            _stateLock.Release();
         }
 
         NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities);
@@ -2292,26 +2495,30 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return false;
         }
 
-        await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         var changed = false;
         try
         {
             EnsureInitialized();
             ClearPendingLiveMessage(messageId);
+            _optimisticRollbackMessageIds.Remove(messageId);
             var messages = _liveMessages.ToList();
             if (messages.RemoveAll(message => string.Equals(message.Id, messageId, StringComparison.Ordinal)) == 0)
             {
+                _liveTranscriptRevision++;
+                MarkLiveMessageRemoved(messageId);
                 return false;
             }
 
             _liveMessages = messages.ToReadOnly();
             _livePartIdsByMessageId.Remove(messageId);
             ApplyLiveTranscriptMutation();
+            MarkLiveMessageRemoved(messageId);
             changed = true;
         }
         finally
         {
-            _refreshLock.Release();
+            _stateLock.Release();
         }
 
         if (changed)
@@ -2334,7 +2541,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return false;
         }
 
-        await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             EnsureInitialized();
@@ -2366,12 +2573,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
 
             ReplaceLiveMessagePartList(messageIndex, message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
+            ClearLivePartRemovalTombstone(message.Id, partId);
             MarkPendingLivePart(message.Id, partId);
             ApplyLiveTranscriptMutation();
         }
         finally
         {
-            _refreshLock.Release();
+            _stateLock.Release();
         }
 
         NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities);
@@ -2387,14 +2595,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return false;
         }
 
-        await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         var changed = false;
         try
         {
             EnsureInitialized();
+            ClearPendingLivePart(messageId, partId);
             var messageIndex = FindLiveMessageIndex(messageId);
             if (messageIndex < 0)
             {
+                _liveTranscriptRevision++;
+                MarkLivePartRemoved(messageId, partId);
                 return false;
             }
 
@@ -2404,6 +2615,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             var partIndex = partIds.FindIndex(id => string.Equals(id, partId, StringComparison.Ordinal));
             if (partIndex < 0 || partIndex >= parts.Count)
             {
+                _liveTranscriptRevision++;
+                MarkLivePartRemoved(messageId, partId);
                 return false;
             }
 
@@ -2411,11 +2624,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             parts.RemoveAt(partIndex);
             ReplaceLiveMessagePartList(messageIndex, message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
             ApplyLiveTranscriptMutation();
+            MarkLivePartRemoved(messageId, partId);
             changed = true;
         }
         finally
         {
-            _refreshLock.Release();
+            _stateLock.Release();
         }
 
         if (changed)
@@ -2441,7 +2655,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         var shouldNotify = false;
-        await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             EnsureInitialized();
@@ -2473,6 +2687,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             parts[partIndex] = updated;
             ReplaceLiveMessagePartList(messageIndex, message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
             MarkPendingLivePart(message.Id, partId);
+            _liveTranscriptRevision++;
             RebuildCombinedState();
             RefreshStreamingCompactionBoundaries();
             _pendingStreamingDeltaCharacters += delta.Length;
@@ -2487,7 +2702,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         finally
         {
-            _refreshLock.Release();
+            _stateLock.Release();
         }
 
         if (shouldNotify)
@@ -2500,6 +2715,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void ApplyLiveTranscriptMutation()
     {
+        _liveTranscriptRevision++;
         RebuildCombinedState();
         UpdateCapabilitiesFromMessages(Messages);
         RefreshStreamingCompactionBoundaries();
@@ -2540,6 +2756,48 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         if (partIds.Count == 0)
         {
             _pendingLivePartIdsByMessageId.Remove(messageId);
+        }
+    }
+
+    private void MarkLiveMessageRemoved(string messageId)
+    {
+        _removedLiveMessageRevisions[messageId] = _liveTranscriptRevision;
+        _removedLivePartRevisionsByMessageId.Remove(messageId);
+    }
+
+    private void MarkLivePartRemoved(string messageId, string partId)
+    {
+        if (!_removedLivePartRevisionsByMessageId.TryGetValue(messageId, out var partRevisions))
+        {
+            partRevisions = new Dictionary<string, long>(StringComparer.Ordinal);
+            _removedLivePartRevisionsByMessageId[messageId] = partRevisions;
+        }
+
+        partRevisions[partId] = _liveTranscriptRevision;
+    }
+
+    private void ClearLiveRemovalTombstones(string messageId)
+    {
+        ClearLiveMessageRemovalTombstone(messageId);
+        _removedLivePartRevisionsByMessageId.Remove(messageId);
+    }
+
+    private void ClearLiveMessageRemovalTombstone(string messageId)
+    {
+        _removedLiveMessageRevisions.Remove(messageId);
+    }
+
+    private void ClearLivePartRemovalTombstone(string messageId, string partId)
+    {
+        if (!_removedLivePartRevisionsByMessageId.TryGetValue(messageId, out var partRevisions))
+        {
+            return;
+        }
+
+        partRevisions.Remove(partId);
+        if (partRevisions.Count == 0)
+        {
+            _removedLivePartRevisionsByMessageId.Remove(messageId);
         }
     }
 
@@ -3103,17 +3361,50 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private async Task RefreshAllAsync(OpenCodeSessionChangeKind kind, CancellationToken cancellationToken)
     {
         await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        var messagesBefore = Messages.Count;
-        var workBoundariesBefore = WorkBoundaries.Count;
-        RecordDiagnosticRefresh("start", kind, messagesBefore, messagesBefore, workBoundariesBefore, workBoundariesBefore, GetAuthoritativeWorkBoundaryRouteState(), null);
+        var messagesBefore = 0;
+        var workBoundariesBefore = 0;
+        var changedKind = OpenCodeSessionChangeKind.None;
+        var startCatalogSubscription = false;
         try
         {
-            EnsureRuntimeInitialized();
-            if (!HasActiveSession)
+            var sessionId = string.Empty;
+            var refreshGeneration = 0L;
+            var refreshStartedRevision = 0L;
+            var taskProgressRouteState = OpenCodeRuntimeRouteSupport.Unknown;
+            var childSessionsRouteState = OpenCodeRuntimeRouteSupport.Unknown;
+            var authoritativeWorkBoundaryRouteState = OpenCodeRuntimeRouteSupport.Unknown;
+            await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
             {
-                SetState(OpenCodeSessionState.Ready, "Runtime ready");
-                NotifyChanged(kind | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Capabilities);
-                RecordDiagnosticRefresh("complete", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), null);
+                messagesBefore = Messages.Count;
+                workBoundariesBefore = WorkBoundaries.Count;
+                RecordDiagnosticRefresh("start", kind, messagesBefore, messagesBefore, workBoundariesBefore, workBoundariesBefore, GetAuthoritativeWorkBoundaryRouteState(), null);
+                EnsureRuntimeInitialized();
+                if (!HasActiveSession)
+                {
+                    SetState(OpenCodeSessionState.Ready, "Runtime ready");
+                    changedKind = kind | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Capabilities;
+                    RecordDiagnosticRefresh("complete", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), null);
+                }
+                else
+                {
+                    sessionId = SessionId;
+                    refreshGeneration = _refreshGeneration;
+                    refreshStartedRevision = _liveTranscriptRevision;
+                    taskProgressRouteState = _routeSupport.TaskProgress;
+                    childSessionsRouteState = _routeSupport.ChildSessions;
+                    authoritativeWorkBoundaryRouteState = _routeSupport.AuthoritativeWorkBoundary;
+                }
+            }
+            finally
+            {
+                _stateLock.Release();
+            }
+
+            if (changedKind != OpenCodeSessionChangeKind.None)
+            {
+                NotifyChanged(changedKind);
+                changedKind = OpenCodeSessionChangeKind.None;
                 return;
             }
 
@@ -3122,59 +3413,102 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             var statusTask = LoadSessionStatusAsync(cancellationToken);
             var approvalTask = LoadPendingApprovalAsync(cancellationToken);
             var questionTask = LoadPendingQuestionAsync(cancellationToken);
-            var todoTask = LoadTodoItemsAsync(cancellationToken);
-            var childrenTask = LoadChildSessionReferencesAsync(SessionId, failClosed: false, cancellationToken);
+            var todoTask = FetchTodoItemsAsync(sessionId, taskProgressRouteState, cancellationToken);
+            var childrenTask = FetchChildSessionReferencesAsync(sessionId, childSessionsRouteState, failClosed: false, cancellationToken);
+            var workBoundaryDocumentTask = FetchAuthoritativeWorkBoundaryDocumentAsync(sessionId, authoritativeWorkBoundaryRouteState, cancellationToken);
 
-            await Task.WhenAll(sessionInfoTask, messagesTask, statusTask, approvalTask, questionTask, todoTask, childrenTask).ConfigureAwait(false);
+            await Task.WhenAll(sessionInfoTask, messagesTask, statusTask, approvalTask, questionTask, todoTask, childrenTask, workBoundaryDocumentTask).ConfigureAwait(false);
+            using var loadedWorkBoundaryDocument = workBoundaryDocumentTask.Result.Document;
 
-            var changedKind = kind
+            await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (!string.Equals(SessionId, sessionId, StringComparison.Ordinal) || _refreshGeneration != refreshGeneration)
+                {
+                    RecordDiagnosticRefresh("cancelled", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), null);
+                    return;
+                }
+
+                changedKind = kind
                 | OpenCodeSessionChangeKind.State
                 | OpenCodeSessionChangeKind.ToolActivity
                 | OpenCodeSessionChangeKind.TaskProgress
                 | OpenCodeSessionChangeKind.Capabilities;
-            var sessionInfo = sessionInfoTask.Result;
-            _shareUri = sessionInfo.ShareUri;
-            _revertMessageId = sessionInfo.RevertMessageId;
-            if (UpdateTitle(sessionInfo.Title))
-            {
-                changedKind |= OpenCodeSessionChangeKind.Title;
+                var sessionInfo = sessionInfoTask.Result;
+                _shareUri = sessionInfo.ShareUri;
+                _revertMessageId = sessionInfo.RevertMessageId;
+                if (UpdateTitle(sessionInfo.Title))
+                {
+                    changedKind |= OpenCodeSessionChangeKind.Title;
+                }
+
+                var messageSnapshot = MergeRefreshedSnapshotWithLiveState(messagesTask.Result, refreshStartedRevision);
+                _liveMessages = messageSnapshot.Messages;
+                _livePartIdsByMessageId = messageSnapshot.PartIdsByMessageId;
+                _livePendingApproval = approvalTask.Result;
+                _livePendingQuestion = questionTask.Result;
+                var todoResult = todoTask.Result;
+                if (todoResult.RouteState is { } todoRouteState)
+                {
+                    SetRouteState(RuntimeRoute.TaskProgress, todoRouteState, notify: false);
+                }
+
+                TodoItems = todoResult.Items;
+                RebuildCombinedState();
+                var childrenResult = childrenTask.Result;
+                if (childrenResult.SessionCatalogRouteState is { } sessionCatalogRouteState)
+                {
+                    SetRouteState(RuntimeRoute.SessionCatalog, sessionCatalogRouteState, notify: false);
+                }
+
+                if (childrenResult.ChildSessionsRouteState is { } childSessionRouteState)
+                {
+                    SetRouteState(RuntimeRoute.ChildSessions, childSessionRouteState, notify: false);
+                }
+
+                startCatalogSubscription = childrenResult.StartCatalogSubscription;
+
+                var workBoundaryDocumentResult = workBoundaryDocumentTask.Result;
+                if (workBoundaryDocumentResult.RouteState is { } workBoundaryRouteState)
+                {
+                    SetRouteState(RuntimeRoute.AuthoritativeWorkBoundary, workBoundaryRouteState, notify: false);
+                }
+
+                Capabilities = Capabilities with
+                {
+                    ChildSessions = MergeChildSessionReferences(childrenResult.References, ExtractChildSessionReferences(Messages, SessionId)),
+                };
+                ApplyStatus(statusTask.Result);
+                var priorWorkBoundaries = WorkBoundaries;
+                var loadedWorkBoundaries = ParseLoadedAuthoritativeWorkBoundaries(
+                    loadedWorkBoundaryDocument,
+                    Messages,
+                    notifyRouteStateChanges: false);
+                var baseWorkBoundaries = _hasImportedWorkBoundaryFacts
+                    ? MergeImportedAndLoadedWorkBoundaries(priorWorkBoundaries, loadedWorkBoundaries)
+                    : loadedWorkBoundaries ?? priorWorkBoundaries;
+                var boundaryUpdate = BuildStreamingCompactionBoundaries(
+                    baseWorkBoundaries,
+                    clearWhenNoLiveCompactionCandidate: !_hasImportedWorkBoundaryFacts && (loadedWorkBoundaries is null || loadedWorkBoundaries.Count == 0),
+                    preserveExistingCompactionOnly: loadedWorkBoundaries is null);
+                WorkBoundaries = boundaryUpdate.Boundaries;
+                ApplyStreamingCompactionBoundaryCapabilities(boundaryUpdate);
+
+                UpdateCapabilitiesFromMessages(Messages);
+                if (WorkBoundaries.Any(boundary => boundary.CompactionCollapse is not null)
+                    && !Capabilities.SupportsAuthoritativeWorkBoundaries)
+                {
+                    Capabilities = Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
+                }
+
+                RecordDiagnosticRefresh("complete", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), null);
             }
-
-            var messageSnapshot = MergeRefreshedSnapshotWithLiveState(messagesTask.Result);
-            _liveMessages = messageSnapshot.Messages;
-            _livePartIdsByMessageId = messageSnapshot.PartIdsByMessageId;
-            _livePendingApproval = approvalTask.Result;
-            _livePendingQuestion = questionTask.Result;
-            TodoItems = todoTask.Result;
-            RebuildCombinedState();
-            Capabilities = Capabilities with
+            finally
             {
-                ChildSessions = MergeChildSessionReferences(childrenTask.Result, ExtractChildSessionReferences(Messages, SessionId)),
-            };
-            ApplyStatus(statusTask.Result);
-            var priorWorkBoundaries = WorkBoundaries;
-            var loadedWorkBoundaries = await LoadAuthoritativeWorkBoundariesAsync(cancellationToken).ConfigureAwait(false);
-            var baseWorkBoundaries = _hasImportedWorkBoundaryFacts
-                ? MergeImportedAndLoadedWorkBoundaries(priorWorkBoundaries, loadedWorkBoundaries)
-                : loadedWorkBoundaries ?? priorWorkBoundaries;
-            var boundaryUpdate = BuildStreamingCompactionBoundaries(
-                baseWorkBoundaries,
-                clearWhenNoLiveCompactionCandidate: !_hasImportedWorkBoundaryFacts && (loadedWorkBoundaries is null || loadedWorkBoundaries.Count == 0),
-                preserveExistingCompactionOnly: loadedWorkBoundaries is null);
-            WorkBoundaries = boundaryUpdate.Boundaries;
-            ApplyStreamingCompactionBoundaryCapabilities(boundaryUpdate);
-
-            UpdateCapabilitiesFromMessages(Messages);
-            if (WorkBoundaries.Any(boundary => boundary.CompactionCollapse is not null)
-                && !Capabilities.SupportsAuthoritativeWorkBoundaries)
-            {
-                Capabilities = Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
+                _stateLock.Release();
             }
 
             await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
-
-            NotifyChanged(changedKind);
-            RecordDiagnosticRefresh("complete", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -3182,15 +3516,30 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         catch (Exception ex)
         {
-            LastError = ex.Message;
-            SetState(OpenCodeSessionState.Faulted, ex.Message);
-            NotifyChanged(OpenCodeSessionChangeKind.Error);
-            RecordDiagnosticRefresh("failed", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), ex.Message);
+            await _stateLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                LastError = ex.Message;
+                SetState(OpenCodeSessionState.Faulted, ex.Message);
+                changedKind = OpenCodeSessionChangeKind.Error;
+                RecordDiagnosticRefresh("failed", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), ex.Message);
+            }
+            finally
+            {
+                _stateLock.Release();
+            }
         }
         finally
         {
             _refreshLock.Release();
         }
+
+        if (changedKind != OpenCodeSessionChangeKind.None)
+        {
+            NotifyChanged(changedKind);
+        }
+
+        await ApplyDeferredCatalogSubscriptionAsync(startCatalogSubscription, cancellationToken).ConfigureAwait(false);
     }
 
     private void ApplyStatus(UpstreamSessionStatus status)
@@ -3520,14 +3869,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             .Trim();
     }
 
-    private LiveMessageSnapshot MergeRefreshedSnapshotWithLiveState(LiveMessageSnapshot refreshed)
+    private LiveMessageSnapshot MergeRefreshedSnapshotWithLiveState(LiveMessageSnapshot refreshed, long refreshStartedRevision)
     {
+        var preserveLiveTranscriptRace = _liveTranscriptRevision != refreshStartedRevision;
+        refreshed = ApplyLiveRemovalTombstones(refreshed, refreshStartedRevision);
         if (_liveMessages.Count == 0)
         {
             return refreshed;
         }
 
-        var preserveGeneralLiveState = ShouldPreserveLiveStateOnRefresh(refreshed.Messages);
+        var preserveGeneralLiveState = preserveLiveTranscriptRace || ShouldPreserveLiveStateOnRefresh(refreshed.Messages);
         var hasPendingLiveSseState = HasPendingLiveSseState();
         if (!preserveGeneralLiveState && !hasPendingLiveSseState)
         {
@@ -3559,12 +3910,120 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             var refreshedMessage = messages[refreshedIndex];
             var refreshedPartIds = GetLivePartIdsSnapshot(refreshedMessage, partIdsByMessageId);
+            _optimisticRollbackMessageIds.Remove(liveMessage.Id);
             ClearCaughtUpPendingLiveState(refreshedMessage, refreshedPartIds, liveMessage, livePartIds);
-            var merged = preserveGeneralLiveState
+            (OpenCodeMessage Message, List<string> PartIds) merged = preserveGeneralLiveState
                 ? PreserveLongerLiveTextParts(refreshedMessage, refreshedPartIds, liveMessage, livePartIds)
-                : PreservePendingLiveTextParts(refreshedMessage, refreshedPartIds, liveMessage, livePartIds);
+                : (refreshedMessage, refreshedPartIds.ToList());
+            if (IsPendingLiveMessage(liveMessage.Id))
+            {
+                merged = PreservePendingLiveState(merged.Message, merged.PartIds, liveMessage, livePartIds);
+            }
+
             messages[refreshedIndex] = merged.Message;
             partIdsByMessageId[merged.Message.Id] = merged.PartIds;
+        }
+
+        return new LiveMessageSnapshot(messages.ToReadOnly(), partIdsByMessageId);
+    }
+
+    private LiveMessageSnapshot ApplyLiveRemovalTombstones(LiveMessageSnapshot refreshed, long refreshStartedRevision)
+    {
+        if (_removedLiveMessageRevisions.Count == 0 && _removedLivePartRevisionsByMessageId.Count == 0)
+        {
+            return refreshed;
+        }
+
+        var messages = new List<OpenCodeMessage>(refreshed.Messages.Count);
+        var partIdsByMessageId = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var refreshedMessageIds = new HashSet<string>(StringComparer.Ordinal);
+        var caughtUpRemovedMessageIds = new List<string>();
+        var caughtUpRemovedPartIds = new List<(string MessageId, string PartId)>();
+        foreach (var message in refreshed.Messages)
+        {
+            refreshedMessageIds.Add(message.Id);
+            if (_removedLiveMessageRevisions.ContainsKey(message.Id))
+            {
+                continue;
+            }
+
+            var partIds = GetLivePartIdsSnapshot(message, refreshed.PartIdsByMessageId);
+            if (_removedLivePartRevisionsByMessageId.TryGetValue(message.Id, out var removedPartRevisions))
+            {
+                var originalPartIds = partIds.ToList();
+                var parts = message.Parts.ToList();
+                var filtered = false;
+                for (var index = partIds.Count - 1; index >= 0; index--)
+                {
+                    if (removedPartRevisions.ContainsKey(partIds[index]))
+                    {
+                        partIds.RemoveAt(index);
+                        if (index < parts.Count)
+                        {
+                            parts.RemoveAt(index);
+                        }
+
+                        filtered = true;
+                    }
+                }
+
+                foreach (var pair in removedPartRevisions)
+                {
+                    if (refreshStartedRevision >= pair.Value
+                        && !originalPartIds.Contains(pair.Key, StringComparer.Ordinal))
+                    {
+                        caughtUpRemovedPartIds.Add((message.Id, pair.Key));
+                    }
+                }
+
+                if (filtered)
+                {
+                    messages.Add(message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) });
+                    partIdsByMessageId[message.Id] = partIds;
+                    continue;
+                }
+
+                messages.Add(message);
+                partIdsByMessageId[message.Id] = partIds;
+                continue;
+            }
+
+            messages.Add(message);
+            partIdsByMessageId[message.Id] = partIds;
+        }
+
+        foreach (var pair in _removedLiveMessageRevisions)
+        {
+            if (refreshStartedRevision >= pair.Value && !refreshedMessageIds.Contains(pair.Key))
+            {
+                caughtUpRemovedMessageIds.Add(pair.Key);
+            }
+        }
+
+        foreach (var pair in _removedLivePartRevisionsByMessageId)
+        {
+            if (refreshedMessageIds.Contains(pair.Key))
+            {
+                continue;
+            }
+
+            foreach (var partPair in pair.Value)
+            {
+                if (refreshStartedRevision >= partPair.Value)
+                {
+                    caughtUpRemovedPartIds.Add((pair.Key, partPair.Key));
+                }
+            }
+        }
+
+        foreach (var messageId in caughtUpRemovedMessageIds)
+        {
+            _removedLiveMessageRevisions.Remove(messageId);
+        }
+
+        foreach (var (messageId, partId) in caughtUpRemovedPartIds)
+        {
+            ClearLivePartRemovalTombstone(messageId, partId);
         }
 
         return new LiveMessageSnapshot(messages.ToReadOnly(), partIdsByMessageId);
@@ -3707,7 +4166,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return (refreshedMessage with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
     }
 
-    private (OpenCodeMessage Message, List<string> PartIds) PreservePendingLiveTextParts(
+    private (OpenCodeMessage Message, List<string> PartIds) PreservePendingLiveState(
         OpenCodeMessage refreshedMessage,
         IReadOnlyList<string> refreshedPartIds,
         OpenCodeMessage liveMessage,
@@ -3718,8 +4177,19 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return (refreshedMessage, refreshedPartIds.ToList());
         }
 
-        var preserveAllTextParts = _pendingLiveMessageIds.Contains(liveMessage.Id);
+        var preserveMessageInfo = _pendingLiveMessageIds.Contains(liveMessage.Id);
         _pendingLivePartIdsByMessageId.TryGetValue(liveMessage.Id, out var pendingPartIds);
+
+        var message = preserveMessageInfo
+            ? refreshedMessage with
+            {
+                Role = liveMessage.Role,
+                CreatedAt = liveMessage.CreatedAt,
+                Metadata = liveMessage.Metadata,
+                Diagnostics = liveMessage.Diagnostics,
+                AvailableActions = liveMessage.AvailableActions,
+            }
+            : refreshedMessage;
         var parts = refreshedMessage.Parts.ToList();
         var partIds = refreshedPartIds.ToList();
         for (var liveIndex = 0; liveIndex < liveMessage.Parts.Count; liveIndex++)
@@ -3727,7 +4197,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             var livePartId = liveIndex < livePartIds.Count
                 ? livePartIds[liveIndex]
                 : liveIndex.ToString(CultureInfo.InvariantCulture);
-            if (!preserveAllTextParts && (pendingPartIds is null || !pendingPartIds.Contains(livePartId)))
+            if (pendingPartIds is null || !pendingPartIds.Contains(livePartId))
             {
                 continue;
             }
@@ -3735,12 +4205,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             var refreshedIndex = FindMatchingPartIndex(partIds, parts, livePartId, liveIndex, liveMessage.Parts[liveIndex]);
             if (refreshedIndex >= 0 && refreshedIndex < parts.Count)
             {
-                if (TryPreserveLongerLiveTextPart(parts[refreshedIndex], liveMessage.Parts[liveIndex], out var mergedPart))
-                {
-                    parts[refreshedIndex] = mergedPart;
-                    partIds[refreshedIndex] = livePartId;
-                }
-
+                parts[refreshedIndex] = MergePendingLivePart(parts[refreshedIndex], liveMessage.Parts[liveIndex]);
+                partIds[refreshedIndex] = livePartId;
                 continue;
             }
 
@@ -3749,7 +4215,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             partIds.Insert(insertIndex, livePartId);
         }
 
-        return (refreshedMessage with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
+        return (message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
     }
 
     private void ClearCaughtUpPendingLiveState(
@@ -3759,7 +4225,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         IReadOnlyList<string> livePartIds)
     {
         if (_pendingLiveMessageIds.Contains(liveMessage.Id)
-            && GetTextBearingContentLength(refreshedMessage) >= GetTextBearingContentLength(liveMessage))
+            && IsMessageInfoCaughtUp(refreshedMessage, liveMessage))
         {
             _pendingLiveMessageIds.Remove(liveMessage.Id);
         }
@@ -3791,7 +4257,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 continue;
             }
 
-            if (IsPartTextCaughtUp(refreshedMessage.Parts[refreshedIndex], liveMessage.Parts[liveIndex]))
+            if (IsPartCaughtUp(refreshedMessage.Parts[refreshedIndex], liveMessage.Parts[liveIndex]))
             {
                 caughtUpPartIds.Add(livePartId);
             }
@@ -3824,14 +4290,59 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return refreshedIndex;
     }
 
-    private static bool IsPartTextCaughtUp(OpenCodeMessagePart refreshedPart, OpenCodeMessagePart livePart)
+    private static bool IsMessageInfoCaughtUp(OpenCodeMessage refreshedMessage, OpenCodeMessage liveMessage)
+    {
+        return refreshedMessage.Role == liveMessage.Role
+            && refreshedMessage.CreatedAt == liveMessage.CreatedAt
+            && Equals(refreshedMessage.Metadata, liveMessage.Metadata)
+            && refreshedMessage.Diagnostics.SequenceEqual(liveMessage.Diagnostics)
+            && refreshedMessage.AvailableActions == liveMessage.AvailableActions;
+    }
+
+    private static bool IsPartCaughtUp(OpenCodeMessagePart refreshedPart, OpenCodeMessagePart livePart)
     {
         return (refreshedPart, livePart) switch
         {
-            (OpenCodeTextMessagePart refreshedText, OpenCodeTextMessagePart liveText) => refreshedText.Text.Length >= liveText.Text.Length,
-            (OpenCodeReasoningMessagePart refreshedReasoning, OpenCodeReasoningMessagePart liveReasoning) => refreshedReasoning.Text.Length >= liveReasoning.Text.Length,
-            _ => true,
+            (OpenCodeTextMessagePart refreshedText, OpenCodeTextMessagePart liveText) => refreshedText.Text.Length >= liveText.Text.Length
+                && refreshedText.Format == liveText.Format
+                && refreshedText.IsSynthetic == liveText.IsSynthetic
+                && MetadataEquals(refreshedText.Metadata, liveText.Metadata),
+            (OpenCodeReasoningMessagePart refreshedReasoning, OpenCodeReasoningMessagePart liveReasoning) => refreshedReasoning.Text.Length >= liveReasoning.Text.Length
+                && refreshedReasoning.Format == liveReasoning.Format,
+            (OpenCodeToolMessagePart refreshedTool, OpenCodeToolMessagePart liveTool) => ToolPartEquals(refreshedTool, liveTool),
+            _ => Equals(refreshedPart, livePart),
         };
+    }
+
+    private static OpenCodeMessagePart MergePendingLivePart(OpenCodeMessagePart refreshedPart, OpenCodeMessagePart livePart)
+    {
+        return (refreshedPart, livePart) switch
+        {
+            (OpenCodeTextMessagePart refreshedText, OpenCodeTextMessagePart liveText)
+                when refreshedText.Text.Length > liveText.Text.Length => liveText with { Text = refreshedText.Text },
+            (OpenCodeReasoningMessagePart refreshedReasoning, OpenCodeReasoningMessagePart liveReasoning)
+                when refreshedReasoning.Text.Length > liveReasoning.Text.Length => liveReasoning with { Text = refreshedReasoning.Text },
+            _ => livePart,
+        };
+    }
+
+    private static bool MetadataEquals(IReadOnlyDictionary<string, string> left, IReadOnlyDictionary<string, string> right)
+    {
+        return left.Count == right.Count
+            && left.All(pair => right.TryGetValue(pair.Key, out var value) && string.Equals(value, pair.Value, StringComparison.Ordinal));
+    }
+
+    private static bool ToolPartEquals(OpenCodeToolMessagePart left, OpenCodeToolMessagePart right)
+    {
+        return string.Equals(left.CallId, right.CallId, StringComparison.Ordinal)
+            && string.Equals(left.ToolName, right.ToolName, StringComparison.Ordinal)
+            && left.Status == right.Status
+            && string.Equals(left.Title, right.Title, StringComparison.Ordinal)
+            && string.Equals(left.Summary, right.Summary, StringComparison.Ordinal)
+            && string.Equals(left.ErrorText, right.ErrorText, StringComparison.Ordinal)
+            && string.Equals(left.Input, right.Input, StringComparison.Ordinal)
+            && MetadataEquals(left.Details, right.Details)
+            && Equals(left.DisplayDescriptor, right.DisplayDescriptor);
     }
 
     private static bool HasSameTextPartKind(OpenCodeMessagePart refreshedPart, OpenCodeMessagePart livePart)
@@ -3897,47 +4408,49 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return status;
     }
 
-    private async Task<IReadOnlyList<OpenCodeTodoItem>> LoadTodoItemsAsync(CancellationToken cancellationToken)
+    private async Task<TodoItemsLoadResult> FetchTodoItemsAsync(
+        string sessionId,
+        OpenCodeRuntimeRouteSupport routeState,
+        CancellationToken cancellationToken)
     {
-        if (IsRouteUnsupported(_routeSupport.TaskProgress))
+        if (IsRouteUnsupported(routeState))
         {
-            return Array.Empty<OpenCodeTodoItem>();
+            return new TodoItemsLoadResult(Array.Empty<OpenCodeTodoItem>(), null);
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"/session/{SessionId}/todo");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/session/{Uri.EscapeDataString(sessionId)}/todo");
         using var response = await _httpClient!.SendAsync(request, cancellationToken).ConfigureAwait(false);
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
-            MarkTaskProgressRouteUnsupported();
-            return Array.Empty<OpenCodeTodoItem>();
+            return new TodoItemsLoadResult(Array.Empty<OpenCodeTodoItem>(), OpenCodeRuntimeRouteSupport.Unsupported);
         }
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
         var items = ParseTodoItems(document.RootElement);
-        MarkTaskProgressRouteSupported();
-        return items;
+        return new TodoItemsLoadResult(items, OpenCodeRuntimeRouteSupport.Supported);
     }
 
-    private async Task<IReadOnlyList<OpenCodeSessionReference>> LoadChildSessionReferencesAsync(
+    private async Task<ChildSessionReferencesLoadResult> FetchChildSessionReferencesAsync(
         string sessionId,
+        OpenCodeRuntimeRouteSupport routeState,
         bool failClosed,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(sessionId))
         {
-            return Array.Empty<OpenCodeSessionReference>();
+            return new ChildSessionReferencesLoadResult(Array.Empty<OpenCodeSessionReference>(), null, null, StartCatalogSubscription: false);
         }
 
-        if (IsRouteUnsupported(_routeSupport.ChildSessions))
+        if (IsRouteUnsupported(routeState))
         {
             if (failClosed)
             {
                 throw new NotSupportedException("The active OpenCode runtime does not expose child session listing.");
             }
 
-            return Array.Empty<OpenCodeSessionReference>();
+            return new ChildSessionReferencesLoadResult(Array.Empty<OpenCodeSessionReference>(), null, null, StartCatalogSubscription: false);
         }
 
         using var document = await SendAndReadOptionalDocumentAsync(
@@ -3947,65 +4460,143 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             cancellationToken).ConfigureAwait(false);
         if (document is null)
         {
-            MarkChildSessionsRouteUnsupported();
             if (failClosed)
             {
                 throw new NotSupportedException("The active OpenCode runtime does not expose child session listing.");
             }
 
-            return Array.Empty<OpenCodeSessionReference>();
+            return new ChildSessionReferencesLoadResult(
+                Array.Empty<OpenCodeSessionReference>(),
+                null,
+                OpenCodeRuntimeRouteSupport.Unsupported,
+                StartCatalogSubscription: false);
         }
 
-        MarkSessionCatalogRouteSupported();
-        MarkChildSessionsRouteSupported();
-        await StartCatalogGlobalEventSubscriptionIfNeededAsync(cancellationToken).ConfigureAwait(false);
-        return ParseSessionReferences(document.RootElement, sessionId.Trim(), null, null, _normalizedWorkspacePath);
+        return new ChildSessionReferencesLoadResult(
+            ParseSessionReferences(document.RootElement, sessionId.Trim(), null, null, _normalizedWorkspacePath),
+            OpenCodeRuntimeRouteSupport.Supported,
+            OpenCodeRuntimeRouteSupport.Supported,
+            StartCatalogSubscription: true);
+    }
+
+    private async Task<IReadOnlyList<OpenCodeSessionReference>> LoadChildSessionReferencesAsync(
+        string sessionId,
+        bool failClosed,
+        CancellationToken cancellationToken)
+    {
+        var result = await FetchChildSessionReferencesAsync(sessionId, _routeSupport.ChildSessions, failClosed, cancellationToken).ConfigureAwait(false);
+        if (result.SessionCatalogRouteState is { } sessionCatalogRouteState)
+        {
+            SetRouteState(RuntimeRoute.SessionCatalog, sessionCatalogRouteState);
+        }
+
+        if (result.ChildSessionsRouteState is { } childSessionRouteState)
+        {
+            SetRouteState(RuntimeRoute.ChildSessions, childSessionRouteState);
+        }
+
+        if (result.StartCatalogSubscription)
+        {
+            await StartCatalogGlobalEventSubscriptionIfNeededAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return result.References;
+    }
+
+    private async Task<IReadOnlyList<OpenCodeTodoItem>> LoadTodoItemsAsync(CancellationToken cancellationToken)
+    {
+        var result = await FetchTodoItemsAsync(SessionId, _routeSupport.TaskProgress, cancellationToken).ConfigureAwait(false);
+        if (result.RouteState is { } routeState)
+        {
+            SetRouteState(RuntimeRoute.TaskProgress, routeState);
+        }
+
+        return result.Items;
     }
 
     private async Task<IReadOnlyList<OpenCodeTranscriptWorkBoundary>?> LoadAuthoritativeWorkBoundariesAsync(CancellationToken cancellationToken)
     {
-        if (IsRouteUnsupported(_routeSupport.AuthoritativeWorkBoundary))
+        using var result = await FetchAuthoritativeWorkBoundaryDocumentAsync(SessionId, _routeSupport.AuthoritativeWorkBoundary, cancellationToken).ConfigureAwait(false);
+        if (result.RouteState is { } routeState)
         {
-            RecordDiagnosticEvent("turns", null, true, "skipped-unsupported", null, null, null, null);
-            return null;
+            SetRouteState(RuntimeRoute.AuthoritativeWorkBoundary, routeState);
         }
 
-        JsonDocument? document;
+        return ParseLoadedAuthoritativeWorkBoundaries(result.Document);
+    }
+
+    private async Task<AuthoritativeWorkBoundaryDocumentLoadResult> FetchAuthoritativeWorkBoundaryDocumentAsync(
+        string sessionId,
+        OpenCodeRuntimeRouteSupport routeState,
+        CancellationToken cancellationToken)
+    {
+        if (IsRouteUnsupported(routeState))
+        {
+            RecordDiagnosticEvent("turns", null, true, "skipped-unsupported", null, null, null, null);
+            return new AuthoritativeWorkBoundaryDocumentLoadResult(null, null);
+        }
+
         try
         {
-            document = await SendAndReadOptionalDocumentAsync(
+            var document = await SendAndReadOptionalDocumentAsync(
                 HttpMethod.Get,
-                $"/session/{SessionId}/turns",
+                $"/session/{Uri.EscapeDataString(sessionId)}/turns",
                 null,
                 cancellationToken).ConfigureAwait(false);
+            if (document is null)
+            {
+                RecordDiagnosticEvent("turns", null, true, "route-unsupported", null, null, null, null);
+                return new AuthoritativeWorkBoundaryDocumentLoadResult(null, OpenCodeRuntimeRouteSupport.Unsupported);
+            }
+
+            return new AuthoritativeWorkBoundaryDocumentLoadResult(document, null);
         }
         catch (JsonException)
         {
-            MarkAuthoritativeWorkBoundaryFactsInvalid();
             RecordDiagnosticEvent("turns", null, true, "invalid-json", null, null, null, null);
+            return new AuthoritativeWorkBoundaryDocumentLoadResult(null, OpenCodeRuntimeRouteSupport.Unknown);
+        }
+    }
+
+    private async Task<JsonDocument?> LoadAuthoritativeWorkBoundaryDocumentAsync(CancellationToken cancellationToken)
+    {
+        var result = await FetchAuthoritativeWorkBoundaryDocumentAsync(SessionId, _routeSupport.AuthoritativeWorkBoundary, cancellationToken).ConfigureAwait(false);
+        if (result.RouteState is { } routeState)
+        {
+            SetRouteState(RuntimeRoute.AuthoritativeWorkBoundary, routeState);
+        }
+
+        return result.Document;
+    }
+
+    private async Task ApplyDeferredCatalogSubscriptionAsync(bool shouldStart, CancellationToken cancellationToken)
+    {
+        if (shouldStart)
+        {
+            await StartCatalogGlobalEventSubscriptionIfNeededAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private IReadOnlyList<OpenCodeTranscriptWorkBoundary>? ParseLoadedAuthoritativeWorkBoundaries(
+        JsonDocument? document,
+        IReadOnlyList<OpenCodeMessage>? messages = null,
+        bool notifyRouteStateChanges = true)
+    {
+        if (document is null)
+        {
             return null;
         }
 
-        using (document)
+        if (!TryParseAuthoritativeWorkBoundaries(document.RootElement, messages ?? Messages, out var boundaries))
         {
-            if (document is null)
-            {
-                MarkAuthoritativeWorkBoundaryRouteUnsupported();
-                RecordDiagnosticEvent("turns", null, true, "route-unsupported", null, null, null, null);
-                return null;
-            }
-
-            if (!TryParseAuthoritativeWorkBoundaries(document.RootElement, Messages, out var boundaries))
-            {
-                MarkAuthoritativeWorkBoundaryFactsInvalid();
-                RecordDiagnosticEvent("turns", null, true, "facts-invalid", null, null, null, null);
-                return null;
-            }
-
-            MarkAuthoritativeWorkBoundaryRouteSupported();
-            RecordDiagnosticEvent("turns", null, true, $"loaded:{boundaries.Count.ToString(CultureInfo.InvariantCulture)}", null, null, null, null);
-            return boundaries;
+            MarkAuthoritativeWorkBoundaryFactsInvalid(notifyRouteStateChanges);
+            RecordDiagnosticEvent("turns", null, true, "facts-invalid", null, null, null, null);
+            return null;
         }
+
+        MarkAuthoritativeWorkBoundaryRouteSupported(notifyRouteStateChanges);
+        RecordDiagnosticEvent("turns", null, true, $"loaded:{boundaries.Count.ToString(CultureInfo.InvariantCulture)}", null, null, null, null);
+        return boundaries;
     }
 
     private static bool TryParseAuthoritativeWorkBoundaries(
@@ -4335,12 +4926,19 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return finalIndex < 0 || index < finalIndex;
     }
 
-    private bool TryApplyTodoUpdated(JsonElement properties)
+    private async Task<bool> TryApplyTodoUpdatedAsync(JsonElement properties, CancellationToken cancellationToken)
     {
-        if (TryGetTodoPayload(properties, out var payload))
+        if (!TryGetTodoPayload(properties, out var payload))
         {
-            TodoItems = ParseTodoItems(payload);
-            MarkTaskProgressRouteSupported();
+            return false;
+        }
+
+        var todoItems = ParseTodoItems(payload);
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            TodoItems = todoItems;
+            SetRouteState(RuntimeRoute.TaskProgress, OpenCodeRuntimeRouteSupport.Supported, notify: false);
             Capabilities = Capabilities with
             {
                 SupportsTaskProgress = HasActiveSession && IsRouteSupported(_routeSupport.TaskProgress),
@@ -4349,8 +4947,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             };
             return true;
         }
-
-        return false;
+        finally
+        {
+            _stateLock.Release();
+        }
     }
 
     private static bool TryGetTodoPayload(JsonElement properties, out JsonElement payload)
@@ -4789,18 +5389,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private async Task ApplyReturnedMessageAsync(JsonElement element, CancellationToken cancellationToken)
     {
-        await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             EnsureInitialized();
             var parsed = ParseMessageWithPartIds(element);
             _liveMessages = UpsertLiveMessage(_liveMessages, parsed.Message);
             _livePartIdsByMessageId[parsed.Message.Id] = parsed.PartIds.ToList();
+            _optimisticRollbackMessageIds.Remove(parsed.Message.Id);
+            ClearLiveRemovalTombstones(parsed.Message.Id);
             ApplyLiveTranscriptMutation();
         }
         finally
         {
-            _refreshLock.Release();
+            _stateLock.Release();
         }
 
         NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities);
@@ -4836,19 +5438,19 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         SetRouteState(RuntimeRoute.CompactionRecall, OpenCodeRuntimeRouteSupport.Unsupported);
     }
 
-    private void MarkAuthoritativeWorkBoundaryRouteSupported()
+    private void MarkAuthoritativeWorkBoundaryRouteSupported(bool notify = true)
     {
-        SetRouteState(RuntimeRoute.AuthoritativeWorkBoundary, OpenCodeRuntimeRouteSupport.Supported);
+        SetRouteState(RuntimeRoute.AuthoritativeWorkBoundary, OpenCodeRuntimeRouteSupport.Supported, notify);
     }
 
-    private void MarkAuthoritativeWorkBoundaryRouteUnsupported()
+    private void MarkAuthoritativeWorkBoundaryRouteUnsupported(bool notify = true)
     {
-        SetRouteState(RuntimeRoute.AuthoritativeWorkBoundary, OpenCodeRuntimeRouteSupport.Unsupported);
+        SetRouteState(RuntimeRoute.AuthoritativeWorkBoundary, OpenCodeRuntimeRouteSupport.Unsupported, notify);
     }
 
-    private void MarkAuthoritativeWorkBoundaryFactsInvalid()
+    private void MarkAuthoritativeWorkBoundaryFactsInvalid(bool notify = true)
     {
-        SetRouteState(RuntimeRoute.AuthoritativeWorkBoundary, OpenCodeRuntimeRouteSupport.Unknown);
+        SetRouteState(RuntimeRoute.AuthoritativeWorkBoundary, OpenCodeRuntimeRouteSupport.Unknown, notify);
     }
 
     private void MarkTaskProgressRouteSupported()
@@ -4891,7 +5493,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         SetRouteState(RuntimeRoute.CommandList, OpenCodeRuntimeRouteSupport.Unsupported);
     }
 
-    private void SetRouteState(RuntimeRoute route, OpenCodeRuntimeRouteSupport state)
+    private void SetRouteState(RuntimeRoute route, OpenCodeRuntimeRouteSupport state, bool notify = true)
     {
         if (!_routeSupport.Set(route, state))
         {
@@ -4899,7 +5501,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         Capabilities = ApplySessionScopedCapabilities(Capabilities);
-        NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
+        if (notify)
+        {
+            NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
+        }
     }
 
     private static bool IsRouteSupported(OpenCodeRuntimeRouteSupport state)
@@ -5246,6 +5851,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private void ClearActiveSessionState()
     {
         CancelEventLoopForSessionChange();
+        _refreshGeneration++;
         SessionId = string.Empty;
         Title = null;
         LastError = null;
@@ -5258,6 +5864,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _cancelledPromptMessageId = null;
         _liveMessages = Array.Empty<OpenCodeMessage>();
         _livePartIdsByMessageId = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        _pendingLiveMessageIds.Clear();
+        _pendingLivePartIdsByMessageId.Clear();
+        _optimisticRollbackMessageIds.Clear();
+        _removedLiveMessageRevisions.Clear();
+        _removedLivePartRevisionsByMessageId.Clear();
+        _lastOptimisticMessageCreatedAtUtc = DateTimeOffset.MinValue;
         _livePendingApproval = null;
         _livePendingQuestion = null;
         _restoredPendingApproval = null;
@@ -5271,7 +5883,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         RebuildCombinedState();
         Capabilities = ApplySessionScopedCapabilities(Capabilities);
         SetState(OpenCodeSessionState.Ready, "Runtime ready");
-        NotifyChanged(OpenCodeSessionChangeKind.All);
     }
 
     private IReadOnlyList<OpenCodeMessage> NormalizeRetryMessageActions(IReadOnlyList<OpenCodeMessage> messages)
@@ -5287,6 +5898,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             var actions = message.AvailableActions & ~OpenCodeMessageActionAvailability.Retry;
             if (retryMessageId is not null
                 && message.Role == OpenCodeMessageRole.User
+                && !_optimisticRollbackMessageIds.Contains(message.Id)
                 && string.Equals(message.Id, retryMessageId, StringComparison.Ordinal))
             {
                 actions |= OpenCodeMessageActionAvailability.Retry;
@@ -5390,6 +6002,26 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private sealed record LiveMessageSnapshot(
         IReadOnlyList<OpenCodeMessage> Messages,
         Dictionary<string, List<string>> PartIdsByMessageId);
+
+    private sealed record TodoItemsLoadResult(
+        IReadOnlyList<OpenCodeTodoItem> Items,
+        OpenCodeRuntimeRouteSupport? RouteState);
+
+    private sealed record ChildSessionReferencesLoadResult(
+        IReadOnlyList<OpenCodeSessionReference> References,
+        OpenCodeRuntimeRouteSupport? SessionCatalogRouteState,
+        OpenCodeRuntimeRouteSupport? ChildSessionsRouteState,
+        bool StartCatalogSubscription);
+
+    private sealed record AuthoritativeWorkBoundaryDocumentLoadResult(
+        JsonDocument? Document,
+        OpenCodeRuntimeRouteSupport? RouteState) : IDisposable
+    {
+        public void Dispose()
+        {
+            Document?.Dispose();
+        }
+    }
 
     private sealed record StagedContextMeasurement(long ByteCount, long EstimatedTokenCount);
 }
