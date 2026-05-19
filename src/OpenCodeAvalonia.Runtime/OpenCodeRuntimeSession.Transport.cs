@@ -141,7 +141,7 @@ public sealed partial class OpenCodeRuntimeSession
         string? queuedRefreshKind,
         string? rawPayload)
     {
-        var storedRawPayload = ShouldStoreRawDiagnosticPayload(kind, sessionMatched, action)
+        var storedRawPayload = ShouldStoreRawDiagnosticPayload(kind, eventType, sessionMatched, action)
             ? rawPayload
             : null;
         var entry = new OpenCodeRuntimeDiagnosticEvent(
@@ -165,9 +165,50 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
-    private static bool ShouldStoreRawDiagnosticPayload(string kind, bool? sessionMatched, string action)
+    private void RecordStreamingDeltaDiagnosticEvent(
+        string action,
+        string? messageId,
+        string? partId,
+        int? deltaLength,
+        bool applied,
+        string? rejectReason,
+        int? pendingCharactersBefore,
+        int? pendingCharactersAfter,
+        bool? transcriptNotifyEmitted,
+        double? millisecondsSincePreviousNotification)
+    {
+        var entry = new OpenCodeRuntimeDiagnosticEvent(
+            Interlocked.Increment(ref _diagnosticSequence),
+            DateTimeOffset.UtcNow,
+            "stream-delta",
+            "message.part.delta",
+            true,
+            action,
+            messageId,
+            partId,
+            null,
+            null,
+            deltaLength,
+            applied,
+            rejectReason,
+            pendingCharactersBefore,
+            pendingCharactersAfter,
+            transcriptNotifyEmitted,
+            millisecondsSincePreviousNotification);
+        lock (_diagnosticSync)
+        {
+            _diagnosticEvents.Enqueue(entry);
+            while (_diagnosticEvents.Count > MaxDiagnosticEvents)
+            {
+                _diagnosticEvents.Dequeue();
+            }
+        }
+    }
+
+    private static bool ShouldStoreRawDiagnosticPayload(string kind, string? eventType, bool? sessionMatched, string action)
     {
         return string.Equals(kind, "sse", StringComparison.Ordinal)
+            && !string.Equals(eventType, "message.part.delta", StringComparison.Ordinal)
             && sessionMatched == true
             && string.Equals(action, "received", StringComparison.Ordinal);
     }

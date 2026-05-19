@@ -2646,58 +2646,94 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var partId = GetOptionalString(properties, "partID");
         var field = GetOptionalString(properties, "field");
         var delta = GetOptionalString(properties, "delta");
-        if (string.IsNullOrWhiteSpace(messageId)
-            || string.IsNullOrWhiteSpace(partId)
-            || !string.Equals(field, "text", StringComparison.Ordinal)
-            || string.IsNullOrEmpty(delta))
+        var deltaLength = delta?.Length;
+        var rejectReason = GetPartDeltaRejectReason(messageId, partId, field, delta);
+        if (rejectReason is not null)
         {
+            RecordStreamingDeltaDiagnosticEvent(
+                "rejected",
+                messageId,
+                partId,
+                deltaLength,
+                applied: false,
+                rejectReason,
+                pendingCharactersBefore: null,
+                pendingCharactersAfter: null,
+                transcriptNotifyEmitted: false,
+                millisecondsSincePreviousNotification: null);
             return false;
         }
 
+        var validMessageId = messageId!;
+        var validPartId = partId!;
+        var validDelta = delta!;
+
         var shouldNotify = false;
+        var applied = false;
+        int? pendingCharactersBefore = null;
+        int? pendingCharactersAfter = null;
+        double? millisecondsSincePreviousNotification = null;
         await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             EnsureInitialized();
-            var messageIndex = FindLiveMessageIndex(messageId);
-            if (messageIndex < 0 || !_livePartIdsByMessageId.TryGetValue(messageId, out var partIds))
+            pendingCharactersBefore = _pendingStreamingDeltaCharacters;
+            var messageIndex = FindLiveMessageIndex(validMessageId);
+            if (messageIndex < 0 || !_livePartIdsByMessageId.TryGetValue(validMessageId, out var partIds))
             {
-                return false;
+                rejectReason = "message-not-found";
+            }
+            else
+            {
+                var partIndex = partIds.FindIndex(id => string.Equals(id, validPartId, StringComparison.Ordinal));
+                var message = _liveMessages[messageIndex];
+                if (partIndex < 0 || partIndex >= message.Parts.Count)
+                {
+                    rejectReason = "part-not-found";
+                }
+                else
+                {
+                    var parts = message.Parts.ToList();
+                    OpenCodeMessagePart? updated = parts[partIndex] switch
+                    {
+                        OpenCodeTextMessagePart text => text with { Text = text.Text + validDelta },
+                        OpenCodeReasoningMessagePart reasoning => reasoning with { Text = reasoning.Text + validDelta },
+                        _ => null,
+                    };
+                    if (updated is null)
+                    {
+                        rejectReason = "unsupported-part-kind";
+                    }
+                    else
+                    {
+                        parts[partIndex] = updated;
+                        ReplaceLiveMessagePartList(messageIndex, message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
+                        MarkPendingLivePart(message.Id, validPartId);
+                        _liveTranscriptRevision++;
+                        RebuildCombinedState();
+                        RefreshStreamingCompactionBoundaries();
+                        _pendingStreamingDeltaCharacters += validDelta.Length;
+                        var now = DateTimeOffset.UtcNow;
+                        millisecondsSincePreviousNotification = _lastStreamingDeltaNotificationUtc == DateTimeOffset.MinValue
+                            ? null
+                            : (now - _lastStreamingDeltaNotificationUtc).TotalMilliseconds;
+                        shouldNotify = _pendingStreamingDeltaCharacters >= StreamingDeltaNotifyCharacterThreshold
+                            || now - _lastStreamingDeltaNotificationUtc >= StreamingDeltaNotifyInterval;
+                        if (shouldNotify)
+                        {
+                            _pendingStreamingDeltaCharacters = 0;
+                            _lastStreamingDeltaNotificationUtc = now;
+                        }
+
+                        pendingCharactersAfter = _pendingStreamingDeltaCharacters;
+                        applied = true;
+                    }
+                }
             }
 
-            var partIndex = partIds.FindIndex(id => string.Equals(id, partId, StringComparison.Ordinal));
-            var message = _liveMessages[messageIndex];
-            if (partIndex < 0 || partIndex >= message.Parts.Count)
+            if (!applied)
             {
-                return false;
-            }
-
-            var parts = message.Parts.ToList();
-            OpenCodeMessagePart? updated = parts[partIndex] switch
-            {
-                OpenCodeTextMessagePart text => text with { Text = text.Text + delta },
-                OpenCodeReasoningMessagePart reasoning => reasoning with { Text = reasoning.Text + delta },
-                _ => null,
-            };
-            if (updated is null)
-            {
-                return false;
-            }
-
-            parts[partIndex] = updated;
-            ReplaceLiveMessagePartList(messageIndex, message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
-            MarkPendingLivePart(message.Id, partId);
-            _liveTranscriptRevision++;
-            RebuildCombinedState();
-            RefreshStreamingCompactionBoundaries();
-            _pendingStreamingDeltaCharacters += delta.Length;
-            var now = DateTimeOffset.UtcNow;
-            shouldNotify = _pendingStreamingDeltaCharacters >= StreamingDeltaNotifyCharacterThreshold
-                || now - _lastStreamingDeltaNotificationUtc >= StreamingDeltaNotifyInterval;
-            if (shouldNotify)
-            {
-                _pendingStreamingDeltaCharacters = 0;
-                _lastStreamingDeltaNotificationUtc = now;
+                pendingCharactersAfter = _pendingStreamingDeltaCharacters;
             }
         }
         finally
@@ -2705,12 +2741,60 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             _stateLock.Release();
         }
 
+        if (!applied)
+        {
+            RecordStreamingDeltaDiagnosticEvent(
+                "rejected",
+                messageId,
+                partId,
+                deltaLength,
+                applied: false,
+                rejectReason,
+                pendingCharactersBefore,
+                pendingCharactersAfter,
+                transcriptNotifyEmitted: false,
+                millisecondsSincePreviousNotification: null);
+            return false;
+        }
+
+        RecordStreamingDeltaDiagnosticEvent(
+            "applied",
+            messageId,
+            partId,
+            deltaLength,
+            applied: true,
+            rejectReason: null,
+            pendingCharactersBefore,
+            pendingCharactersAfter,
+            transcriptNotifyEmitted: shouldNotify,
+            millisecondsSincePreviousNotification);
+
         if (shouldNotify)
         {
             NotifyChanged(OpenCodeSessionChangeKind.Transcript);
         }
 
         return true;
+    }
+
+    private static string? GetPartDeltaRejectReason(string? messageId, string? partId, string? field, string? delta)
+    {
+        if (string.IsNullOrWhiteSpace(messageId))
+        {
+            return "missing-message-id";
+        }
+
+        if (string.IsNullOrWhiteSpace(partId))
+        {
+            return "missing-part-id";
+        }
+
+        if (!string.Equals(field, "text", StringComparison.Ordinal))
+        {
+            return "unsupported-field";
+        }
+
+        return string.IsNullOrEmpty(delta) ? "empty-delta" : null;
     }
 
     private void ApplyLiveTranscriptMutation()
