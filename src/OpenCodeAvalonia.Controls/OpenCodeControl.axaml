@@ -602,7 +602,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
-          <Border x:Name="ComposerInputSurface" Padding="{DynamicResource OpenCodeControlComposerInnerPadding}" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16" HorizontalAlignment="Stretch">
+          <Border x:Name="ComposerInputSurface" Padding="{DynamicResource OpenCodeControlComposerSurfacePadding}" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlComposerSurfaceCornerRadius}" HorizontalAlignment="Stretch">
             <StackPanel Spacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}">
               <Border x:Name="ApprovalCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="#19202A" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingApproval}">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlErrorCardGap}">
@@ -755,7 +755,7 @@
 
               <Grid x:Name="ComposerActionRow">
                 <controls:ComposerPromptLayoutPanel x:Name="ComposerPromptLayout"
-                                                    RowSpacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}"
+                                                    RowSpacing="{DynamicResource OpenCodeControlComposerPromptRowSpacing}"
                                                     ColumnSpacing="{DynamicResource OpenCodeControlComposerActionGap}"
                                                     PrimaryRailSpacing="{DynamicResource OpenCodeControlComposerPrimaryRailGap}"
                                                     KeyboardNavigation.TabNavigation="Local">
@@ -763,6 +763,7 @@
                            AcceptsReturn="True"
                            IsVisible="{Binding HasNoPendingInteraction}"
                            MaxHeight="180"
+                           MinHeight="{DynamicResource OpenCodeControlComposerTextBoxMinHeight}"
                            TextWrapping="Wrap"
                            PlaceholderText="Ask about your code, paste files/images, or attach context"
                            automation:AutomationProperties.Name="Prompt composer" />

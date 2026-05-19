@@ -20,7 +20,14 @@ internal sealed record OpenCodeRuntimeDiagnosticEvent(
     string? MessageId,
     string? PartId,
     string? QueuedRefreshKind,
-    string? RawPayload);
+    string? RawPayload,
+    int? DeltaLength = null,
+    bool? DeltaApplied = null,
+    string? DeltaRejectReason = null,
+    int? PendingStreamingCharactersBefore = null,
+    int? PendingStreamingCharactersAfter = null,
+    bool? TranscriptNotifyEmitted = null,
+    double? MillisecondsSincePreviousStreamingDeltaNotification = null);
 
 internal sealed record OpenCodeRuntimeDiagnosticRefresh(
     long Sequence,

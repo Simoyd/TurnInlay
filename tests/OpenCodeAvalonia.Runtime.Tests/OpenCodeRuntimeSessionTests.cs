@@ -284,6 +284,126 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task DiagnosticsRecordAppliedStreamingDeltaCadenceWithoutRawText()
+    {
+        const string deltaSentinel = "SECRET_RAW_DELTA_TEXT_APPLIED";
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "stream"),
+            server.CreateAssistantMessage("msg-stream", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Id == "msg-stream"),
+            TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg-stream",
+            partID = "0",
+            field = "text",
+            delta = deltaSentinel,
+        });
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg-stream",
+            partID = "0",
+            field = "text",
+            delta = "b",
+        });
+
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticSnapshot().Events.Count(entry =>
+                entry.Kind == "stream-delta" && entry.Action == "applied" && entry.MessageId == "msg-stream") >= 2,
+            TimeSpan.FromSeconds(3));
+
+        var snapshot = session.ExportDiagnosticSnapshot(includeRawPayload: true);
+        Assert.All(snapshot.Events, entry => Assert.DoesNotContain(deltaSentinel, entry.RawPayload ?? string.Empty, StringComparison.Ordinal));
+        Assert.Contains(snapshot.Events, entry =>
+            entry.Kind == "sse"
+            && entry.EventType == "message.part.delta"
+            && entry.SessionMatched == true
+            && entry.Action == "received"
+            && entry.RawPayload is null);
+
+        var entries = snapshot.Events
+            .Where(entry => entry.Kind == "stream-delta" && entry.Action == "applied" && entry.MessageId == "msg-stream")
+            .OrderBy(entry => entry.Sequence)
+            .ToArray();
+        Assert.True(entries.Length >= 2);
+        Assert.Collection(entries.Take(2),
+            entry => Assert.Equal(deltaSentinel.Length, entry.DeltaLength),
+            entry => Assert.Equal(1, entry.DeltaLength));
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal("message.part.delta", entry.EventType);
+            Assert.Equal("0", entry.PartId);
+            Assert.True(entry.DeltaApplied);
+            Assert.Null(entry.DeltaRejectReason);
+            Assert.NotNull(entry.PendingStreamingCharactersBefore);
+            Assert.NotNull(entry.PendingStreamingCharactersAfter);
+            Assert.Null(entry.RawPayload);
+        });
+        Assert.True(entries[0].TranscriptNotifyEmitted);
+        Assert.Contains(entries.Skip(1), entry => entry.MillisecondsSincePreviousStreamingDeltaNotification is not null);
+        Assert.Equal(deltaSentinel + "b", GetFirstTextPart(session, "msg-stream"));
+    }
+
+    [Fact]
+    public async Task DiagnosticsRecordRejectedStreamingDeltaReasonWithoutRawText()
+    {
+        const string deltaSentinel = "SECRET_RAW_DELTA_TEXT_REJECTED";
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "stream"),
+            server.CreateAssistantMessage("msg-stream", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Id == "msg-stream"),
+            TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg-stream",
+            partID = "missing-part",
+            field = "text",
+            delta = deltaSentinel,
+        });
+
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                entry.Kind == "stream-delta" && entry.Action == "rejected" && entry.DeltaRejectReason == "part-not-found"),
+            TimeSpan.FromSeconds(3));
+
+        var snapshot = session.ExportDiagnosticSnapshot(includeRawPayload: true);
+        Assert.All(snapshot.Events, entry => Assert.DoesNotContain(deltaSentinel, entry.RawPayload ?? string.Empty, StringComparison.Ordinal));
+        Assert.Contains(snapshot.Events, entry =>
+            entry.Kind == "sse"
+            && entry.EventType == "message.part.delta"
+            && entry.SessionMatched == true
+            && entry.Action == "received"
+            && entry.RawPayload is null);
+
+        var entry = Assert.Single(snapshot.Events.Where(entry =>
+            entry.Kind == "stream-delta" && entry.Action == "rejected" && entry.DeltaRejectReason == "part-not-found"));
+        Assert.Equal("message.part.delta", entry.EventType);
+        Assert.Equal("msg-stream", entry.MessageId);
+        Assert.Equal("missing-part", entry.PartId);
+        Assert.Equal(deltaSentinel.Length, entry.DeltaLength);
+        Assert.False(entry.DeltaApplied);
+        Assert.False(entry.TranscriptNotifyEmitted);
+        Assert.NotNull(entry.PendingStreamingCharactersBefore);
+        Assert.NotNull(entry.PendingStreamingCharactersAfter);
+        Assert.Null(entry.RawPayload);
+    }
+
+    [Fact]
     public async Task PerSessionEventStreamFailureRedactsCredentialsFromReasonPhrase()
     {
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting(
