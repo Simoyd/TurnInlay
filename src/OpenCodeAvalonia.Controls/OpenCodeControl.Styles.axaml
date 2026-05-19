@@ -44,6 +44,13 @@
     <Setter Property="BorderBrush" Value="#694153" />
     <Setter Property="Foreground" Value="#FFB7C8" />
   </Style>
+  <Style Selector="Button.composerPrimaryAction">
+    <Setter Property="Padding" Value="{DynamicResource OpenCodeControlComposerPrimaryActionPadding}" />
+    <Setter Property="MinHeight" Value="{DynamicResource OpenCodeControlComposerPrimaryActionMinHeight}" />
+    <Setter Property="MinWidth" Value="{DynamicResource OpenCodeControlComposerPrimaryActionMinWidth}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
   <Style Selector="Button.ghost">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
@@ -55,6 +62,27 @@
     <Setter Property="Background" Value="#242B36" />
     <Setter Property="BorderBrush" Value="#303846" />
     <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
+  </Style>
+  <Style Selector="Button.ghost.composerSecondaryAction">
+    <Setter Property="Padding" Value="{DynamicResource OpenCodeControlComposerSecondaryActionPadding}" />
+    <Setter Property="MinHeight" Value="{DynamicResource OpenCodeControlComposerSecondaryActionMinHeight}" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="FontSize" Value="{DynamicResource OpenCodeControlComposerSecondaryActionFontSize}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.ghost.composerChipRemoveAction">
+    <Setter Property="Padding" Value="{DynamicResource OpenCodeControlComposerChipRemovePadding}" />
+    <Setter Property="MinHeight" Value="{DynamicResource OpenCodeControlComposerChipRemoveMinHeight}" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.ghost.composerSuggestionAction">
+    <Setter Property="Padding" Value="{DynamicResource OpenCodeControlComposerCommandRowPadding}" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="MinHeight" Value="0" />
   </Style>
   <Style Selector="Button.headerAction">
     <Setter Property="Padding" Value="{DynamicResource OpenCodeControlHeaderActionPadding}" />
@@ -107,6 +135,21 @@
     <Setter Property="Background" Value="#17202C" />
     <Setter Property="BorderBrush" Value="#273344" />
   </Style>
+  <Style Selector="Button.composerSelector">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="{DynamicResource OpenCodeControlComposerSelectorPadding}" />
+    <Setter Property="MinHeight" Value="{DynamicResource OpenCodeControlComposerSelectorMinHeight}" />
+    <Setter Property="FontSize" Value="{DynamicResource OpenCodeControlComposerSelectorFontSize}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Button.composerSelector:pointerover">
+    <Setter Property="Background" Value="#17202C" />
+    <Setter Property="BorderBrush" Value="#273344" />
+  </Style>
   <Style Selector="ComboBox">
     <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI, Inter, Arial" />
     <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
@@ -128,6 +171,20 @@
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
   <Style Selector="ComboBox.inlineSelector:pointerover">
+    <Setter Property="Background" Value="#17202C" />
+    <Setter Property="BorderBrush" Value="#273344" />
+  </Style>
+  <Style Selector="ComboBox.composerSelector">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="MinHeight" Value="{DynamicResource OpenCodeControlComposerSelectorMinHeight}" />
+    <Setter Property="Padding" Value="{DynamicResource OpenCodeControlComposerSelectorPadding}" />
+    <Setter Property="FontSize" Value="{DynamicResource OpenCodeControlComposerSelectorFontSize}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="ComboBox.composerSelector:pointerover">
     <Setter Property="Background" Value="#17202C" />
     <Setter Property="BorderBrush" Value="#273344" />
   </Style>
