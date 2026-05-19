@@ -4,9 +4,9 @@ Date: 2026-05-19
 
 ## Status
 
-- Phase: plan-only local handoff prepared; implementation explicitly not started.
+- Phase: max-confidence review complete; implementation explicitly not started.
 - Last updated: 2026-05-19.
-- Current confidence: High for the target seams and validation route after source inspection; medium for final subjective pixel feel until a screenshot/manual pass compares against the supplied references.
+- Current confidence: High after coordinator inspection and four read-only max-confidence investigate lanes; medium for final subjective pixel feel until a screenshot/manual pass compares against the supplied references.
 - Next action: review this plan and authorize implementation if the proposed direction is acceptable.
 
 ## User Request
@@ -44,24 +44,47 @@ The user explicitly requested an `.md` plan in the repo and said not to implemen
 - Header density reference values already exist: `OpenCodeControlToolbarCornerRadius=6`, `OpenCodeControlStatusChipCornerRadius=4`, `OpenCodeControlHeaderActionMinHeight=22`, and `OpenCodeControlChipPadding=4,1`.
 - Existing tests already assert composer density, prompt one-line expansion, compact rail placement, helper-row placement, and resource application; they can be extended instead of adding screenshot-only proof.
 
+## Max-Confidence Review Findings
+
+- Review lanes used: four read-only `investigate` lanes:
+  - UX density/readability: `session-id-0991`.
+  - Avalonia resource/style/layout feasibility: `session-id-0990`.
+  - Validation proof quality: `session-id-0989`.
+  - Scope/coupling/product-boundary review: `session-id-0988`.
+- Human-needed decisions: none.
+- True blockers or dangerous ambiguity: none.
+- Material residual uncertainty: final pixel feel remains subjective and needs optional screenshot/manual comparison after implementation; exact one-line `TextBox` height depends on Avalonia template/font metrics and should be settled by headless measurement during implementation.
+- Synthesis:
+  - Default the outer composer surface radius to `6` and resource-back it; this is the clearest match to the top header corner language.
+  - Prefer no visible inner prompt bubble. Still set `TextBox#ComposerTextBox` to a low local `CornerRadius` such as `4` so inherited base `TextBox` radius cannot resurface through later template/focus changes.
+  - Split prompt/action row spacing from shared inner stack spacing by default. `OpenCodeControlComposerInnerRowSpacing` is shared with transient pre-prompt cards/suggestions, so the ready prompt layout should use a prompt-specific row-spacing resource around `2`.
+  - Keep `OpenCodeControlComposerInnerRowSpacing` and card padding/radii unchanged unless a later task explicitly promotes transient-card density. The current user complaint is the ready prompt bubble, not approval/question/share card readability.
+  - Use a composer surface padding resource around `2`; keep enough inset for focus/selection and do not shrink card-local padding.
+  - Keep prompt `FontSize=15` by default. If headless measurement still shows the one-line prompt is too tall, first try a local composer `TextBox` minimum-height override before falling back to `FontSize=14`.
+  - Keep action controls at their existing compact `24px` minimum heights; do not shrink interactive buttons/selectors further for this pass.
+  - Strengthen tests with numeric measured caps and layout-decomposition assertions, not only qualitative “looks compact” wording.
+
 ## Planned Implementation Approach For Later Pass
 
 1. Add or reuse composer-local resources for the prompt surface instead of hard-coding values.
    - Candidate resources:
      - `OpenCodeControlComposerSurfaceCornerRadius`: `6` as the default target, matching the top header/card feel rather than the current `16` pill shape.
-     - `OpenCodeControlComposerPromptCornerRadius`: `4` to `6` if the text box template still has visible or measurable chrome.
-     - `OpenCodeControlComposerSurfacePadding`: `2` or `2,2` for the ready input surface; keep enough inset so focus/selection does not touch the border.
-     - `OpenCodeControlComposerPromptRowSpacing`: `2` for prompt-to-action spacing, separate from card/suggestion spacing if changing `OpenCodeControlComposerInnerRowSpacing` would shrink transient cards too much.
-     - `OpenCodeControlComposerTextBoxPadding`: reduce toward `3,0` or `2,0` if headless measurement shows the one-line prompt still exceeds a compact row.
+     - `OpenCodeControlComposerPromptCornerRadius`: default `4`, even if the text box remains transparent/borderless, to remove inherited `12` radius coupling.
+     - `OpenCodeControlComposerSurfacePadding`: `2` or `2,2` for the input surface; keep enough inset so focus/selection does not touch the border.
+     - `OpenCodeControlComposerPromptRowSpacing`: `2` for prompt-to-action spacing, separate from card/suggestion spacing so `OpenCodeControlComposerInnerRowSpacing` can remain `4` for transient pre-prompt content.
+     - `OpenCodeControlComposerTextBoxPadding`: reduce toward `3,0` first, then `2,0` only if headless measurement shows the one-line prompt still exceeds a compact row.
+     - Optional local `ComposerTextBox` minimum-height override if the Avalonia template minimum, not padding, is the true source of excess one-line height.
 2. Apply lower corner radii locally.
    - Replace `ComposerInputSurface CornerRadius="16"` with the new surface-radius resource.
    - Add a `CornerRadius` setter to `TextBox#ComposerTextBox` if the inherited `TextBox` radius remains relevant; otherwise keep the text box visually transparent and document that the outer surface is the only visible bubble.
 3. Reduce ready-state height through padding and row spacing before changing font size.
-   - Keep prompt text readable; avoid dropping below roughly `14px` unless implementation evidence shows it is necessary and still readable.
-   - Prefer `FontSize=14` as the lowest first-pass fallback only if padding/spacing changes do not meet the compact one-line target.
+   - Keep prompt text readable; keep `FontSize=15` by default.
+   - Try local min-height/padding fixes before reducing font size.
+   - Prefer `FontSize=14` only as the lowest fallback if padding/spacing/template-minimum changes do not meet the compact one-line target and headless/manual checks show text remains readable.
    - Preserve `MaxHeight=180` and multiline expansion behavior.
 4. Keep ready-state changes separate from transient composer cards when needed.
-   - If `OpenCodeControlComposerInnerPadding` or `OpenCodeControlComposerInnerRowSpacing` is also important for approval/question/share/suggestion cards, introduce ready-prompt-specific resources instead of globally shrinking all inner card spacing.
+   - Do not change card-local padding/radii or shared `OpenCodeControlComposerInnerRowSpacing` for approval/question/share/suggestion readability in this pass.
+   - If implementation needs different ready prompt/action spacing, introduce ready-prompt-specific resources instead of globally shrinking all inner card spacing.
    - Do not shrink approval/question/share card readability in this pass unless a separate visible card issue is promoted.
 5. Avoid layout algorithm churn.
    - Keep `ComposerPromptLayoutPanel` measurement/arrange logic unchanged unless tests prove a hard minimum or template behavior inside the panel is the true height source.
@@ -79,17 +102,23 @@ The user explicitly requested an `.md` plan in the repo and said not to implemen
 
 - Update or add headless tests in `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Composer.cs`:
   - `ComposerPromptSurfaceUsesHeaderLikeCornerRadii`: assert `ComposerInputSurface.CornerRadius` comes from the new composer resource and is no larger than the header toolbar radius target; assert `ComposerTextBox.CornerRadius` is low or the text box remains visually transparent/borderless.
-  - `ComposerReadySurfaceFitsTwoTightRows`: measure `ComposerInputSurface`, `ComposerTextBox`, `ComposerActionRow`, and primary/secondary action row bounds at a wide reference width; assert the surface height is below the current loose threshold and equals the expected resource-driven two-row formula within tolerance.
-  - `ComposerOneLinePromptDoesNotConsumeTwoRows`: assert one-line `ComposerTextBox` desired/rendered height stays within a compact single-row bound and that placeholder/text does not clip.
+  - `ComposerReadySurfaceFitsTwoTightRows`: measure `ComposerInputSurface`, `ComposerTextBox`, `ComposerActionRow`, and primary/secondary action row bounds at a wide reference width; assert the surface height stays around the planned `52-58px` band, or within a small tolerance if font metrics require it, and equals the expected resource-driven two-row formula within tolerance.
+  - `ComposerOneLinePromptDoesNotConsumeTwoRows`: assert one-line `ComposerTextBox` desired/rendered height stays within a compact single-row bound around `22-26px`, with tolerance for Avalonia font metrics, and that placeholder/text/caret/selection do not clip.
   - Keep or update existing prompt expansion tests to prove multiline input still expands and `MaxHeight=180` still constrains tall prompts.
   - Keep compact/narrow tests proving `Send`/`Stop` rail alignment and action wrapping are unchanged.
   - If a ready-prompt-specific row-spacing resource is introduced, assert the layout panel uses it and transient cards keep their intended spacing resources.
+  - Update existing tests that currently assert `ComposerPromptLayout.RowSpacing == OpenCodeControlComposerInnerRowSpacing` or `ComposerInputSurface.Padding == OpenCodeControlComposerInnerPadding` if those resources are split.
 - Prefer resource equality plus relative measured bounds over brittle exact screenshots.
 
 ## Validation Plan For Later Implementation
 
 - Focused controls proof:
   - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ComposerPromptSurface|FullyQualifiedName~ComposerReadySurface|FullyQualifiedName~ComposerOneLinePrompt|FullyQualifiedName~ComposerPromptDefaultsToOneLineAndExpandsInWideLayout|FullyQualifiedName~ComposerCompactRailStaysBottomAlignedWhenPromptExpands"`
+- Existing regression coverage to include in the focused pass when tests are renamed or updated:
+  - `ComposerBottomControlsUseComposerLocalDensityResources`
+  - `ComposerDensityReducesWideFootprintAndKeepsHelperContextVisible`
+  - `ComposerCollapsesEmptyPrePromptSurfaceAbovePrompt`
+  - `ComposerVisibleSuggestionsOccupyPrePromptSpaceAbovePrompt`
 - Risk group when ready-state composer layout changes:
   - `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"`
 - Normal code-write validation:
@@ -112,8 +141,8 @@ The user explicitly requested an `.md` plan in the repo and said not to implemen
 
 ## Plan-Only Validation Evidence
 
-- passed: `git diff --check` completed with no output.
-- passed: conflict-marker scan over `plans/**/*.md` found no unresolved conflict markers.
+- passed: `git diff --check` completed with no output after the initial plan and again after the max-confidence synthesis update.
+- passed: conflict-marker scan over `plans/**/*.md` found no unresolved conflict markers after the initial plan and again after the max-confidence synthesis update.
 - not applicable: product build/tests for this plan-only task because no product code, contracts, build files, runtime behavior, or tests are changed.
 
 ## Done Ledger
@@ -123,10 +152,13 @@ The user explicitly requested an `.md` plan in the repo and said not to implemen
 | Inspect target composer seams | Complete | Reviewed `OpenCodeControl.axaml`, `OpenCodeControl.Styles.axaml`, `OpenCodeControl.Resources.axaml`, `ComposerPromptLayoutPanel`, and existing composer tests. |
 | Create plan-only artifact | Complete | This file records scope, non-goals, target seams, candidate resource strategy, tests, validation, and acceptance criteria. |
 | Link plan from plan index | Complete | `plans/README.md` routes prompt composer surface height and radius work to this plan. |
+| Run max-confidence review lanes | Complete | Four read-only investigate lanes reviewed UX density, Avalonia feasibility, validation proof, and scope/coupling. |
+| Synthesize max-confidence findings | Complete | Plan now records no human-needed decisions, no blockers, resource split defaults, one-line height fallback sequencing, and strengthened proof expectations. |
 | Implement UI change | Not started | Explicitly out of scope for the current user request. |
 | Add/update headless control tests | Not started | Planned for later implementation authorization only. |
 | Run plan-only validation | Complete | `git diff --check` passed and conflict-marker scan over `plans/**/*.md` found no unresolved conflict markers. |
 | Commit plan-only handoff | Complete | Included in the local task-branch commit created for this plan-only handoff. |
+| Commit max-confidence handoff | Complete | Included in the local task-branch commit created for this max-confidence synthesis update. |
 
 ## Manual Blocker And Bypass Ledger
 
