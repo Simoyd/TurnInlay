@@ -2468,6 +2468,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             var existing = _liveMessages.FirstOrDefault(message => string.Equals(message.Id, messageId, StringComparison.Ordinal));
             var message = ParseMessageInfo(info, existing?.Parts ?? Array.Empty<OpenCodeMessagePart>());
             _liveMessages = UpsertLiveMessage(_liveMessages, message);
+            TryCoalesceEquivalentActivePendingSubmittedPrompt(message.Id);
             _optimisticRollbackMessageIds.Remove(message.Id);
             if (!_livePartIdsByMessageId.ContainsKey(message.Id))
             {
@@ -2575,6 +2576,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             ReplaceLiveMessagePartList(messageIndex, message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
             ClearLivePartRemovalTombstone(message.Id, partId);
             MarkPendingLivePart(message.Id, partId);
+            TryCoalesceEquivalentActivePendingSubmittedPrompt(message.Id);
             ApplyLiveTranscriptMutation();
         }
         finally
@@ -3232,6 +3234,40 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         return next.ToReadOnly();
+    }
+
+    private bool TryCoalesceEquivalentActivePendingSubmittedPrompt(string authoritativeMessageId)
+    {
+        if (string.IsNullOrWhiteSpace(_latestSubmittedPromptMessageId)
+            || string.Equals(authoritativeMessageId, _latestSubmittedPromptMessageId, StringComparison.Ordinal)
+            || !_optimisticRollbackMessageIds.Contains(_latestSubmittedPromptMessageId))
+        {
+            return false;
+        }
+
+        var optimisticIndex = FindLiveMessageIndex(_latestSubmittedPromptMessageId);
+        var authoritativeIndex = FindLiveMessageIndex(authoritativeMessageId);
+        if (optimisticIndex < 0 || authoritativeIndex < 0)
+        {
+            return false;
+        }
+
+        var optimistic = _liveMessages[optimisticIndex];
+        var authoritative = _liveMessages[authoritativeIndex];
+        if (!IsEquivalentSubmittedPrompt(authoritative, optimistic))
+        {
+            return false;
+        }
+
+        var partIds = GetLivePartIdsSnapshot(authoritative, _livePartIdsByMessageId);
+        var messages = _liveMessages.ToList();
+        messages.RemoveAt(optimisticIndex);
+        _liveMessages = messages.ToReadOnly();
+        _livePartIdsByMessageId[authoritative.Id] = partIds;
+        _livePartIdsByMessageId.Remove(optimistic.Id);
+        ClearPendingLiveMessage(optimistic.Id);
+        _optimisticRollbackMessageIds.Remove(optimistic.Id);
+        return true;
     }
 
     private static int GetPartInsertIndex(IReadOnlyList<string> partIds, string partId)
@@ -3898,6 +3934,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             var hasPendingLiveMessage = IsPendingLiveMessage(liveMessage.Id);
             if (refreshedIndex < 0)
             {
+                if (TryCoalesceEquivalentActivePendingSubmittedPrompt(messages, partIdsByMessageId, liveMessage))
+                {
+                    continue;
+                }
+
                 if (!preserveGeneralLiveState && !hasPendingLiveMessage)
                 {
                     continue;
@@ -3925,6 +3966,92 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         return new LiveMessageSnapshot(messages.ToReadOnly(), partIdsByMessageId);
+    }
+
+    private bool TryCoalesceEquivalentActivePendingSubmittedPrompt(
+        IReadOnlyList<OpenCodeMessage> messages,
+        Dictionary<string, List<string>> partIdsByMessageId,
+        OpenCodeMessage optimisticMessage)
+    {
+        if (string.IsNullOrWhiteSpace(_latestSubmittedPromptMessageId)
+            || !string.Equals(optimisticMessage.Id, _latestSubmittedPromptMessageId, StringComparison.Ordinal)
+            || !_optimisticRollbackMessageIds.Contains(optimisticMessage.Id))
+        {
+            return false;
+        }
+
+        var activeLiveIndex = FindLiveMessageIndex(optimisticMessage.Id);
+        var previousLiveMessageId = activeLiveIndex > 0 ? _liveMessages[activeLiveIndex - 1].Id : null;
+        var reachedPendingSubmitWindow = previousLiveMessageId is null;
+        foreach (var message in messages)
+        {
+            if (!reachedPendingSubmitWindow)
+            {
+                if (string.Equals(message.Id, previousLiveMessageId, StringComparison.Ordinal))
+                {
+                    reachedPendingSubmitWindow = true;
+                }
+
+                continue;
+            }
+
+            if (string.Equals(message.Id, optimisticMessage.Id, StringComparison.Ordinal)
+                || !IsEquivalentSubmittedPrompt(message, optimisticMessage))
+            {
+                continue;
+            }
+
+            partIdsByMessageId[message.Id] = GetLivePartIdsSnapshot(message, partIdsByMessageId);
+            ClearPendingLiveMessage(optimisticMessage.Id);
+            _optimisticRollbackMessageIds.Remove(optimisticMessage.Id);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsEquivalentSubmittedPrompt(OpenCodeMessage candidate, OpenCodeMessage optimistic)
+    {
+        return candidate.Role == OpenCodeMessageRole.User
+            && optimistic.Role == OpenCodeMessageRole.User
+            && candidate.Parts.Count > 0
+            && AreSubmittedPromptPartsEquivalent(candidate.Parts, optimistic.Parts);
+    }
+
+    private static bool AreSubmittedPromptPartsEquivalent(
+        IReadOnlyList<OpenCodeMessagePart> candidateParts,
+        IReadOnlyList<OpenCodeMessagePart> optimisticParts)
+    {
+        if (candidateParts.Count != optimisticParts.Count)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < candidateParts.Count; index++)
+        {
+            if (!IsEquivalentSubmittedPromptPart(candidateParts[index], optimisticParts[index]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsEquivalentSubmittedPromptPart(OpenCodeMessagePart candidate, OpenCodeMessagePart optimistic)
+    {
+        return (candidate, optimistic) switch
+        {
+            (OpenCodeTextMessagePart candidateText, OpenCodeTextMessagePart optimisticText) =>
+                string.Equals(candidateText.Text, optimisticText.Text, StringComparison.Ordinal)
+                && candidateText.Format == optimisticText.Format
+                && candidateText.IsSynthetic == optimisticText.IsSynthetic,
+            (OpenCodeFileMessagePart candidateFile, OpenCodeFileMessagePart optimisticFile) =>
+                string.Equals(candidateFile.Target, optimisticFile.Target, StringComparison.Ordinal)
+                && string.Equals(candidateFile.MimeType, optimisticFile.MimeType, StringComparison.Ordinal)
+                && string.Equals(candidateFile.FileName, optimisticFile.FileName, StringComparison.Ordinal),
+            _ => false,
+        };
     }
 
     private LiveMessageSnapshot ApplyLiveRemovalTombstones(LiveMessageSnapshot refreshed, long refreshStartedRevision)

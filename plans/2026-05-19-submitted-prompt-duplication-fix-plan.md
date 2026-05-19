@@ -4,10 +4,10 @@ Date: 2026-05-19
 
 ## Status
 
-- Phase: max-confidence planning complete; no implementation in this task by user request.
+- Phase: implementation complete in this task branch; coordinator validation/live-smoke remains separate.
 - Last updated: 2026-05-19.
-- Current confidence: High for the implementation route after four read-only investigate review lanes. The likely fix is runtime pending-submit coalescing across optimistic, SSE, and refresh-snapshot representations; final diagnosis still requires a focused reproducer that records where duplication first appears.
-- Next action: after explicit implementation approval, add the focused runtime regression first, then fix reconciliation so a submitted user prompt has one transcript representation from submit through sidecar acknowledgement and refresh catch-up.
+- Current confidence: High for fake-server runtime reconciliation coverage. Focused regressions now prove duplicate prevention across refresh and SSE ingress while preserving rollback and same-text turn separation.
+- Next action: coordinator validation lane should run any requested broader suite and live/manual app smoke against the current sidecar artifact before claiming user-visible flicker proof.
 
 ## User Request
 
@@ -138,15 +138,17 @@ The implementation pass should confirm this with diagnostics before changing beh
 | Link plan from plan index | Complete | `plans/README.md` routes submitted prompt duplication work to this plan. |
 | Run max-confidence review | Complete | Four read-only investigate lanes reviewed runtime reconciliation, control projection, validation proof, and product/scope risk. |
 | Synthesize max-confidence findings | Complete | Plan records runtime-first ownership, pending-submit-only coalescing, refresh/SSE coverage, normalized prompt matching, authoritative-ID default, rollback guards, focused test naming, and live/manual proof expectations. |
-| Implement runtime/control fix | Not started | Explicitly out of scope for this plan-only task. |
-| Add regression tests | Not started | Planned for follow-up implementation task. |
-| Run implementation validation | Not started | Planned validation commands are listed above; product validation is not applicable to this plan-only task. |
+| Implement runtime/control fix | Complete | Runtime pending-submit coalescing is implemented in `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs` for refresh snapshots and live SSE message/part updates. |
+| Add regression tests | Complete | `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSessionTests.cs` adds refresh, SSE, different-ID failed-POST rollback, same-text history, and stale same-text history regressions. |
+| Run implementation validation | Partial | Focused submitted-prompt tests passed; runtime tests excluding artifact smoke tests passed; full runtime project failed only on `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`-gated smoke tests. |
 | Commit plan handoff | Complete | Repo workflow requires a local task-branch commit; final response records the commit hash for this max-confidence update. |
+| Commit implementation handoff | Complete | This implementation commit records the runtime fix, regressions, validation results, and blocker ledger update. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Implementation authorization | Actual behavior change | User approval or follow-up request to implement | Current request explicitly says do not implement | Plan only; implement later only after explicit request | User requested plan-only on 2026-05-19 | Blocking implementation, not blocking plan | Stop after committing this plan. |
+| Implementation authorization | Actual behavior change | User approval or follow-up request to implement | Initial request explicitly said do not implement | Follow-up implementation request accepted | User requested implementation on 2026-05-19 | Cleared | Implementation completed in this task branch. |
 | Exact observed status wording | Matching the user's local text during flicker | User screenshot/log or implementation-time diagnostic capture | User did not remember exact words | Use runtime status values seen in code and capture actual status in regression/manual smoke later | Not provided | Non-blocking for plan | Confirm during implementation if wording matters. |
-| Manual visual proof | Human-visible no-flicker confirmation in the local app | Operator-run DebugHost/Zellij smoke against the current sidecar path | Automated tests can prove message count, not local visual perception against the sidecar artifact | Require manual/live smoke before claiming visual flicker fixed, or record an explicit bypass if unavailable | Not requested for this plan-only task | Non-blocking for plan; required or bypassed for implementation completion wording | Run during implementation validation if the follow-up asks to fix the app-visible flicker. |
+| Manual visual proof | Human-visible no-flicker confirmation in the local app | Operator-run DebugHost/Zellij smoke against the current sidecar path | Automated tests can prove message count, not local visual perception against the sidecar artifact | Runtime fake-server proof only in this implementation lane | Not provided for this implementation lane | Blocking user-visible flicker proof, not blocking runtime implementation | Coordinator/validation lane should run live smoke or record an accepted bypass. |
+| Current-RID sidecar artifact | Runtime smoke tests requiring real custom sidecar artifact | `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` pointing at the current native sidecar directory or executable | This lane did not build/debug-host-copy the sidecar artifact and should not spend excessive time on full-suite validation | Excluded artifact-gated smoke tests after recording the full-project failure | Not provided for this implementation lane | Blocking full runtime smoke suite, not blocking focused fake-server proof | Set artifact root and rerun `OpenCodeRuntimeSmokeTests` if live/runtime artifact proof is required. |
