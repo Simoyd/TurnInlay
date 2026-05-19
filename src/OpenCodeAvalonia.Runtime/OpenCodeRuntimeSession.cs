@@ -103,6 +103,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly HashSet<string> _pendingLiveMessageIds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<string>> _pendingLivePartIdsByMessageId = new(StringComparer.Ordinal);
     private readonly HashSet<string> _optimisticRollbackMessageIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _activePendingSubmittedPromptPreexistingMessageIds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> _removedLiveMessageRevisions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, long>> _removedLivePartRevisionsByMessageId = new(StringComparer.Ordinal);
     private OpenCodeApprovalRequest? _livePendingApproval;
@@ -847,6 +848,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 new OpenCodeMessageMetadata(model, string.IsNullOrWhiteSpace(agent) ? null : agent),
                 Array.Empty<OpenCodeDiagnosticItem>(),
                 actions);
+            _activePendingSubmittedPromptPreexistingMessageIds.Clear();
+            foreach (var liveMessage in _liveMessages)
+            {
+                _activePendingSubmittedPromptPreexistingMessageIds.Add(liveMessage.Id);
+            }
+
             _liveMessages = UpsertLiveMessage(_liveMessages, message);
             _livePartIdsByMessageId[messageId] = Enumerable.Range(0, parts.Count)
                 .Select(index => index.ToString(CultureInfo.InvariantCulture))
@@ -873,6 +880,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
 
             ClearPendingLiveMessage(messageId);
+            _activePendingSubmittedPromptPreexistingMessageIds.Clear();
             var messages = _liveMessages.ToList();
             if (messages.RemoveAll(message => string.Equals(message.Id, messageId, StringComparison.Ordinal)) > 0)
             {
@@ -1017,7 +1025,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         try
         {
             await SendAsync(HttpMethod.Post, $"/session/{SessionId}/abort", null, cancellationToken).ConfigureAwait(false);
-            _cancelledPromptMessageId = _latestSubmittedPromptMessageId;
+            await MarkLatestSubmittedPromptCancelledAsync(cancellationToken).ConfigureAwait(false);
             QueueRefresh(OpenCodeSessionChangeKind.State);
             EnsurePollingLoop();
         }
@@ -1667,6 +1675,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _pendingLiveMessageIds.Clear();
         _pendingLivePartIdsByMessageId.Clear();
         _optimisticRollbackMessageIds.Clear();
+        _activePendingSubmittedPromptPreexistingMessageIds.Clear();
         _removedLiveMessageRevisions.Clear();
         _removedLivePartRevisionsByMessageId.Clear();
         _sessionLifecycleLock.Dispose();
@@ -3252,7 +3261,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return false;
         }
 
-        if (!IsInActivePendingSubmittedPromptWindow(authoritativeMessageId, _latestSubmittedPromptMessageId))
+        if (!CanCoalesceActivePendingSubmittedPromptCandidate(authoritativeMessageId, _latestSubmittedPromptMessageId))
         {
             return false;
         }
@@ -3274,45 +3283,31 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return true;
     }
 
-    private bool IsInActivePendingSubmittedPromptWindow(string candidateMessageId, string optimisticMessageId)
+    private bool CanCoalesceActivePendingSubmittedPromptCandidate(string candidateMessageId, string optimisticMessageId)
     {
         var activeLiveIndex = FindLiveMessageIndex(optimisticMessageId);
-        if (activeLiveIndex < 0)
+        var candidateLiveIndex = FindLiveMessageIndex(candidateMessageId);
+        if (activeLiveIndex < 0
+            || candidateLiveIndex < 0
+            || _activePendingSubmittedPromptPreexistingMessageIds.Contains(candidateMessageId))
         {
             return false;
         }
 
-        string? previousLiveMessageId = null;
-        for (var index = activeLiveIndex - 1; index >= 0; index--)
+        return true;
+    }
+
+    private async Task MarkLatestSubmittedPromptCancelledAsync(CancellationToken cancellationToken)
+    {
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            var messageId = _liveMessages[index].Id;
-            if (!string.Equals(messageId, candidateMessageId, StringComparison.Ordinal))
-            {
-                previousLiveMessageId = messageId;
-                break;
-            }
+            _cancelledPromptMessageId = _latestSubmittedPromptMessageId;
         }
-
-        var reachedPendingSubmitWindow = previousLiveMessageId is null;
-        foreach (var message in _liveMessages)
+        finally
         {
-            if (!reachedPendingSubmitWindow)
-            {
-                if (string.Equals(message.Id, previousLiveMessageId, StringComparison.Ordinal))
-                {
-                    reachedPendingSubmitWindow = true;
-                }
-
-                continue;
-            }
-
-            if (string.Equals(message.Id, candidateMessageId, StringComparison.Ordinal))
-            {
-                return true;
-            }
+            _stateLock.Release();
         }
-
-        return false;
     }
 
     private static int GetPartInsertIndex(IReadOnlyList<string> partIds, string partId)
@@ -4041,6 +4036,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
 
             if (string.Equals(message.Id, optimisticMessage.Id, StringComparison.Ordinal)
+                || _activePendingSubmittedPromptPreexistingMessageIds.Contains(message.Id)
                 || !IsEquivalentSubmittedPrompt(message, optimisticMessage))
             {
                 continue;
@@ -4058,6 +4054,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         ClearPendingLiveMessage(optimisticMessageId);
         _optimisticRollbackMessageIds.Remove(optimisticMessageId);
+        _activePendingSubmittedPromptPreexistingMessageIds.Clear();
         _latestSubmittedPromptMessageId = authoritativeMessageId;
         if (string.Equals(_cancelledPromptMessageId, optimisticMessageId, StringComparison.Ordinal))
         {
@@ -6049,6 +6046,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _pendingLiveMessageIds.Clear();
         _pendingLivePartIdsByMessageId.Clear();
         _optimisticRollbackMessageIds.Clear();
+        _activePendingSubmittedPromptPreexistingMessageIds.Clear();
         _removedLiveMessageRevisions.Clear();
         _removedLivePartRevisionsByMessageId.Clear();
         _lastOptimisticMessageCreatedAtUtc = DateTimeOffset.MinValue;

@@ -929,6 +929,61 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task SubmittedPromptCancelledAdjacentSameTextSseReplayDoesNotCoalescePendingResubmit()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        const string promptText = "repeatable cancelled stale sse prompt";
+
+        var firstGate = server.DelayNextPromptAsyncRequest();
+        var firstSubmitTask = session.SubmitAsync(promptText);
+        await firstGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var firstPrompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var firstMessageId = firstPrompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(firstMessageId));
+        firstGate.Release();
+        await firstSubmitTask;
+
+        await session.CancelAsync();
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Ready,
+            TimeSpan.FromSeconds(3));
+
+        var secondGate = server.DelayNextPromptAsyncRequest();
+        var secondSubmitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await secondGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var secondPrompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var secondMessageId = secondPrompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(secondMessageId));
+            await WaitUntilAsync(
+                () => CountUserMessagesWithText(session, promptText) == 2
+                    && session.Messages.LastOrDefault(message => message.Role == OpenCodeMessageRole.User)?.Id == secondMessageId,
+                TimeSpan.FromSeconds(3));
+
+            var staleCreatedAt = DateTimeOffset.UnixEpoch;
+            PushUserMessageEvents(server, session.SessionId, firstMessageId!, promptText, staleCreatedAt);
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message => string.Equals(message.Id, firstMessageId, StringComparison.Ordinal)
+                    && message.CreatedAt == staleCreatedAt),
+                TimeSpan.FromSeconds(3));
+            Assert.Equal(2, CountUserMessagesWithText(session, promptText));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, firstMessageId, StringComparison.Ordinal));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, secondMessageId, StringComparison.Ordinal));
+        }
+        finally
+        {
+            secondGate.Release();
+        }
+
+        await secondSubmitTask;
+    }
+
+    [Fact]
     public async Task CallerCancellationRollsBackUnacceptedOptimisticPrompt()
     {
         using var server = new FakeOpenCodeServer();
