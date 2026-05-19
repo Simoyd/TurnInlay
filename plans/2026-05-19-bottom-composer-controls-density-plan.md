@@ -4,22 +4,25 @@ Date: 2026-05-19
 
 ## Status
 
-- Phase: max-confidence plan-only review complete; no product implementation in this task.
+- Phase: implementation and review pass complete in the assigned task worktree; final validation passed after rerunning the earlier transient runtime test failure.
 - Last updated: 2026-05-19.
 - Current confidence: High after coordinator inspection, the user-requested three read-only xhigh/investigate planning lanes, and a four-lane max-confidence review pass.
-- Next action: wait for an explicit implementation request before changing product XAML, styles, resources, layout helpers, or tests.
+- Next action: create the required local task-branch commit for the implementation handoff.
 
-## User Request
+## Request History And Current Scope
 
-Create a Markdown plan only. Do not implement yet.
+Original request: create a Markdown plan only and do not implement yet.
+
+Follow-up implementation request: implement the accepted bottom-composer density plan in the assigned task worktree, preserve the historical plan-only context, and keep the product diff limited to the accepted controls/tests scope.
 
 The desired UI change is to make all controls in the bottom composer area much tighter. The screenshots call out the bottom row containing `Attach`, agent selection (`build`), run-target/model selection, `Stop`, `Send`, the prompt input surface, and the helper/context row below it. The user specifically referenced the header `Runtime ready` chip as the density target: the bottom controls should feel similarly compact, not padded like standard desktop controls.
 
-The user explicitly requested `3` xhigh agents to figure out the plan.
+The user explicitly requested `3` xhigh agents to figure out the plan before implementation.
 
 ## Scope
 
-- Plan only the reusable `OpenCodeControl` bottom composer surface under `src/OpenCodeAvalonia.Controls`.
+- Historical plan-only scope covered the reusable `OpenCodeControl` bottom composer surface under `src/OpenCodeAvalonia.Controls`.
+- Current follow-up implementation scope is the accepted composer density change under `src/OpenCodeAvalonia.Controls` plus matching controls tests and this plan's implementation evidence.
 - Include the composer-owned bottom surfaces:
   - prompt/input surface and its internal padding,
   - `AttachButton`,
@@ -35,7 +38,7 @@ The user explicitly requested `3` xhigh agents to figure out the plan.
 
 ## Non-Goals
 
-- No implementation in this task.
+- No implementation was allowed in the original plan-only task; implementation is now authorized by the follow-up request and recorded below.
 - No public API, host-facing density setting, runtime/session, sidecar, provider/account, sample-host, or host-shell behavior changes.
 - No global `Button`, global `ComboBox`, or broad selector restyle unless a later implementation proves a target style is composer-only.
 - No icon-only replacement for `Attach`, `Send`, or `Stop` in this pass.
@@ -180,6 +183,35 @@ The user explicitly requested `3` xhigh agents to figure out the plan.
 - passed: conflict-marker scan over `plans/**/*.md` found no unresolved conflict markers.
 - not applicable: product build/tests for this plan-only task because no product code, contracts, build files, runtime behavior, or tests are changed.
 
+## Implementation Evidence
+
+- implemented: composer-local density resources/styles/XAML updated in `src/OpenCodeAvalonia.Controls/OpenCodeControl.Resources.axaml`, `src/OpenCodeAvalonia.Controls/OpenCodeControl.Styles.axaml`, and `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml`.
+- implemented: `AttachButton` now uses a composer-specific secondary action class; `AgentPicker` and `RunTargetButton` now use composer-specific selector classes; `ComposerPromptLayoutPanel.ColumnSpacing` and `PrimaryRailSpacing` are resource-backed; closed run-target content gap and max width are resource-backed.
+- implemented: helper/context row density includes smaller font and explicit helper-text trimming while preserving `ContextSizeTextBlock` binding and automation name.
+- implemented: attachment chip, chip remove, composer suggestion row, and command hint density now use composer-specific resources rather than shared command-palette row resources.
+- unchanged: `ComposerPromptLayoutPanel` measurement/arrange logic stayed unchanged; headless geometry/resource tests passed with tighter resources.
+- tests added/updated: `ComposerBottomControlsUseComposerLocalDensityResources`, `ComposerDensityReducesWideFootprintAndKeepsHelperContextVisible`, `ComposerTransientRowsAndAttachmentChipsUseTightLocalDensity`, and `VerticalitySpacingResourcesAreAppliedToRepresentativeSurfaces`.
+
+## Review Evidence
+
+- accepted: product diff stayed within the current controls/tests/plan scope and did not introduce public API, runtime/session, sidecar, sample-host, or host-shell behavior changes.
+- accepted: `ComposerPromptLayoutPanel` logic stayed unchanged; the implementation drives density through composer-local resources, styles, and existing XAML seams.
+- resolved: review found stale plan wording that still framed implementation as blocked by the original plan-only request; this handoff update records the historical plan-only scope separately from the authorized implementation scope.
+- pending handoff: local task-branch commit is required after final safety checks; no push, merge, rebase, reset, amend, cleanup, worktree deletion, or git-config update is authorized.
+
+## Implementation Validation Evidence
+
+- passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Composer|FullyQualifiedName~VerticalitySpacingResourcesAreAppliedToRepresentativeSurfaces|FullyQualifiedName~ComposerUsesSingleInputSurfaceWithHelperBelowActionRow"` passed with `38` tests.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` passed the matching controls tests with `7` tests; other test assemblies reported no matching tests for that filter.
+- passed: `dotnet build OpenCodeAvalonia.sln` passed with `0` warnings and `0` errors; the earlier Zellij SampleHost sidecar ensure failure did not reproduce.
+- failed then resolved: initial `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` failed one runtime shared-sidecar test, `CrossWorkspaceManagedSessionsShareOneGlobalStreamButRouteEventsByDirectory`, with `msg_wrong_dir`; exact failed-test rerun passed with `1` test, and the full fast-suite rerun passed.
+- passed: final `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` visible totals were Core `15`, Runtime `216`, Controls `190`, DebugHost `20`, ZellijSampleHost `57`, total visible `498` passed, `0` failed.
+- passed: `git diff --check` completed with no output.
+- passed: anchored conflict-marker scan `^(<<<<<<<|=======|>>>>>>>)` over `*.{cs,axaml,md}` found no files.
+- passed: final focused recheck after the last style cleanup, `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ComposerBottomControlsUseComposerLocalDensityResources|FullyQualifiedName~ComposerDensityReducesWideFootprintAndKeepsHelperContextVisible|FullyQualifiedName~ComposerTransientRowsAndAttachmentChipsUseTightLocalDensity|FullyQualifiedName~VerticalitySpacingResourcesAreAppliedToRepresentativeSurfaces"`, passed with `4` tests; final `git diff --check` and anchored conflict-marker scan also passed.
+- passed: final status review had only the expected modified task files and no unexpected untracked files.
+- not run: optional manual/screenshot visual review was not run; it remains optional and non-blocking because headless geometry/resource validation covers correctness for this pass.
+
 ## Done Ledger
 
 | Item | Status | Evidence |
@@ -190,14 +222,18 @@ The user explicitly requested `3` xhigh agents to figure out the plan.
 | Synthesize max-confidence updates | Complete | Plan now records no human-needed decisions, no blockers, width-cap defaults, suggestion/hint scope, rail-gap resource proof, helper trimming, and focused baseline-test validation coverage. |
 | Create plan-only handoff | Complete | This file records scope, evidence, synthesized defaults, implementation approach, tests, validation plan, and acceptance criteria. |
 | Link plan from plan index | Complete | `plans/README.md` routes bottom composer controls density work to this plan. |
-| Implement UI change | Blocked by user scope | User explicitly requested a Markdown plan only and no implementation. |
-| Run product validation | Not applicable | No product code changes in this task. |
+| Implement UI change | Complete | Composer-local density resources, styles, and XAML are implemented under `src/OpenCodeAvalonia.Controls`; no public API/runtime/sample-host behavior changed. |
+| Add/update headless control tests | Complete | Added composer density, footprint/helper, transient row/chip tests and updated representative resource assertions. |
+| Run product validation | Complete | Focused composer tests, `Risk=ControlRichSurface`, full solution build, full fast suite rerun, `git diff --check`, and conflict-marker scan passed; the earlier runtime shared-sidecar failure passed on exact rerun and final full fast-suite rerun. |
 | Run docs-only validation | Complete | `git diff --check` passed; conflict-marker scan over `plans/**/*.md` found no unresolved conflict markers. |
-| Commit plan handoff | Complete | Local task-branch commit records this plan-only handoff. |
+| Commit original plan-only handoff | Complete | Local task-branch commit records the historical plan-only handoff. |
+| Commit implementation handoff | Pending local handoff commit | Final validation and review evidence are recorded; local task-branch commit is pending this handoff step. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Implementation authorization | Actual UI behavior change | User request to implement after reviewing this plan | Current request explicitly says “do not implement” | Plan only; wait for follow-up implementation request | User denied implementation for this task | Blocking implementation, not blocking plan | If approved later, implement the scoped reusable-control density change in a task worktree. |
-| Exact visual density preference | Subjective match to screenshots and `Runtime ready` chip | Optional manual/screenshot review after implementation | Headless tests can prove geometry but not subjective pixel feel | Default to resource-backed tight-but-usable controls and adjust after optional visual review | Not requested beyond supplied screenshots | Non-blocking for plan | Use headless tests for correctness; request/manual-run visual review only if exact pixel tuning is needed. |
+| Implementation authorization | Actual UI behavior change | User request to implement after reviewing this plan | Original request explicitly said “do not implement” | Follow-up implementation request received for assigned worktree only | User approved implementation in this task | Resolved | Create local implementation handoff commit after safety checks. |
+| Exact visual density preference | Subjective match to screenshots and `Runtime ready` chip | Optional manual/screenshot review after implementation | Headless tests can prove geometry but not subjective pixel feel | Default to resource-backed tight-but-usable controls and adjust after optional visual review | Not requested beyond supplied screenshots | Non-blocking | Use headless tests for correctness; request/manual-run visual review only if exact pixel tuning is needed. |
+| Prior full solution build failure | Broad solution build proof | Rerun full solution build after earlier `OpenCodeAvalonia.SidecarEnsure.dll` exit code `1` in `samples/OpenCodeAvalonia.ZellijSampleHost` | The earlier failure was outside the composer-local implementation diff and needed rerun evidence | Reran full solution build in final validation | Rerun completed | Resolved | No action; final `dotnet build OpenCodeAvalonia.sln` passed with `0` warnings and `0` errors. |
+| Prior runtime shared-sidecar fast-suite failure | Broad fast-suite proof | Rerun exact failed test and full fast suite | Initial fast-suite run found `msg_wrong_dir` in one runtime test | Exact rerun plus full fast-suite rerun | Reruns completed | Resolved | No action; exact test rerun passed and final full fast-suite rerun passed. |

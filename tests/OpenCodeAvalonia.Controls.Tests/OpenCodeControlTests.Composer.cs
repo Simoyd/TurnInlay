@@ -85,6 +85,219 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ComposerBottomControlsUseComposerLocalDensityResources()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.SetCanCancelForTest(true);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var attachButton = control.FindControl<Button>("AttachButton");
+            var agentPicker = control.FindControl<ComboBox>("AgentPicker");
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            var cancelButton = control.FindControl<Button>("CancelButton");
+            var submitButton = control.FindControl<Button>("SubmitButton");
+            var composerPromptLayout = control.FindControl<ComposerPromptLayoutPanel>("ComposerPromptLayout");
+
+            Assert.NotNull(attachButton);
+            Assert.NotNull(agentPicker);
+            Assert.NotNull(runTargetButton);
+            Assert.NotNull(cancelButton);
+            Assert.NotNull(submitButton);
+            Assert.NotNull(composerPromptLayout);
+            Assert.Contains("composerSecondaryAction", attachButton!.Classes);
+            Assert.Contains("composerSelector", agentPicker!.Classes);
+            Assert.Contains("composerSelector", runTargetButton!.Classes);
+            Assert.DoesNotContain("inlineSelector", agentPicker.Classes);
+            Assert.DoesNotContain("inlineSelector", runTargetButton.Classes);
+
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSecondaryActionPadding"), attachButton.Padding);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSecondaryActionMinHeight"), attachButton.MinHeight);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSecondaryActionFontSize"), attachButton.FontSize);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSelectorPadding"), agentPicker.Padding);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSelectorMinHeight"), agentPicker.MinHeight);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSelectorFontSize"), agentPicker.FontSize);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerAgentSelectorWidth"), agentPicker.Width);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSelectorPadding"), runTargetButton.Padding);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSelectorMinHeight"), runTargetButton.MinHeight);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSelectorFontSize"), runTargetButton.FontSize);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerInnerRowSpacing"), composerPromptLayout!.RowSpacing);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerActionGap"), composerPromptLayout.ColumnSpacing);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerPrimaryRailGap"), composerPromptLayout.PrimaryRailSpacing);
+
+            var runTargetContent = Assert.IsType<Grid>(runTargetButton.Content);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerRunTargetContentGap"), runTargetContent.ColumnSpacing);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerRunTargetMaxWidth"), runTargetContent.MaxWidth);
+
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerPrimaryActionPadding"), cancelButton!.Padding);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerPrimaryActionPadding"), submitButton!.Padding);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerPrimaryActionMinHeight"), cancelButton.MinHeight);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerPrimaryActionMinHeight"), submitButton.MinHeight);
+            Assert.True(attachButton.MinHeight <= 24);
+            Assert.True(agentPicker.MinHeight <= 24);
+            Assert.True(runTargetButton.MinHeight <= 24);
+            Assert.True(cancelButton.MinHeight <= 24);
+            Assert.True(submitButton.MinHeight <= 24);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerDensityReducesWideFootprintAndKeepsHelperContextVisible()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const double tolerance = 1.5;
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.SetCanCancelForTest(true);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var composerRoot = control.FindControl<StackPanel>("ComposerRoot");
+            var inputSurface = control.FindControl<Border>("ComposerInputSurface");
+            var actionRow = control.FindControl<Grid>("ComposerActionRow");
+            var helperRow = control.FindControl<Grid>("ComposerHelperRow");
+            var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
+            Assert.NotNull(composerRoot);
+            Assert.NotNull(inputSurface);
+            Assert.NotNull(actionRow);
+            Assert.NotNull(helperRow);
+            Assert.NotNull(contextSize);
+
+            var helperText = Assert.IsType<TextBlock>(helperRow!.Children[0]);
+            Assert.Equal(TextTrimming.CharacterEllipsis, helperText.TextTrimming);
+            Assert.Equal(11, helperText.FontSize);
+            Assert.Equal(11, contextSize!.FontSize);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlFooterHelperGap"), helperRow.ColumnSpacing);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSpacing"), composerRoot!.Spacing);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerInnerPadding"), inputSurface!.Padding);
+            Assert.True(ReadResource<Thickness>(control, "OpenCodeControlComposerInnerPadding").Top < 8);
+            Assert.True(ReadResource<double>(control, "OpenCodeControlComposerInnerRowSpacing") < 8);
+            Assert.True(ReadResource<double>(control, "OpenCodeControlFooterHelperGap") < 10);
+
+            var inputBounds = GetBoundsRelativeTo(inputSurface, control);
+            var actionBounds = GetBoundsRelativeTo(actionRow!, control);
+            var helperBounds = GetBoundsRelativeTo(helperRow, control);
+            var helperTextBounds = GetBoundsRelativeTo(helperText, control);
+            var contextBounds = GetBoundsRelativeTo(contextSize, control);
+            Assert.True(inputBounds.Height < 86, "The ready composer input surface should stay below the old broad composer footprint.");
+            Assert.True(helperBounds.Height < 18, "The helper/context row should stay compact after density tightening.");
+            Assert.True(helperBounds.Top >= actionBounds.Bottom - tolerance);
+            Assert.True(helperTextBounds.Right <= contextBounds.Left + tolerance, "Trimmed helper text should not push the context size offscreen.");
+            Assert.True(contextBounds.Right <= helperBounds.Right + tolerance);
+            Assert.True(contextSize.IsVisible);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerTransientRowsAndAttachmentChipsUseTightLocalDensity()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                AvailableCommands =
+                [
+                    new OpenCodeCommandOption("review", "Review changes", OpenCodeCommandSource.RuntimeCommand)
+                    {
+                        Hints = ["$ARGUMENTS"],
+                    },
+                ],
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var attachments = control.FindControl<ItemsControl>("ComposerAttachmentItems");
+            var suggestionCard = control.FindControl<Border>("ComposerSuggestionCard");
+            var hintCard = control.FindControl<Border>("ComposerCommandHintCard");
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/README.md", "text/markdown", "README.md")]);
+            await WaitUntilAsync(() => attachments!.IsVisible, TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(2);
+
+            var removeButton = Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Remove prompt attachment"));
+            var chipPadding = ReadResource<Thickness>(control, "OpenCodeControlComposerChipPadding");
+            var attachmentBorder = attachments!.GetVisualDescendants()
+                .OfType<Border>()
+                .First(border => border.Padding == chipPadding && border.Child is StackPanel { Orientation: Orientation.Horizontal });
+            var attachmentStack = Assert.IsType<StackPanel>(attachmentBorder.Child);
+            Assert.Equal(chipPadding, attachmentBorder.Padding);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerChipRemovePadding"), removeButton.Padding);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerChipRemoveMinHeight"), removeButton.MinHeight);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerChipGap"), attachmentStack.Spacing);
+            Assert.True(attachmentBorder.Bounds.Height < 34, "Composer attachment chips should be tighter than the old broad chip shape.");
+
+            composer!.Text = "/";
+            composer.CaretIndex = composer.Text.Length;
+            await WaitUntilAsync(() => suggestionCard!.IsVisible, TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(2);
+
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSuggestionPadding"), suggestionCard!.Padding);
+            var suggestionButton = Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button)
+                    && AutomationProperties.GetName(button) is { } name
+                    && name.Contains("composer suggestion", StringComparison.OrdinalIgnoreCase)));
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerCommandRowPadding"), suggestionButton.Padding);
+            var suggestionGrid = Assert.IsType<Grid>(suggestionButton.Content);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerCommandRowColumnGap"), suggestionGrid.ColumnSpacing);
+            var suggestionTextStack = Assert.IsType<StackPanel>(suggestionGrid.Children[1]);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerCommandRowTextGap"), suggestionTextStack.Spacing);
+
+            composer.Text = "/review branch";
+            composer.CaretIndex = composer.Text.Length;
+            await WaitUntilAsync(() => hintCard!.IsVisible, TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(2);
+
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerCommandHintPadding"), hintCard!.Padding);
+            var hintGrid = Assert.IsType<Grid>(hintCard.Child);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerCommandRowColumnGap"), hintGrid.ColumnSpacing);
+            var hintTextStack = Assert.IsType<StackPanel>(hintGrid.Children[1]);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerCommandRowTextGap"), hintTextStack.Spacing);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ComposerToolbarPlacesAttachLeftAndRunTargetBeforeStop()
     {
         await _session.Dispatch(async () =>
