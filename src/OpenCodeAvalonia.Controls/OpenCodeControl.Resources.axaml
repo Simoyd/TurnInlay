@@ -40,6 +40,9 @@
   <media:SolidColorBrush x:Key="ScrollViewerScrollBarsSeparatorBackground" Color="#202835" />
   <Thickness x:Key="OpenCodeControlButtonPadding">12,7</Thickness>
   <sys:Double x:Key="OpenCodeControlButtonMinHeight">34</sys:Double>
+  <Thickness x:Key="OpenCodeControlComposerPrimaryActionPadding">10,2</Thickness>
+  <sys:Double x:Key="OpenCodeControlComposerPrimaryActionMinHeight">28</sys:Double>
+  <sys:Double x:Key="OpenCodeControlComposerPrimaryActionMinWidth">56</sys:Double>
   <Thickness x:Key="OpenCodeControlGhostButtonPadding">8,4</Thickness>
   <sys:Double x:Key="OpenCodeControlGhostButtonMinHeight">28</sys:Double>
   <Thickness x:Key="OpenCodeControlToolDetailTogglePadding">6,2</Thickness>

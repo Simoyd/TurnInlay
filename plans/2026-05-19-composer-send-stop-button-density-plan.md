@@ -4,14 +4,18 @@ Date: 2026-05-19
 
 ## Status
 
-- Phase: max-confidence plan-only review complete; no product implementation in this task.
+- Phase: implementation, review, validation, and required local handoff evidence are finalized for this task-branch commit.
 - Last updated: 2026-05-19.
-- Current confidence: High after four read-only investigate review lanes covering UX/accessibility, Avalonia styling/layout, test proof, and scope/state coupling.
-- Next action: wait for an explicit implementation request before changing product XAML, styles, resources, helper layout code, or tests.
+- Current confidence: High after implementation, accepted review, full requested validation, and hygiene checks.
+- Next action: use the local task-branch commit as the handoff artifact; do not push, merge, rebase, reset, amend, clean, delete worktrees, or update git config from this pass.
 
 ## User Request
 
 Create a Markdown plan only. Do not implement yet.
+
+Implementation update: the later implementation request authorized changing the existing composer `SubmitButton`/`CancelButton`, adding/updating controls tests, and updating this active plan artifact in `/home/operator/source/repos/worktrees/OpenCodeAvalonia-button-padding-plan` on branch `ai/button-padding-plan`, while explicitly forbidding staging, commit, push, merge, rebase, reset, clean, branch/worktree creation, protected-root edits, public API changes, runtime behavior changes, sample-host changes, or duplicated buttons.
+
+Handoff update: the final handoff request authorizes updating only this plan as needed, staging only the current-task files, and creating one local task-branch commit on `ai/button-padding-plan`; pushing, merging, rebasing, resetting, amending, cleaning, deleting worktrees, protected-root edits, git config changes, unrelated staging, generated noise, secrets, credentials, and unresolved conflicts remain out of scope.
 
 The desired UI change is for the `Send` and `Stop` buttons in both composer views to stop having such large padding around the text. The buttons should be vertically narrow, horizontally consistent, and the two buttons should have the same width when stacked vertically.
 
@@ -135,6 +139,30 @@ The supplied screenshots show:
 - passed: conflict-marker scan over `plans/**/*.md` found no unresolved conflict markers.
 - not applicable: product build/tests for this plan-only task because no product code, contracts, build files, runtime behavior, or tests are changed.
 
+## Implementation Evidence
+
+- `src/OpenCodeAvalonia.Controls/OpenCodeControl.Resources.axaml` adds `OpenCodeControlComposerPrimaryActionPadding=10,2`, `OpenCodeControlComposerPrimaryActionMinHeight=28`, and `OpenCodeControlComposerPrimaryActionMinWidth=56` without changing the existing global `OpenCodeControlButtonPadding=12,7` or `OpenCodeControlButtonMinHeight=34` defaults.
+- `src/OpenCodeAvalonia.Controls/OpenCodeControl.Styles.axaml` adds `Button.composerPrimaryAction` as a density-only style for padding, min-height, min-width, and centered content alignment; existing `Button.primary` and `Button.danger` semantic color/font styling remains intact.
+- `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml` keeps the single existing `CancelButton` and `SubmitButton` names, handlers, content, bindings, visibility/enabled semantics, and automation names while adding the `composerPrimaryAction` class to each.
+- `src/OpenCodeAvalonia.Controls/OpenCodeControl.XamlHelpers.cs` was left unchanged because existing `ComposerPromptLayoutPanel` max-width rail measurement and shared-width arrangement remained sufficient under headless proof.
+- `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Composer.cs` adds wide-layout density/resource assertions and extends compact rail assertions for equal left edge, width, right edge, ordering, bottom alignment, and disabled-Stop state stability without brittle exact-pixel position requirements.
+
+## Implementation Review Evidence
+
+- accepted: separate review lane found no required fixes.
+- accepted: review confirmed the resources/style are composer-only, existing button names/handlers/bindings/content/automation names remain preserved, and `ComposerPromptLayoutPanel` did not need a code change.
+- accepted: review confirmed tests cover density, equal compact width, compact ordering, bottom alignment, and disabled Stop stability.
+
+## Implementation Validation Evidence
+
+- passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~Composer"` after one test correction; final result `34` passed, `0` failed, `0` skipped.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"`; matching controls tests result `7` passed, `0` failed, and other projects reported no matching tests.
+- failed then resolved on rerun: initial `dotnet build OpenCodeAvalonia.sln` failed due sidecar/submodule init with `fatal: Unable to find current revision in submodule path 'upstream/opencode'`; follow-up rerun passed with `Build succeeded. 0 Warning(s), 0 Error(s), Time Elapsed 00:00:03.22`.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; final visible project results were Core `15` passed, Runtime `216` passed, Controls `187` passed, DebugHost `20` passed, and ZellijSampleHost `57` passed.
+- passed: `git diff --check` completed with no output after implementation and plan updates.
+- passed: conflict-marker scan over `src`, `tests`, and `plans` found no unresolved conflict markers after implementation updates.
+- not run: optional manual/screenshot check in DebugHost or Zellij SampleHost; this remains suitable for a separate validation lane if subjective pixel tuning is needed.
+
 ## Done Ledger
 
 | Item | Status | Evidence |
@@ -144,14 +172,17 @@ The supplied screenshots show:
 | Link plan from plan index | Complete | `plans/README.md` routes composer Send/Stop button density work to this plan. |
 | Run max-confidence review | Complete | Four read-only investigate lanes reviewed UX/accessibility, Avalonia styling/layout, test proof, and scope/state coupling. |
 | Synthesize max-confidence findings | Complete | Plan now records no human-needed decisions, no blockers, composer-specific style defaults, resource-backed min-width default, and stronger geometry/state test expectations. |
-| Implement UI change | Blocked by user scope | User explicitly requested plan only and no implementation. |
-| Run product validation | Not applicable | No product code changes in this task. |
-| Run docs-only validation | Complete | `git diff --check` passed; conflict-marker scan over `plans/**/*.md` found no unresolved conflict markers. |
+| Implement UI change | Complete | Added composer-specific resources/style/classes for existing `SubmitButton` and `CancelButton`; no public API, runtime, sample-host, duplicate-button, handler, binding, or automation-name changes. |
+| Run implementation review | Complete | Separate review lane accepted the implementation with no required fixes. |
+| Run product validation | Complete | Composer controls tests, `Risk=ControlRichSurface`, build rerun after transient sidecar/submodule init failure, and `Speed!=Slow` suite passed in the assigned task worktree. |
+| Run docs/diff hygiene validation | Complete | `git diff --check` passed; conflict-marker scan over `src`, `tests`, and `plans` found no unresolved conflict markers. |
 | Commit plan handoff | Complete | Local task-branch commit records this plan-only handoff. |
+| Commit implementation handoff | Complete in this handoff commit | Final handoff request authorizes one local task-branch commit after plan update and safety checks; this commit carries the implementation and evidence handoff. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Implementation authorization | Actual UI behavior change | User request to implement after reviewing this plan | Current request explicitly says “do not implement” | Plan only; wait for follow-up implementation request | User denied implementation for this task | Blocking implementation, not blocking plan | If approved later, implement the scoped style/resource/test change in a task worktree. |
+| Implementation authorization | Actual UI behavior change | User request to implement after reviewing this plan | Original request explicitly said “do not implement” | Later user request authorized the scoped implementation | User approved implementation in assigned task worktree | Resolved | Coordinator review of the committed implementation handoff. |
 | Exact pixel preference | Pixel-perfect padding/height choice | User review of the final visual if exact density is subjective | Headless tests can prove geometry but not subjective preference | Start from resource-backed values and adjust after screenshot/manual review if requested | Not requested beyond supplied screenshots | Non-blocking for plan | Use tests for correctness; ask for manual review only if exact pixel tuning is needed. |
+| Implementation commit | Durable implementation handoff commit | User permission to stage and commit this pass | Earlier implementation request explicitly forbade staging and committing | Final handoff request authorizes one local task-branch commit after safety checks | User approved local commit for this handoff pass | Resolved for local commit only | Create one local task-branch commit; do not push, merge, rebase, reset, amend, clean, delete worktrees, or update git config. |

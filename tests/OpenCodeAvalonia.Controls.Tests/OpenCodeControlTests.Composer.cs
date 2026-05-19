@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -22,6 +23,67 @@ namespace OpenCodeAvalonia.Controls.Tests;
 
 public sealed partial class OpenCodeControlTests
 {
+    [Fact]
+    public async Task ComposerPrimaryActionsUseCompactDensityResourcesInWideLayout()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const double tolerance = 1.5;
+            var fakeSession = FakeSession.CreatePowerUser();
+            fakeSession.SetCanCancelForTest(true);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var cancelButton = control.FindControl<Button>("CancelButton");
+            var submitButton = control.FindControl<Button>("SubmitButton");
+            Assert.NotNull(cancelButton);
+            Assert.NotNull(submitButton);
+            Assert.Contains("danger", cancelButton!.Classes);
+            Assert.Contains("primary", submitButton!.Classes);
+            Assert.Contains("composerPrimaryAction", cancelButton.Classes);
+            Assert.Contains("composerPrimaryAction", submitButton.Classes);
+
+            var composerPadding = ReadResource<Thickness>(control, "OpenCodeControlComposerPrimaryActionPadding");
+            var defaultPadding = ReadResource<Thickness>(control, "OpenCodeControlButtonPadding");
+            var composerMinHeight = ReadResource<double>(control, "OpenCodeControlComposerPrimaryActionMinHeight");
+            var defaultMinHeight = ReadResource<double>(control, "OpenCodeControlButtonMinHeight");
+            var composerMinWidth = ReadResource<double>(control, "OpenCodeControlComposerPrimaryActionMinWidth");
+            Assert.True(composerPadding.Top < defaultPadding.Top);
+            Assert.True(composerPadding.Bottom < defaultPadding.Bottom);
+            Assert.True(composerMinHeight < defaultMinHeight);
+            Assert.Equal(composerPadding, cancelButton.Padding);
+            Assert.Equal(composerPadding, submitButton.Padding);
+            Assert.Equal(composerMinHeight, cancelButton.MinHeight);
+            Assert.Equal(composerMinHeight, submitButton.MinHeight);
+            Assert.Equal(composerMinWidth, cancelButton.MinWidth);
+            Assert.Equal(composerMinWidth, submitButton.MinWidth);
+            Assert.Equal(HorizontalAlignment.Center, cancelButton.HorizontalContentAlignment);
+            Assert.Equal(HorizontalAlignment.Center, submitButton.HorizontalContentAlignment);
+            Assert.Equal(VerticalAlignment.Center, cancelButton.VerticalContentAlignment);
+            Assert.Equal(VerticalAlignment.Center, submitButton.VerticalContentAlignment);
+            Assert.InRange(Math.Abs(cancelButton.Bounds.Height - submitButton.Bounds.Height), 0, tolerance);
+            Assert.True(cancelButton.Bounds.Height < defaultMinHeight, "Wide Stop should render shorter than the broad default button height.");
+            Assert.True(submitButton.Bounds.Height < defaultMinHeight, "Wide Send should render shorter than the broad default button height.");
+            Assert.True(cancelButton.Bounds.Height >= composerMinHeight - tolerance);
+            Assert.True(submitButton.Bounds.Height >= composerMinHeight - tolerance);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task ComposerToolbarPlacesAttachLeftAndRunTargetBeforeStop()
     {
@@ -162,6 +224,9 @@ public sealed partial class OpenCodeControlTests
             var cancelBounds = GetBoundsRelativeTo(cancelButton!, control);
             Assert.True(submitBounds.Left >= composerBounds.Right - tolerance, "Compact Send should sit to the right of the prompt.");
             Assert.True(cancelBounds.Left >= composerBounds.Right - tolerance, "Compact Stop should sit to the right of the prompt.");
+            Assert.InRange(Math.Abs(submitBounds.Left - cancelBounds.Left), 0, tolerance);
+            Assert.InRange(Math.Abs(submitBounds.Width - cancelBounds.Width), 0, tolerance);
+            Assert.InRange(Math.Abs(submitBounds.Right - cancelBounds.Right), 0, tolerance);
             Assert.True(submitBounds.Top < cancelBounds.Top, "Compact rail should place Send above Stop.");
             Assert.InRange(Math.Abs(cancelBounds.Bottom - composerBounds.Bottom), 0, tolerance);
 
@@ -174,6 +239,46 @@ public sealed partial class OpenCodeControlTests
 
             window.Close();
             await fakeSession.DisposeAsync();
+
+            var disabledSession = FakeSession.CreatePowerUser();
+            var disabledControl = new OpenCodeControl
+            {
+                Session = disabledSession,
+            };
+            var disabledWindow = new Window
+            {
+                Width = 360,
+                Height = 700,
+                Content = disabledControl,
+            };
+
+            disabledWindow.Show();
+            await WaitForLayoutAsync(4);
+
+            var disabledComposer = disabledControl.FindControl<TextBox>("ComposerTextBox");
+            var disabledCancelButton = disabledControl.FindControl<Button>("CancelButton");
+            var disabledSubmitButton = disabledControl.FindControl<Button>("SubmitButton");
+            Assert.NotNull(disabledComposer);
+            Assert.NotNull(disabledCancelButton);
+            Assert.NotNull(disabledSubmitButton);
+            Assert.False(disabledCancelButton!.IsEnabled);
+            Assert.True(disabledSubmitButton!.IsVisible);
+            Assert.True(disabledCancelButton.IsVisible);
+            var disabledComposerBounds = GetBoundsRelativeTo(disabledComposer!, disabledControl);
+            var disabledSubmitBounds = GetBoundsRelativeTo(disabledSubmitButton, disabledControl);
+            var disabledCancelBounds = GetBoundsRelativeTo(disabledCancelButton, disabledControl);
+            Assert.True(disabledSubmitBounds.Left >= disabledComposerBounds.Right - tolerance, "Compact disabled Send should sit to the right of the prompt.");
+            Assert.True(disabledCancelBounds.Left >= disabledComposerBounds.Right - tolerance, "Compact disabled Stop should sit to the right of the prompt.");
+            Assert.InRange(Math.Abs(disabledSubmitBounds.Left - disabledCancelBounds.Left), 0, tolerance);
+            Assert.InRange(Math.Abs(disabledSubmitBounds.Width - disabledCancelBounds.Width), 0, tolerance);
+            Assert.InRange(Math.Abs(disabledSubmitBounds.Right - disabledCancelBounds.Right), 0, tolerance);
+            Assert.True(disabledSubmitBounds.Top < disabledCancelBounds.Top, "Compact disabled rail should place Send above Stop.");
+            Assert.InRange(Math.Abs(disabledCancelBounds.Bottom - disabledComposerBounds.Bottom), 0, tolerance);
+            Assert.InRange(Math.Abs(disabledSubmitBounds.Width - submitBounds.Width), 0, tolerance);
+            Assert.InRange(Math.Abs(disabledCancelBounds.Width - cancelBounds.Width), 0, tolerance);
+
+            disabledWindow.Close();
+            await disabledSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }

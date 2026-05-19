@@ -850,8 +850,8 @@
                       </Flyout>
                     </primitives:FlyoutBase.AttachedFlyout>
                   </Button>
-                  <Button x:Name="CancelButton" Classes="danger" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
-                  <Button x:Name="SubmitButton" Classes="primary" Click="OnSubmitClick" Content="Send" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Submit prompt" />
+                  <Button x:Name="CancelButton" Classes="danger composerPrimaryAction" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
+                  <Button x:Name="SubmitButton" Classes="primary composerPrimaryAction" Click="OnSubmitClick" Content="Send" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Submit prompt" />
                 </controls:ComposerPromptLayoutPanel>
               </Grid>
             </StackPanel>
