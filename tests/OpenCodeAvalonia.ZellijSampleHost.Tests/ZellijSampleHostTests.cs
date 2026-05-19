@@ -230,6 +230,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Contains("zellijChromeCombo", layoutSelector.Classes);
             Assert.Equal(134, layoutSelector.MinWidth);
             Assert.Equal(150, layoutSelector.MaxWidth);
+            Assert.True(double.IsNaN(layoutSelector.Width));
             Assert.Equal(26, layoutSelector.MinHeight);
             Assert.NotNull(ToolTip.GetTip(layoutSelector));
             Assert.Empty(FindButtons(window, "Edit active workspace path"));
@@ -367,6 +368,17 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Equal(Orientation.Vertical, workspaceButtons.Orientation);
             Assert.Equal(206, workspaceCard.Width);
             Assert.Equal(new Thickness(6, 4), workspaceCard.Padding);
+            Assert.Equal(62, FindButton(window, "Add pane to active sample tab").Width);
+            Assert.Equal(62, FindButton(window, "Add pane to active sample tab").MinWidth);
+            Assert.Equal(62, FindButton(window, "Add pane to active sample tab").MaxWidth);
+            Assert.Equal(96, FindControl<ComboBox>(window, "Zellij swap layout selector").Width);
+            Assert.Equal(96, FindControl<ComboBox>(window, "Zellij swap layout selector").MinWidth);
+            Assert.Equal(96, FindControl<ComboBox>(window, "Zellij swap layout selector").MaxWidth);
+            Assert.True(
+                FindButton(window, "Toggle workspace headers top or left").Width
+                + FindButton(window, "Add pane to active sample tab").Width
+                + FindControl<ComboBox>(window, "Zellij swap layout selector").Width
+                <= workspaceCard.Width - workspaceCard.Padding.Left - workspaceCard.Padding.Right);
             Assert.False(workspaceCard.Focusable);
             Assert.False(workspaceContent.Focusable);
             Assert.False(workspaceControls.Focusable);
@@ -420,6 +432,12 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Equal(Orientation.Horizontal, workspaceContent.Orientation);
             Assert.Equal(Orientation.Horizontal, workspaceButtons.Orientation);
             Assert.True(double.IsNaN(workspaceCard.Width));
+            Assert.True(double.IsNaN(FindButton(window, "Add pane to active sample tab").Width));
+            Assert.Equal(0, FindButton(window, "Add pane to active sample tab").MinWidth);
+            Assert.True(double.IsPositiveInfinity(FindButton(window, "Add pane to active sample tab").MaxWidth));
+            Assert.True(double.IsNaN(FindControl<ComboBox>(window, "Zellij swap layout selector").Width));
+            Assert.Equal(134, FindControl<ComboBox>(window, "Zellij swap layout selector").MinWidth);
+            Assert.Equal(150, FindControl<ComboBox>(window, "Zellij swap layout selector").MaxWidth);
             Assert.Equal(0, Grid.GetRow(workspaceCard));
             Assert.Equal(1, Grid.GetRowSpan(workspaceCard));
             Assert.Equal(0, Grid.GetColumn(workspaceCard));

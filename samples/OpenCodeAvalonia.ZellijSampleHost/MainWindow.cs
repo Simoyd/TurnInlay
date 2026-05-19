@@ -17,6 +17,10 @@ public sealed class MainWindow : Window
     private const double WorkspaceChromeRowHeight = 26;
     private const double WorkspaceChromeIconTarget = 24;
     private const double WorkspaceLeftRailWidth = 206;
+    private const double WorkspaceLayoutSelectorTopMinWidth = 134;
+    private const double WorkspaceLayoutSelectorTopMaxWidth = 150;
+    private const double WorkspaceLayoutSelectorLeftWidth = 96;
+    private const double WorkspaceAddPaneLeftWidth = 62;
     private const double WorkspaceLeftSelectMaxWidth = 144;
     private const double WorkspaceLeftTitleMaxWidth = 126;
 
@@ -53,7 +57,7 @@ layout {
     private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceChromeGap, Focusable = false };
     private readonly Border _workspaceHeaderCard = CreateWorkspaceHeaderHost("Workspace header card");
     private readonly StackPanel _workspaceHeaderContent = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceChromeGap, Focusable = false };
-    private readonly ComboBox _layoutSelector = new() { MinWidth = 134, MaxWidth = 150, MinHeight = WorkspaceChromeRowHeight };
+    private readonly ComboBox _layoutSelector = new() { MinWidth = WorkspaceLayoutSelectorTopMinWidth, MaxWidth = WorkspaceLayoutSelectorTopMaxWidth, MinHeight = WorkspaceChromeRowHeight };
     private readonly Button _addPaneButton = new() { Content = "+ Pane", MinHeight = WorkspaceChromeRowHeight };
     private string _statusText = string.Empty;
     private int _activeTabIndex;
@@ -1475,6 +1479,12 @@ layout {
         if (_workspaceHeadersOnLeft)
         {
             _workspaceHeaderCard.Width = WorkspaceLeftRailWidth;
+            _addPaneButton.Width = WorkspaceAddPaneLeftWidth;
+            _addPaneButton.MinWidth = WorkspaceAddPaneLeftWidth;
+            _addPaneButton.MaxWidth = WorkspaceAddPaneLeftWidth;
+            _layoutSelector.Width = WorkspaceLayoutSelectorLeftWidth;
+            _layoutSelector.MinWidth = WorkspaceLayoutSelectorLeftWidth;
+            _layoutSelector.MaxWidth = WorkspaceLayoutSelectorLeftWidth;
             Grid.SetRow(_workspaceHeaderCard, 0);
             Grid.SetRowSpan(_workspaceHeaderCard, 2);
             Grid.SetColumn(_workspaceHeaderCard, 0);
@@ -1488,6 +1498,12 @@ layout {
         else
         {
             _workspaceHeaderCard.Width = double.NaN;
+            _addPaneButton.Width = double.NaN;
+            _addPaneButton.MinWidth = 0;
+            _addPaneButton.MaxWidth = double.PositiveInfinity;
+            _layoutSelector.Width = double.NaN;
+            _layoutSelector.MinWidth = WorkspaceLayoutSelectorTopMinWidth;
+            _layoutSelector.MaxWidth = WorkspaceLayoutSelectorTopMaxWidth;
             Grid.SetRow(_workspaceHeaderCard, 0);
             Grid.SetRowSpan(_workspaceHeaderCard, 1);
             Grid.SetColumn(_workspaceHeaderCard, 0);
