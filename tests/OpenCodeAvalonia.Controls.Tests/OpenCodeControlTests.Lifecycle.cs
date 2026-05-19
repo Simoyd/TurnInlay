@@ -171,6 +171,131 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task DifferentControlsStartBuiltInSessionsConcurrently()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const int ControlCount = 4;
+            var entered = 0;
+            var allEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseStartup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var controls = Enumerable.Range(0, ControlCount)
+                .Select(index => new OpenCodeControl
+                {
+                    RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+                    {
+                        WorkspacePath = $"C:/repo-{index}",
+                    },
+                })
+                .ToArray();
+            var sessions = controls
+                .Select(_ => (IOpenCodeSession)FakeSession.CreateRuntimeReadyNoActiveSession())
+                .ToArray();
+
+            for (var index = 0; index < controls.Length; index++)
+            {
+                var session = sessions[index];
+                SetNonPublicField(
+                    controls[index],
+                    "_startBuiltInSessionAsync",
+                    new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>(async (_, _, _, _) =>
+                    {
+                        if (Interlocked.Increment(ref entered) == ControlCount)
+                        {
+                            allEntered.SetResult();
+                        }
+
+                        await releaseStartup.Task.ConfigureAwait(false);
+                        return session;
+                    }));
+            }
+
+            var startTasks = controls.Select(control => control.StartAsync()).ToArray();
+            await allEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+            Assert.All(startTasks, task => Assert.False(task.IsCompleted));
+
+            releaseStartup.SetResult();
+            await Task.WhenAll(startTasks);
+
+            var activeSessions = controls
+                .Select(control => ReadNonPublicField<IOpenCodeSession?>(control, "_activeSession"))
+                .ToArray();
+            Assert.Equal(ControlCount, activeSessions.Distinct().Count());
+            Assert.All(activeSessions, Assert.NotNull);
+
+            foreach (var control in controls)
+            {
+                await control.ResetAsync();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DifferentControlStartupFailureDoesNotBlockOtherConcurrentStarts()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const int ControlCount = 3;
+            var entered = 0;
+            var allEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseStartup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var controls = Enumerable.Range(0, ControlCount)
+                .Select(index => new OpenCodeControl
+                {
+                    RuntimeConfiguration = new OpenCodeRuntimeConfiguration
+                    {
+                        WorkspacePath = $"C:/repo-failure-{index}",
+                    },
+                })
+                .ToArray();
+
+            for (var index = 0; index < controls.Length; index++)
+            {
+                var capturedIndex = index;
+                SetNonPublicField(
+                    controls[index],
+                    "_startBuiltInSessionAsync",
+                    new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>(async (_, _, _, _) =>
+                    {
+                        if (Interlocked.Increment(ref entered) == ControlCount)
+                        {
+                            allEntered.SetResult();
+                        }
+
+                        await releaseStartup.Task.ConfigureAwait(false);
+                        if (capturedIndex == 0)
+                        {
+                            throw new InvalidOperationException("first startup failed");
+                        }
+
+                        return FakeSession.CreateRuntimeReadyNoActiveSession();
+                    }));
+            }
+
+            var startTasks = controls.Select(control => control.StartAsync()).ToArray();
+            await allEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            releaseStartup.SetResult();
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Task.WhenAll(startTasks));
+
+            Assert.Equal("first startup failed", error.Message);
+            Assert.Null(ReadNonPublicField<IOpenCodeSession?>(controls[0], "_activeSession"));
+            Assert.NotNull(ReadNonPublicField<IOpenCodeSession?>(controls[1], "_activeSession"));
+            Assert.NotNull(ReadNonPublicField<IOpenCodeSession?>(controls[2], "_activeSession"));
+
+            foreach (var control in controls.Skip(1))
+            {
+                await control.ResetAsync();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task StartupOverlayUsesPolishedNonProgressBarSpinner()
     {
         await _session.Dispatch(async () =>

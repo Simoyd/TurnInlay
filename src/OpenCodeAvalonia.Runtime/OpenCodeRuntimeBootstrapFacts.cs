@@ -11,6 +11,10 @@ internal sealed record OpenCodeRuntimeBootstrapFacts(
     IReadOnlyList<OpenCodeAgentOption> Agents,
     IReadOnlyList<OpenCodeCommandOption> Commands)
 {
+    public bool HasUnknownRouteState => ProviderRouteState == OpenCodeRuntimeRouteSupport.Unknown
+                                        || AgentRouteState == OpenCodeRuntimeRouteSupport.Unknown
+                                        || CommandRouteState == OpenCodeRuntimeRouteSupport.Unknown;
+
     public static OpenCodeRuntimeBootstrapFacts Empty { get; } = new(
         OpenCodeRuntimeRouteSupport.Unknown,
         OpenCodeRuntimeRouteSupport.Unknown,
@@ -38,22 +42,33 @@ internal sealed class OpenCodeRuntimeBootstrapCache
 
         try
         {
-            return await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            var result = await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (result.HasUnknownRouteState)
+            {
+                ClearIfCurrent(task);
+            }
+
+            return result;
         }
         catch
         {
             if (task.IsFaulted || task.IsCanceled)
             {
-                lock (_sync)
-                {
-                    if (ReferenceEquals(_bootstrapTask, task))
-                    {
-                        _bootstrapTask = null;
-                    }
-                }
+                ClearIfCurrent(task);
             }
 
             throw;
+        }
+    }
+
+    private void ClearIfCurrent(Task<OpenCodeRuntimeBootstrapFacts> task)
+    {
+        lock (_sync)
+        {
+            if (ReferenceEquals(_bootstrapTask, task))
+            {
+                _bootstrapTask = null;
+            }
         }
     }
 }

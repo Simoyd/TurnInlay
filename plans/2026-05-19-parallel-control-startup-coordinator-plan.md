@@ -4,16 +4,16 @@ Date: 2026-05-19
 
 ## Status
 
-- Phase: max-confidence reviewed; ready for implementation planning handoff.
-- Last updated: 2026-05-19 after five read-only xhigh review lanes.
-- Current confidence: high for the product/API direction, implementation seams, and validation route; live current-RID behavior remains unproven until the later implementation runs runtime and sidecar validation.
-- Next action: implement in a separate write slice, starting with contract/runtime tests that prove cold parallel startup before changing Zellij seeded startup.
+- Phase: implementation and validation record for parallel control startup in task worktree.
+- Last updated: 2026-05-19 after independent validation of focused concurrency tests, fast suite, DebugHost sidecar staging, live `Risk=RuntimeSidecar`, and docs hygiene checks.
+- Current confidence: high for focused fake-server/headless coverage, normal fast suite coverage, and local current-RID live sidecar proof for the runtime sidecar risk group.
+- Next action: review and any later authorized handoff; manual Windows/Zellij visual smoke remains open evidence if screenshot-level UX confirmation is needed.
 
 ## Scope
 
-Capture the user-corrected requirement that host/sample code should be able to call multiple `OpenCodeControl.StartAsync(...)` operations in parallel, while OpenCodeAvalonia's hidden runtime-owned coordination handles shared sidecar startup and safe multi-session initialization.
+Capture and implement the user-corrected requirement that host/sample code should be able to call multiple `OpenCodeControl.StartAsync(...)` operations in parallel, while OpenCodeAvalonia's hidden runtime-owned coordination handles shared sidecar startup and safe multi-session initialization.
 
-This is a planning/documentation handoff only. It does not implement the coordinator changes, modify runtime/control behavior, or change Zellij SampleHost startup in this commit.
+This implementation slice adds focused control/runtime/sample tests and changes Zellij SampleHost seeded startup to use parallel normal control startup. It does not expose a public coordinator API or introduce sample-owned sidecar/runtime coordination.
 
 ## User Requirement
 
@@ -32,22 +32,24 @@ This is a planning/documentation handoff only. It does not implement the coordin
 
 ## Current Implementation Assessment
 
-Implemented today:
+Implemented in this branch:
 
 - `OpenCodeSharedSidecarLeaseManager.Shared` is the hidden internal coordinator for built-in sidecar process leasing.
 - Compatible built-in runtime sessions automatically acquire reference-counted leases when `ServerEndpoint` is null.
 - Compatible sidecar process startup is coalesced through one shared startup task.
 - Managed leases share one internal `/global/event` hub per lease key/process.
 - Per-workspace bootstrap facts are single-flighted by `OpenCodeRuntimeBootstrapCache`.
+- Shared managed bootstrap discovery now uses a lease-scoped HTTP client rather than the first startup caller's disposable session client.
+- Successful bootstrap facts with any `Unknown` provider/agent/command route state are retried instead of cached indefinitely.
+- Focused control tests prove different `OpenCodeControl` instances can enter built-in startup concurrently and that one failed control startup does not block other concurrent controls.
+- Focused runtime tests prove fixed-port same-key lease sharing, cancellation isolation during shared startup, cold parallel managed session startup, cancellation after lease acquisition during bootstrap, and retry behavior for `Unknown` bootstrap facts.
+- Zellij SampleHost constructor-seeded panes now start eligible panes in parallel through each pane/control's normal startup path, with headless tests covering parallel startup, failure aggregation, close cancellation, and workspace-removal guards.
 
-Missing or incomplete today:
+Still intentionally not part of this slice:
 
-- There is no higher-level internal `OpenCodeRuntimeStartupCoordinator` that coordinates all startup phases behind `OpenCodeRuntime.StartSessionAsync(...)`.
-- `OpenCodeRuntime.StartSessionAsync(...)` is currently a direct session factory plus `InitializeAsync(...)` call.
-- `OpenCodeControl.StartAsync(...)` serializes only same-control startup and does not provide cross-control coordination.
-- Launch resolution/provenance work happens before the shared lease-manager lock, so heavy concurrent starts can repeat resolver work before coalescing on the lease.
-- There is no control-level test proving many public `OpenCodeControl.StartAsync(...)` calls can run concurrently and bind independent sessions.
-- Zellij seeded-pane startup currently serializes panes and therefore gives the wrong host-contract signal.
+- No public startup coordinator API, sidecar manager, lease, credential, endpoint, PID, or event-hub surface was added.
+- Same-control `OpenCodeControl.StartAsync(...)` calls remain lifecycle-gated; the concurrent startup contract is for different control instances.
+- Manual Windows/Zellij visual smoke was not run in this implementation lane.
 
 ## Correct Product Direction
 
@@ -57,10 +59,12 @@ The supported shape should be:
 
 1. Hosts configure each control normally.
 2. Hosts may call all desired `StartAsync(...)` tasks in parallel.
-3. Runtime-owned internal coordination coalesces shared sidecar startup, protects launch resolution/provenance pressure, coordinates bootstrap/event-hub setup, and keeps session state isolated.
+3. Runtime-owned internal coordination coalesces compatible shared sidecar startup, coordinates bootstrap/event-hub setup, and keeps session state isolated; launch resolution/provenance currently occurs before lease lookup, so residual pressure there remains a performance risk rather than an implemented coalescing guarantee.
 4. Controls remain one active session surface each; no public sidecar manager, lease, credential, endpoint, PID, event hub, or sample pane coordinator is exposed.
 
-## Proposed Implementation Route
+## Implemented Route
+
+This route has been executed in this branch and is retained as implementation history.
 
 1. Add tests that lock the intended host API contract before changing sample behavior.
    - Controls fast test: create several `OpenCodeControl` instances, inject gated built-in startup delegates, call `StartAsync(...)` for all controls with `Task.WhenAll`, prove startup delegates enter concurrently, and prove each control binds its own control-owned runtime session object or safely reports its own failure. Do not conflate that with an upstream active conversation id, because default startup may leave `ActiveSessionId == null` until first prompt.
@@ -123,7 +127,7 @@ Read-only xhigh investigation lanes used for this planning decision:
 - Max-confidence Zellij/sample UX lane: `session-id-0981`.
 - Max-confidence sequencing/minimality lane: `session-id-0980`.
 
-Synthesis: the hidden coordinator requirement exists and is partially implemented at the shared sidecar lease/event/bootstrap layer. The missing gap is broader runtime startup coordination plus tests and sample behavior that demonstrate hosts can simply start many controls in parallel.
+Original synthesis before implementation: the hidden coordinator requirement existed and was partially implemented at the shared sidecar lease/event/bootstrap layer. This branch closed the identified test and Zellij sample-behavior gaps without adding a public coordinator API.
 
 ## Max-Confidence Review Synthesis
 
@@ -149,19 +153,41 @@ Material refinements from review:
 - [x] Captured the recommended implementation and validation route in this plan.
 - [x] Ran five max-confidence read-only xhigh lanes and incorporated their synthesized refinements.
 - [x] Updated current plan routing so future agents can find this handoff.
+- [x] Added control tests proving different `OpenCodeControl` instances can enter built-in startup concurrently and that one failed control startup does not block other concurrent controls.
+- [x] Added shared lease-manager tests for fixed-port concurrent same-key acquire and cancellation isolation for one waiter during shared startup.
+- [x] Added cold parallel managed-runtime fake-server coverage proving shared bootstrap/global-event startup and independent upstream session creation.
+- [x] Changed Zellij SampleHost constructor-seeded startup to start eligible panes in parallel through normal pane/control startup while retaining failure aggregation and shutdown/removal guards.
+- [x] Updated control contract, current-state, and Zellij SampleHost docs for the concurrent multi-control startup contract.
+- [x] Fixed the review-identified bootstrap single-flight ownership gap by loading shared managed bootstrap facts through a lease-scoped HTTP client rather than the first startup caller's disposable session client.
+- [x] Hardened bootstrap caching so successful facts with any `Unknown` provider/agent/command route state are not retained indefinitely and later startup can retry coherent discovery.
+- [x] Added focused runtime coverage for cancellation after lease acquisition while bootstrap is blocked, proving another concurrent startup still completes with coherent capabilities and the shared global event setup.
+- [x] Added focused cache coverage proving `Unknown` bootstrap facts are retried while coherent facts remain cached.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Required For | Blocker | Current Bypass/Scope | Status | Follow-up |
 | --- | --- | --- | --- | --- | --- |
-| Runtime implementation | Actual parallel startup fix | This plan is documentation-only by current user request | Record implementation route without code changes | Open | Implement in a separate write slice using this plan as authority. |
-| Live current-RID sidecar proof | Runtime/coordinator release claim | No runtime code changed in this plan, and live proof was not requested | Not applicable for this docs-only handoff | Closed for this plan | Run `Risk=RuntimeSidecar`/live proof if later runtime startup semantics change. |
-| Manual Windows/Zellij visual smoke | Screenshot-level UX confirmation after sample behavior changes | No sample code changed in this plan | Not applicable for this docs-only handoff | Closed for this plan | Run after Zellij parallel startup implementation if visual behavior matters. |
+| Runtime implementation | Actual parallel startup fix | None for this slice | Existing hidden lease/global-event coordination remains sufficient, but shared bootstrap now uses a lease-scoped HTTP client and avoids indefinite `Unknown` caching; no public coordinator API was added | Closed | Reopen only if later validation exposes an untested startup phase gap. |
+| Live current-RID sidecar proof | Runtime/coordinator release claim | None for this slice | `Risk=RuntimeSidecar` passed after DebugHost build staged the current-RID sidecar | Closed | Rerun if runtime sidecar semantics or sidecar artifacts change again. |
+| Manual Windows/Zellij visual smoke | Screenshot-level UX confirmation after sample behavior changes | Manual Windows smoke not run by this agent | Automated headless sample tests cover startup semantics; visual smoke remains optional evidence | Open | Run `run-windows.cmd` manually if screenshot-level Zellij confirmation is needed. |
+| Sidecar staging/submodule initialization | Validation side effects awareness | DebugHost build validation initialized/built `upstream/opencode` to stage the linux-x64 sidecar | Do not clean up in this docs/ledger cleanup lane | Open | Classify/handle during later authorized cleanup or handoff, not here. |
 
-## Validation Plan For Future Implementation
+## Implementation Validation
 
-- Run focused controls concurrency tests after adding them.
-- Run focused runtime shared-sidecar/coordinator tests after adding them.
-- Run focused Zellij SampleHost startup tests after switching seeded startup to parallel host calls.
+- [x] Focused Controls concurrency tests passed: 2 tests, covering concurrent different-control built-in startup and one-control failure isolation.
+- [x] Focused Runtime concurrency/bootstrap tests passed: 5 tests, covering fixed-port same-key lease sharing, cancelled waiter isolation, cold parallel managed session startup, cancellation after lease acquisition during bootstrap, and `Unknown` bootstrap-facts retry.
+- [x] Focused Zellij parallel startup tests passed: 4 tests, covering parallel default seeded startup, close cancellation, workspace-removal guard, and per-pane failure aggregation.
+- [x] Fast suite `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed: Core 15, Runtime 233, Controls 192, DebugHost 20, ZellijSampleHost 58.
+- [x] DebugHost sidecar staging `dotnet build samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj` passed and staged the linux-x64 sidecar.
+- [x] Live current-RID `Risk=RuntimeSidecar` validation passed with required environment variables and filter: Runtime 17 tests.
+- [x] `git diff --check` passed.
+- [x] Conflict-marker scan passed.
+- [x] Unresolved-conflict scan passed.
+- [x] Validation note: DebugHost sidecar staging initialized/built `upstream/opencode`; this lane intentionally did not clean it up.
+
+## Future Validation Guidance
+
+- Rerun focused controls/runtime/Zellij startup tests if this concurrency behavior changes again.
 - Run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` for normal code changes.
-- Run matching `Risk=RuntimeSidecar` proof if the runtime startup coordinator, shared lease behavior, global event fanout, or sidecar claims change.
+- Rerun matching `Risk=RuntimeSidecar` proof if runtime startup, shared lease behavior, global event fanout, sidecar artifacts, or sidecar claims change.
+- Manual Windows/Zellij visual smoke remains optional evidence for screenshot-level UX claims and was not run here.

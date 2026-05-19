@@ -30,6 +30,68 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
     }
 
     [Fact]
+    public async Task ManyConcurrentFixedPortSameKeyAcquiresShareOneProcessAndHub()
+    {
+        var factory = new FakeSidecarProcessFactory { StartGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+        var request = CreateRequest("workspace-a", port: 18080);
+
+        var acquireTasks = Enumerable.Range(0, 8)
+            .Select(_ => manager.AcquireAsync(request, CancellationToken.None))
+            .ToArray();
+
+        await WaitUntilAsync(() => factory.StartCount == 1, TimeSpan.FromSeconds(3));
+        factory.StartGate.SetResult();
+
+        var leases = await Task.WhenAll(acquireTasks);
+        try
+        {
+            Assert.All(leases, lease => Assert.Equal(new Uri("http://127.0.0.1:18080/"), lease.Endpoint));
+            Assert.All(leases, lease => Assert.Same(leases[0].Credentials, lease.Credentials));
+            Assert.All(leases, lease => Assert.Same(leases[0].GlobalEventHub, lease.GlobalEventHub));
+            Assert.Equal(1, factory.StartCount);
+            Assert.Equal(1, manager.ActiveEntryCount);
+        }
+        finally
+        {
+            foreach (var lease in leases)
+            {
+                await lease.DisposeAsync();
+            }
+        }
+
+        Assert.Equal(0, manager.ActiveEntryCount);
+    }
+
+    [Fact]
+    public async Task CancelledConcurrentAcquireDoesNotCancelSharedStartupForRemainingWaiters()
+    {
+        var factory = new FakeSidecarProcessFactory { StartGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+        var request = CreateRequest("workspace-a");
+        using var cancelledWaiter = new CancellationTokenSource();
+
+        var cancelledAcquire = manager.AcquireAsync(request, cancelledWaiter.Token);
+        var remainingAcquire = manager.AcquireAsync(request, CancellationToken.None);
+        var otherRemainingAcquire = manager.AcquireAsync(request, CancellationToken.None);
+
+        await WaitUntilAsync(() => factory.StartCount == 1, TimeSpan.FromSeconds(3));
+        cancelledWaiter.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelledAcquire);
+
+        factory.StartGate.SetResult();
+        await using var remainingLease = await remainingAcquire;
+        await using var otherRemainingLease = await otherRemainingAcquire;
+
+        Assert.Equal(1, factory.StartCount);
+        Assert.Equal(remainingLease.Endpoint, otherRemainingLease.Endpoint);
+        Assert.Same(remainingLease.GlobalEventHub, otherRemainingLease.GlobalEventHub);
+        Assert.True(Assert.Single(factory.Processes).IsRunning);
+        Assert.Equal(1, manager.ActiveEntryCount);
+    }
+
+    [Fact]
     public async Task LeaseDisposalKeepsProcessAliveUntilLastReference()
     {
         var factory = new FakeSidecarProcessFactory();

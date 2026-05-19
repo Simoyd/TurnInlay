@@ -94,17 +94,28 @@ public sealed partial class OpenCodeRuntimeSession
         object? body,
         CancellationToken cancellationToken)
     {
+        return await SendAndReadOptionalDocumentAsync(_httpClient!, method, path, body, _sidecarCredentials, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<JsonDocument?> SendAndReadOptionalDocumentAsync(
+        HttpClient httpClient,
+        HttpMethod method,
+        string path,
+        object? body,
+        OpenCodeSidecarConnectionCredentials? credentials,
+        CancellationToken cancellationToken)
+    {
         using var request = new HttpRequestMessage(method, path)
         {
             Content = body is null ? null : JsonContent.Create(body),
         };
-        using var response = await _httpClient!.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
             return null;
         }
 
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, cancellationToken, credentials).ConfigureAwait(false);
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -112,12 +123,21 @@ public sealed partial class OpenCodeRuntimeSession
 
     private async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
+        await EnsureSuccessAsync(response, cancellationToken, _sidecarCredentials).ConfigureAwait(false);
+    }
+
+    private static async Task EnsureSuccessAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken,
+        OpenCodeSidecarConnectionCredentials? credentials)
+    {
         if (response.IsSuccessStatusCode)
         {
             return;
         }
 
-        var body = RedactSensitiveTransportText(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)) ?? string.Empty;
+        var rawBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        var body = OpenCodeSidecarConnectionSecurity.RedactSensitiveText(rawBody, credentials) ?? rawBody ?? string.Empty;
         throw new InvalidOperationException(
             string.Format(
                 CultureInfo.InvariantCulture,

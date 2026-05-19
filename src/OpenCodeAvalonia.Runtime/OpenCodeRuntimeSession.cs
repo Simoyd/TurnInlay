@@ -5133,16 +5133,35 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private Task<OpenCodeRuntimeBootstrapFacts> LoadRuntimeBootstrapFactsAsync(CancellationToken cancellationToken)
     {
-        return _serverLease?.BootstrapCache is { } cache
-            ? cache.GetOrLoadAsync(FetchRuntimeBootstrapFactsAsync, cancellationToken)
-            : FetchRuntimeBootstrapFactsAsync(cancellationToken);
+        if (_serverLease?.BootstrapCache is { } cache)
+        {
+            var endpoint = _serverLease.Endpoint;
+            var credentials = _serverLease.Credentials;
+            return cache.GetOrLoadAsync(
+                token => FetchRuntimeBootstrapFactsForLeaseAsync(endpoint, credentials, token),
+                cancellationToken);
+        }
+
+        return FetchRuntimeBootstrapFactsAsync(_httpClient!, _sidecarCredentials, cancellationToken);
     }
 
-    private async Task<OpenCodeRuntimeBootstrapFacts> FetchRuntimeBootstrapFactsAsync(CancellationToken cancellationToken)
+    private async Task<OpenCodeRuntimeBootstrapFacts> FetchRuntimeBootstrapFactsForLeaseAsync(
+        Uri endpoint,
+        OpenCodeSidecarConnectionCredentials? credentials,
+        CancellationToken cancellationToken)
     {
-        var providerTask = LoadProviderBootstrapAsync(cancellationToken);
-        var agentTask = LoadAgentBootstrapAsync(cancellationToken);
-        var commandTask = LoadCommandBootstrapAsync(cancellationToken);
+        using var httpClient = CreateHttpClient(endpoint, credentials);
+        return await FetchRuntimeBootstrapFactsAsync(httpClient, credentials, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<OpenCodeRuntimeBootstrapFacts> FetchRuntimeBootstrapFactsAsync(
+        HttpClient httpClient,
+        OpenCodeSidecarConnectionCredentials? credentials,
+        CancellationToken cancellationToken)
+    {
+        var providerTask = LoadProviderBootstrapAsync(httpClient, credentials, cancellationToken);
+        var agentTask = LoadAgentBootstrapAsync(httpClient, credentials, cancellationToken);
+        var commandTask = LoadCommandBootstrapAsync(httpClient, credentials, cancellationToken);
 
         await Task.WhenAll(providerTask, agentTask, commandTask).ConfigureAwait(false);
 
@@ -5159,11 +5178,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             commands.Commands);
     }
 
-    private async Task<ProviderBootstrapResult> LoadProviderBootstrapAsync(CancellationToken cancellationToken)
+    private async Task<ProviderBootstrapResult> LoadProviderBootstrapAsync(
+        HttpClient httpClient,
+        OpenCodeSidecarConnectionCredentials? credentials,
+        CancellationToken cancellationToken)
     {
         try
         {
-            using var document = await SendAndReadOptionalDocumentAsync(HttpMethod.Get, "/provider", null, cancellationToken).ConfigureAwait(false);
+            using var document = await SendAndReadOptionalDocumentAsync(httpClient, HttpMethod.Get, "/provider", null, credentials, cancellationToken).ConfigureAwait(false);
             if (document is null)
             {
                 return ProviderBootstrapResult.Unsupported;
@@ -5185,11 +5207,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private async Task<AgentBootstrapResult> LoadAgentBootstrapAsync(CancellationToken cancellationToken)
+    private async Task<AgentBootstrapResult> LoadAgentBootstrapAsync(
+        HttpClient httpClient,
+        OpenCodeSidecarConnectionCredentials? credentials,
+        CancellationToken cancellationToken)
     {
         try
         {
-            using var document = await SendAndReadOptionalDocumentAsync(HttpMethod.Get, "/agent", null, cancellationToken).ConfigureAwait(false);
+            using var document = await SendAndReadOptionalDocumentAsync(httpClient, HttpMethod.Get, "/agent", null, credentials, cancellationToken).ConfigureAwait(false);
             if (document is null)
             {
                 return AgentBootstrapResult.Unsupported;
@@ -5215,11 +5240,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private async Task<CommandBootstrapResult> LoadCommandBootstrapAsync(CancellationToken cancellationToken)
+    private async Task<CommandBootstrapResult> LoadCommandBootstrapAsync(
+        HttpClient httpClient,
+        OpenCodeSidecarConnectionCredentials? credentials,
+        CancellationToken cancellationToken)
     {
         try
         {
-            using var document = await SendAndReadOptionalDocumentAsync(HttpMethod.Get, "/command", null, cancellationToken).ConfigureAwait(false);
+            using var document = await SendAndReadOptionalDocumentAsync(httpClient, HttpMethod.Get, "/command", null, credentials, cancellationToken).ConfigureAwait(false);
             if (document is null)
             {
                 return CommandBootstrapResult.Unsupported;

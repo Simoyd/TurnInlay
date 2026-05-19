@@ -287,6 +287,175 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task ColdParallelManagedSessionStartupSharesBootstrapAndGlobalEventStream()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        server.SetProviderPayload(new
+        {
+            connected = new[] { "openai" },
+            @default = new Dictionary<string, string> { ["openai"] = "gpt-parallel" },
+            all = new object[]
+            {
+                new
+                {
+                    id = "openai",
+                    name = "OpenAI",
+                    models = new Dictionary<string, object>
+                    {
+                        ["gpt-parallel"] = new { id = "gpt-parallel", providerID = "openai", name = "GPT Parallel" },
+                    },
+                },
+            },
+        });
+        server.SetAgentsPayload(new object[] { new { name = "build", description = "Build", mode = "primary", native = true } });
+        server.SetCommandsPayload(new object[] { new { name = "parallel", description = "Parallel command", source = "command", hints = Array.Empty<string>() } });
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-parallel-startup");
+        var sessions = Enumerable.Range(0, 4)
+            .Select(_ => CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = workspace,
+                CreateSessionOnStart = true,
+            }))
+            .ToArray();
+
+        try
+        {
+            await Task.WhenAll(sessions.Select(session => session.InitializeAsync()));
+            await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+            Assert.Equal(4, server.CreateSessionRequestCount);
+            Assert.Equal(1, server.ProviderRequestCount);
+            Assert.Equal(1, server.AgentRequestCount);
+            Assert.Equal(1, server.CommandRequestCount);
+            Assert.Equal(["/global/event"], server.GlobalEventRequestPaths);
+            Assert.Equal(4, sessions.Select(session => session.SessionId).Distinct(StringComparer.Ordinal).Count());
+            Assert.All(sessions, session =>
+            {
+                Assert.Equal(new OpenCodeModelSelection("openai", "gpt-parallel"), session.Capabilities.CurrentModel);
+                Assert.Equal("build", session.Capabilities.CurrentAgent);
+                Assert.Equal("parallel", Assert.Single(session.Capabilities.AvailableCommands).Name);
+            });
+        }
+        finally
+        {
+            foreach (var session in sessions)
+            {
+                await session.DisposeAsync();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task CancelledStartupAfterLeaseDuringBootstrapDoesNotPoisonRemainingSharedStartup()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        server.SetProviderPayload(new
+        {
+            connected = new[] { "openai" },
+            @default = new Dictionary<string, string> { ["openai"] = "gpt-bootstrap" },
+            all = new object[]
+            {
+                new
+                {
+                    id = "openai",
+                    name = "OpenAI",
+                    models = new Dictionary<string, object>
+                    {
+                        ["gpt-bootstrap"] = new { id = "gpt-bootstrap", providerID = "openai", name = "GPT Bootstrap" },
+                    },
+                },
+            },
+        });
+        server.SetAgentsPayload(new object[] { new { name = "build", description = "Build", mode = "primary", native = true } });
+        server.SetCommandsPayload(new object[] { new { name = "safe", description = "Safe command", source = "command", hints = Array.Empty<string>() } });
+        var providerEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseProvider = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.GateProviderRoute(providerEntered, releaseProvider);
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-bootstrap-cancel");
+        var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+        var second = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+        using var firstStartupCts = new CancellationTokenSource();
+
+        try
+        {
+            var firstStartup = first.InitializeAsync(firstStartupCts.Token);
+            await providerEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            var secondStartup = second.InitializeAsync();
+            await WaitUntilAsync(() => leaseProvider.ActiveLeaseCount == 2, TimeSpan.FromSeconds(3));
+
+            firstStartupCts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstStartup);
+
+            releaseProvider.SetResult(true);
+            await secondStartup.WaitAsync(TimeSpan.FromSeconds(3));
+            await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+            Assert.Equal(OpenCodeSessionState.Ready, second.State);
+            Assert.Equal(new OpenCodeModelSelection("openai", "gpt-bootstrap"), second.Capabilities.CurrentModel);
+            Assert.Equal("build", second.Capabilities.CurrentAgent);
+            Assert.Equal("safe", Assert.Single(second.Capabilities.AvailableCommands).Name);
+            Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, second.RuntimeBootstrapFacts.ProviderRouteState);
+            Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, second.RuntimeBootstrapFacts.AgentRouteState);
+            Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, second.RuntimeBootstrapFacts.CommandRouteState);
+            Assert.Equal(1, server.ProviderRequestCount);
+            Assert.Equal(1, server.AgentRequestCount);
+            Assert.Equal(1, server.CommandRequestCount);
+            Assert.Equal(["/global/event"], server.GlobalEventRequestPaths);
+            Assert.Equal(1, leaseProvider.ReleaseCount);
+            Assert.Equal(1, leaseProvider.ActiveLeaseCount);
+        }
+        finally
+        {
+            releaseProvider.TrySetResult(true);
+            await first.DisposeAsync();
+            await second.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task BootstrapCacheRetriesAfterUnknownRouteFactsAndCachesCoherentFacts()
+    {
+        var cache = new OpenCodeRuntimeBootstrapCache();
+        var loadCount = 0;
+        var unknownFacts = OpenCodeRuntimeBootstrapFacts.Empty;
+        var coherentFacts = new OpenCodeRuntimeBootstrapFacts(
+            OpenCodeRuntimeRouteSupport.Supported,
+            OpenCodeRuntimeRouteSupport.Supported,
+            OpenCodeRuntimeRouteSupport.Supported,
+            Array.Empty<OpenCodeModelOption>(),
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            Array.Empty<OpenCodeAgentOption>(),
+            Array.Empty<OpenCodeCommandOption>());
+
+        var first = await cache.GetOrLoadAsync(_ =>
+        {
+            loadCount++;
+            return Task.FromResult(unknownFacts);
+        }, CancellationToken.None);
+        var second = await cache.GetOrLoadAsync(_ =>
+        {
+            loadCount++;
+            return Task.FromResult(coherentFacts);
+        }, CancellationToken.None);
+        var third = await cache.GetOrLoadAsync(_ => throw new InvalidOperationException("Coherent facts should stay cached."), CancellationToken.None);
+
+        Assert.True(first.HasUnknownRouteState);
+        Assert.False(second.HasUnknownRouteState);
+        Assert.Same(second, third);
+        Assert.Equal(2, loadCount);
+    }
+
+    [Fact]
     public async Task GlobalEventFanoutRoutesOnlySameDirectoryMatchingSessionEvents()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -1176,6 +1345,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         public bool RejectFilteredEventStreams { get; set; }
 
+        private RouteGate? ProviderRouteGate { get; set; }
+
         public int LastEventIdRequestCount => Volatile.Read(ref _lastEventIdRequestCount);
 
         public int ProviderRequestCount => Volatile.Read(ref _providerRequestCount);
@@ -1305,6 +1476,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 BaseAddress = endpoint,
                 Timeout = Timeout.InfiniteTimeSpan,
             };
+        }
+
+        public void GateProviderRoute(TaskCompletionSource<bool> requestEntered, TaskCompletionSource<bool> releaseRequest)
+        {
+            lock (_sync)
+            {
+                ProviderRouteGate = new RouteGate(requestEntered, releaseRequest);
+            }
         }
 
         public object CreateAssistantMessage(string id, string text)
@@ -1817,6 +1996,29 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             };
         }
 
+        private async Task WaitForRouteGateAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            if (!string.Equals(path, "/provider", StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            RouteGate? gate;
+            lock (_sync)
+            {
+                gate = ProviderRouteGate;
+            }
+
+            if (gate is null)
+            {
+                return;
+            }
+
+            gate.RequestEntered.TrySetResult(true);
+            await gate.ReleaseRequest.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         private static string GetRequestDirectory(HttpRequestMessage request)
         {
             var raw = GetRequestDirectoryHeader(request);
@@ -1884,11 +2086,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         private sealed class Handler(MultiSessionOpenCodeServer server) : HttpMessageHandler
         {
-            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
-                return Task.FromResult(server.Handle(request));
+                await server.WaitForRouteGateAsync(request, cancellationToken).ConfigureAwait(false);
+                return server.Handle(request);
             }
         }
+
+        private sealed record RouteGate(TaskCompletionSource<bool> RequestEntered, TaskCompletionSource<bool> ReleaseRequest);
     }
 
     private sealed class SseStream : Stream
