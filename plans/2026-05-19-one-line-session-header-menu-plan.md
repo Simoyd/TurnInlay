@@ -257,11 +257,22 @@ Implementation/test-failure triage validation:
 - Passed: `git diff --check` returned no whitespace errors after the triage fixes.
 - Passed: anchored conflict-marker scan `^(<<<<<<<|=======|>>>>>>>)` over `*.cs`, `*.axaml`, and `*.md` returned no files after the triage fixes.
 
+Handoff and push-closeout validation:
+
+- Passed: final validation before the local task-branch implementation commit ran `dotnet build OpenCodeAvalonia.sln -m:1`, `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -- RunConfiguration.MaxCpuCount=1`, `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -- RunConfiguration.MaxCpuCount=1`, `git diff --check`, fallback conflict-marker scan, and unresolved-conflict scan. The fast suite passed 496/496 tests.
+- Committed: implementation handoff commit `9f207956a85ee453b62b09853797230d242c0e37` on branch `ai/header-menu-plan`.
+- Push closeout integration: initial fast-forward push was blocked because `origin/dev` had advanced to `11438f248dcd64182ba069dfc13092f20378d402`.
+- Conflict resolution: merging `origin/dev` into this task branch produced a `plans/README.md` routing-row conflict. Two read-only investigate/xhigh conflict-intent lanes (`session-id-0974` for remote intent and `session-id-0973` for task intent) agreed on an additive resolution preserving remote plan routes and this plan's one-line session header/menu route.
+- Passed post-merge: `dotnet build OpenCodeAvalonia.sln -m:1` completed with 0 warnings and 0 errors after integrating latest `origin/dev`.
+- Passed post-merge: `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -- RunConfiguration.MaxCpuCount=1` passed the matching controls tests 7/7, with other assemblies reporting no matching tests.
+- Passed post-merge: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -- RunConfiguration.MaxCpuCount=1` passed all matching non-slow tests: 526 total across assemblies.
+- Passed post-merge: `git diff --check`, `git diff --name-only --diff-filter=U`, and fallback conflict-marker scan found no whitespace errors, unresolved conflicts, or conflict markers.
+
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Implementation authorization | Avoid implementing when user requested plan only | Later explicit implementation request | User explicitly said `do not implement` for the earlier plan-only task | Implementation started only after explicit user `implement` request | User explicitly requested implementation | Clear | No further action. |
 | Visual screenshot acceptance | Avoid claiming the new one-line header satisfies the screenshot feel from plan text alone | User/operator screenshot or manual smoke after implementation | Headless tests prove layout contracts but not subjective screenshot acceptance | No screenshot/manual smoke was run in this lane | Not supplied | Open, non-blocking for this implementation lane | Coordinator or later validation lane should run visual/operator acceptance before claiming screenshot acceptance. |
-| Local task-branch commit | Repo workflow normally wants a local task-branch commit as durable handoff for completed write work | Commit authorization or changed user instruction | User explicitly instructed this lane: `Do not commit` | Leave validated changes uncommitted in the assigned task worktree and report exact state | User explicitly instructed no commit | Clear, intentional bypass | Do not commit unless the user later authorizes it. |
+| Local task-branch commit | Repo workflow normally wants a local task-branch commit as durable handoff for completed write work | Coordinator commit after implementation lanes completed | Implementation subagents were told not to commit, but repo workflow requires coordinator durable handoff | Coordinator committed validated task changes on the task branch | User later requested implementation and then push closeout | Cleared | No action; implementation commit is `9f207956a85ee453b62b09853797230d242c0e37`. |
 | Menu richness choice | Balance plain context menu vs rich flyout content | Product decision only if future implementation cannot satisfy moved content with the recommended flyout/menu shape | Planning can recommend but not prove exact UX fit without implementation | Default to rich flyout/menu owned by `OpenCodeControl`; use flat `MenuItem`s only for pure actions | Not separately requested | Clear default | Escalate only if future implementation must choose between losing rich content and adding a broader custom menu surface. |

@@ -629,14 +629,14 @@
                   <StackPanel Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlComposerChipGap}">
                     <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding Kind}" />
                     <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
-                    <Button Classes="ghost" Padding="{DynamicResource OpenCodeControlComposerChipRemovePadding}" MinHeight="{DynamicResource OpenCodeControlComposerChipRemoveMinHeight}" Content="Remove" CommandParameter="{Binding}" Click="OnRemoveComposerAttachmentClick" automation:AutomationProperties.Name="Remove prompt attachment" />
+                    <Button Classes="ghost composerChipRemoveAction" Padding="{DynamicResource OpenCodeControlComposerChipRemovePadding}" MinHeight="{DynamicResource OpenCodeControlComposerChipRemoveMinHeight}" Content="Remove" CommandParameter="{Binding}" Click="OnRemoveComposerAttachmentClick" automation:AutomationProperties.Name="Remove prompt attachment" />
                   </StackPanel>
                 </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
-          <Border x:Name="ComposerInputSurface" Padding="{DynamicResource OpenCodeControlComposerInnerPadding}" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16" HorizontalAlignment="Stretch">
+          <Border x:Name="ComposerInputSurface" Padding="{DynamicResource OpenCodeControlComposerSurfacePadding}" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlComposerSurfaceCornerRadius}" HorizontalAlignment="Stretch">
             <StackPanel Spacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}">
               <Border x:Name="ApprovalCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="#19202A" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingApproval}">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlErrorCardGap}">
@@ -754,10 +754,10 @@
                 <ItemsControl x:Name="ComposerSuggestionItems">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                      <Button Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="{DynamicResource OpenCodeControlCommandRowPadding}" CommandParameter="{Binding}" Click="OnComposerSuggestionClick" automation:AutomationProperties.Name="{Binding AutomationName}">
-                        <Grid ColumnDefinitions="70,*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlCommandRowColumnGap}">
+                      <Button Classes="ghost composerSuggestionAction" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="{DynamicResource OpenCodeControlComposerCommandRowPadding}" CommandParameter="{Binding}" Click="OnComposerSuggestionClick" automation:AutomationProperties.Name="{Binding AutomationName}">
+                        <Grid ColumnDefinitions="70,*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlComposerCommandRowColumnGap}">
                           <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding Shortcut}" />
-                          <StackPanel Grid.Column="1" Spacing="{DynamicResource OpenCodeControlCommandRowTextGap}">
+                          <StackPanel Grid.Column="1" Spacing="{DynamicResource OpenCodeControlComposerCommandRowTextGap}">
                             <TextBlock FontSize="13" FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
                              <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding MetadataText}" TextTrimming="CharacterEllipsis" />
                           </StackPanel>
@@ -777,9 +777,9 @@
                       BorderThickness="1"
                       CornerRadius="14"
                       automation:AutomationProperties.Name="Composer command argument hint">
-                <Grid ColumnDefinitions="70,*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlCommandRowColumnGap}">
+                <Grid ColumnDefinitions="70,*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlComposerCommandRowColumnGap}">
                   <TextBlock x:Name="ComposerCommandHintShortcut" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" />
-                  <StackPanel Grid.Column="1" Spacing="{DynamicResource OpenCodeControlCommandRowTextGap}">
+                  <StackPanel Grid.Column="1" Spacing="{DynamicResource OpenCodeControlComposerCommandRowTextGap}">
                     <TextBlock x:Name="ComposerCommandHintTitle" FontSize="13" FontWeight="SemiBold" />
                     <TextBlock x:Name="ComposerCommandHintDescription" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" TextTrimming="CharacterEllipsis" />
                   </StackPanel>
@@ -789,24 +789,25 @@
 
               <Grid x:Name="ComposerActionRow">
                 <controls:ComposerPromptLayoutPanel x:Name="ComposerPromptLayout"
-                                                    RowSpacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}"
-                                                    ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}"
-                                                    PrimaryRailSpacing="6"
+                                                    RowSpacing="{DynamicResource OpenCodeControlComposerPromptRowSpacing}"
+                                                    ColumnSpacing="{DynamicResource OpenCodeControlComposerActionGap}"
+                                                    PrimaryRailSpacing="{DynamicResource OpenCodeControlComposerPrimaryRailGap}"
                                                     KeyboardNavigation.TabNavigation="Local">
                   <TextBox x:Name="ComposerTextBox"
                            AcceptsReturn="True"
                            IsVisible="{Binding HasNoPendingInteraction}"
                            MaxHeight="180"
+                           MinHeight="{DynamicResource OpenCodeControlComposerTextBoxMinHeight}"
                            TextWrapping="Wrap"
                            PlaceholderText="Ask about your code, paste files/images, or attach context"
                            automation:AutomationProperties.Name="Prompt composer" />
 
-                  <Button x:Name="AttachButton" Classes="ghost" Click="OnAttachClick" Content="Attach" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Attach prompt file" />
+                  <Button x:Name="AttachButton" Classes="ghost composerSecondaryAction" Click="OnAttachClick" Content="Attach" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Attach prompt file" />
 
                   <ComboBox x:Name="AgentPicker"
-                            Classes="inlineSelector"
+                            Classes="composerSelector"
                             automation:AutomationProperties.Name="Agent selector"
-                            Width="96"
+                            Width="{DynamicResource OpenCodeControlComposerAgentSelectorWidth}"
                             IsVisible="{Binding ShowAgentPicker}"
                             ItemsSource="{Binding AvailablePrimaryAgents}"
                             SelectionChanged="OnAgentSelectionChanged">
@@ -817,12 +818,12 @@
                     </ComboBox.ItemTemplate>
                   </ComboBox>
                   <Button x:Name="RunTargetButton"
-                          Classes="inlineSelector"
+                          Classes="composerSelector"
                           Click="OnRunTargetClick"
                           IsVisible="{Binding ShowRunTargetSelector}"
                           automation:AutomationProperties.Name="Run target selector">
                     <Button.Content>
-                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" MaxWidth="260">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlComposerRunTargetContentGap}" MaxWidth="{DynamicResource OpenCodeControlComposerRunTargetMaxWidth}">
                         <TextBlock Text="{Binding RunTargetSummary}" TextTrimming="CharacterEllipsis" />
                         <TextBlock Grid.Column="1" Text="v" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" />
                       </Grid>
@@ -884,16 +885,16 @@
                       </Flyout>
                     </primitives:FlyoutBase.AttachedFlyout>
                   </Button>
-                  <Button x:Name="CancelButton" Classes="danger" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
-                  <Button x:Name="SubmitButton" Classes="primary" Click="OnSubmitClick" Content="Send" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Submit prompt" />
+                  <Button x:Name="CancelButton" Classes="danger composerPrimaryAction" Click="OnCancelClick" Content="Stop" IsEnabled="{Binding CanCancel}" automation:AutomationProperties.Name="Stop current run" />
+                  <Button x:Name="SubmitButton" Classes="primary composerPrimaryAction" Click="OnSubmitClick" Content="Send" IsVisible="{Binding HasNoPendingInteraction}" automation:AutomationProperties.Name="Submit prompt" />
                 </controls:ComposerPromptLayoutPanel>
               </Grid>
             </StackPanel>
           </Border>
 
           <Grid x:Name="ComposerHelperRow" ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlFooterHelperGap}" HorizontalAlignment="Stretch">
-            <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Enter sends. Shift+Enter/Ctrl+Enter adds a line. Use / commands, @ mentions, and ! shell." />
-            <TextBlock x:Name="ContextSizeTextBlock" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ContextSizeText}" automation:AutomationProperties.Name="Context size" />
+            <TextBlock VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Enter sends. Shift+Enter/Ctrl+Enter adds a line. Use / commands, @ mentions, and ! shell." TextTrimming="CharacterEllipsis" />
+            <TextBlock x:Name="ContextSizeTextBlock" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="11" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ContextSizeText}" automation:AutomationProperties.Name="Context size" />
           </Grid>
       </StackPanel>
 

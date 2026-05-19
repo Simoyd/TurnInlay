@@ -11,6 +11,7 @@ internal static class OpenCodeControlDiagnosticSnapshotBuilder
         IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
         OpenCodeProjectionDiagnosticSnapshot projection,
         OpenCodeRuntimeDiagnosticSnapshot? runtime,
+        IReadOnlyList<OpenCodeControlSyncDiagnosticEvent> syncEvents,
         OpenCodeDiagnosticCaptureOptions options)
     {
         return new OpenCodeControlDiagnosticSnapshot(
@@ -19,7 +20,8 @@ internal static class OpenCodeControlDiagnosticSnapshotBuilder
             messages.Select((message, index) => BuildMessageView(index, message, options)).ToArray(),
             BuildWorkBoundaryViews(workBoundaries, messages, options),
             projection,
-            BuildRuntimeDiagnosticView(runtime));
+            BuildRuntimeDiagnosticView(runtime),
+            syncEvents);
     }
 
     private static OpenCodeSessionDiagnosticSummary BuildSessionSummary(

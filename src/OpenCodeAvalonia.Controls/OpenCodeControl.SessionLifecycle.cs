@@ -116,6 +116,13 @@ public partial class OpenCodeControl
             }
         }
 
+        RecordControlSyncDiagnosticEvent(
+            "sync-queued",
+            scope,
+            changeKind: null,
+            startedDispatcherQueue: shouldQueue,
+            messageCount: _activeSession?.Messages.Count);
+
         if (!shouldQueue)
         {
             return;
@@ -132,7 +139,14 @@ public partial class OpenCodeControl
 
     private void OnSessionChanged(object? sender, OpenCodeSessionChangedEventArgs e)
     {
-        QueueSyncFromSession(MapSyncScope(e.Kind));
+        var scope = MapSyncScope(e.Kind);
+        RecordControlSyncDiagnosticEvent(
+            "session-changed",
+            scope,
+            e.Kind.ToString(),
+            startedDispatcherQueue: null,
+            messageCount: sender is IOpenCodeSession session ? session.Messages.Count : null);
+        QueueSyncFromSession(scope);
     }
 
     private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
@@ -195,7 +209,62 @@ public partial class OpenCodeControl
                 }
             }
 
+            RecordControlSyncDiagnosticEvent(
+                "flush-start",
+                scope,
+                changeKind: null,
+                startedDispatcherQueue: null,
+                messageCount: _activeSession?.Messages.Count);
             SyncFromSession(scope);
+            RecordControlSyncDiagnosticEvent(
+                "sync-applied",
+                scope,
+                changeKind: null,
+                startedDispatcherQueue: null,
+                messageCount: _activeSession?.Messages.Count);
+        }
+    }
+
+    private void RecordControlSyncDiagnosticEvent(
+        string phase,
+        OpenCodeControlSyncScope scope,
+        string? changeKind,
+        bool? startedDispatcherQueue,
+        int? messageCount)
+    {
+        var now = DateTimeOffset.UtcNow;
+        lock (_syncDiagnosticGate)
+        {
+            var elapsedSinceSessionChanged = _lastSessionChangedDiagnosticUtc == DateTimeOffset.MinValue
+                ? null
+                : (double?)(now - _lastSessionChangedDiagnosticUtc).TotalMilliseconds;
+            var elapsedSinceSyncQueued = _lastSyncQueuedDiagnosticUtc == DateTimeOffset.MinValue
+                ? null
+                : (double?)(now - _lastSyncQueuedDiagnosticUtc).TotalMilliseconds;
+            _syncDiagnosticEvents.Enqueue(new OpenCodeControlSyncDiagnosticEvent(
+                ++_syncDiagnosticSequence,
+                now,
+                phase,
+                scope.ToString(),
+                changeKind,
+                Dispatcher.UIThread.CheckAccess(),
+                startedDispatcherQueue,
+                messageCount,
+                elapsedSinceSessionChanged,
+                elapsedSinceSyncQueued));
+            while (_syncDiagnosticEvents.Count > MaxControlSyncDiagnosticEvents)
+            {
+                _syncDiagnosticEvents.Dequeue();
+            }
+
+            if (string.Equals(phase, "session-changed", StringComparison.Ordinal))
+            {
+                _lastSessionChangedDiagnosticUtc = now;
+            }
+            else if (string.Equals(phase, "sync-queued", StringComparison.Ordinal))
+            {
+                _lastSyncQueuedDiagnosticUtc = now;
+            }
         }
     }
 

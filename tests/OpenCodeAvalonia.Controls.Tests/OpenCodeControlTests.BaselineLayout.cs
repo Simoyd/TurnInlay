@@ -355,17 +355,21 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(2);
 
             Assert.Equal(new Thickness(8, 7), ReadResource<Thickness>(control, "OpenCodeControlCommandRowPadding"));
+            Assert.Equal(new Thickness(5, 3), ReadResource<Thickness>(control, "OpenCodeControlComposerCommandRowPadding"));
             Assert.Equal(new Thickness(0, 0, 6, 6), ReadResource<Thickness>(control, "OpenCodeControlComposerControlMargin"));
             Assert.Equal(new Thickness(0, 0, 0, 3), ReadResource<Thickness>(control, "OpenCodeControlDiagnosticsItemMargin"));
             Assert.Equal(8, ReadResource<double>(control, "OpenCodeControlToolbarInlineGap"));
+            Assert.Equal(4, ReadResource<double>(control, "OpenCodeControlComposerActionGap"));
+            Assert.Equal(4, ReadResource<double>(control, "OpenCodeControlComposerPrimaryRailGap"));
 
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlErrorCardPadding"), control.FindControl<Border>("ErrorCard")!.Padding);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerCardPadding"), control.FindControl<Border>("CommandPaletteCard")!.Padding);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSuggestionPadding"), control.FindControl<Border>("ComposerSuggestionCard")!.Padding);
             var composerPromptLayout = control.FindControl<ComposerPromptLayoutPanel>("ComposerPromptLayout");
             Assert.NotNull(composerPromptLayout);
-            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerInnerRowSpacing"), composerPromptLayout!.RowSpacing);
-            Assert.Equal(ReadResource<double>(control, "OpenCodeControlToolbarInlineGap"), composerPromptLayout.ColumnSpacing);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerPromptRowSpacing"), composerPromptLayout!.RowSpacing);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerActionGap"), composerPromptLayout.ColumnSpacing);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerPrimaryRailGap"), composerPromptLayout.PrimaryRailSpacing);
 
             window.Close();
             await fakeSession.DisposeAsync();

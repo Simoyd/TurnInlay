@@ -24,6 +24,7 @@ namespace OpenCodeAvalonia.Controls;
 public partial class OpenCodeControl : UserControl
 {
     private const double TranscriptBottomTolerance = 8;
+    private const int MaxControlSyncDiagnosticEvents = 300;
 
     private static readonly IOpenCodeSession EmptySessionInstance = new EmptySession();
 
@@ -175,6 +176,8 @@ public partial class OpenCodeControl : UserControl
     private bool _diagnosticsEnabled = true;
     private OpenCodeFeatureToggles _featureToggles = OpenCodeFeatureToggles.Default;
     private readonly object _syncGate = new();
+    private readonly object _syncDiagnosticGate = new();
+    private readonly Queue<OpenCodeControlSyncDiagnosticEvent> _syncDiagnosticEvents = new();
     private readonly SemaphoreSlim _startGate = new(1, 1);
     private readonly CancellationTokenSource _shutdownCts = new();
     private CancellationTokenSource _hostBridgeCts = new();
@@ -184,6 +187,9 @@ public partial class OpenCodeControl : UserControl
     private Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>> _startBuiltInSessionAsync = OpenCodeRuntime.StartSessionAsync;
     private OpenCodeControlSyncScope _queuedSyncScope = OpenCodeControlSyncScope.None;
     private bool _syncQueued;
+    private long _syncDiagnosticSequence;
+    private DateTimeOffset _lastSessionChangedDiagnosticUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastSyncQueuedDiagnosticUtc = DateTimeOffset.MinValue;
     private string? _handledApprovalRequestId;
     private string? _handledQuestionRequestId;
     private string? _lastPublishedApprovalRequestId;

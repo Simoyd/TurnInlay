@@ -14,6 +14,16 @@ namespace OpenCodeAvalonia.ZellijSampleHost;
 public sealed class MainWindow : Window
 {
     private const double ThinPaneGap = 1;
+    private const double WorkspaceChromeGap = 4;
+    private const double WorkspaceChromeRowHeight = 26;
+    private const double WorkspaceChromeIconTarget = 24;
+    private const double WorkspaceLeftRailWidth = 206;
+    private const double WorkspaceLayoutSelectorTopMinWidth = 134;
+    private const double WorkspaceLayoutSelectorTopMaxWidth = 150;
+    private const double WorkspaceLayoutSelectorLeftWidth = 96;
+    private const double WorkspaceAddPaneLeftWidth = 62;
+    private const double WorkspaceLeftSelectMaxWidth = 144;
+    private const double WorkspaceLeftTitleMaxWidth = 126;
 
     private const string BuiltInLayoutText = """
 layout {
@@ -45,11 +55,11 @@ layout {
     private readonly CancellationTokenSource _defaultStartupCts = new();
     private readonly SemaphoreSlim _workspaceRemovalGate = new(1, 1);
     private readonly Grid _paneGrid = new() { RowSpacing = ThinPaneGap, ColumnSpacing = ThinPaneGap };
-    private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
+    private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceChromeGap, Focusable = false };
     private readonly Border _workspaceHeaderCard = CreateWorkspaceHeaderHost("Workspace header card");
-    private readonly StackPanel _workspaceHeaderContent = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
-    private readonly ComboBox _layoutSelector = new() { MinWidth = 150 };
-    private readonly Button _addPaneButton = new() { Content = "+ Pane" };
+    private readonly StackPanel _workspaceHeaderContent = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceChromeGap, Focusable = false };
+    private readonly ComboBox _layoutSelector = new() { MinWidth = WorkspaceLayoutSelectorTopMinWidth, MaxWidth = WorkspaceLayoutSelectorTopMaxWidth, MinHeight = WorkspaceChromeRowHeight };
+    private readonly Button _addPaneButton = new() { Content = "+ Pane", MinHeight = WorkspaceChromeRowHeight };
     private string _statusText = string.Empty;
     private int _activeTabIndex;
     private bool _workspaceHeadersOnLeft;
@@ -638,17 +648,25 @@ layout {
             }
         };
         AutomationProperties.SetName(_layoutSelector, "Zellij swap layout selector");
+        _layoutSelector.Classes.Add("zellijChromeCombo");
+        ToolTip.SetTip(_layoutSelector, "Choose the active Zellij sample layout.");
 
-        var placementButton = new Button { Content = "⇄" };
+        var placementButton = new Button { Content = "⇄", MinHeight = WorkspaceChromeRowHeight, MinWidth = WorkspaceChromeIconTarget, Width = WorkspaceChromeIconTarget, Padding = new Thickness(0) };
+        placementButton.Classes.Add("zellijChromeButton");
+        placementButton.Classes.Add("zellijWorkspaceAction");
         placementButton.Click += (_, _) => ToggleWorkspaceHeaderPlacement();
         AutomationProperties.SetName(placementButton, "Toggle workspace headers top or left");
+        ToolTip.SetTip(placementButton, "Move workspace headers between the top strip and left rail.");
 
         _addPaneButton.Click += (_, _) => AddPaneToActiveTab();
+        _addPaneButton.Classes.Add("zellijChromeButton");
         AutomationProperties.SetName(_addPaneButton, "Add pane to active sample tab");
+        ToolTip.SetTip(_addPaneButton, "Add a pane to the active sample workspace.");
 
         return new WrapPanel
         {
             Orientation = Orientation.Horizontal,
+            Focusable = false,
             Children =
             {
                 placementButton,
@@ -712,7 +730,7 @@ layout {
         {
             Text = tab.Title,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = _workspaceHeadersOnLeft ? 150 : 180,
+            MaxWidth = _workspaceHeadersOnLeft ? WorkspaceLeftTitleMaxWidth : 180,
         };
 
         var selectButton = new Button
@@ -720,8 +738,17 @@ layout {
             Content = titleText,
             FontWeight = isActive ? FontWeight.SemiBold : FontWeight.Normal,
             MinWidth = 0,
+            MinHeight = WorkspaceChromeRowHeight,
+            MaxWidth = _workspaceHeadersOnLeft ? WorkspaceLeftSelectMaxWidth : 196,
             IsEnabled = !removalPending,
         };
+        selectButton.Classes.Add("zellijChromeButton");
+        selectButton.Classes.Add("zellijWorkspaceSelect");
+        if (isActive)
+        {
+            selectButton.Classes.Add("zellijChromeActive");
+        }
+
         selectButton.Click += (_, _) => SelectTabById(tabId);
         AutomationProperties.SetName(selectButton, $"Select workspace {tab.Title}");
         ToolTip.SetTip(selectButton, tab.Title);
@@ -729,10 +756,14 @@ layout {
         var menuButton = new Button
         {
             Content = "⋮",
-            MinWidth = HoldToCloseButton.CompactSize,
-            Padding = new Thickness(4, 0),
+            MinWidth = WorkspaceChromeIconTarget,
+            Width = WorkspaceChromeIconTarget,
+            MinHeight = WorkspaceChromeRowHeight,
+            Padding = new Thickness(0),
             IsEnabled = !removalPending,
         };
+        menuButton.Classes.Add("zellijChromeButton");
+        menuButton.Classes.Add("zellijWorkspaceAction");
         var contextMenu = CreateWorkspaceContextMenu(tabId, tab.Title);
         menuButton.ContextMenu = contextMenu;
         menuButton.Click += (_, _) => contextMenu.Open(menuButton);
@@ -743,6 +774,7 @@ layout {
         {
             IsEnabled = _tabs.Count > 1 && !removalPending,
         };
+        removeButton.Classes.Add("zellijWorkspaceHoldClose");
         removeButton.HoldCompleted += async (_, _) => await RemoveWorkspaceAsync(tabId).ConfigureAwait(true);
         var removeTip = removalPending
             ? $"Workspace removal is already pending for {tab.Title}."
@@ -760,6 +792,8 @@ layout {
         {
             Orientation = Orientation.Horizontal,
             Spacing = 2,
+            MinHeight = WorkspaceChromeRowHeight,
+            Focusable = false,
             Children =
             {
                 selectButton,
@@ -767,6 +801,12 @@ layout {
                 removeButton,
             },
         };
+        item.Classes.Add("zellijWorkspaceRow");
+        if (isActive)
+        {
+            item.Classes.Add("zellijChromeActive");
+        }
+
         AutomationProperties.SetName(item, $"Workspace header item {tab.Title}");
         ToolTip.SetTip(item, tab.Title);
         return item;
@@ -791,7 +831,9 @@ layout {
 
     private Button CreateAddWorkspaceButton()
     {
-        var button = new Button { Content = "+ Workspace", IsEnabled = !HasWorkspaceRemovalPending() };
+        var button = new Button { Content = "+ Workspace", MinHeight = WorkspaceChromeRowHeight, IsEnabled = !HasWorkspaceRemovalPending() };
+        button.Classes.Add("zellijChromeButton");
+        button.Classes.Add("zellijWorkspaceAdd");
         button.Click += async (_, _) => await ShowAddWorkspaceAsync().ConfigureAwait(true);
         AutomationProperties.SetName(button, "Add workspace");
         ToolTip.SetTip(button, "Add a sample workspace with an existing local directory.");
@@ -1458,6 +1500,13 @@ layout {
         _tabButtons.Orientation = _workspaceHeadersOnLeft ? Orientation.Vertical : Orientation.Horizontal;
         if (_workspaceHeadersOnLeft)
         {
+            _workspaceHeaderCard.Width = WorkspaceLeftRailWidth;
+            _addPaneButton.Width = WorkspaceAddPaneLeftWidth;
+            _addPaneButton.MinWidth = WorkspaceAddPaneLeftWidth;
+            _addPaneButton.MaxWidth = WorkspaceAddPaneLeftWidth;
+            _layoutSelector.Width = WorkspaceLayoutSelectorLeftWidth;
+            _layoutSelector.MinWidth = WorkspaceLayoutSelectorLeftWidth;
+            _layoutSelector.MaxWidth = WorkspaceLayoutSelectorLeftWidth;
             Grid.SetRow(_workspaceHeaderCard, 0);
             Grid.SetRowSpan(_workspaceHeaderCard, 2);
             Grid.SetColumn(_workspaceHeaderCard, 0);
@@ -1470,6 +1519,13 @@ layout {
         }
         else
         {
+            _workspaceHeaderCard.Width = double.NaN;
+            _addPaneButton.Width = double.NaN;
+            _addPaneButton.MinWidth = 0;
+            _addPaneButton.MaxWidth = double.PositiveInfinity;
+            _layoutSelector.Width = double.NaN;
+            _layoutSelector.MinWidth = WorkspaceLayoutSelectorTopMinWidth;
+            _layoutSelector.MaxWidth = WorkspaceLayoutSelectorTopMaxWidth;
             Grid.SetRow(_workspaceHeaderCard, 0);
             Grid.SetRowSpan(_workspaceHeaderCard, 1);
             Grid.SetColumn(_workspaceHeaderCard, 0);
@@ -1942,12 +1998,13 @@ layout {
     {
         return new Border
         {
-            Background = Brush.Parse("#111925"),
-            BorderBrush = Brush.Parse("#2B3646"),
+            Background = Brush.Parse("#0D131C"),
+            BorderBrush = Brush.Parse("#26303D"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(8),
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(6, 4),
             ClipToBounds = true,
+            Focusable = false,
         }.Also(border => AutomationProperties.SetName(border, automationName));
     }
 
