@@ -460,6 +460,671 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task SubmittedPromptAppearsBeforePromptAsyncReturns()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+
+        var submitTask = session.SubmitAsync("show immediately");
+        try
+        {
+            await WaitUntilAsync(
+                () => session.Messages.Any(message =>
+                    message.Role == OpenCodeMessageRole.User
+                    && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "show immediately")),
+                TimeSpan.FromSeconds(3));
+            Assert.False(submitTask.IsCompleted);
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
+    public async Task FailedPromptAsyncRollsBackUnacceptedOptimisticPrompt()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.FailNextPrompt();
+        var gate = server.DelayNextPromptAsyncRequest();
+
+        var submitTask = session.SubmitAsync("rollback me");
+        await WaitUntilAsync(
+            () => session.Messages.Any(message =>
+                message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "rollback me")),
+            TimeSpan.FromSeconds(3));
+
+        gate.Release();
+        await Assert.ThrowsAnyAsync<Exception>(async () => await submitTask);
+        await WaitUntilAsync(
+            () => session.Messages.All(message =>
+                message.Parts.OfType<OpenCodeTextMessagePart>().All(part => part.Text != "rollback me")),
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task AcceptedSameIdMessageSurvivesFailedPromptAsyncWithoutDuplicate()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.FailNextPrompt();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string authoritativeText = "accepted by authoritative stream";
+
+        var submitTask = session.SubmitAsync("accepted by stream");
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+            await WaitUntilAsync(
+                () => session.Messages.Any(message =>
+                    string.Equals(message.Id, promptMessageId, StringComparison.Ordinal)
+                    && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "accepted by stream")),
+                TimeSpan.FromSeconds(3));
+
+            server.PushEvent("message.updated", new
+            {
+                sessionID = session.SessionId,
+                info = new
+                {
+                    id = promptMessageId,
+                    role = "user",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+            });
+            server.PushEvent("message.part.updated", new
+            {
+                sessionID = session.SessionId,
+                part = new
+                {
+                    id = "0",
+                    messageID = promptMessageId,
+                    type = "text",
+                    text = authoritativeText,
+                },
+            });
+
+            await WaitUntilAsync(
+                () => session.Messages.Count(message => string.Equals(message.Id, promptMessageId, StringComparison.Ordinal)) == 1
+                    && session.Messages.Any(message =>
+                        string.Equals(message.Id, promptMessageId, StringComparison.Ordinal)
+                        && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == authoritativeText)),
+                TimeSpan.FromSeconds(3));
+            gate.Release();
+            await Assert.ThrowsAnyAsync<Exception>(async () => await submitTask);
+
+            Assert.Single(session.Messages.Where(message => string.Equals(message.Id, promptMessageId, StringComparison.Ordinal)));
+            Assert.Contains(session.Messages, message =>
+                string.Equals(message.Id, promptMessageId, StringComparison.Ordinal)
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == authoritativeText));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task CallerCancellationRollsBackUnacceptedOptimisticPrompt()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+        using var cancellation = new CancellationTokenSource();
+
+        var submitTask = session.SubmitAsync("cancel me", cancellation.Token);
+        try
+        {
+            await WaitUntilAsync(
+                () => session.Messages.Any(message =>
+                    message.Role == OpenCodeMessageRole.User
+                    && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "cancel me")),
+                TimeSpan.FromSeconds(3));
+
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await submitTask);
+            await WaitUntilAsync(
+                () => session.Messages.All(message =>
+                    message.Parts.OfType<OpenCodeTextMessagePart>().All(part => part.Text != "cancel me")),
+                TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task StructuredPromptPartsAppearBeforePromptAsyncReturns()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+
+        var submitTask = ((IOpenCodePromptSubmissionSession)session).SubmitAsync(new OpenCodePromptSubmission(string.Empty, Array.Empty<OpenCodePromptAttachment>())
+        {
+            Parts = new OpenCodePromptPart[]
+            {
+                new OpenCodePromptTextPart("Review "),
+                new OpenCodePromptFilePart("file:///repo/src/App.cs", "text/plain", "App.cs"),
+            },
+        });
+
+        try
+        {
+            await WaitUntilAsync(
+                () => session.Messages.Any(message =>
+                    message.Role == OpenCodeMessageRole.User
+                    && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "Review ")
+                    && message.Parts.OfType<OpenCodeFileMessagePart>().Any(part =>
+                        part.Target == "file:///repo/src/App.cs"
+                        && part.MimeType == "text/plain"
+                        && part.FileName == "App.cs")),
+                TimeSpan.FromSeconds(3));
+            Assert.False(submitTask.IsCompleted);
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
+    public async Task MessagePartDeltaAppliesWhileRefreshMessageFetchIsStalled()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "stream"),
+            server.CreateAssistantMessage("msg-assistant", "Hel", "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(
+            () => session.Messages.Any(message =>
+                message.Id == "msg-assistant"
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "Hel")),
+            TimeSpan.FromSeconds(3));
+
+        var gate = server.DelayNextMessageRefreshRequest();
+        server.PushEvent("session.status", new
+        {
+            sessionID = session.SessionId,
+            status = new
+            {
+                type = "busy",
+            },
+        });
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            var completedRefreshesBeforeRelease = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
+            server.PushEvent("message.part.delta", new
+            {
+                sessionID = session.SessionId,
+                messageID = "msg-assistant",
+                partID = "0",
+                field = "text",
+                delta = "lo",
+            });
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message =>
+                    message.Id == "msg-assistant"
+                    && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "Hello")),
+                TimeSpan.FromSeconds(3));
+            gate.Release();
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBeforeRelease,
+                TimeSpan.FromSeconds(3));
+            Assert.Contains(session.Messages, message =>
+                message.Id == "msg-assistant"
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "Hello"));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task MultiplePartDeltasSurviveStaleShortRefreshAfterMessageFetchIsStalled()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "stream"),
+            server.CreateAssistantMessage("msg-assistant", "H", "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(
+            () => session.Messages.Any(message =>
+                message.Id == "msg-assistant"
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "H")),
+            TimeSpan.FromSeconds(3));
+
+        var gate = server.DelayNextMessageRefreshRequest();
+        server.PushEvent("session.status", new
+        {
+            sessionID = session.SessionId,
+            status = new
+            {
+                type = "busy",
+            },
+        });
+
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            var completedRefreshesBeforeRelease = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
+            foreach (var delta in new[] { "e", "l", "l", "o" })
+            {
+                server.PushEvent("message.part.delta", new
+                {
+                    sessionID = session.SessionId,
+                    messageID = "msg-assistant",
+                    partID = "0",
+                    field = "text",
+                    delta,
+                });
+            }
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message =>
+                    message.Id == "msg-assistant"
+                    && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "Hello")),
+                TimeSpan.FromSeconds(3));
+            gate.Release();
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBeforeRelease,
+                TimeSpan.FromSeconds(3));
+            Assert.Contains(session.Messages, message =>
+                message.Id == "msg-assistant"
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "Hello"));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task StaleRefreshDoesNotReintroduceLiveMessageOrPartRemovals()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "remove message"),
+            server.CreateAssistantMessage("msg-part", "remove part", "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Id == "msg-user")
+                && session.Messages.Any(message =>
+                    message.Id == "msg-part"
+                    && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "remove part")),
+            TimeSpan.FromSeconds(3));
+
+        var gate = server.DelayNextMessageRefreshRequest();
+        server.PushEvent("session.status", new
+        {
+            sessionID = session.SessionId,
+            status = new
+            {
+                type = "busy",
+            },
+        });
+
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            var completedRefreshesBeforeRelease = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
+            server.PushEvent("message.part.removed", new
+            {
+                sessionID = session.SessionId,
+                messageID = "msg-part",
+                partID = "0",
+            });
+            server.PushEvent("message.removed", new
+            {
+                sessionID = session.SessionId,
+                messageID = "msg-user",
+            });
+
+            await WaitUntilAsync(
+                () => session.Messages.All(message => message.Id != "msg-user")
+                    && session.Messages.Any(message =>
+                        message.Id == "msg-part"
+                        && !message.Parts.OfType<OpenCodeTextMessagePart>().Any()),
+                TimeSpan.FromSeconds(3));
+            gate.Release();
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBeforeRelease,
+                TimeSpan.FromSeconds(3));
+            Assert.DoesNotContain(session.Messages, message => message.Id == "msg-user");
+            Assert.Contains(session.Messages, message =>
+                message.Id == "msg-part"
+                && !message.Parts.OfType<OpenCodeTextMessagePart>().Any());
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task MessageUpdatedDoesNotClearSameMessagePartRemovalTombstoneForStaleRefresh()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "remove then update"),
+            server.CreateAssistantMessage("msg-assistant", "removed text", "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(
+            () => session.Messages.Any(message =>
+                message.Id == "msg-assistant"
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "removed text")),
+            TimeSpan.FromSeconds(3));
+
+        var gate = server.DelayNextMessageRefreshRequest();
+        server.PushEvent("session.status", new
+        {
+            sessionID = session.SessionId,
+            status = new
+            {
+                type = "busy",
+            },
+        });
+
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            var completedRefreshesBeforeRelease = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
+            server.PushEvent("message.part.removed", new
+            {
+                sessionID = session.SessionId,
+                messageID = "msg-assistant",
+                partID = "0",
+            });
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message =>
+                    message.Id == "msg-assistant"
+                    && !message.Parts.OfType<OpenCodeTextMessagePart>().Any()),
+                TimeSpan.FromSeconds(3));
+            server.PushEvent("message.updated", new
+            {
+                sessionID = session.SessionId,
+                info = new
+                {
+                    id = "msg-assistant",
+                    role = "assistant",
+                    parentID = "msg-user",
+                    agent = "reviewer",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+            });
+
+            gate.Release();
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBeforeRelease,
+                TimeSpan.FromSeconds(3));
+            Assert.Contains(session.Messages, message =>
+                message.Id == "msg-assistant"
+                && message.Metadata.Agent == "reviewer"
+                && !message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "removed text"));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task StaleRefreshDoesNotDropPendingMessageInfoOrNonTextPartUpdates()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "inspect metadata"),
+            server.CreateAssistantMessage("msg-assistant", "same text", "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(
+            () => session.Messages.Any(message =>
+                message.Id == "msg-assistant"
+                && message.Metadata.Agent == "assistant"
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "same text")),
+            TimeSpan.FromSeconds(3));
+
+        var gate = server.DelayNextMessageRefreshRequest();
+        server.PushEvent("session.status", new
+        {
+            sessionID = session.SessionId,
+            status = new
+            {
+                type = "busy",
+            },
+        });
+
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            var completedRefreshesBeforeRelease = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
+            server.PushEvent("message.updated", new
+            {
+                sessionID = session.SessionId,
+                info = new
+                {
+                    id = "msg-assistant",
+                    role = "assistant",
+                    parentID = "msg-user",
+                    agent = "reviewer",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+            });
+            server.PushEvent("message.part.updated", new
+            {
+                sessionID = session.SessionId,
+                part = new
+                {
+                    id = "file-1",
+                    messageID = "msg-assistant",
+                    type = "file",
+                    url = "file:///repo/notes.txt",
+                    mime = "text/plain",
+                    filename = "notes.txt",
+                },
+            });
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message =>
+                    message.Id == "msg-assistant"
+                    && message.Metadata.Agent == "reviewer"
+                    && message.Parts.OfType<OpenCodeFileMessagePart>().Any(part => part.Target == "file:///repo/notes.txt")),
+                TimeSpan.FromSeconds(3));
+            gate.Release();
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBeforeRelease,
+                TimeSpan.FromSeconds(3));
+
+            Assert.Contains(session.Messages, message =>
+                message.Id == "msg-assistant"
+                && message.Metadata.Agent == "reviewer"
+                && message.Parts.OfType<OpenCodeFileMessagePart>().Any(part => part.Target == "file:///repo/notes.txt"));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task StaleRefreshDoesNotIntroduceAbsentItemsRemovedByLiveEvents()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "remove absent items"),
+            server.CreateAssistantMessage("msg-part", "base", "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Id == "msg-part")
+                && session.Messages.All(message => message.Id != "msg-late")
+                && session.Messages.All(message => !message.Parts.OfType<OpenCodeFileMessagePart>().Any()),
+            TimeSpan.FromSeconds(3));
+
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "remove absent items"),
+            new
+            {
+                info = new
+                {
+                    id = "msg-part",
+                    role = "assistant",
+                    parentID = "msg-user",
+                    agent = "assistant",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        id = "0",
+                        type = "text",
+                        text = "base",
+                    },
+                    new
+                    {
+                        id = "file-1",
+                        type = "file",
+                        url = "file:///repo/stale.txt",
+                        mime = "text/plain",
+                        filename = "stale.txt",
+                    },
+                },
+            },
+            server.CreateAssistantMessage("msg-late", "stale message", "msg-user"),
+        ]);
+        var gate = server.DelayNextMessageRefreshRequest();
+        server.PushEvent("session.status", new
+        {
+            sessionID = session.SessionId,
+            status = new
+            {
+                type = "busy",
+            },
+        });
+
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            var completedRefreshesBeforeRelease = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
+            var diagnosticSequenceBeforeRemovals = session.ExportDiagnosticSnapshot().Events.Select(entry => entry.Sequence).DefaultIfEmpty().Max();
+            server.PushEvent("message.part.removed", new
+            {
+                sessionID = session.SessionId,
+                messageID = "msg-part",
+                partID = "file-1",
+            });
+            server.PushEvent("message.removed", new
+            {
+                sessionID = session.SessionId,
+                messageID = "msg-late",
+            });
+
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Events.Count(entry =>
+                    entry.Sequence > diagnosticSequenceBeforeRemovals
+                    && entry.Kind == "refresh"
+                    && entry.Action == "queued"
+                    && entry.QueuedRefreshKind == OpenCodeSessionChangeKind.Transcript.ToString()) >= 2,
+                TimeSpan.FromSeconds(3));
+
+            gate.Release();
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") >= completedRefreshesBeforeRelease + 2,
+                TimeSpan.FromSeconds(3));
+            Assert.DoesNotContain(session.Messages, message => message.Id == "msg-late");
+            Assert.Contains(session.Messages, message =>
+                message.Id == "msg-part"
+                && !message.Parts.OfType<OpenCodeFileMessagePart>().Any(part => part.Target == "file:///repo/stale.txt"));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task RefreshDefersRouteCapabilityChangesUntilSerializedApply()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        Assert.True(session.Capabilities.SupportsTaskProgress);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.TaskProgressRouteState);
+
+        var messageGate = server.DelayNextMessageRefreshRequest();
+        var todoGate = server.DelayNextTodoRequest();
+        server.PushEvent("session.status", new
+        {
+            sessionID = session.SessionId,
+            status = new
+            {
+                type = "busy",
+            },
+        });
+
+        try
+        {
+            await messageGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            await todoGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            var completedRefreshesBeforeRelease = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
+            server.DisableTodoRoute();
+            todoGate.Release();
+            await Task.Delay(250);
+            Assert.True(session.Capabilities.SupportsTaskProgress);
+            Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.TaskProgressRouteState);
+
+            messageGate.Release();
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBeforeRelease,
+                TimeSpan.FromSeconds(3));
+            Assert.False(session.Capabilities.SupportsTaskProgress);
+            Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, session.Capabilities.TaskProgressRouteState);
+        }
+        finally
+        {
+            todoGate.Release();
+            messageGate.Release();
+        }
+    }
+
+    [Fact]
     public async Task StageContextCreatesSessionAndDoesNotSubmitPrompt()
     {
         using var server = new FakeOpenCodeServer();
@@ -4919,6 +5584,9 @@ public sealed class OpenCodeRuntimeSessionTests
         private int _failNextProviderRoute;
         private int _failNextAgentRoute;
         private int _failNextCommandRoute;
+        private DelayedResponseGate? _nextPromptGate;
+        private DelayedResponseGate? _nextMessageRefreshGate;
+        private DelayedResponseGate? _nextTodoGate;
         private string _sessionId = $"ses_{Guid.NewGuid():N}";
         private string? _nextSessionId;
 
@@ -5017,6 +5685,39 @@ public sealed class OpenCodeRuntimeSessionTests
         public void FailNextPrompt()
         {
             Interlocked.Exchange(ref _failNextPrompt, 1);
+        }
+
+        public DelayedResponseGate DelayNextPromptAsyncRequest()
+        {
+            var gate = new DelayedResponseGate();
+            lock (_sync)
+            {
+                _nextPromptGate = gate;
+            }
+
+            return gate;
+        }
+
+        public DelayedResponseGate DelayNextMessageRefreshRequest()
+        {
+            var gate = new DelayedResponseGate();
+            lock (_sync)
+            {
+                _nextMessageRefreshGate = gate;
+            }
+
+            return gate;
+        }
+
+        public DelayedResponseGate DelayNextTodoRequest()
+        {
+            var gate = new DelayedResponseGate();
+            lock (_sync)
+            {
+                _nextTodoGate = gate;
+            }
+
+            return gate;
         }
 
         public void FailNextPermissionReply()
@@ -5884,6 +6585,80 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        private async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/prompt_async")
+            {
+                return await HandlePromptAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}/message")
+            {
+                DelayedResponseGate? gate;
+                lock (_sync)
+                {
+                    gate = _nextMessageRefreshGate;
+                    _nextMessageRefreshGate = null;
+                }
+
+                if (gate is not null)
+                {
+                    var response = JsonResponse(GetMessages(SessionId));
+                    gate.MarkStarted();
+                    await gate.WaitForReleaseAsync(cancellationToken).ConfigureAwait(false);
+                    return response;
+                }
+            }
+
+            if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}/todo")
+            {
+                DelayedResponseGate? gate;
+                lock (_sync)
+                {
+                    gate = _nextTodoGate;
+                    _nextTodoGate = null;
+                }
+
+                if (gate is not null)
+                {
+                    gate.MarkStarted();
+                    await gate.WaitForReleaseAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            return Handle(request);
+        }
+
+        private async Task<HttpResponseMessage> HandlePromptAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            LastPromptBodyJson = request.Content?.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult();
+
+            DelayedResponseGate? gate;
+            lock (_sync)
+            {
+                gate = _nextPromptGate;
+                _nextPromptGate = null;
+            }
+
+            if (gate is not null)
+            {
+                gate.MarkStarted();
+                await gate.WaitForReleaseAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (Interlocked.Exchange(ref _failNextPrompt, 0) == 1)
+            {
+                return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                {
+                    Content = new StringContent("prompt failed"),
+                };
+            }
+
+            SetStatus(SessionId, new { type = "busy" });
+            return JsonResponse(new { ok = true });
+        }
+
         private HttpResponseMessage Handle(HttpRequestMessage request)
         {
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
@@ -6215,22 +6990,6 @@ public sealed class OpenCodeRuntimeSessionTests
                 return JsonResponse(GetQuestions(SessionId));
             }
 
-            if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/prompt_async")
-            {
-                LastPromptBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
-
-                if (Interlocked.Exchange(ref _failNextPrompt, 0) == 1)
-                {
-                    return new HttpResponseMessage(HttpStatusCode.InternalServerError)
-                    {
-                        Content = new StringContent("prompt failed"),
-                    };
-                }
-
-                SetStatus(SessionId, new { type = "busy" });
-                return JsonResponse(new { ok = true });
-            }
-
             if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/context/stage")
             {
                 lock (_sync)
@@ -6557,7 +7316,30 @@ public sealed class OpenCodeRuntimeSessionTests
         {
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
-                return Task.FromResult(server.Handle(request));
+                return server.HandleAsync(request, cancellationToken);
+            }
+        }
+
+        public sealed class DelayedResponseGate
+        {
+            private readonly TaskCompletionSource<object?> _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private readonly TaskCompletionSource<object?> _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public Task Started => _started.Task;
+
+            public void Release()
+            {
+                _released.TrySetResult(null);
+            }
+
+            internal void MarkStarted()
+            {
+                _started.TrySetResult(null);
+            }
+
+            internal Task WaitForReleaseAsync(CancellationToken cancellationToken)
+            {
+                return _released.Task.WaitAsync(cancellationToken);
             }
         }
     }

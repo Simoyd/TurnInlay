@@ -6,7 +6,7 @@ Branch: `ai/latency-plan`
 
 Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-latency-plan`
 
-Status: ready for separate implementation prompt; max-confidence review complete; no product implementation in this task.
+Status: implementation, review-fix, and validation lanes complete; source/test/plan changes are ready for local task-branch commit handoff.
 
 ## Goal
 
@@ -17,9 +17,10 @@ Fix two related responsiveness problems in the reusable runtime/control path wit
 
 ## User Request Boundary
 
-- Requested now: create this Markdown plan and use max-confidence review for patch 1 and patch 2.
-- Explicitly not requested now: implement the patches.
-- Later implementation should happen only after a separate implementation prompt.
+- Initial request: create this Markdown plan and use max-confidence review for patch 1 and patch 2.
+- Implementation lane request: implement patch 1 and patch 2 in this task worktree, then leave the source/test/plan changes uncommitted for separate review and validation.
+- Review-fix request: fix high-priority review findings in the uncommitted implementation without pushing, merging, cleaning up, rebasing, amending, or committing.
+- Handoff request: update final plan evidence if needed and create the local task-branch commit without pushing, merging, rebasing, amending, resetting, cleaning up, deleting, or broadening product behavior.
 
 ## Authority Inputs
 
@@ -120,7 +121,7 @@ Primary files likely touched later:
 
 ## Out Of Scope
 
-- Do not implement in this planning task.
+- Do not push, merge, clean up, rebase, amend, force, or commit in the current review-fix lane.
 - Do not add control-local fake transcript rows as the primary send-lag fix; runtime owns session truth for all host consumers.
 - Do not change public control/runtime contracts unless implementation proof shows no internal path can satisfy the behavior.
 - Do not change upstream sidecar event semantics for these patches.
@@ -128,13 +129,13 @@ Primary files likely touched later:
 - Do not remove polling/reconnect fallback in patch 2.
 - Do not claim live sidecar/manual performance proof from source-only or fake-server tests.
 
-## Implementation Sequence For Later Prompt
+## Implementation Sequence Record
 
 1. Re-read `AGENTS.md`, load `worktree-flow` and `avalonia`, verify task worktree/branch/status.
-2. Implement patch 1 with focused tests and commit only if requested implementation scope includes durable handoff.
-3. Implement patch 2 after patch 1 is green, keeping the lock change minimal and local to runtime session state/refresh mechanics.
-4. Run focused runtime tests first, then fast suite and risk-targeted tests required by touched runtime/event behavior.
-5. Perform or request manual/live DebugHost smoke only after source tests pass; record any unavailable manual/live proof in this plan ledger.
+2. Implement patch 1 with focused tests and leave the implementation uncommitted because the implementation prompt requested separate review/validation/handoff.
+3. Implement patch 2 after patch 1 source checks, keeping the lock change minimal and local to runtime session state/refresh mechanics.
+4. Fix review findings in the uncommitted implementation, including lock-notification safety, stale refresh reconciliation, pending-live preservation, snapshot capture ordering, deterministic same-ID acceptance proof, and missing planned tests.
+5. Run focused runtime tests first, then leave broad fast-suite/risk/manual validation for the separate validation lane unless explicitly requested in this lane.
 
 ## Acceptance Criteria
 
@@ -231,6 +232,37 @@ Reviewer agents must not edit files, update this plan, run builds/tests/restores
 - passed: conflict-marker scan over edited plan Markdown using the repository search tool after `rg` was unavailable in this shell.
 - not applicable: product build/tests; this task only created and indexed a Markdown plan and did not touch product code, contracts, runtime behavior, build files, or tests.
 
+## Implementation-Lane Validation Evidence
+
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPromptAppearsBeforePromptAsyncReturns|FullyQualifiedName~FailedPromptAsyncRollsBackUnacceptedOptimisticPrompt|FullyQualifiedName~AcceptedSameIdMessageSurvivesFailedPromptAsyncWithoutDuplicate|FullyQualifiedName~MessagePartDeltaAppliesWhileRefreshMessageFetchIsStalled"` after fixing the same-ID accepted-message regression test expectation.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~FirstPromptCreatesSessionAndUsesPromptAsyncRoute|FullyQualifiedName~MessageEventsUsePropertiesSessionIdForRefresh|FullyQualifiedName~RuntimeExposesCompletedPromptWorkBoundaryAfterFinalAssistantFinishAndIdle|FullyQualifiedName~MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments"`.
+- failed then fixed: the first focused latency regression run failed `AcceptedSameIdMessageSurvivesFailedPromptAsyncWithoutDuplicate` because the test modeled same-ID acceptance with only `message.updated`; the test now follows with a same-ID `message.part.updated` before releasing the failed submit gate.
+- failed then fixed: review-fix focused runtime test command initially failed to compile because a tuple fallback in `MergeRefreshedSnapshotWithLiveState` did not preserve tuple element names; the tuple variable is now explicitly named.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPromptAppearsBeforePromptAsyncReturns|FullyQualifiedName~FailedPromptAsyncRollsBackUnacceptedOptimisticPrompt|FullyQualifiedName~AcceptedSameIdMessageSurvivesFailedPromptAsyncWithoutDuplicate|FullyQualifiedName~CallerCancellationRollsBackUnacceptedOptimisticPrompt|FullyQualifiedName~StructuredPromptPartsAppearBeforePromptAsyncReturns|FullyQualifiedName~MessagePartDeltaAppliesWhileRefreshMessageFetchIsStalled|FullyQualifiedName~MultiplePartDeltasSurviveStaleShortRefreshAfterMessageFetchIsStalled|FullyQualifiedName~StaleRefreshDoesNotReintroduceLiveMessageOrPartRemovals"` after review-fix edits.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~FirstPromptCreatesSessionAndUsesPromptAsyncRoute|FullyQualifiedName~MessageEventsUsePropertiesSessionIdForRefresh|FullyQualifiedName~RuntimeExposesCompletedPromptWorkBoundaryAfterFinalAssistantFinishAndIdle|FullyQualifiedName~MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments"` after review-fix edits.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPromptAppearsBeforePromptAsyncReturns|FullyQualifiedName~FailedPromptAsyncRollsBackUnacceptedOptimisticPrompt|FullyQualifiedName~AcceptedSameIdMessageSurvivesFailedPromptAsyncWithoutDuplicate|FullyQualifiedName~CallerCancellationRollsBackUnacceptedOptimisticPrompt|FullyQualifiedName~StructuredPromptPartsAppearBeforePromptAsyncReturns|FullyQualifiedName~MessagePartDeltaAppliesWhileRefreshMessageFetchIsStalled|FullyQualifiedName~MultiplePartDeltasSurviveStaleShortRefreshAfterMessageFetchIsStalled|FullyQualifiedName~StaleRefreshDoesNotReintroduceLiveMessageOrPartRemovals|FullyQualifiedName~FirstPromptCreatesSessionAndUsesPromptAsyncRoute|FullyQualifiedName~MessageEventsUsePropertiesSessionIdForRefresh|FullyQualifiedName~RuntimeExposesCompletedPromptWorkBoundaryAfterFinalAssistantFinishAndIdle|FullyQualifiedName~MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments"` after the final `_stateLock` consistency pass.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeRuntimeSessionTests.StaleRefreshDoesNotDropPendingMessageInfoOrNonTextPartUpdates|FullyQualifiedName~OpenCodeRuntimeSessionTests.StaleRefreshDoesNotIntroduceAbsentItemsRemovedByLiveEvents|FullyQualifiedName~OpenCodeRuntimeSessionTests.RefreshDefersRouteCapabilityChangesUntilSerializedApply|FullyQualifiedName~OpenCodeRuntimeSessionTests.AutosaveEnabledWritesAtRecoverableBoundariesOnly"` after the remaining concurrency/state-consistency review-fix edits.
+- failed then fixed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.AutosaveEnabledWritesAtRecoverableBoundariesOnly"` exposed that autosave must remain serialized by `_refreshLock` after the refresh state apply; capture now runs after releasing `_stateLock` but before releasing `_refreshLock`.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeRuntimeSessionTests"` after the remaining concurrency/state-consistency review-fix edits.
+- passed: `git diff --check` after review-fix edits.
+- passed: anchored conflict-marker scans over the edited runtime, snapshot, test, and active plan files.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeRuntimeSessionTests.MessageUpdatedDoesNotClearSameMessagePartRemovalTombstoneForStaleRefresh|FullyQualifiedName~OpenCodeRuntimeSessionTests.StaleRefreshDoesNotIntroduceAbsentItemsRemovedByLiveEvents"` after the remaining tombstone lifetime fixes.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeRuntimeSessionTests.StaleRefreshDoesNotReintroduceLiveMessageOrPartRemovals|FullyQualifiedName~OpenCodeRuntimeSessionTests.MessageUpdatedDoesNotClearSameMessagePartRemovalTombstoneForStaleRefresh|FullyQualifiedName~OpenCodeRuntimeSessionTests.StaleRefreshDoesNotDropPendingMessageInfoOrNonTextPartUpdates|FullyQualifiedName~OpenCodeRuntimeSessionTests.StaleRefreshDoesNotIntroduceAbsentItemsRemovedByLiveEvents"` after the remaining tombstone lifetime fixes.
+- failed in validation lane, exact rerun passed: `StaleRefreshDoesNotIntroduceAbsentItemsRemovedByLiveEvents` could release the stalled refresh before the absent-removal SSE handlers had processed and queued follow-up transcript refresh work, so the test sometimes exercised a different race than intended.
+- fixed: `StaleRefreshDoesNotIntroduceAbsentItemsRemovedByLiveEvents` now waits for both post-baseline `Transcript` refresh queue diagnostics before releasing the stale refresh gate, preserving the proof that a queued stale refresh cannot reintroduce an absent removed message or part.
+- passed before the deterministic-gating edit: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.StaleRefreshDoesNotIntroduceAbsentItemsRemovedByLiveEvents"`.
+- passed after the deterministic-gating edit: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.StaleRefreshDoesNotIntroduceAbsentItemsRemovedByLiveEvents"`.
+- passed after the deterministic-gating edit: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~OpenCodeRuntimeSessionTests.StaleRefreshDoesNotReintroduceLiveMessageOrPartRemovals|FullyQualifiedName~OpenCodeRuntimeSessionTests.MessageUpdatedDoesNotClearSameMessagePartRemovalTombstoneForStaleRefresh|FullyQualifiedName~OpenCodeRuntimeSessionTests.StaleRefreshDoesNotDropPendingMessageInfoOrNonTextPartUpdates|FullyQualifiedName~OpenCodeRuntimeSessionTests.StaleRefreshDoesNotIntroduceAbsentItemsRemovedByLiveEvents"`; a concurrent same-project exact test run caused a transient build copy retry warning in the exact-test lane, but both test processes passed.
+- passed after the deterministic-gating edit: five sequential `--no-build` reruns of `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.StaleRefreshDoesNotIntroduceAbsentItemsRemovedByLiveEvents"`.
+- review evidence: initial implementation review found lock-notification and stale-refresh reconciliation gaps; follow-up fixes addressed notification while `_stateLock` was held, stale refresh overwrites, pending-live preservation, synchronized snapshot export, and tombstone lifetime.
+- review evidence: re-review passed after the tombstone lifetime fixes, and the test/plan re-review passed.
+- passed in validation lane: focused runtime latency/tombstone tests, 11/11 passed, including `StaleRefreshDoesNotIntroduceAbsentItemsRemovedByLiveEvents`.
+- failed then passed in validation lane: first `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` failed with four unrelated `OpenCodeAvalonia.ZellijSampleHost.Tests` failures; exact rerun of those four tests passed 4/4; full fast-suite rerun passed across all projects including Runtime 228/228, Controls 186/186, DebugHost 20/20, ZellijSampleHost 57/57, and Core 15/15.
+- passed in validation lane: `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimePolling"`; Runtime 2/2 passed and other projects had no matching tests.
+- passed in validation lane: `git diff --check`.
+- blocked then passed by fallback in validation lane: `rg` conflict-marker scan was blocked because `rg` was unavailable; `git grep` fallback over edited files passed.
+- not run/deferred: manual/live current-RID sidecar latency smoke.
+
 ## Flat Done Ledger
 
 - [x] Loaded `worktree-flow` before write work.
@@ -241,15 +273,30 @@ Reviewer agents must not edit files, update this plan, run builds/tests/restores
 - [x] Synthesize review findings into this plan.
 - [x] Run docs-only validation for the plan artifact.
 - [x] Prepare the plan-only handoff commit.
+- [x] Implement runtime-owned optimistic submitted user messages with private rollback/pending-live reconciliation state.
+- [x] Split refresh single-flight locking from live transcript state locking so stalled refresh HTTP work no longer blocks SSE delta application.
+- [x] Add deterministic fake-server gates for delayed `/prompt_async` and stalled message refresh requests.
+- [x] Add focused runtime regression tests for optimistic visibility, failed rollback, same-ID acceptance preservation, and stalled-refresh delta application.
+- [x] Run focused new latency regression tests in `OpenCodeAvalonia.Runtime.Tests`.
+- [x] Run adjacent existing runtime regression tests for prompt routing, message refresh, work boundaries, and streaming part preservation.
+- [x] Fix review finding that refresh work-boundary parsing could notify while `_stateLock` was held by suppressing direct route-state notification during locked refresh apply.
+- [x] Fix stale refresh reconciliation so live message/part removals tombstoned after refresh start are not reintroduced by stale refreshed snapshots.
+- [x] Fix pending-live merge so refresh races preserve pending live parts and non-text part updates instead of using only longer-text preservation.
+- [x] Fix recoverable snapshot capture/export so snapshot building is serialized by `_stateLock`, file I/O occurs after `_stateLock` release, and refresh autosave remains serialized by `_refreshLock` to avoid duplicate boundary writes.
+- [x] Strengthen and add focused tests for deterministic same-ID acceptance, caller cancellation rollback, structured prompt rows, multiple deltas while refresh is stalled, stale short refresh after deltas, and stale refresh after removals.
+- [x] Fix remaining concurrency re-review findings for pending non-text/message-info preservation, absent-yet-removed tombstones, deferred route/capability refresh side effects, and synchronized public snapshot export.
+- [x] Fix final tombstone re-review findings so same-message `message.updated` does not clear unrelated part-removal tombstones and queued stale refreshes keep absent-item tombstones until a catch-up snapshot proves absence.
+- [x] Stabilize `StaleRefreshDoesNotIntroduceAbsentItemsRemovedByLiveEvents` by gating stale-refresh release on processed absent-removal queue diagnostics instead of event-push timing.
+- [x] Record final review, validation, and manual-smoke evidence for local commit handoff.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| None | None | None | None | None | Not needed | Clear | Continue |
+| Live/manual current-RID latency smoke | Final perceived send/streaming latency claim | Operator environment with supported current-RID custom sidecar and host smoke path | Implementation and validation lanes used source/fake-server tests only and were not asked to perform final live validation | None; source tests prove mechanics only | Not confirmed | Not run/deferred | Separate validation lane or coordinator should run or explicitly defer live/manual smoke before claiming final perceived latency completion |
 
 ## Handoff Notes For Later Implementation
 
-- This plan is not an implementation record yet; it is a reviewed handoff for future implementation.
-- Later implementation should continue from a valid task worktree/branch under the repo workflow and update this plan with implementation evidence if it remains the active plan.
+- This plan is now the active implementation, review-fix, validation, and local-commit handoff record for the latency implementation on `ai/latency-plan`.
+- Later merge/push/cleanup lanes should continue from this valid task worktree/branch under the repo workflow and update this plan only if additional validation or handoff evidence changes.
 - Do not promote UI renderer optimization into the implementation scope unless patch 1 and patch 2 leave a measured visible streaming gap.

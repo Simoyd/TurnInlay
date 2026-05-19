@@ -8,31 +8,39 @@ namespace OpenCodeAvalonia.Runtime;
 
 public sealed partial class OpenCodeRuntimeSession
 {
-    public Task<OpenCodeSessionSnapshot> ExportSnapshotAsync(CancellationToken cancellationToken = default)
+    public async Task<OpenCodeSessionSnapshot> ExportSnapshotAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        EnsureActiveSession();
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (TryBuildStableSnapshotForCurrentState(State, out var snapshot))
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            return Task.FromResult(snapshot);
-        }
+            EnsureActiveSession();
+            if (TryBuildStableSnapshotForCurrentState(State, out var snapshot))
+            {
+                return snapshot;
+            }
 
-        if (_lastRecoverableSnapshot is null)
-        {
-            throw new InvalidOperationException("There is no recoverable snapshot boundary available to export.");
-        }
+            if (_lastRecoverableSnapshot is null)
+            {
+                throw new InvalidOperationException("There is no recoverable snapshot boundary available to export.");
+            }
 
-        var notices = _lastRecoverableSnapshot.RestoreNotices
-            .Append(CreateInterruptedNotice(State))
-            .ToReadOnly();
-        return Task.FromResult(_lastRecoverableSnapshot with
+            var notices = _lastRecoverableSnapshot.RestoreNotices
+                .Append(CreateInterruptedNotice(State))
+                .ToReadOnly();
+            return _lastRecoverableSnapshot with
+            {
+                CapturedAtUtc = DateTimeOffset.UtcNow,
+                CapturedState = State,
+                RestoreNotices = notices,
+            };
+        }
+        finally
         {
-            CapturedAtUtc = DateTimeOffset.UtcNow,
-            CapturedState = State,
-            RestoreNotices = notices,
-        });
+            _stateLock.Release();
+        }
     }
 
     public async Task ImportSnapshotAsync(OpenCodeSessionSnapshot snapshot, CancellationToken cancellationToken = default)
@@ -390,13 +398,34 @@ public sealed partial class OpenCodeRuntimeSession
 
     private async Task CaptureRecoverableBoundaryAsync(CancellationToken cancellationToken)
     {
-        if (!TryBuildStableSnapshotForCurrentState(State, out var snapshot))
+        OpenCodeSessionSnapshot? snapshot;
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            snapshot = CaptureRecoverableBoundaryUnderStateLock();
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+
+        if (snapshot is null)
         {
             return;
         }
 
-        _lastRecoverableSnapshot = snapshot;
         await MaybeAutosaveAsync(snapshot, cancellationToken).ConfigureAwait(false);
+    }
+
+    private OpenCodeSessionSnapshot? CaptureRecoverableBoundaryUnderStateLock()
+    {
+        if (!TryBuildStableSnapshotForCurrentState(State, out var snapshot))
+        {
+            return null;
+        }
+
+        _lastRecoverableSnapshot = snapshot;
+        return snapshot;
     }
 
     private bool TryBuildStableSnapshotForCurrentState(OpenCodeSessionState capturedState, out OpenCodeSessionSnapshot snapshot)
