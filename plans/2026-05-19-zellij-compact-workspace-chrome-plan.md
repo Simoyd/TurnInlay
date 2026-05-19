@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: planning-only-options-complete
+- Phase: max-confidence-reviewed-ready-for-implementation
 - Last updated: 2026-05-19
-- Current confidence: high for sample-local implementation shape; medium for final subjective visual acceptance until a screenshot/manual pass confirms it.
-- Next action: choose the preferred option below, then implement sample-local compact workspace chrome in a separate implementation pass.
+- Current confidence: high for sample-local implementation shape and defaults; medium for final subjective visual acceptance until a screenshot/manual pass confirms it.
+- Next action: implement the recommended Option 1 sample-local compact workspace chrome in a separate implementation pass.
 
 ## Goal
 
@@ -62,6 +62,24 @@ This plan is intentionally non-implementation. It captures options, tradeoffs, a
 | Visual style options | `session-id-1020` | Tokens, sizing, typography, hover/focus/selected states | Recommended sample-local styles/resources with 24-28px chrome, readable small text, explicit focus, and narrow icon buttons. |
 | Implementation risk review | `session-id-1019` | Future implementation route, tests, sample-vs-product boundary | Recommended sample-local `MainWindow.cs` plus tests; keep semantics/buttons/automation, avoid broad global styles and `src/` promotion. |
 
+## Max-Confidence Review Lanes
+
+| Lane | Task/session | Scope | Material result |
+| --- | --- | --- | --- |
+| UX outcome review | `session-id-1006` | Product/user outcome, density, and visual hierarchy | Confirmed Option 1 with Option 2 active styling; clarified that 26-28px is row/control height, not necessarily total card height including padding/border. |
+| Avalonia feasibility review | `session-id-1005` | Styling architecture and code-change risk | Recommended a sample-local style resource with unique classes if XAML styles are used; load it in both app and headless test app. |
+| Validation/accessibility review | `session-id-1004` | Proof quality, keyboard/focus, accessibility | Added focus/style-class proof expectations and kept manual visual acceptance separate from automated validation. |
+| Scope/workflow review | `session-id-1003` | Repo scope, handoff, future-work promotion risk | Found no scope blockers; requested explicit commit/handoff ledger evidence and defaulting 24px icon targets where practical. |
+
+## Max-Confidence Synthesis
+
+- Human-needed decisions: none before implementation.
+- True blockers or dangerous ambiguity: none found.
+- Defaulted density decision: use 24px icon/action targets for workspace chrome where practical; keep existing 22px `HoldToCloseButton` behavior only where preserving density or avoiding churn is clearly better.
+- Defaulted height language: target 26-28px for each chrome row/control. Total top-card height may be slightly larger once border and minimal card padding are included.
+- Defaulted styling route: prefer sample-local classes/resources with unique Zellij chrome class names. Do not import `OpenCodeControl.Styles.axaml` globally because its broad selectors would restyle unrelated sample dialogs and shell controls.
+- Defaulted proof route: automated tests should prove compact structure, classes/properties, focusability, tooltip/automation preservation, top/left behavior, and command behavior; manual screenshot/keyboard review remains required only before claiming subjective visual acceptance.
+
 ## Options
 
 ### Option 1: Compact Text-Line Workspace Strip (Recommended)
@@ -100,7 +118,7 @@ Pros:
 Cons:
 
 - Requires disciplined hover/focus/selected states to avoid looking like plain unclickable text.
-- Very dense icon targets are less forgiving; 24px is safer than 22px where space allows.
+- Very dense icon targets are less forgiving; default to 24px where space allows.
 - Subjective acceptance still needs a screenshot/manual check after implementation.
 
 Best when: the priority is maximum pane area and a professional lean tool-chrome feel.
@@ -172,6 +190,7 @@ The future implementation should keep the existing layout ownership and behavior
 5. Use the same density vocabulary for placement, `+ Pane`, layout selector, and `+ Workspace`.
 6. Preserve real `Button`/`ComboBox` controls instead of replacing interactive controls with inert text.
 7. Keep styling sample-local; do not promote this host chrome into `src/` product controls.
+8. If a sample-local XAML style resource is added, load the same resource in the headless test app so tests prove the styled path, not just default Fluent controls.
 
 ## Recommended Visual Tokens
 
@@ -189,7 +208,7 @@ The future implementation should keep the existing layout ownership and behavior
 | Selected workspace | `#16233A` fill, `#3B5F9C` border/accent edge, `SemiBold` text |
 | Hover | `#182231` fill, `#334256` border |
 | Workspace title | 24-26px min height, 8-10px horizontal padding, ellipsis trimming |
-| Icon actions | 22-24px square, centered glyph, transparent idle |
+| Icon actions | 24px square by default, centered glyph, transparent idle; retain 22px only for deliberate ultra-dense hold-close cases |
 | Layout selector | 26-28px min height, compact border/radius, 130-150px width |
 | Focus | visible focus ring/accent border on every custom chrome control |
 
@@ -198,6 +217,7 @@ The future implementation should keep the existing layout ownership and behavior
 - Preserve automation names used by existing tests, or update tests intentionally if names become more accurate.
 - Keep tooltips for icon-only actions.
 - Active workspace must be visible through fill/border/accent, not font weight alone.
+- Wrapper rows/cards should not become extra focus stops; the real `Button`/`ComboBox` controls should remain the interactive elements.
 - Do not remove keyboard interaction by replacing buttons with `TextBlock`/`Border` click handlers.
 - Keep `HoldToCloseButton` behavior and help text; consider 24px square if the future visual pass can afford it.
 - Maintain readable contrast for 12-13px text.
@@ -205,13 +225,14 @@ The future implementation should keep the existing layout ownership and behavior
 
 ## Future Implementation Sequence
 
-1. Add sample-local chrome style helpers/resources in the narrowest place. Preferred route is explicit classes or sample-local styles for workspace chrome rather than broad global `Button` styles.
+1. Add sample-local chrome style helpers/resources in the narrowest place. Preferred route is explicit classes or sample-local styles for workspace chrome rather than broad global `Button` styles or globally importing `OpenCodeControl` styles.
 2. Apply compact classes/properties to the placement toggle, `+ Pane`, `_layoutSelector`, workspace select/menu/remove controls, and `+ Workspace`.
 3. Rework `BuildWorkspaceHeaderItem` so the visual row is uniform in top and left modes while preserving the same child control automation and event behavior.
 4. Tune `_workspaceHeaderContent`, `_tabButtons`, and `CreateWorkspaceHeaderHost` spacing/padding/radius.
 5. Only touch `UpdatePaneToolbarDetail` if the `WS` button visually clashes after the header chrome is compacted.
-6. Update headless tests to prove the compact structure, active-state class or properties, orientation behavior, and preserved command behavior.
-7. Request or run a manual screenshot pass for final subjective polish if available.
+6. If XAML styles are introduced, load them from both `samples/OpenCodeAvalonia.ZellijSampleHost/App.axaml` and `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/HeadlessZellijSampleHostTestApp.cs`.
+7. Update headless tests to prove the compact structure, style classes or structural properties, active-state class/properties, focusability, tooltip/automation preservation, orientation behavior, and preserved command behavior.
+8. Request or run a manual screenshot pass for final subjective polish if available.
 
 ## Validation Strategy For Future Implementation
 
@@ -222,7 +243,8 @@ The future implementation should keep the existing layout ownership and behavior
 - Then normal fast suite for code handoff:
   - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`
 - Slow `Risk=` tests are not expected if changes remain sample-local and do not touch `src/`.
-- Manual visual proof is recommended for top and left modes because the user's concern is subjective visual quality.
+- Add focused assertions that custom chrome controls remain real `Button`/`ComboBox` controls, wrapper rows are not extra focus stops, icon controls retain tooltips/automation names, and active workspace state is not font weight alone.
+- Manual visual proof is recommended for top and left modes because the user's concern is subjective visual quality. Do not count manual QA as validation evidence unless the repo's explicit manual checkpoint wording is used.
 
 ## Acceptance Criteria For Future Implementation
 
@@ -230,7 +252,7 @@ The future implementation should keep the existing layout ownership and behavior
 - Left placement looks like a compact text list, not stacked bulky buttons.
 - Workspace entries have uniform height, padding, and action sizing.
 - Active workspace state is visually clear but subtle.
-- The header consumes no more than roughly 26-28px of vertical control height in top mode, plus minimal card padding.
+- Each top chrome row/control targets roughly 26-28px height; total header/card height remains only minimally larger due to border and compact padding.
 - Main pane/control area gains or preserves usable space compared with the current screenshots.
 - Existing workspace selection, menu, add, remove, layout selection, pane add, and pane workspace behavior remain intact.
 - Accessibility names, tooltips, focus visibility, and keyboard behavior remain intact.
@@ -252,6 +274,8 @@ The future implementation should keep the existing layout ownership and behavior
 | Run three read-only xhigh lanes | Complete | Sessions `session-id-1021`, `session-id-1020`, and `session-id-1019`. |
 | Inspect current sample-host chrome and tests | Complete | Reviewed `MainWindow.cs`, `App.axaml`, `HoldToCloseButton.cs`, existing control styles/resources, and Zellij SampleHost tests. |
 | Create plan-only Markdown artifact | Complete | This file. |
+| Commit initial planning handoff | Complete | Commit `5ed7fcb8cde84abf9ab8e9a62f1d0cf667005458` on `ai/zellij-compact-tabs-plan`. |
+| Run max-confidence review | Complete | Sessions `session-id-1006`, `session-id-1005`, `session-id-1004`, and `session-id-1003`. |
 | Implement UI changes | Not done | Explicitly out of scope per user request. |
 
 ## Manual Blocker And Bypass Ledger
@@ -259,7 +283,7 @@ The future implementation should keep the existing layout ownership and behavior
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Final subjective visual acceptance | The user's concern is visual quality, which automated structural tests cannot fully prove | User/operator screenshot review after implementation | This task is planning-only and cannot run the Windows visual smoke here | Provide concrete dimensions/options now; request screenshot acceptance after implementation | Not yet requested for implementation | Open, non-blocking for planning | Use Option 1 as default, then validate with screenshots/manual review after code changes. |
-| Exact 22px vs 24px icon target preference | Maximum density conflicts slightly with easier pointer targets | Product/user density preference after seeing the result | Static inspection cannot prove perceived usability | Default to 24px when possible, allow 22px only for hold-close if space is critical | Not yet decided | Open, non-blocking | Decide during implementation visual tuning. |
+| Exact 22px vs 24px icon target preference | Maximum density conflicts slightly with easier pointer targets | None before implementation | Static inspection cannot prove perceived usability | Default to 24px for workspace chrome where practical; retain 22px only for deliberate ultra-dense hold-close cases | Defaulted by max-confidence review | Clear for implementation | Tune only if screenshots show the 24px target is too heavy. |
 
 ## Planning Validation Evidence
 
@@ -267,3 +291,6 @@ The future implementation should keep the existing layout ownership and behavior
 - passed: `git diff --check` returned no whitespace errors.
 - passed: anchored Markdown conflict-marker scan returned no matches.
 - reviewed: targeted Zellij/sample-boundary wording scan found this plan's exclusions plus existing rejection/deferred-scope routing; no new final-Zellij, WU11, or `SampleOrchestration` implementation claim was added.
+- passed after max-confidence update: `git diff --check` returned no whitespace errors.
+- passed after max-confidence update: anchored Markdown conflict-marker scan returned no matches.
+- reviewed after max-confidence update: targeted plan scan confirmed the synthesized human-decision/default/style-loading guidance is present.
