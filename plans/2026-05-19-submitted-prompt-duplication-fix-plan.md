@@ -4,10 +4,10 @@ Date: 2026-05-19
 
 ## Status
 
-- Phase: final needs-fix review finding addressed in this task branch; coordinator validation/live-smoke remains separate.
+- Phase: final validation evidence recorded for local task-branch handoff; manual visual smoke remains blocked/not run.
 - Last updated: 2026-05-19.
-- Current confidence: High for fake-server runtime reconciliation coverage. Focused regressions now prove duplicate prevention across refresh and SSE ingress while preserving rollback, same-text turn separation, adjacent stale SSE history protection, structured text/file matching, and post-abort cancellation-marker cleanup under caller cancellation.
-- Next action: coordinator validation lane should run any requested broader suite and live/manual app smoke against the current sidecar artifact before claiming user-visible flicker proof.
+- Current confidence: High for automated runtime reconciliation coverage. Focused regressions and broader automated validation prove duplicate prevention across refresh and SSE ingress while preserving rollback, same-text turn separation, adjacent stale SSE history protection, structured text/file matching, and post-abort cancellation-marker cleanup under caller cancellation.
+- Next action: coordinator may perform merge/push closeout if approved; live/manual app smoke is still required before claiming human-observed no-flicker proof.
 
 ## User Request
 
@@ -121,6 +121,20 @@ The implementation pass should confirm this with diagnostics before changing beh
 - Risk-targeted validation if touched paths affect transcript/control rendering: prefer exact affected controls/transcript tests first, then the matching documented risk group if present; use `Risk=ControlRichSurface` only when the touched control surface overlaps that group.
 - Manual/live proof before claiming the end-user flicker fixed: run DebugHost or Zellij SampleHost against the repo-selected current sidecar path, submit a prompt, and visually confirm the prompt never appears twice during the sending-to-working transition. If manual/live proof is unavailable, record it as an explicit validation bypass rather than claiming visual proof.
 
+## Final Validation Evidence
+
+- Final approved review: passed with no must-fix findings.
+- `git status --short` before validation: passed clean.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPrompt"`: passed, 11/11.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName!~OpenCodeRuntimeSmokeTests"`: passed, 233/233.
+- `dotnet build OpenCodeAvalonia.sln`: first failed due transient/environmental PDB lock and concurrent sample sidecar ensure/submodule init race; exact rerun passed with 0 warnings and 0 errors.
+- `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT=/home/operator/source/repos/worktrees/OpenCodeAvalonia-prompt-duplication-plan/samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0 OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj`: passed, 250/250.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed; Core 15/15, Runtime 237/237, Controls 190/190, DebugHost 20/20, ZellijSampleHost 57/57.
+- `git diff --check`: passed.
+- Conflict-marker scan on edited files: passed, no matches; `rg` was unavailable, so the validation lane used a `grep` fallback.
+- `git status --short` after validation: passed clean.
+- Live/manual visual smoke: not run/blocked because the WSL validation lane had no manual Windows GUI observation step/operator. Do not claim visual flicker proof from this lane.
+
 ## Acceptance Criteria
 
 - A submitted prompt appears exactly once immediately after submit, while sending, while working, and after refresh catch-up.
@@ -143,9 +157,10 @@ The implementation pass should confirm this with diagnostics before changing beh
 | Address needs-fix review findings | Complete | SSE coalescing now uses the active pending-submit order window, different-ID adoption transitions latest submitted prompt tracking, and focused regressions cover stale SSE history plus structured text/file matching. |
 | Address second needs-fix review findings | Complete | SSE coalescing now rejects message IDs that existed before the active optimistic submit, cancellation ID adoption is serialized under the state lock, and `SubmittedPromptCancelledAdjacentSameTextSseReplayDoesNotCoalescePendingResubmit` covers the cancelled/resubmitted adjacent stale SSE replay. |
 | Address final needs-fix review finding | Complete | `CancelAsync` now marks the latest submitted prompt cancelled with a non-caller-cancelable cleanup token after `/abort` succeeds, and `SubmittedPromptCancelMarksPromptCancelledWhenCallerTokenCancelsAfterAbortSucceeds` proves caller-token cancellation while waiting for `_stateLock` does not lose readiness/resubmit behavior. |
-| Run implementation validation | Partial | `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPromptCancelMarksPromptCancelledWhenCallerTokenCancelsAfterAbortSucceeds"` passed 1/1, and `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPrompt"` passed 11/11 after the final needs-fix update; prior runtime tests excluding artifact smoke tests passed; prior full runtime project failed only on `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`-gated smoke tests. |
+| Run automated implementation validation | Complete | Final validation lane passed focused `SubmittedPrompt` runtime tests 11/11, runtime excluding smoke 233/233, exact build rerun 0 warnings/0 errors after a transient PDB lock/sample sidecar race, full runtime with sidecar env 250/250, fast solution suite, `git diff --check`, edited-file conflict scan, and clean status before/after validation. |
 | Commit plan handoff | Complete | Repo workflow requires a local task-branch commit; final response records the commit hash for this max-confidence update. |
-| Commit implementation handoff | Complete | This implementation commit records the runtime fix, regressions, validation results, and blocker ledger update. |
+| Commit implementation handoff | Complete | Implementation commit `02458c3` records the runtime fix and regressions. |
+| Record final handoff validation evidence | Complete | This plan records the final approved review, automated validation evidence, clean status evidence, and remaining manual visual smoke blocker for handoff. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -153,5 +168,5 @@ The implementation pass should confirm this with diagnostics before changing beh
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Implementation authorization | Actual behavior change | User approval or follow-up request to implement | Initial request explicitly said do not implement | Follow-up implementation request accepted | User requested implementation on 2026-05-19 | Cleared | Implementation completed in this task branch. |
 | Exact observed status wording | Matching the user's local text during flicker | User screenshot/log or implementation-time diagnostic capture | User did not remember exact words | Use runtime status values seen in code and capture actual status in regression/manual smoke later | Not provided | Non-blocking for plan | Confirm during implementation if wording matters. |
-| Manual visual proof | Human-visible no-flicker confirmation in the local app | Operator-run DebugHost/Zellij smoke against the current sidecar path | Automated tests can prove message count, not local visual perception against the sidecar artifact | Runtime fake-server proof only in this implementation lane | Not provided for this implementation lane | Blocking user-visible flicker proof, not blocking runtime implementation | Coordinator/validation lane should run live smoke or record an accepted bypass. |
-| Current-RID sidecar artifact | Runtime smoke tests requiring real custom sidecar artifact | `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` pointing at the current native sidecar directory or executable | This lane did not build/debug-host-copy the sidecar artifact and should not spend excessive time on full-suite validation | Excluded artifact-gated smoke tests after recording the full-project failure | Not provided for this implementation lane | Blocking full runtime smoke suite, not blocking focused fake-server proof | Set artifact root and rerun `OpenCodeRuntimeSmokeTests` if live/runtime artifact proof is required. |
+| Manual visual proof | Human-visible no-flicker confirmation in the local app | Operator-run DebugHost/Zellij smoke against the current sidecar path | Automated tests can prove message count, not local visual perception against the sidecar artifact | Runtime fake-server and sidecar-backed automated proof only in this implementation lane | Not provided for this implementation lane | Blocking user-visible visual flicker proof, not blocking runtime implementation handoff | Coordinator/operator should run live GUI smoke or record an accepted bypass before claiming manual visual proof. |
+| Current-RID sidecar artifact | Runtime smoke tests requiring real custom sidecar artifact | `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` pointing at the current native sidecar directory or executable | The final validation lane supplied the current native sidecar artifact path and disabled dev-source launch/sidecar ensure for deterministic runtime testing | Reran full runtime tests with the supplied sidecar env | Validation lane provided on 2026-05-19 | Cleared for automated runtime proof | No further automated sidecar action needed for this handoff; manual GUI observation remains separate. |
