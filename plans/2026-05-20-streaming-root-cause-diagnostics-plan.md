@@ -6,13 +6,15 @@ Branch: `ai/stream-root-diagnostics-plan`
 
 Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-stream-root-diagnostics-plan`
 
-Status: max-confidence reviewed; ready for a separate implementation prompt.
+Status: upstream-plus-product max-confidence reviewed; ready for a separate implementation prompt.
 
 ## Goal
 
-Add top-to-bottom metadata-only diagnostics in a later implementation pass so the next DebugHost repro can identify exactly where live assistant streaming disappears.
+Add top-to-bottom metadata-only diagnostics in one later implementation phase across both OpenCodeAvalonia and the upstream/custom sidecar so the next DebugHost repro can identify exactly where live assistant streaming disappears.
 
-The goal is not to add smoothing, typewriter presentation, or UI workaround behavior. The goal is to prove, with one live repro, whether the missing live deltas are caused by OpenCodeAvalonia route choice/demux, sidecar process/workspace topology, sidecar event publication/bridge behavior, selected artifact drift, or provider/upstream buffering.
+The goal is not to add smoothing, typewriter presentation, or UI workaround behavior. The goal is to prove, with one live repro against the instrumented current-RID custom sidecar, whether the missing live deltas are caused by sidecar-observed provider stream absence, upstream processor/session publication, `Bus.publish`, `GlobalBus.emit`, `/event` or `/global/event` route emission, OpenCodeAvalonia route choice/demux, sidecar process/workspace topology, selected artifact drift, C# delta application, refresh overwrite, notification, or control projection.
+
+Clarified user requirement: upstream/custom sidecar instrumentation is mandatory in the same implementation phase as OpenCodeAvalonia instrumentation. A product-side-first pass with upstream diagnostics deferred is not acceptable for this task.
 
 ## Current Evidence To Carry Forward
 
@@ -99,11 +101,69 @@ Synthesized defaults for implementation:
 - Keep all new retained-window arrays bounded with dropped/overflow counters, and force affected classifications to `insufficient` when overflow drops evidence required to select a leaf.
 - Keep the later sidecar-bridge-repair versus internal per-session transcript-stream choice deferred until the next retained-window proof selects a leaf.
 
+## Upstream-Plus-Product Max-Confidence Review Synthesis
+
+Second review lanes used on 2026-05-20 after the user clarified that upstream/custom sidecar code must be instrumented in the same implementation phase:
+
+| Lens | Agent session |
+| --- | --- |
+| Upstream/custom sidecar instrumentation chain | `session-id-0903` |
+| Product/runtime correlation with upstream diagnostics | `session-id-0902` |
+| Current-RID sidecar artifact and provenance proof | `session-id-0901` |
+| Upstream-plus-product privacy and redaction | `session-id-0900` |
+| End-to-end validation and proof quality | `session-id-0899` |
+| One-phase sequencing, submodule workflow, and scope control | `session-id-0898` |
+
+Synthesized defaults for the clarified scope:
+
+- No human decision is needed before the upstream-plus-product diagnostics implementation.
+- The implementation phase must include upstream/custom sidecar source changes and OpenCodeAvalonia source changes in the same task branch/worktree flow.
+- Upstream diagnostics must be opt-in, metadata-only, bounded, and debug/internal only.
+- Upstream diagnostics must not rely solely on the bus/global route under test. Add a private diagnostic observation surface, such as an authenticated debug-only ring-buffer snapshot or equivalent internal stream, enabled only for DebugHost/internal diagnostics and excluded from generated/public SDK/OpenAPI contracts.
+- The sidecar diagnostic enablement must be part of shared sidecar lease identity, or otherwise force a fresh diagnostic-compatible sidecar process, so DebugHost cannot reuse a non-instrumented shared sidecar.
+- Required upstream diagnostic checkpoints are: prompt route accepted/dispatched/returned; sidecar-observed provider stream start/chunk category; processor text/reasoning delta observation; `Session.updatePartDelta`; `Bus.publish(message.part.delta)`; `GlobalBus.emit`; `/event` filter/queue/write; `/global/event` envelope/queue/write; route faults, disconnects, and overflow.
+- Required product checkpoints remain: C# route receive, transport parse, global unwrap, directory/session/message/part filtering, delta apply/reject/fault, refresh/live merge, notification, control projection, and retained-window export.
+- The retained window must include an `UpstreamChain` or `SidecarStageCorrelation` section and fold that evidence into `EventLossTree` so the first missing adjacent hop can be selected.
+- Sidecar provenance proof is mandatory: artifact kind, RID, version label, expected fork commit, stamp/source match booleans, executable-hash-match boolean, diagnostic schema marker, diagnostic enabled boolean, source-launch-disabled boolean, and opaque launch/process label.
+- If the retained window cannot prove the running sidecar is the instrumented current-RID custom artifact, classify the result as `blocked/instrumented-artifact-not-proven` or `insufficient`, not as a streaming-loss leaf.
+- Source-only proof, fake-server proof, or a local-only upstream commit is insufficient. Completion requires a runnable instrumented current-RID custom sidecar and live DebugHost retained-window proof, unless explicitly narrowed later by the user.
+- Provider timing remains conservative: upstream/provider-adapter metadata can prove what the sidecar observed from the provider stream boundary; it must not claim provider service generation timing beyond that observable boundary.
+
 ## Three-Level Diagnostic Tree
 
-The next implementation should instrument the following tree deeply enough that one repro selects a leaf or marks a leaf as unknowable without upstream/provider instrumentation.
+The next implementation must instrument the following tree deeply enough that one repro selects a first observable loss-point leaf or marks the result as `insufficient`/`blocked` when mandatory evidence is missing.
 
-### Level 1: Which event route has the stream?
+### Level 1: Does the instrumented upstream/custom sidecar observe and publish deltas?
+
+Question: where, inside upstream/custom sidecar code, is assistant streaming first observed or lost?
+
+Diagnostics to add:
+
+- An opt-in sidecar diagnostic chain independent of normal transcript state and not solely dependent on `Bus`/`GlobalBus`.
+- Per-window opaque correlation label passed from OpenCodeAvalonia before prompt POST.
+- Metadata-only stage markers for:
+  - prompt route accepted/dispatched/returned, with status and relative timing;
+  - sidecar-observed provider stream start and safe chunk categories: text delta, reasoning delta, tool/control event, final/full result, error, end;
+  - processor receipt of text/reasoning delta and update outcome;
+  - `Session.updatePartDelta` call and outcome;
+  - `Bus.publish(message.part.delta)` attempt/result;
+  - `GlobalBus.emit` attempt/result;
+  - `/event` connect/filter/queue/write and disconnect/fault;
+  - `/global/event` connect/envelope/queue/write and disconnect/fault;
+  - overflow/dropped diagnostic marker counts.
+- Safe fields only: stage, event type/action label, sequence number, relative timestamp, count, length, booleans, shape category, route mode, opaque correlation label, and match/mismatch labels.
+
+Expected interpretations:
+
+- Provider stream boundary has no text/reasoning deltas but final text later appears: sidecar did not observe streaming at the first provider-adapter boundary; do not claim provider service timing beyond that.
+- Provider stream boundary has deltas but processor/updatePartDelta does not: upstream processor/session handling loss.
+- `updatePartDelta` happens but `Bus.publish(message.part.delta)` does not: upstream session-to-bus publication loss.
+- `Bus.publish` happens but `GlobalBus.emit` does not: upstream bus-to-global bridge loss.
+- `GlobalBus.emit` happens but `/global/event` write does not: upstream global route emission loss.
+- `/event` write happens but `/global/event` write does not: upstream global bridge/route issue or topology issue.
+- Route writes happen but C# receive does not: transport/network/client receive boundary.
+
+### Level 2: Which event route has the stream and does route/topology/provenance match?
 
 Question: does the sidecar emit useful message events on `/global/event`, `/event`, both, or neither for the same prompt/session?
 
@@ -130,7 +190,7 @@ Expected interpretations:
 - neither stream has deltas but final refresh has text: sidecar/provider/artifact publication or provider buffering issue.
 - neither stream has message events and refresh has no text: prompt execution or session identity issue, not streaming presentation.
 
-### Level 2: If `/global/event` is missing useful events, why?
+#### If `/global/event` is missing useful events, why?
 
 Question: is global missing events because of process/workspace topology, sidecar bridge publication, stale artifact, stream subscription race, or event envelope mismatch?
 
@@ -204,35 +264,53 @@ Expected interpretations:
 
 Do not implement during this plan-only slice. The later implementation should be bounded as diagnostics/proof first.
 
-Recommended product-side components:
+Required one-phase components:
 
-1. `StreamingProtocolProbe` or similarly narrow internal runtime component.
+1. Upstream/custom sidecar diagnostic chain.
+   - Implement opt-in metadata-only diagnostics in `upstream/opencode` around provider-stream observation, processor delta handling, `Session.updatePartDelta`, `Bus.publish`, `GlobalBus.emit`, `/event`, and `/global/event`.
+   - Use a private diagnostic observation surface that is not solely the event route under test, such as an authenticated debug-only ring-buffer snapshot or equivalent internal stream, disabled by default and excluded from public/generated SDK contracts.
+   - Emit only bounded allowlisted metadata: stage, event type/action label, sequence, relative timestamp, count, length, readiness/race state, overflow state, route mode, shape category, and opaque correlation labels.
+   - Never emit raw prompt, model output, tool input/output, request/response bodies, provider/model/account values, auth material, endpoints, query strings, raw routes, file paths, directory/project/workspace values, executable paths, process ids, command lines, environment values, or deterministic hashes of those values.
+
+2. Sidecar diagnostic enablement and lease isolation.
+   - Enable only through DebugHost/internal diagnostics.
+   - Include diagnostic enablement/schema marker in the shared sidecar lease identity or otherwise force a fresh diagnostic-compatible sidecar process.
+   - Keep diagnostics disabled for normal runtime operation.
+
+3. `StreamingProtocolProbe` or similarly narrow internal runtime component.
    - Starts only when DebugHost or an explicit internal diagnostic option enables protocol probing; do not broaden normal runtime diagnostics by default.
    - Subscribes to direct filtered `/event?sessionID=<active>` and, when needed and safe, bounded aggregate unfiltered `/event` in parallel with managed `/global/event`.
    - Starts before prompt POST whenever possible and classifies late probe startup as `insufficient/subscription-race`.
+   - Reads/correlates sidecar diagnostic observations without treating them as product transcript events.
    - Records metadata only.
    - Does not mutate transcript or change product behavior in the first pass.
 
-2. Extended retained-window DTOs.
-   - Add `ProtocolProbe` / `RouteCorrelation` / `EventLossTree` sections.
+4. Extended retained-window DTOs.
+   - Add `UpstreamChain` or `SidecarStageCorrelation`, `ProtocolProbe`, `RouteCorrelation`, and `EventLossTree` sections.
    - Keep all arrays bounded with overflow counters.
    - Mark classification as `insufficient` when overflow drops required evidence.
 
-3. Sidecar provenance correlation.
-   - Record a safe allowlisted projection of selected sidecar identity, artifact kind, expected fork commit, version label, and opaque launch/process label if already available.
+5. Sidecar provenance correlation.
+   - Record a safe allowlisted projection of selected sidecar identity, artifact kind, current RID, expected fork commit, stamp/source match booleans, executable-hash-match boolean, diagnostic schema marker, diagnostic-enabled boolean, source-launch-disabled boolean, version label, and opaque launch/process label if already available.
    - Do not expose auth tokens, raw paths, resolver descriptions, executable paths, endpoint URLs, query strings, lease fingerprints, provider/model/account values, request/response bodies, or raw payloads.
 
-4. DebugHost retained-window export.
+6. DebugHost retained-window export.
    - Include the new diagnostic sections in latest/list/export endpoints.
-   - Add canaries for path/token/provider/model/prompt/payload redaction.
+   - Add canaries for path/token/provider/model/prompt/payload/tool/process/endpoint/query redaction.
 
-5. Optional upstream/source diagnostics only if required by proof.
-   - If product-side proof shows sidecar global bridge failure, the next separate task may add upstream/custom sidecar diagnostics or tests around `Bus.publish -> GlobalBus -> /global/event`.
+7. Upstream submodule and artifact handoff.
+   - Initialize and edit `upstream/opencode` only inside the assigned parent task worktree during the later write phase.
+   - Commit upstream source changes first inside the submodule on an upstream task branch and make the commit fetchable according to the repo's upstream-submodule workflow before parent integration.
+   - Update the parent `upstream/opencode` gitlink and any expected-fork/provenance constants required by the selected custom sidecar resolver.
+   - Build/ensure the current-RID custom sidecar from that exact upstream commit and prove DebugHost used the instrumented artifact.
 
 ## Validation Plan For Later Implementation
 
 Mechanics tests:
 
+- Upstream unit/typecheck coverage for sidecar diagnostic marker production, bounded retention, gating-off behavior, malformed/oversized diagnostics, overflow, and no raw payload emission.
+- Parent/runtime fake-sidecar test where sidecar diagnostic stages advance through provider, processor, updatePartDelta, bus, global bus, route write, C# receive, apply, and projection: classification identifies no loss.
+- Parent/runtime fake-sidecar test where each adjacent upstream hop is missing in turn: classification selects the first missing hop or `insufficient` when prerequisite evidence is absent.
 - Fake-server test where `/global/event` emits deltas and `/event` emits deltas: classification identifies both and no loss.
 - Fake-server test where `/global/event` only heartbeats and `/event` emits deltas: classification selects global-bridge/topology suspect.
 - Fake-server test where both only heartbeat and refresh returns final text: classification selects sidecar/provider/artifact publication suspect.
@@ -245,27 +323,40 @@ Mechanics tests:
 
 Safety/redaction tests:
 
-- Runtime retained-window JSON canary for raw path, route URL, query, auth header, bearer/basic token, request/response body, raw SSE payload, prompt text, model output, provider/model/agent id, tool input, file name, and URI-escaped/hash-shaped variants.
+- Upstream diagnostics gate-off test proving no diagnostic markers are emitted or retained when disabled.
+- Upstream diagnostics gate-on test proving only allowlisted metadata fields are emitted.
+- Runtime retained-window JSON canary for raw path, route URL, query, auth header, bearer/basic token, request/response body, raw SSE payload, prompt text, model output, provider/model/agent id, tool input, file name, process id/path/command/env values, and URI-escaped/hash-shaped variants.
 - DebugHost latest/list/export canaries for the same values.
 - Overflow tests proving evidence becomes `insufficient` instead of overconfident.
+- Tests or source checks proving new sidecar diagnostics are not persisted through `SyncEvent`, not written to normal debug logs, and not exposed through generated/public SDK or OpenAPI contracts.
 
 Repo validation route after implementation:
 
+- Run upstream typecheck/tests for the touched `upstream/opencode` package area when available.
 - Run the focused runtime diagnostics/probe tests.
 - Run the focused DebugHost retained-window endpoint/redaction tests.
 - Run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
-- Run matching slow `Risk=<area>` tests when the touched runtime/sidecar path maps to a documented risk group.
+- Run matching slow `Risk=<area>` tests, expected to include `Risk=RuntimeSidecar` and any documented polling/reconnect risk group touched by the implementation.
 
 Live proof:
 
-- Run DebugHost against the repo-selected current-RID custom sidecar.
+- Build/ensure the current-RID custom sidecar from the instrumented upstream commit.
+- Run DebugHost against the repo-selected instrumented current-RID custom sidecar, with source-launch disabled and no official/ambient sidecar route.
 - Reproduce the issue once.
 - Export latest retained diagnostic window.
-- The window must identify one of the three-level leaves or explicitly mark the missing proof.
+- The window must prove artifact provenance and identify one of the three-level leaves, or explicitly mark the missing proof as `blocked`/`insufficient`.
+
+Acceptance checklist before exact-loss wording:
+
+- The retained window proves the running sidecar contains the upstream diagnostic schema expected by OpenCodeAvalonia.
+- Artifact provenance proves current RID, expected upstream commit, source/stamp match, executable hash match, diagnostic enabled state, and source-launch disabled state.
+- `/global/event`, filtered `/event?sessionID=<active>`, and any bounded unfiltered `/event` observation needed by classification were connected before prompt POST, or subscription race is explicitly classified as `insufficient`.
+- Sidecar provider-stream diagnostics were enabled and no required evidence was dropped by overflow.
+- Workspace/session/process opaque labels either match or intentionally select a topology mismatch leaf.
 
 Expected final wording after live proof:
 
-> In this retained DebugHost window, `/global/event` saw `<summary>`, `/event` saw `<summary>`, the prompt/refresh/event routes matched `<process/workspace/session facts>`, and the first loss point was `<leaf>`. This identifies the OpenCodeAvalonia/sidecar boundary for the next fix; provider-generation timing remains unclaimed unless sidecar/provider metadata proves it.
+> In this retained DebugHost window, the instrumented current-RID custom sidecar was proven by `<artifact summary>`. Sidecar stages observed `<upstream chain summary>`, `/global/event` saw `<summary>`, filtered/unfiltered `/event` saw `<summary>`, OpenCodeAvalonia stages observed `<C# chain summary>`, and the first observable instrumented loss point was `<leaf>`. Provider service generation timing remains unclaimed beyond the sidecar-observed provider-stream boundary unless separate provider-owned metadata proves it.
 
 ## Explicit Non-Goals
 
@@ -308,6 +399,9 @@ If deltas apply but UI does not update:
 - [x] Ran max-confidence review with five read-only investigate lanes.
 - [x] Updated the plan with synthesized review refinements and no product/source changes.
 - [x] Commit max-confidence refinement handoff.
+- [x] Ran upstream-plus-product max-confidence review with six read-only investigate lanes after clarified user requirement.
+- [x] Updated the plan so one implementation phase requires both upstream/custom sidecar diagnostics and OpenCodeAvalonia diagnostics.
+- [x] Commit upstream-plus-product plan refinement handoff.
 
 ## Validation Ledger
 
@@ -315,6 +409,8 @@ If deltas apply but UI does not update:
 - passed: conflict-marker scan via repository grep tool for `^(<<<<<<<|=======|>>>>>>>)` in Markdown files found no matches.
 - passed: post-review `git diff --check`.
 - passed: post-review conflict-marker scan via repository grep tool for `^(<<<<<<<|=======|>>>>>>>)` in Markdown files found no matches.
+- passed: upstream-plus-product post-review `git diff --check`.
+- passed: upstream-plus-product post-review conflict-marker scan via repository grep tool for `^(<<<<<<<|=======|>>>>>>>)` in Markdown files found no matches.
 - not applicable: product build/tests for this plan-only slice.
 
 ## Manual Blocker And Bypass Ledger
@@ -323,5 +419,7 @@ If deltas apply but UI does not update:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Live sidecar proof | Identifying the exact first loss point | User/operator reruns DebugHost after diagnostics implementation | This slice is plan-only and no implementation/experiment is allowed | Plan adds diagnostics so next repro selects a leaf | User requested plan before compact | Deferred | Implement diagnostics in a later task, then rerun DebugHost |
 | Upstream vs product fix choice | Deciding whether to repair sidecar global bridge or add per-session transcript stream | Evidence from `/global/event` versus `/event` comparison | Current evidence lacks direct `/event` comparison | Use three-level diagnostic tree | Not decided | Open | Decide after next retained-window proof |
-| Sidecar artifact provenance | Proving running artifact matches checked source | Current-RID sidecar provenance/artifact metadata | Plan-only slice cannot run sidecar/build/proof | Add provenance correlation diagnostics | Not decided | Open | Capture provenance in next repro |
-| Provider-generation timing | Separating provider buffering from sidecar event publication | Sidecar/provider timing metadata | Runtime-only evidence cannot prove provider generation timing | Avoid provider claims unless later metadata exists | Not requested | Deferred | Keep provider timing out of final claims unless instrumented |
+| Upstream submodule initialization and fetchability | Same-phase upstream/custom sidecar instrumentation | Write-mode submodule init, upstream branch/commit, and fetchability proof | Read-only planning cannot initialize/edit/push upstream | Plan requires upstream submodule workflow inside assigned parent worktree | Required by clarified scope | Open | Initialize and branch upstream in implementation phase |
+| Sidecar artifact provenance | Proving running artifact matches checked source | Current-RID instrumented sidecar provenance/artifact metadata | Plan-only slice cannot run sidecar/build/proof | Add mandatory provenance and artifact gate | Required by clarified scope | Open | Build/ensure and prove instrumented current-RID artifact in implementation phase |
+| Provider-generation timing | Separating provider service buffering from sidecar-observed provider stream | Provider-owned generation timing metadata | Even sidecar instrumentation can only prove what the sidecar observes at the provider-stream boundary | Avoid provider service timing claims unless later provider-owned metadata exists | Not requested | Deferred | Claim only sidecar-observed provider stream boundary unless provider-owned proof exists |
+| Live repro/export | Proving first observable loss point for the real scenario | User/operator reruns DebugHost and exports latest retained window | Plan-only slice cannot run the later instrumented app/provide live credentials | Plan requires retained-window proof and classifies missing proof as blocked/insufficient | Required by clarified scope | Deferred | Run DebugHost after implementation and export latest window |
