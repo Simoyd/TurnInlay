@@ -7,7 +7,7 @@ Date: 2026-05-20
 - Phase: investigation and plan only; implementation intentionally not started per user request.
 - Branch/worktree: `ai/message-spacing-plan` in `/home/operator/source/repos/worktrees/OpenCodeAvalonia-message-spacing-plan`.
 - User request: investigate the apparent blank gap above each transcript message in the provided screenshot and create a Markdown plan to fix it, without implementing the fix.
-- Current confidence: medium-high that this is a transcript-template spacing issue, not a runtime/projection issue.
+- Current confidence: high after four read-only max-confidence review lanes agreed the spacing owner is the transcript template root margin and found no human-needed decision before implementation.
 
 ## Screenshot Observation
 
@@ -26,6 +26,32 @@ Date: 2026-05-20
 - `OpenCodeControlTranscriptBracketMargin` is `0,3,0,3`; this trims/positions the rail inside the message group and is less likely to be the blank inter-message gap in the screenshot.
 - `OpenCodeControlTranscriptBlockSpacing`, `OpenCodeControlTranscriptChildBlockSpacing`, and `OpenCodeControlMarkdownBlockSpacing` affect spacing inside a message bubble/group, not the main space between message roots.
 - `ScrollViewer#TranscriptScrollViewer` and `ItemsRepeater#TranscriptItems` have no visible padding or item spacing resource in `OpenCodeControl.Styles.axaml`; the repeated item template appears to be the spacing owner.
+
+## Max-Confidence Review Synthesis
+
+Four read-only `investigate` review lanes were run on 2026-05-20 before implementation:
+
+- UX/accessibility/perceived spacing lane: `session-id-0964`.
+- Avalonia XAML/resource feasibility lane: `session-id-0963`.
+- Validation/headless geometry proof lane: `session-id-0962`.
+- Repo workflow/product-boundary/handoff lane: `session-id-0961`.
+
+Synthesized defaults:
+
+- Start with the smallest local resource fix: change `OpenCodeControlTranscriptGroupMargin` from `0,0,0,8` to `0,0,0,4`.
+- Keep `OpenCodeControlMessageFooterContentLaneMargin` at `24,1,0,0` initially; reduce its top from `1` to `0` only if headless geometry still proves excessive footer-to-next-message rhythm.
+- Do not edit `OpenCodeControlMessageFooterMargin`; it is not the active footer placement resource for the visible `TurnFooterTextBlock` path.
+- Do not change `OpenCodeControlTranscriptBracketMargin`, projection/runtime code, view models, converters, public APIs, or Zellij SampleHost overrides for the first implementation pass.
+- Treat final screenshot feel as optional manual confirmation after automated geometry passes; it is not needed to choose the initial 4 DIP default.
+
+Synthesized material validation adjustment:
+
+- Add one focused headless geometry test for transcript message spacing and include its exact name in focused validation.
+- Because changing root message spacing can alter transcript extent, bottom-locking, and anchor preservation, run `Risk=TranscriptScroll` for future implementation validation in addition to build and fast tests.
+
+Human-needed decisions before implementation: none.
+
+True blockers or dangerous ambiguity: none.
 
 ## Scope
 
@@ -47,7 +73,7 @@ Out of scope:
 
 1. Reconfirm the latest `OpenCodeControl.axaml` and `OpenCodeControl.Resources.axaml` before editing; this plan was written against `origin/dev` at `e3f5d23`.
 2. Prefer a resource-only or narrowly local XAML fix first:
-   - Reduce `OpenCodeControlTranscriptGroupMargin` from the current `0,0,0,8` to a tighter bottom value, likely `0,0,0,3` or `0,0,0,4`.
+   - Reduce `OpenCodeControlTranscriptGroupMargin` from the current `0,0,0,8` to `0,0,0,4` as the conservative first pass.
    - Consider reducing `OpenCodeControlMessageFooterContentLaneMargin` top from `1` to `0` only if focused geometry still shows excessive footer-to-next-message rhythm.
 3. If a single root margin cannot satisfy both footer and no-footer messages, split the spacing responsibility rather than adding projection behavior:
    - keep `TurnFooterTextBlock` close to the message content;
@@ -71,13 +97,15 @@ Out of scope:
 - Add or update focused headless geometry assertions in `tests/OpenCodeAvalonia.Controls.Tests`, preferably near `CompletedAssistantTurnShowsAgentAndConnectorModelFooter` or transcript layout tests:
   - measure footer bottom to following message text bubble top for a footer-bearing assistant turn followed by a user message;
   - measure no-footer message-to-message spacing;
+  - measure first visible transcript item top against the transcript items host top so no new top padding is introduced;
   - keep the existing rail/footer separation assertion.
 - Run focused controls tests:
-  - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~CompletedAssistantTurnShowsAgentAndConnectorModelFooter|FullyQualifiedName~UserPromptSideActionsStayBesideContentEdge"`
+  - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~CompletedAssistantTurnShowsAgentAndConnectorModelFooter|FullyQualifiedName~TranscriptMessageSpacingIsTightBetweenFooterAndNextMessage|FullyQualifiedName~UserPromptSideActionsStayBesideContentEdge|FullyQualifiedName~ShortAssistantResponseShowsCopyActionBottomAlignedToBubble"`
 - Because implementation would touch product control XAML/resources, run:
   - `dotnet build OpenCodeAvalonia.sln`
-  - `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -- RunConfiguration.MaxCpuCount=1`
+  - `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll" -- RunConfiguration.MaxCpuCount=1`
   - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -- RunConfiguration.MaxCpuCount=1`
+- Use at least `600000ms` for focused/fast test commands and at least `1800000ms` for `Risk=TranscriptScroll`, matching `docs/playbooks/test-selection.md` timeout guidance.
 - Run docs/code hygiene checks:
   - `git diff --check`
   - conflict-marker scan for changed files.
@@ -91,6 +119,7 @@ Out of scope:
 | Preserve prior footer/rail decision in plan | Done | Plan routes around `plans/2026-05-01-turn-footer-root-row-plan.md` and keeps footer outside role rail group | Source/plan review | None |
 | Create plan-only Markdown artifact | Done | This file | Markdown review | None |
 | Update plan routing index | Done | `plans/README.md` routes transcript message top-gap work here | Markdown review | None |
+| Run max-confidence review | Done | Four read-only investigate lanes reviewed UX, XAML feasibility, validation, and workflow/scope | Synthesized in this plan | None |
 | Implement spacing fix | Pending | Not implemented by request | Future implementation validation | User requested no implementation in this task |
 | Validate product behavior | Pending | Not run; product code was not changed | Future implementation validation | No implementation in this task |
 
