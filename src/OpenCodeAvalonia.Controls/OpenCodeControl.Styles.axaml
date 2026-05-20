@@ -113,8 +113,8 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="8" />
     <Setter Property="Padding" Value="{DynamicResource OpenCodeControlMessageActionIconPadding}" />
-    <Setter Property="MinWidth" Value="30" />
-    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="MinWidth" Value="24" />
+    <Setter Property="MinHeight" Value="24" />
   </Style>
   <Style Selector="Button.messageIconAction:pointerover">
     <Setter Property="Background" Value="#242B36" />

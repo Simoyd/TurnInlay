@@ -2,26 +2,26 @@
 
 ## Status
 
-- Phase: max-confidence reviewed and ready for implementation authorization; implementation is intentionally not started.
+- Phase: implementation, spacing triage, review, and final validation lanes completed; local handoff commit still pending.
 - Last updated: 2026-05-20.
 - Current confidence: high that the remaining visual bulk is caused by transcript text line-height plus still-positive vertical padding; one coupled side-action sizing risk is identified for implementation.
-- Next action: wait for explicit implementation authorization, then make the focused control-resource/XAML/test changes below.
+- Next action: create the local task-branch handoff commit if commit-safety checks remain clear.
 
 ## User Target
 
 - The user-provided prompt-input reference shows a very tight chip-like border around text: approximately prompt-composer density, with minimal vertical inset and small horizontal inset.
 - The current transcript user bubble screenshot still shows too much interior space around short text such as `test` and `use some tools`.
-- The requested next step for this turn is to investigate and create this Markdown plan in the repo only; do not implement UI changes yet.
+- The original planning turn requested investigation and this Markdown plan only; the later implementation lane authorized the focused UI/test changes recorded below.
 
 ## Investigation Findings
 
-- Current landed transcript bubble resources are already reduced from the original large values, but they are still not as tight as the prompt-input reference:
-  - `OpenCodeControlTranscriptTextPadding` is `4,2`.
-  - `OpenCodeControlTranscriptDetailBubblePadding` is `4,2`.
-  - `OpenCodeControlTranscriptBubbleCornerRadius`, `OpenCodeControlTranscriptDetailBubbleCornerRadius`, and `OpenCodeControlTranscriptNestedContentCornerRadius` are all `4`.
+- At the pre-implementation investigation point, landed transcript bubble resources had already been reduced from the original large values, but were still not as tight as the prompt-input reference:
+  - `OpenCodeControlTranscriptTextPadding` was `4,2`.
+  - `OpenCodeControlTranscriptDetailBubblePadding` was `4,2`.
+  - `OpenCodeControlTranscriptBubbleCornerRadius`, `OpenCodeControlTranscriptDetailBubbleCornerRadius`, and `OpenCodeControlTranscriptNestedContentCornerRadius` were all `4`.
 - Plain short text in `TranscriptTextBlock` is rendered through a paragraph `TextBlock` with `Classes="markdownText"`, `FontSize="15"`, and `LineHeight="{DynamicResource OpenCodeControlMarkdownTextLineHeight}"`.
-- `OpenCodeControlMarkdownTextLineHeight` is currently `22`, while the prompt composer text uses `OpenCodeControlComposerTextBoxLineHeight` of `20` plus `OpenCodeControlComposerTextBoxPadding` of `3,0,3,2` and a top trim.
-- The visible height of a one-line transcript bubble is therefore still roughly: `22` line height + `2 + 2` vertical padding + `1 + 1` border = about `28px`, before renderer/font nuances. That matches the user's "still too much" screenshot more than the prompt-input target.
+- At that investigation point, `OpenCodeControlMarkdownTextLineHeight` was `22`, while the prompt composer text used `OpenCodeControlComposerTextBoxLineHeight` of `20` plus `OpenCodeControlComposerTextBoxPadding` of `3,0,3,2` and a top trim.
+- The visible height of a one-line transcript bubble was therefore roughly: `22` line height + `2 + 2` vertical padding + `1 + 1` border = about `28px`, before renderer/font nuances. That matched the user's "still too much" screenshot more than the prompt-input target.
 - The earlier density pass changed border padding/radius, but did not reduce the paragraph line-height that dominates perceived vertical bulk for one-line transcript bubbles.
 - The current focused density test only asserts resource values and representative named-border assignment. It does not fail when a one-line bubble remains visually too tall compared with the prompt composer target.
 - Current `Button.messageIconAction` min size is `30x30`; an ultra-tight one-line bubble near `24px` height can no longer bottom-align with a taller side action unless the implementation also tightens the side action or changes the alignment expectation.
@@ -112,12 +112,30 @@
 - `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.TranscriptRendering.cs`
 - Possibly `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.BaselineLayout.cs` only if existing geometry expectations need narrow updates after the bubble height changes
 
-## Validation For This Plan-Only Turn
+## Validation History
 
-- passed: `git diff --check`.
-- passed: changed-file conflict-marker scan for `^(<<<<<<<|=======|>>>>>>>)` over this plan and `plans/README.md`.
-- not applicable: product build/tests, because this turn intentionally creates a plan and does not implement product UI changes.
-- not run: manual screenshot acceptance, because no UI change was made in this turn.
+- Plan-only turn passed: `git diff --check`.
+- Plan-only turn passed: changed-file conflict-marker scan for `^(<<<<<<<|=======|>>>>>>>)` over this plan and `plans/README.md`.
+- Plan-only turn not applicable: product build/tests, because that turn intentionally created a plan and did not implement product UI changes.
+- Implementation lane failed then passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptBubbleDensityResourcesApplyToRepresentativeBorders|FullyQualifiedName~OneLineTranscriptTextBubbleUsesComposerDensityGeometry|FullyQualifiedName~UserPromptSideActionsStayBesideContentEdge"`.
+- Implementation lane passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering"`.
+- Implementation lane passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"`.
+- Implementation lane passed: `git diff --check`.
+- Implementation lane not run: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`, because coordinator assigned final validation proof to a separate validation lane.
+- Implementation lane not run/deferred: manual screenshot acceptance against the prompt-input reference.
+- Triage lane failed before fix: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter FullyQualifiedName~TranscriptMessageSpacingIsTightBetweenFooterAndNextMessage` with `Actual: 6` at the first bubble-to-bubble spacing assertion.
+- Triage finding: the tightened one-line bubble is about `24px` tall, while the unchanged diagnostics rail/bracket still reserved `20px` rail height plus `3px` top and bottom bracket margin (`26px` total), inflating exterior spacing between short messages.
+- Triage lane passed after fix: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter FullyQualifiedName~TranscriptMessageSpacingIsTightBetweenFooterAndNextMessage`.
+- Triage lane passed after fix: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptMessageSpacingIsTightBetweenFooterAndNextMessage|FullyQualifiedName~TranscriptBubbleDensityResourcesApplyToRepresentativeBorders|FullyQualifiedName~OneLineTranscriptTextBubbleUsesComposerDensityGeometry|FullyQualifiedName~UserPromptSideActionsStayBesideContentEdge"`.
+- Triage lane passed after fix: `git diff --check`.
+- Final validation lane passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptMessageSpacingIsTightBetweenFooterAndNextMessage"` with 1/1 matching test passed.
+- Final validation lane passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptMessageSpacingIsTightBetweenFooterAndNextMessage|FullyQualifiedName~TranscriptBubbleDensityResourcesApplyToRepresentativeBorders|FullyQualifiedName~OneLineTranscriptTextBubbleUsesComposerDensityGeometry|FullyQualifiedName~UserPromptSideActionsStayBesideContentEdge"` with 4/4 matching tests passed.
+- Final validation lane passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering"` with 8/8 matching tests passed.
+- Final validation lane passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` with 15/15 matching Controls tests passed; other projects had no matching tests.
+- Final validation lane passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` with 565 total tests passed.
+- Final validation lane passed: `git diff --check`.
+- Final validation lane passed: changed-file conflict-marker scan found no matches.
+- Final validation lane not run/deferred: manual screenshot acceptance against the prompt-input reference.
 
 ## Done Ledger
 
@@ -125,18 +143,30 @@
 - [x] Loaded Avalonia guidance for UI planning boundaries.
 - [x] Created exclusive task worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-tighter-bubble-padding-plan` on branch `ai/tighter-bubble-padding-plan` from fetched `origin/dev`.
 - [x] Inspected current transcript bubble resources, XAML usage, text styles, prompt-composer resources, and existing density tests.
-- [x] Identified remaining bulk source: `OpenCodeControlMarkdownTextLineHeight` remains `22` for paragraph text inside bubbles while the prompt composer uses line-height `20`.
+- [x] Identified the pre-implementation remaining bulk source: `OpenCodeControlMarkdownTextLineHeight` was `22` for paragraph text inside bubbles while the prompt composer used line-height `20`.
 - [x] Wrote this plan without changing product UI code.
 - [x] Ran docs-only validation.
 - [x] Prepared the plan-only handoff for local task-branch commit.
 - [x] Ran 4 read-only max-confidence review lanes.
 - [x] Synthesized max-confidence findings into this plan.
+- [x] Implemented `OpenCodeControlTranscriptTextPadding` = `3,0,3,2` and `OpenCodeControlMarkdownTextLineHeight` = `20` in the assigned implementation worktree.
+- [x] Confirmed `markdownText` remains transcript-local; no dedicated transcript line-height resource was added.
+- [x] Added resource-derived one-line transcript bubble geometry coverage and updated representative density resource assertions.
+- [x] Proved the existing `30x30` message copy action no longer bottom-aligned with the tightened bubble, then applied the narrow `messageIconAction` padding/min-size adjustment.
+- [x] Ran focused implementation-lane tests; final validation lane proof completed separately.
+- [x] Triage lane identified `Actual: 6` as a real density regression caused by rail/bracket geometry exceeding the new one-line bubble height.
+- [x] Reduced `OpenCodeControlTranscriptBracketMargin` from `0,3,0,3` to `0,2,0,2` so the rail geometry no longer adds slack beyond the tightened bubble height.
+- [x] Review verdict after implementation: approved.
+- [x] Review verdict after spacing fix: approved.
+- [x] Final validation lane verdict: validated.
+- [x] Recorded final validation results and deferred manual screenshot acceptance in this plan.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Implementation withheld | User wants a future UI fix but said not to implement now | Explicit follow-up authorization to implement | Current prompt forbids implementation | Plan-only handoff with exact proposed changes | User explicitly requested plan-only | Clear for this turn | Wait for implementation authorization |
-| Subjective visual tightness | Match prompt-input screenshot, not just numeric resources | Screenshot/manual acceptance after implementation | Automated headless tests cannot prove subjective visual match | Add geometry tests and still record manual screenshot acceptance separately | Not yet supplied | Deferred | Run UI screenshot route after implementation and record accept/reject |
-| Exact final padding after first visual pass | Whether `3,0,3,2` or `3,0,3,1` best matches the screenshot | Visual comparison on rendered app | WSL plan-only turn cannot render/accept the final visual | Start with composer-matching `3,0,3,2`; fall back to `3,0,3,1` if still too tall | Not yet supplied | Deferred | Implement first candidate, screenshot, then adjust only if needed |
-| Side-action coupling | Ultra-tight one-line bubbles may be shorter than existing copy action buttons | No user decision needed unless they reject touching action-button density | Exact geometry must be proven during implementation | Allow the smallest directly coupled `messageIconAction` size/padding adjustment only if existing alignment tests fail | Defaulted by max-confidence synthesis | Watch item | Preserve existing alignment/non-overlap tests; tighten side action only if required |
+| Implementation withheld | User wants a future UI fix but said not to implement now | Explicit follow-up authorization to implement | Current prompt forbids implementation | Plan-only handoff with exact proposed changes | User explicitly requested plan-only | Superseded by implementation authorization | Local handoff commit |
+| Subjective visual tightness | Match prompt-input screenshot, not just numeric resources | Screenshot/manual acceptance after implementation | Automated headless tests cannot prove subjective visual match | Added geometry tests and still record manual screenshot acceptance separately | Not yet supplied | Deferred/not run by final validation scope | Run UI screenshot route after handoff if desired and record accept/reject |
+| Exact final padding after first visual pass | Whether `3,0,3,2` or `3,0,3,1` best matches the screenshot | Visual comparison on rendered app | WSL implementation/final validation lanes did not perform manual screenshot acceptance | Implemented composer-matching `3,0,3,2`; fall back to `3,0,3,1` only if accepted visual review says still too tall | Not yet supplied | Deferred/not run | Coordinator/manual screenshot acceptance if desired |
+| Side-action coupling | Ultra-tight one-line bubbles may be shorter than existing copy action buttons | No user decision needed unless they reject touching action-button density | Exact geometry had to be proven during implementation | Focused test failed with 6px bottom mismatch; applied only `messageIconAction` padding/min-size tightening | Defaulted by max-confidence synthesis | Implemented and final-validation covered | No further action unless visual review rejects the density |
+| Rail/bracket coupling | Ultra-tight one-line bubbles may be shorter than the diagnostics rail/bracket minimum geometry | No user decision needed; this is directly coupled to transcript density | The failure only appeared after broad validation included the existing spacing test | Reduced only transcript bracket vertical margin enough to stop rail geometry from inflating message spacing | Defaulted by current density goal | Implemented and final-validation covered | No further action unless visual review rejects the density |

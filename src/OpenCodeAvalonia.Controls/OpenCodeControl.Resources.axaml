@@ -96,12 +96,12 @@
   <Thickness x:Key="OpenCodeControlTranscriptGroupMargin">0,0,0,4</Thickness>
   <Thickness x:Key="OpenCodeControlTranscriptTightTrailingGroupMargin">0</Thickness>
   <Thickness x:Key="OpenCodeControlTranscriptContentLaneMargin">24,0,0,0</Thickness>
-  <Thickness x:Key="OpenCodeControlTranscriptBracketMargin">0,3,0,3</Thickness>
+  <Thickness x:Key="OpenCodeControlTranscriptBracketMargin">0,2,0,2</Thickness>
   <sys:Double x:Key="OpenCodeControlTranscriptBlockSpacing">5</sys:Double>
   <sys:Double x:Key="OpenCodeControlTranscriptChildBlockSpacing">3</sys:Double>
   <sys:Double x:Key="OpenCodeControlTranscriptDisclosureSpacing">2</sys:Double>
   <sys:Double x:Key="OpenCodeControlTranscriptToggleContentGap">6</sys:Double>
-  <Thickness x:Key="OpenCodeControlTranscriptTextPadding">4,2</Thickness>
+  <Thickness x:Key="OpenCodeControlTranscriptTextPadding">3,0,3,2</Thickness>
   <Thickness x:Key="OpenCodeControlTranscriptDetailBubblePadding">4,2</Thickness>
   <CornerRadius x:Key="OpenCodeControlTranscriptBubbleCornerRadius">4</CornerRadius>
   <CornerRadius x:Key="OpenCodeControlTranscriptDetailBubbleCornerRadius">4</CornerRadius>
@@ -122,7 +122,7 @@
   <Thickness x:Key="OpenCodeControlMessageFooterMargin">0,1,0,0</Thickness>
   <Thickness x:Key="OpenCodeControlMessageFooterContentLaneMargin">24,1,0,0</Thickness>
   <sys:Double x:Key="OpenCodeControlMessageFooterGap">6</sys:Double>
-  <Thickness x:Key="OpenCodeControlMessageActionIconPadding">6</Thickness>
+  <Thickness x:Key="OpenCodeControlMessageActionIconPadding">4</Thickness>
   <sys:Double x:Key="OpenCodeControlDiagnosticsIndicatorGap">5</sys:Double>
   <Thickness x:Key="OpenCodeControlDiagnosticsFlyoutPadding">10</Thickness>
   <sys:Double x:Key="OpenCodeControlDiagnosticsContentGap">6</sys:Double>
@@ -163,7 +163,7 @@
   <sys:Double x:Key="OpenCodeControlComposerCommandRowTextGap">1</sys:Double>
   <Thickness x:Key="OpenCodeControlComposerControlMargin">0,0,6,6</Thickness>
   <Thickness x:Key="OpenCodeControlComposerTerminalControlMargin">0,0,0,6</Thickness>
-  <sys:Double x:Key="OpenCodeControlMarkdownTextLineHeight">22</sys:Double>
+  <sys:Double x:Key="OpenCodeControlMarkdownTextLineHeight">20</sys:Double>
   <sys:Double x:Key="OpenCodeControlMarkdownHeadingLineHeight">24</sys:Double>
   <sys:Double x:Key="OpenCodeControlCodeBlockLabelLineHeight">18</sys:Double>
   <sys:Double x:Key="OpenCodeControlCodeBlockTokenLineHeight">20</sys:Double>
