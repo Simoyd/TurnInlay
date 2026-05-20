@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: implementation, spacing triage, review, and final validation lanes completed; local handoff commit still pending.
+- Phase: implementation, spacing triage, review, local handoff commit, origin/dev integration, and post-integration validation completed; push closeout in progress.
 - Last updated: 2026-05-20.
 - Current confidence: high that the remaining visual bulk is caused by transcript text line-height plus still-positive vertical padding; one coupled side-action sizing risk is identified for implementation.
-- Next action: create the local task-branch handoff commit if commit-safety checks remain clear.
+- Next action: push the validated task branch tip to `origin/dev`, then run protected-root sync and cleanup if safe.
 
 ## User Target
 
@@ -136,6 +136,13 @@
 - Final validation lane passed: `git diff --check`.
 - Final validation lane passed: changed-file conflict-marker scan found no matches.
 - Final validation lane not run/deferred: manual screenshot acceptance against the prompt-input reference.
+- Push-closeout integration passed: merged fetched `origin/dev` (`6fd657c`) into the task branch with no conflicts.
+- Post-integration validation passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptMessageSpacingIsTightBetweenFooterAndNextMessage|FullyQualifiedName~TranscriptBubbleDensityResourcesApplyToRepresentativeBorders|FullyQualifiedName~OneLineTranscriptTextBubbleUsesComposerDensityGeometry|FullyQualifiedName~UserPromptSideActionsStayBesideContentEdge"` with 4/4 matching tests passed.
+- Post-integration validation passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering"` with 8/8 matching tests passed.
+- Post-integration validation passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` with 15/15 matching Controls tests passed; other projects had no matching tests.
+- Post-integration validation passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` with 566 total tests passed.
+- Post-integration validation passed: `git diff --check`.
+- Post-integration validation passed: changed-file conflict-marker scan found no matches.
 
 ## Done Ledger
 
@@ -160,6 +167,9 @@
 - [x] Review verdict after spacing fix: approved.
 - [x] Final validation lane verdict: validated.
 - [x] Recorded final validation results and deferred manual screenshot acceptance in this plan.
+- [x] Created local handoff commit `8b75cfe909ecad60dd486831b95724b854d92612` on branch `ai/tighter-bubble-padding-plan`.
+- [x] Merged fetched `origin/dev` (`6fd657c`) into the task branch for push closeout.
+- [x] Reran focused, risk-targeted, full fast-suite, whitespace, and conflict-marker validation after the merge.
 
 ## Manual Blocker And Bypass Ledger
 
