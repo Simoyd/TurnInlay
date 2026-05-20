@@ -280,7 +280,7 @@
                                 <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" />
                               </Grid>
                             </Button>
-                            <Border x:Name="GeneratedContextDetailBubble" IsVisible="{Binding GeneratedContext.IsExpanded}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="#17202A" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="8">
+                            <Border x:Name="GeneratedContextDetailBubble" IsVisible="{Binding GeneratedContext.IsExpanded}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="#17202A" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}">
                               <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}" DataContext="{Binding GeneratedContext}">
                                 <DockPanel>
                                   <TextBlock DockPanel.Dock="Left" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding DetailText}" />
@@ -297,7 +297,7 @@
                           </Border>
 
                           <StackPanel x:Name="TranscriptTextBlockHost" IsVisible="{Binding IsText}" HorizontalAlignment="{Binding DataContext.Role, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={x:Static controls:MessageHorizontalAlignmentConverter.Instance}}" Spacing="1">
-                            <Border x:Name="TranscriptTextBlock" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#1A202A" BorderBrush="#26303D" BorderThickness="1" CornerRadius="10">
+                            <Border x:Name="TranscriptTextBlock" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#1A202A" BorderBrush="#26303D" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}">
                               <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptBlockSpacing}">
                             <ItemsControl ItemsSource="{Binding TextBlocks}">
                               <ItemsControl.ItemTemplate>
@@ -305,14 +305,14 @@
                                    <StackPanel Spacing="{DynamicResource OpenCodeControlMarkdownBlockSpacing}">
                                     <TextBlock Classes="markdownText" IsVisible="{Binding IsParagraph}" FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                                     <TextBlock Classes="markdownHeading" IsVisible="{Binding IsHeading}" FontSize="{Binding HeadingFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
-                                    <Border IsVisible="{Binding IsQuote}" Padding="{DynamicResource OpenCodeControlMarkdownQuotePadding}" Background="#202B38" BorderBrush="#536986" BorderThickness="2,0,0,0" CornerRadius="8">
+                                    <Border x:Name="MarkdownQuoteBlock" IsVisible="{Binding IsQuote}" Padding="{DynamicResource OpenCodeControlMarkdownQuotePadding}" Background="#202B38" BorderBrush="#536986" BorderThickness="2,0,0,0" CornerRadius="{DynamicResource OpenCodeControlTranscriptNestedContentCornerRadius}">
                                       <TextBlock Classes="markdownText" FontStyle="Italic" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                                     </Border>
                                     <TextBlock Classes="markdownText" IsVisible="{Binding IsListItem}" Margin="{DynamicResource OpenCodeControlMarkdownListItemMargin}" FontSize="15" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                                     <Border IsVisible="{Binding IsHorizontalRule}" Height="1" Background="{DynamicResource OpenCodeControlStrokeBrush}" />
-                                    <Border IsVisible="{Binding IsCodeBlock}" Background="{DynamicResource OpenCodeControlCodeBackgroundBrush}" BorderBrush="#2A3442" BorderThickness="1" CornerRadius="12" ClipToBounds="True">
+                                    <Border x:Name="MarkdownCodeBlock" IsVisible="{Binding IsCodeBlock}" Background="{DynamicResource OpenCodeControlCodeBackgroundBrush}" BorderBrush="#2A3442" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptNestedContentCornerRadius}" ClipToBounds="True">
                                       <StackPanel Spacing="0">
-                                         <Border Padding="{DynamicResource OpenCodeControlCodeBlockHeaderPadding}" Background="#17202A" BorderBrush="#2A3442" BorderThickness="0,0,0,1">
+                                         <Border x:Name="MarkdownCodeBlockHeader" Padding="{DynamicResource OpenCodeControlCodeBlockHeaderPadding}" Background="#17202A" BorderBrush="#2A3442" BorderThickness="0,0,0,1">
                                           <DockPanel>
                                             <TextBlock Classes="codeBlockLabel" DockPanel.Dock="Left" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding LanguageLabel}" />
                                             <Button Classes="ghost" DockPanel.Dock="Right" Click="OnCopyCodeBlockClick" CommandParameter="{Binding}" Content="Copy code" IsVisible="{Binding CanCopyCode}" automation:AutomationProperties.Name="Copy code block" />
@@ -373,7 +373,7 @@
                               <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Reasoning trace" />
                             </Grid>
                           </Button>
-                          <Border x:Name="ReasoningDetailBubble" IsVisible="{Binding Reasoning.IsExpanded}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="#17202A" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="8">
+                          <Border x:Name="ReasoningDetailBubble" IsVisible="{Binding Reasoning.IsExpanded}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="#17202A" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}">
                             <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}" DataContext="{Binding Reasoning}">
                               <DockPanel>
                                 <TextBlock DockPanel.Dock="Left" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Reasoning trace" />
@@ -384,7 +384,7 @@
                           </Border>
                         </StackPanel>
 
-                        <Border x:Name="OriginalPromptBlock" IsVisible="{Binding IsOriginalPrompt}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#1A202A" BorderBrush="#26303D" BorderThickness="1" CornerRadius="10" HorizontalAlignment="Right">
+                        <Border x:Name="OriginalPromptBlock" IsVisible="{Binding IsOriginalPrompt}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#1A202A" BorderBrush="#26303D" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" HorizontalAlignment="Right">
                           <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}" DataContext="{Binding OriginalPrompt}">
                             <TextBlock FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding Text}" TextWrapping="Wrap" />
                           </StackPanel>
@@ -403,7 +403,7 @@
                               <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.Header}" TextTrimming="CharacterEllipsis" />
                             </Grid>
                           </Button>
-                           <Border x:Name="ToolDetailBubble" IsVisible="{Binding Tool.IsExpanded}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="#1E2A38" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="8">
+                           <Border x:Name="ToolDetailBubble" IsVisible="{Binding Tool.IsExpanded}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="#1E2A38" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}">
                           <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                             <Grid IsVisible="{Binding Tool.HasTitle}" ColumnDefinitions="82,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                               <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Title" />
@@ -419,7 +419,7 @@
                             </Grid>
                             <StackPanel IsVisible="{Binding Tool.HasPatchProgress}" Spacing="{DynamicResource OpenCodeControlTranscriptDetailSectionGap}">
                               <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="Patch progress" />
-                              <Border Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="#17202A" BorderBrush="#26303D" BorderThickness="1" CornerRadius="7" DataContext="{Binding Tool.PatchProgress}" automation:AutomationProperties.Name="Patch progress details">
+                              <Border Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="#17202A" BorderBrush="#26303D" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}" DataContext="{Binding Tool.PatchProgress}" automation:AutomationProperties.Name="Patch progress details">
                                 <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                                   <Grid ColumnDefinitions="82,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
                                     <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Phase" />
@@ -448,7 +448,7 @@
                                 <TextBlock DockPanel.Dock="Left" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Input" />
                                 <Button Classes="ghost" DockPanel.Dock="Right" Click="OnCopyToolFieldClick" CommandParameter="{Binding Tool.InputCopyTarget}" Content="Copy input" IsVisible="{Binding Tool.CanCopyInput}" automation:AutomationProperties.Name="Copy tool input" />
                               </DockPanel>
-                              <Border Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="#17202A" BorderBrush="#26303D" BorderThickness="1" CornerRadius="7">
+                              <Border Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="#17202A" BorderBrush="#26303D" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}">
                                 <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.Input}" TextWrapping="Wrap" />
                               </Border>
                             </StackPanel>
@@ -457,7 +457,7 @@
                                 <TextBlock DockPanel.Dock="Left" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Output" />
                                 <Button Classes="ghost" DockPanel.Dock="Right" Click="OnCopyToolFieldClick" CommandParameter="{Binding Tool.OutputCopyTarget}" Content="Copy output" IsVisible="{Binding Tool.CanCopyOutput}" automation:AutomationProperties.Name="Copy tool output" />
                               </DockPanel>
-                              <Border Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="#17202A" BorderBrush="#26303D" BorderThickness="1" CornerRadius="7">
+                              <Border Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="#17202A" BorderBrush="#26303D" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}">
                                 <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.Output}" TextWrapping="Wrap" />
                               </Border>
                             </StackPanel>
@@ -466,7 +466,7 @@
                                 <TextBlock DockPanel.Dock="Left" FontSize="12" FontWeight="SemiBold" Foreground="#FFB7C8" Text="Error" />
                                 <Button Classes="ghost" DockPanel.Dock="Right" Click="OnCopyToolFieldClick" CommandParameter="{Binding Tool.ErrorCopyTarget}" Content="Copy error" IsVisible="{Binding Tool.CanCopyError}" automation:AutomationProperties.Name="Copy tool error" />
                               </DockPanel>
-                              <Border Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="#2A1821" BorderBrush="#7A3448" BorderThickness="1" CornerRadius="7">
+                              <Border Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="#2A1821" BorderBrush="#7A3448" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}">
                                 <TextBlock FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="#FFB7C8" Text="{Binding Tool.ErrorText}" TextWrapping="Wrap" />
                               </Border>
                             </StackPanel>
@@ -502,7 +502,7 @@
                         </Grid>
                       </Border>
 
-                        <Border x:Name="ChildSessionBlock" IsVisible="{Binding IsChildSession}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#172A3A" BorderBrush="#2C5877" BorderThickness="1" CornerRadius="10">
+                        <Border x:Name="ChildSessionBlock" IsVisible="{Binding IsChildSession}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#172A3A" BorderBrush="#2C5877" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}" DataContext="{Binding ChildSession}">
                           <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
                             <TextBlock FontWeight="SemiBold" Text="{Binding DisplayTitle}" />
@@ -512,7 +512,7 @@
                         </Grid>
                       </Border>
 
-                        <Border x:Name="FilePartBlock" IsVisible="{Binding IsFile}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#1D2633" BorderBrush="#334256" BorderThickness="1" CornerRadius="10">
+                        <Border x:Name="FilePartBlock" IsVisible="{Binding IsFile}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#1D2633" BorderBrush="#334256" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}" DataContext="{Binding File}">
                           <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
                           <Button Grid.Column="1" Classes="ghost" Click="OnOpenExternalClick" CommandParameter="{Binding}" Content="Open" automation:AutomationProperties.Name="Open file part" />
@@ -554,7 +554,7 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
-                <Border x:Name="InlineThinkingIndicatorCard" Margin="{DynamicResource OpenCodeControlTranscriptContentLaneMargin}" Padding="{DynamicResource OpenCodeControlInlineThinkingPadding}" Background="#182130" BorderBrush="#32445C" BorderThickness="1" CornerRadius="14" IsVisible="{Binding ShowInlineThinkingIndicator}" automation:AutomationProperties.Name="Inline thinking indicator">
+                <Border x:Name="InlineThinkingIndicatorCard" Margin="{DynamicResource OpenCodeControlTranscriptContentLaneMargin}" Padding="{DynamicResource OpenCodeControlInlineThinkingPadding}" Background="#182130" BorderBrush="#32445C" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptNestedContentCornerRadius}" IsVisible="{Binding ShowInlineThinkingIndicator}" automation:AutomationProperties.Name="Inline thinking indicator">
                   <StackPanel Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlInlineThinkingGap}" VerticalAlignment="Center">
                     <Border Width="8" Height="8" Background="{DynamicResource OpenCodeControlAccentStrongBrush}" CornerRadius="999" />
                     <TextBlock x:Name="InlineThinkingIndicatorTextBlock" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding InlineThinkingIndicatorText}" />

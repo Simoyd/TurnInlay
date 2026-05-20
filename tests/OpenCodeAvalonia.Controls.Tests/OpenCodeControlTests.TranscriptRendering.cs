@@ -587,8 +587,9 @@ public sealed partial class OpenCodeControlTests
             var firstHiddenBounds = GetBoundsRelativeTo(firstHiddenBubble, control);
             var lastHiddenBounds = GetBoundsRelativeTo(lastHiddenBubble, control);
             var finalBounds = GetBoundsRelativeTo(finalBubble, control);
+            var defaultBlockSpacing = ReadResource<double>(control, "OpenCodeControlTranscriptBlockSpacing");
 
-            Assert.InRange(lastHiddenBounds.Top - firstHiddenBounds.Bottom, 3, 4.75);
+            Assert.InRange(lastHiddenBounds.Top - firstHiddenBounds.Bottom, defaultBlockSpacing - 1, defaultBlockSpacing + 1.5);
             Assert.InRange(finalBounds.Top - lastHiddenBounds.Bottom, 0, 4.75);
 
             window.Close();
@@ -821,6 +822,174 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TranscriptBubbleDensityResourcesApplyToRepresentativeBorders()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-density-user",
+                    OpenCodeMessageRole.User,
+                    now.AddSeconds(-1),
+                    [new OpenCodeTextMessagePart("Prompt density reference")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-density-assistant",
+                    OpenCodeMessageRole.Assistant,
+                    now,
+                    [
+                        new OpenCodeTextMessagePart("> quoted bubble\n\n```text\ncode bubble\n```", OpenCodeTextFormat.Markdown),
+                        new OpenCodeReasoningMessagePart("Reasoning trace"),
+                        new OpenCodeToolMessagePart("tool-density", "bash", OpenCodeToolStatus.Completed, "Bash", "output", null)
+                        {
+                            Input = "input",
+                        },
+                        new OpenCodeFileMessagePart("file:///tmp/density.txt", "text/plain", "density.txt"),
+                    ],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+            ];
+            fakeSession.Capabilities = new OpenCodeSessionCapabilities
+            {
+                SupportsMarkdown = true,
+                SupportsReasoning = true,
+                SupportsMessageActions = true,
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var transcriptPadding = ReadResource<Thickness>(control, "OpenCodeControlTranscriptTextPadding");
+            var detailPadding = ReadResource<Thickness>(control, "OpenCodeControlTranscriptDetailBubblePadding");
+            var quotePadding = ReadResource<Thickness>(control, "OpenCodeControlMarkdownQuotePadding");
+            var codeHeaderPadding = ReadResource<Thickness>(control, "OpenCodeControlCodeBlockHeaderPadding");
+            var codeContentPadding = ReadResource<Thickness>(control, "OpenCodeControlCodeBlockContentPadding");
+            var markdownLineHeight = ReadResource<double>(control, "OpenCodeControlMarkdownTextLineHeight");
+            var composerLineHeight = ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight");
+            var bubbleRadius = ReadResource<CornerRadius>(control, "OpenCodeControlTranscriptBubbleCornerRadius");
+            var detailRadius = ReadResource<CornerRadius>(control, "OpenCodeControlTranscriptDetailBubbleCornerRadius");
+            var nestedRadius = ReadResource<CornerRadius>(control, "OpenCodeControlTranscriptNestedContentCornerRadius");
+            Assert.Equal(new Thickness(3, 0, 3, 2), transcriptPadding);
+            Assert.Equal(new Thickness(4, 2), detailPadding);
+            Assert.Equal(new Thickness(6, 4), quotePadding);
+            Assert.Equal(new Thickness(6, 4), codeHeaderPadding);
+            Assert.Equal(new Thickness(6), codeContentPadding);
+            Assert.Equal(20, markdownLineHeight);
+            Assert.Equal(composerLineHeight, markdownLineHeight);
+            Assert.Equal(new CornerRadius(4), bubbleRadius);
+            Assert.Equal(new CornerRadius(4), detailRadius);
+            Assert.Equal(new CornerRadius(4), nestedRadius);
+
+            var namedBorders = window.GetVisualDescendants().OfType<Border>().ToArray();
+            Border[] NamedBorders(string name)
+            {
+                var matches = namedBorders.Where(border => border.Name == name).ToArray();
+                Assert.NotEmpty(matches);
+                return matches;
+            }
+
+            Assert.All(NamedBorders("TranscriptTextBlock"), border =>
+            {
+                Assert.Equal(transcriptPadding, border.Padding);
+                Assert.Equal(bubbleRadius, border.CornerRadius);
+            });
+            Assert.All(NamedBorders("FilePartBlock"), border =>
+            {
+                Assert.Equal(transcriptPadding, border.Padding);
+                Assert.Equal(bubbleRadius, border.CornerRadius);
+            });
+            Assert.All(NamedBorders("ReasoningDetailBubble"), border =>
+            {
+                Assert.Equal(detailPadding, border.Padding);
+                Assert.Equal(detailRadius, border.CornerRadius);
+            });
+            Assert.All(NamedBorders("ToolDetailBubble"), border =>
+            {
+                Assert.Equal(detailPadding, border.Padding);
+                Assert.Equal(detailRadius, border.CornerRadius);
+            });
+            Assert.All(NamedBorders("MarkdownQuoteBlock"), border =>
+            {
+                Assert.Equal(quotePadding, border.Padding);
+                Assert.Equal(nestedRadius, border.CornerRadius);
+            });
+            Assert.All(NamedBorders("MarkdownCodeBlock"), border => Assert.Equal(nestedRadius, border.CornerRadius));
+            Assert.All(NamedBorders("MarkdownCodeBlockHeader"), border => Assert.Equal(codeHeaderPadding, border.Padding));
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task OneLineTranscriptTextBubbleUsesComposerDensityGeometry()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const double tolerance = 1.5;
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-tight-bubble",
+                    OpenCodeMessageRole.User,
+                    DateTimeOffset.UtcNow,
+                    [new OpenCodeTextMessagePart("test")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var transcriptPadding = ReadResource<Thickness>(control, "OpenCodeControlTranscriptTextPadding");
+            var markdownLineHeight = ReadResource<double>(control, "OpenCodeControlMarkdownTextLineHeight");
+            var composerLineHeight = ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight");
+            var textBubble = FindTranscriptTextBubble(window, "test");
+            var paragraphs = textBubble.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => block.IsVisible && string.Equals(block.Text, "test", StringComparison.Ordinal))
+                .ToArray();
+            var expectedBubbleHeight = markdownLineHeight
+                + transcriptPadding.Top
+                + transcriptPadding.Bottom
+                + textBubble.BorderThickness.Top
+                + textBubble.BorderThickness.Bottom;
+
+            Assert.Equal(new Thickness(3, 0, 3, 2), transcriptPadding);
+            Assert.Equal(composerLineHeight, markdownLineHeight);
+            Assert.NotEmpty(paragraphs);
+            Assert.All(paragraphs, paragraph =>
+            {
+                Assert.Contains("markdownText", paragraph.Classes);
+                Assert.Equal(markdownLineHeight, paragraph.LineHeight);
+            });
+            Assert.InRange(Math.Abs(textBubble.Bounds.Height - expectedBubbleHeight), 0, tolerance);
+            Assert.InRange(textBubble.Bounds.Height, 0, 24.5 + tolerance);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task RuntimeDefaultedAssistantMarkdownRendersStructuredBlocks()
     {
         await _session.Dispatch(async () =>
@@ -1037,6 +1206,41 @@ public sealed partial class OpenCodeControlTests
             Assert.True(ReadBoolProperty(message, "HasDiagnostics"));
             Assert.True(ReadBoolProperty(message, "CanCopy"));
             Assert.False(ReadBoolProperty(message, "CanRetry"));
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TranscriptRenderingShowsDuplicateSubmittedPromptPartsAsJoinedLines()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-duplicate-submitted-prompt-parts",
+                    OpenCodeMessageRole.User,
+                    DateTimeOffset.UtcNow,
+                    [
+                        new OpenCodeTextMessagePart("test"),
+                        new OpenCodeTextMessagePart("test"),
+                    ],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+
+            await Task.Delay(75);
+
+            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var transcriptBlock = Assert.Single(ReadTranscriptBlocks(message));
+
+            Assert.Equal("Text", ReadEnumName(transcriptBlock, "Kind"));
+            Assert.Equal("test" + Environment.NewLine + "test", ReadProperty<string>(transcriptBlock, "TextForCopy"));
 
             await fakeSession.DisposeAsync();
             return true;
