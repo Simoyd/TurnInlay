@@ -24,6 +24,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     private bool _showInlineThinkingIndicator;
     private bool _isDiagnosticsDisclosureOpen;
     private bool _isSummaryMessage;
+    private bool _usesTightTrailingSpacing;
     private string? _turnFooterText;
     private string _inlineThinkingIndicatorText = "Thinking";
     private string _inlineThinkingIndicatorDots = ".";
@@ -67,6 +68,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     public bool HasDiagnostics => DiagnosticItems.Count > 0;
     public bool IsDiagnosticsDisclosureOpen => _isDiagnosticsDisclosureOpen;
     public bool IsSummaryMessage => _isSummaryMessage;
+    public bool UsesTightTrailingSpacing => _usesTightTrailingSpacing;
     public string? TurnFooterText => _turnFooterText;
     public bool HasTurnFooter => !string.IsNullOrWhiteSpace(TurnFooterText);
     public string DiagnosticsLabel => DiagnosticItems.Count == 1
@@ -101,6 +103,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         _plainText = renderState.PlainText;
         _primaryExternalTarget = renderState.PrimaryExternalTarget;
         _isSummaryMessage = renderState.IsSummaryMessage;
+        _usesTightTrailingSpacing = renderState.UsesTightTrailingSpacing;
         _turnFooterText = renderState.TurnFooterText;
         if (_diagnosticItems.Count == 0)
         {
@@ -131,6 +134,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasDiagnostics));
         OnPropertyChanged(nameof(IsDiagnosticsDisclosureOpen));
         OnPropertyChanged(nameof(IsSummaryMessage));
+        OnPropertyChanged(nameof(UsesTightTrailingSpacing));
         OnPropertyChanged(nameof(TurnFooterText));
         OnPropertyChanged(nameof(HasTurnFooter));
         OnPropertyChanged(nameof(DiagnosticsLabel));
@@ -160,6 +164,15 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
             _inlineThinkingIndicatorDots = dots;
             OnPropertyChanged(nameof(InlineThinkingIndicatorDots));
         }
+    }
+    public void SetUsesTightTrailingSpacing(bool usesTightTrailingSpacing)
+    {
+        if (_usesTightTrailingSpacing == usesTightTrailingSpacing)
+        {
+            return;
+        }
+        _usesTightTrailingSpacing = usesTightTrailingSpacing;
+        OnPropertyChanged(nameof(UsesTightTrailingSpacing));
     }
     public void SetDiagnosticsDisclosureOpen(bool isOpen)
     {
