@@ -233,6 +233,92 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task TranscriptKeepsPriorWorkingProjectionWhenRuntimeRetainsBoundaryForPendingPrompt()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-prior-user",
+                    OpenCodeMessageRole.User,
+                    now.AddMinutes(-4),
+                    [new OpenCodeTextMessagePart("Prior prompt")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-prior-tool",
+                    OpenCodeMessageRole.Assistant,
+                    now.AddMinutes(-3),
+                    [new OpenCodeTextMessagePart("prior hidden working output")],
+                    new OpenCodeMessageMetadata(null, "build") { FinishReason = "tool-calls" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage(
+                    "msg-prior-final",
+                    OpenCodeMessageRole.Assistant,
+                    now.AddMinutes(-2),
+                    [new OpenCodeTextMessagePart("Prior final")],
+                    new OpenCodeMessageMetadata(null, "build") { FinishReason = "stop" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage(
+                    "msg-next-prompt",
+                    OpenCodeMessageRole.User,
+                    now.AddMinutes(-1),
+                    [new OpenCodeTextMessagePart("Next prompt")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary(
+                    "turn:msg-prior-user",
+                    "msg-prior-user",
+                    ["msg-prior-tool"],
+                    Array.Empty<string>(),
+                    "msg-prior-final",
+                    OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var ids = ReadViewModelMessages(control)
+                .Select(message => ReadProperty<string>(message, "Id"))
+                .ToArray();
+            Assert.Equal("msg-prior-user", ids[0]);
+            Assert.StartsWith("oca-working:", ids[1], StringComparison.Ordinal);
+            Assert.Equal("msg-prior-final", ids[2]);
+            Assert.Equal("msg-next-prompt", ids[3]);
+            Assert.DoesNotContain("msg-prior-tool", ids);
+            Assert.Single(ids.Where(id => id.StartsWith("oca-working:", StringComparison.Ordinal)));
+
+            var visibleText = window.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => block.IsVisible)
+                .Select(block => block.Text)
+                .ToArray();
+            Assert.Contains("Prior prompt", visibleText);
+            Assert.Contains("Working", visibleText);
+            Assert.Contains("Prior final", visibleText);
+            Assert.Contains("Next prompt", visibleText);
+            Assert.DoesNotContain("prior hidden working output", visibleText);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TranscriptRebuildsVisualRowsWhenWorkBoundaryReplacesToolRowWithWorkingRow()
     {
         await _session.Dispatch(async () =>

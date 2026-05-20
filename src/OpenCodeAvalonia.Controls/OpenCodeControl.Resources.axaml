@@ -71,6 +71,7 @@
   <sys:Double x:Key="OpenCodeControlToolbarRowSpacing">0</sys:Double>
   <sys:Double x:Key="OpenCodeControlHeaderInlineGap">4</sys:Double>
   <sys:Double x:Key="OpenCodeControlHeaderIdentityGap">4</sys:Double>
+  <sys:Double x:Key="OpenCodeControlHeaderContextMaxWidth">128</sys:Double>
   <sys:Double x:Key="OpenCodeControlStatusDotSize">6</sys:Double>
   <sys:Double x:Key="OpenCodeControlHeaderStatusMaxWidth">150</sys:Double>
   <CornerRadius x:Key="OpenCodeControlToolbarCornerRadius">6</CornerRadius>

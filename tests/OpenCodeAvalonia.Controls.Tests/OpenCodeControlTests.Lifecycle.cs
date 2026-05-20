@@ -44,6 +44,7 @@ public sealed partial class OpenCodeControlTests
             var powerIcon = control.FindControl<ShapePath>("StartupPowerIcon");
             var spinner = control.FindControl<Grid>("StartupSpinner");
             var title = control.FindControl<TextBlock>("StartupOverlayTitleTextBlock");
+            var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
 
             Assert.NotNull(chromeRoot);
             Assert.NotNull(overlay);
@@ -51,6 +52,7 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(powerIcon);
             Assert.NotNull(spinner);
             Assert.NotNull(title);
+            Assert.NotNull(contextSize);
             Assert.True(overlay!.IsVisible);
             Assert.Equal(1, overlay.Opacity);
             Assert.True(overlay.IsHitTestVisible);
@@ -61,6 +63,7 @@ public sealed partial class OpenCodeControlTests
             Assert.False(spinner!.IsVisible);
             Assert.Null(control.FindControl<ProgressBar>("StartupProgressBar"));
             Assert.Equal("OpenCode is off", title!.Text);
+            Assert.Equal("--", contextSize!.Text);
 
             window.Close();
             return true;
@@ -1026,7 +1029,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ContextFooterIncludesPendingStagedContextEstimate()
+    public async Task ContextHeaderIncludesPendingStagedContextEstimate()
     {
         await _session.Dispatch(async () =>
         {
@@ -1045,12 +1048,93 @@ public sealed partial class OpenCodeControlTests
             window.Show();
             await WaitForLayoutAsync(2);
             var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
-            Assert.Equal("Context 4.1K (1%)", contextSize?.Text);
+            Assert.Equal("4.1K (1%)", contextSize?.Text);
 
             await control.StageContextAsync(new OpenCodeStagedContext(new string('x', 8_000)) { Label = "Hidden" });
             await WaitUntilAsync(() => contextSize?.Text?.Contains("staged", StringComparison.Ordinal) == true, TimeSpan.FromSeconds(2));
 
-            Assert.Equal("Context 6.1K (+~2K staged) (1%)", contextSize!.Text);
+            Assert.Equal("6.1K (+~2K staged) (1%)", contextSize!.Text);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ContextHeaderShowsStagedOnlyEstimateWithoutPrefix()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, statusText: "Ready");
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+            var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
+            Assert.Equal("--", contextSize?.Text);
+
+            await control.StageContextAsync(new OpenCodeStagedContext(new string('x', 8_000)) { Label = "Hidden" });
+            await WaitUntilAsync(() => contextSize?.Text?.Contains("staged", StringComparison.Ordinal) == true, TimeSpan.FromSeconds(2));
+
+            Assert.Equal("~2K staged", contextSize!.Text);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ContextHeaderUpdatesFromInputTokenDiagnosticOnTranscriptChange()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var currentModel = new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast", "balanced");
+            fakeSession.Messages = Array.Empty<OpenCodeMessage>();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+            var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
+            Assert.Equal("--", contextSize?.Text);
+
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-input-tokens",
+                    OpenCodeMessageRole.Assistant,
+                    DateTimeOffset.UtcNow,
+                    [new OpenCodeTextMessagePart("Done")],
+                    new OpenCodeMessageMetadata(currentModel, "build"),
+                    [new OpenCodeDiagnosticItem("input", "49152")],
+                    OpenCodeMessageActionAvailability.Copy),
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+
+            await WaitUntilAsync(() => !string.Equals(contextSize?.Text, "--", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+            Assert.Equal("49K (12%)", contextSize!.Text);
 
             window.Close();
             await control.ResetAsync();

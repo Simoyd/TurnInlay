@@ -60,7 +60,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private bool _showTaskProgress;
     private long? _contextTokenCount;
     private OpenCodeStagedContextStatus _stagedContextStatus = OpenCodeStagedContextStatus.Empty;
-    private string _contextSizeText = "Context --";
+    private string _contextSizeText = "--";
     private bool _showDiagnostics;
     private bool _showReasoning;
     private bool _showCompactionMarkers;
@@ -1357,14 +1357,14 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var stagedTokenEstimate = _stagedContextStatus.EstimatedTokenCount;
         if (_contextTokenCount is null && stagedTokenEstimate <= 0)
         {
-            ContextSizeText = "Context --";
+            ContextSizeText = "--";
             return;
         }
 
         var totalTokenCount = (_contextTokenCount ?? 0) + stagedTokenEstimate;
         var text = _contextTokenCount is null
-            ? $"Context ~{FormatTokenCount(stagedTokenEstimate)} staged"
-            : $"Context {FormatTokenCount(totalTokenCount)}";
+            ? $"~{FormatTokenCount(stagedTokenEstimate)} staged"
+            : FormatTokenCount(totalTokenCount);
         if (_contextTokenCount is not null && stagedTokenEstimate > 0)
         {
             text = $"{text} (+~{FormatTokenCount(stagedTokenEstimate)} staged)";
@@ -1389,22 +1389,52 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     {
         foreach (var message in messages.Reverse())
         {
+            long? totalCount = null;
+            long? inputCount = null;
             foreach (var diagnostic in message.Diagnostics)
             {
-                if (IsContextTokenDiagnostic(diagnostic.Key) && TryParseTokenCount(diagnostic.Value, out var count))
+                if (IsContextTokenTotalDiagnostic(diagnostic.Key) && TryParseTokenCount(diagnostic.Value, out var total))
                 {
-                    return count;
+                    totalCount = total;
+                    break;
                 }
+
+                if (inputCount is null && IsContextTokenInputDiagnostic(diagnostic.Key) && TryParseTokenCount(diagnostic.Value, out var input))
+                {
+                    inputCount = input;
+                }
+            }
+
+            if (totalCount is not null)
+            {
+                return totalCount;
+            }
+
+            if (inputCount is not null)
+            {
+                return inputCount;
             }
         }
 
         return null;
     }
 
-    private static bool IsContextTokenDiagnostic(string key)
+    private static bool IsContextTokenTotalDiagnostic(string key)
     {
         return string.Equals(key, "tokens.total", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(key, "total", StringComparison.OrdinalIgnoreCase);
+            || string.Equals(key, "total", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(key, "total_tokens", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(key, "tokens.total_tokens", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsContextTokenInputDiagnostic(string key)
+    {
+        return string.Equals(key, "input", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(key, "tokens.input", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(key, "input_tokens", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(key, "tokens.input_tokens", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(key, "prompt_tokens", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(key, "tokens.prompt_tokens", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool TryParseTokenCount(string value, out long count)
