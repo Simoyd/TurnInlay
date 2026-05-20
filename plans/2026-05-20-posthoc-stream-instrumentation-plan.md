@@ -6,11 +6,11 @@ Branch: `ai/posthoc-stream-instrumentation-plan`
 
 Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-posthoc-stream-instrumentation-plan`
 
-Status: planned; docs-only validation passed; local handoff is the task-branch commit containing this plan. No product implementation is included in this task.
+Status: max-confidence reviewed; docs-only validation passed; local handoff is the task-branch commit containing the max-confidence update. No product implementation is included in this task.
 
 ## Goal
 
-Design metadata-only diagnostics that automatically capture the short send/stream/settle window so a human can inspect evidence after streaming completes. The design must not depend on attaching during a 3-5 second response and must distinguish, as far as the available process boundaries allow, between provider/sidecar cadence, runtime receive/apply/refresh delays, and Avalonia control presentation delays.
+Design metadata-only diagnostics that automatically capture the short send/stream/settle window so a human can inspect evidence after streaming completes. The design must not depend on attaching during a 3-5 second response and must distinguish, as far as the available process boundaries allow, between sidecar/client receive cadence, runtime receive/apply/refresh delays, and Avalonia control presentation delays. Provider generation timing is not claimed unless a later sidecar/provider metadata seam is explicitly implemented and proven.
 
 ## Problem Statement
 
@@ -31,6 +31,27 @@ The current live diagnostic flow requires fetching a snapshot while a stream is 
 | Runtime capture | `session-id-0967` | Runtime, sidecar/SSE, submit, refresh, correlation IDs | Add bounded metadata-only latency trace windows opened automatically around submit/stream and closed after idle/settle; include transport, POST, SSE, delta, notify, and refresh milestones. |
 | DebugHost retention/export | `session-id-0966` | DebugHost endpoint, retained windows, operator workflow, redaction | Add DebugHost in-memory completed-window retention and endpoints such as latest/current/by-id; capture checkpoints during the run so export after completion is sufficient. |
 | Control correlation | `session-id-0965` | Avalonia control sync, rendering, dispatcher, layout, runtime-to-control correlation | Add metadata-only presentation events with sync operation IDs, dispatcher latency, projection/render/cache counters, and layout timing correlated to runtime notification causes. |
+| Max-confidence product/scope | `session-id-0960` | User outcome and scope boundary | Keep post-hoc windows as the user-facing answer, narrow claims to sidecar/client receive cadence, avoid public telemetry, and split the first implementation slice from rich follow-ups. |
+| Max-confidence architecture/API | `session-id-0959` | Runtime/control/DebugHost integration and API boundaries | Keep DTOs internal or DebugHost-owned, preserve GET-only loopback diagnostics, avoid public session-event contract changes, and ensure retained window reads do not capture fresh live snapshots. |
+| Max-confidence feasibility | `session-id-0958` | Sequencing and hidden coupling | Treat full Runtime+DebugHost+Controls+derived analysis as too broad for one safe slice; implement runtime trace windows plus DebugHost retained export first. |
+| Max-confidence privacy | `session-id-0957` | Redaction, retention, export safety | Apply redaction at capture time, avoid retaining raw snapshot/log payloads, disable stable text hashes by default, cap bytes/checkpoints, and add canary leak tests. |
+| Max-confidence validation | `session-id-0956` | Acceptance criteria and proof quality | Require after-completion evidence from `/debug/diagnostic-windows/latest`, add a bottleneck acceptance matrix, and keep live sidecar proof separate from fake-server classifier tests. |
+
+## Max-Confidence Synthesis
+
+The review found no human-needed decision for a conservative implementation. The safe default is to implement a first slice that proves post-hoc capture for OpenCodeAvalonia's local pipeline without claiming provider-generation timing.
+
+Default decisions after review:
+
+- First implementation slice: runtime trace windows plus DebugHost retained-window export, capture-time redaction, overflow counters, and post-completion retrieval tests.
+- Follow-up slice: control presentation/render/layout timing only if the first slice cannot classify the bottleneck or points at UI latency.
+- Deferred unless explicitly promoted: sidecar/provider timestamp metadata for hard provider-vs-sidecar separation.
+- DebugHost diagnostics remain GET-only/read-only over HTTP. Marker support is UI-local only or deferred; no mutating marker endpoint is part of the default plan.
+- Retained-window endpoints return stored windows. They must not call the live snapshot capture path before selecting `/latest`, `/current`, or by-ID results.
+- Retained windows store sanitized DTOs, not raw `OpenCodeControlDiagnosticSnapshot` or runtime raw-payload ring objects.
+- Default retained exports omit raw text, tool inputs, paths, file names, run-target/provider/model/agent identifiers, raw payloads, stable content hashes, DebugHost prompt-log text, sidecar endpoint/port/PID/path/lease/env details, headers, auth values, and request bodies.
+
+Residual human decisions only become necessary if the requested proof level changes to require provider-generation timing separate from sidecar buffering, or if HTTP-based marker mutation is explicitly desired.
 
 ## Design Principles
 
@@ -81,12 +102,16 @@ Default retention:
 - memory-only, process-local, cleared on process exit;
 - default redaction applied at capture time, not only export time.
 
+Retained windows must be stored as dedicated sanitized DTOs. Do not retain existing live snapshot objects wholesale, because current live/debug shapes can include fields that are not safe for post-hoc retention by default, such as stable text hashes, file names, current run-target metadata, raw payload rings, or DebugHost log text.
+
 Suggested endpoints:
 
 - `GET /debug/diagnostic-windows` returns retained window metadata;
 - `GET /debug/diagnostic-windows/latest` returns the last completed window;
 - `GET /debug/diagnostic-windows/current` returns the in-progress window or `404`;
 - `GET /debug/diagnostic-windows/{windowId}` returns a retained window by ID.
+
+These retained-window endpoints should return already stored windows and must not capture a fresh live snapshot as a side effect of the read. They should keep the existing DebugHost diagnostics posture: loopback-only, bearer-token-gated, `GET`-only, and `Cache-Control: no-store`.
 
 Suggested payload fields:
 
@@ -109,7 +134,7 @@ Operator workflow:
 2. Optionally mark the next send before a suspicious prompt.
 3. Send normally; no action is needed during streaming.
 4. After completion, copy the last response window or fetch `/debug/diagnostic-windows/latest`.
-5. If the issue is noticed after completion, attach a predefined marker to the latest retained window before export.
+5. If the issue is noticed after completion, use a local DebugHost UI-only predefined marker if implemented. Do not add HTTP marker mutation unless a later task explicitly changes the current read-only diagnostics posture.
 
 ### 3. Control Presentation Timeline
 
@@ -145,7 +170,7 @@ Derived analysis should compute:
 
 Each retained window should include derived, content-safe conclusions where possible:
 
-- Sidecar/provider cadence likely: sidecar/SSE events arrive at coarse intervals with large delta lengths or message updates.
+- Sidecar/client receive cadence likely: sidecar/SSE events arrive at coarse intervals with large delta lengths or message updates. Provider generation timing remains unknown without sidecar/provider metadata.
 - Runtime issue likely: sidecar/SSE events arrive quickly but runtime apply/notify or refresh merge is sparse or blocked.
 - Refresh issue likely: deltas absent or incomplete while refresh routes update messages at coarse intervals, with route/lock/coalescing timings showing the gap.
 - Control issue likely: runtime notifications are quick but dispatcher/projection/render/layout events lag or coalesce excessively.
@@ -161,18 +186,19 @@ Default retained exports must use safe redaction:
 - `includeFileNames=false` for retained exports unless explicitly enabled;
 - `includeRawPayload=false`;
 - `includeRunTarget=false` for provider/model/agent identifiers unless explicitly enabled;
-- never export bearer tokens, generated sidecar credentials, raw prompt text, raw model output, or raw `message.part.delta` payloads.
+- `includeStableTextHashes=false` unless explicitly enabled before capture;
+- never export bearer tokens, generated sidecar credentials, raw prompt text, raw model output, raw `message.part.delta` payloads, HTTP header values, auth values, request bodies, sidecar endpoint/port/PID/path/lease/env details, or DebugHost submitted-prompt log text.
 
 If text previews are ever needed for a diagnostic run, the operator should opt in before capture. Post-hoc exports should not reveal text that was not retained.
 
 ## Implementation Sequence
 
-1. Add runtime trace-window data model, bounded recorder, operation IDs, and export shape behind existing internal diagnostics.
-2. Instrument submit, POST, SSE/global event handling, delta apply/reject, notify, refresh queue/dequeue/route/merge, close/timeout, and overflow counters.
-3. Add DebugHost retained-window recorder and endpoints, preserving existing live snapshot endpoints.
-4. Add safe capture-time redaction defaults, retained-window metadata list/latest/current/by-id, and operator marker support.
-5. Add control `PresentationEvents`, sync operation IDs, dispatcher timing, projection/render/cache counters, and layout/scroll-follow timing.
-6. Add derived analysis summaries to retained windows.
+1. First slice: add runtime trace-window data model, bounded recorder, operation IDs, export shape, capture-time-safe sanitized DTOs, overflow/byte/checkpoint caps, and post-completion close/timeout behavior behind existing internal diagnostics.
+2. First slice: instrument submit, POST timing, SSE/global event receipt metadata, delta apply/reject, notify, refresh queue/dequeue/route/merge, close/timeout, and overflow counters. Store normalized route/method/status/duration/request IDs, not header values, endpoint URIs, auth, request bodies, or sidecar internals.
+3. First slice: add DebugHost retained-window recorder and GET-only endpoints, preserving existing live snapshot endpoints and ensuring retained-window reads do not trigger fresh live capture.
+4. First slice: add safe capture-time redaction defaults, retained-window metadata list/latest/current/by-id, leak canary tests, and post-completion export workflow.
+5. Follow-up slice if needed: add control `PresentationEvents`, sync operation IDs, dispatcher timing, projection/render/cache counters, layout/scroll-follow timing, and internal runtime notification correlation without widening public contracts.
+6. Follow-up slice if useful: add derived analysis summaries to retained windows after raw evidence capture is reliable.
 7. Update docs/playbooks for the new post-hoc DebugHost diagnostic workflow after implementation.
 
 ## Validation Plan
@@ -184,6 +210,18 @@ If text previews are ever needed for a diagnostic run, the operator should opt i
 - Control tests for off-thread `Changed` dispatch latency, coalesced cause tracking, projection/render/cache counters, layout timing, and bounded `PresentationEvents` retention.
 - Integration-style fake-server test proving a completed fast stream can be exported after completion with enough metadata to classify the bottleneck.
 - Live current-RID custom-sidecar proof remains a separate validation step for real provider/sidecar cadence claims.
+
+Acceptance matrix for future implementation:
+
+| Scenario | Required after-completion evidence |
+| --- | --- |
+| Coarse sidecar/client receive cadence | `/debug/diagnostic-windows/latest` shows coarse SSE/event receipt intervals with large delta/message-update lengths and no later local bottleneck. |
+| Fast SSE with delayed runtime apply/notify | Stored window shows fast receipt intervals but delayed apply/notify milestones. |
+| Fast runtime notify with delayed control presentation | Stored window shows fast runtime notify milestones and delayed control dispatcher/projection/render/layout events. |
+| Refresh-only coarse updates | Stored window shows no usable deltas, but refresh route/merge updates message metadata at coarse intervals. |
+| Overflow/high-frequency stream | Stored window keeps aggregate counters and explicit overflow/drop records instead of silently losing the window. |
+| Cancel/fault/timeout | Stored window closes with terminal status and enough milestones to explain partial evidence. |
+| Cross-session ignored events | Stored window records ignored/mismatched event counts without content and without contaminating the active session window. |
 
 ## Out Of Scope For This Plan
 
@@ -203,11 +241,18 @@ If text previews are ever needed for a diagnostic run, the operator should opt i
 - [x] Synthesized agent findings into this dated plan.
 - [x] Run docs-only validation.
 - [x] Prepare local task-branch handoff commit.
+- [x] Loaded `max-confidence` skill after user request.
+- [x] Dispatched five additional read-only xhigh investigate lanes for product scope, architecture/API fit, feasibility/sequencing, privacy/redaction, and validation/proof quality.
+- [x] Synthesized max-confidence defaults and sharpened implementation slicing, redaction, endpoint, and acceptance guidance.
+- [x] Rerun docs-only validation after max-confidence update.
+- [x] Prepare local task-branch handoff commit for max-confidence update.
 
 ## Validation Ledger
 
 - passed: `git diff --check`.
 - passed: conflict-marker scan via repository grep tool for `^(<<<<<<<|=======|>>>>>>>)` in Markdown files found no matches.
+- passed: max-confidence update rerun `git diff --check`.
+- passed: max-confidence update rerun conflict-marker scan via repository grep tool for `^(<<<<<<<|=======|>>>>>>>)` in Markdown files found no matches.
 - not applicable: product build/tests for this task unless the plan/index docs edit changes product code, runtime behavior, build files, or public contracts.
 
 ## Manual Blocker And Bypass Ledger
@@ -216,3 +261,4 @@ If text previews are ever needed for a diagnostic run, the operator should opt i
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Post-hoc live proof | Proving real provider/sidecar/runtime/control cadence after implementation | Run DebugHost with the future retained-window instrumentation and export the last completed window after a real response | The instrumentation is only planned in this task and live Windows/provider proof requires a future run | Plan for after-the-fact retained windows now; do not claim live proof until implementation and capture happen | User explicitly requested planning first | Deferred, not a blocker for this plan | Implement instrumentation in a later task, then run DebugHost and inspect `/debug/diagnostic-windows/latest` |
 | Provider-vs-sidecar split | Separating provider generation cadence from sidecar buffering | Sidecar-emitted metadata timestamps/counters or accepted narrower claim | Runtime can only observe when events reach this process | Treat runtime receive cadence as sidecar/client cadence unless sidecar metadata is added | Not yet decided | Open design constraint | During implementation planning, decide whether sidecar metadata is needed for the desired proof level |
+| HTTP marker mutation | Attaching markers after completion without weakening the current read-only diagnostics posture | Explicit decision to add mutating diagnostic endpoints if UI-local markers are insufficient | Current DebugHost diagnostics are GET-only/read-only and tests cover non-GET rejection | Default to UI-local predefined markers or defer marker support | Not requested | Deferred, not a blocker for post-hoc capture | Do not add marker POST/PUT endpoints in the first implementation slice |
