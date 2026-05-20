@@ -1223,10 +1223,13 @@ layout {
             Foreground = Brush.Parse("#B8C2D0"),
             FontSize = 12,
             TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxLines = 1,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Center,
         };
         AutomationProperties.SetName(pathText, $"Workspace path for {pane.Title}");
+        ToolTip.SetTip(pathText, pathText.Text);
+        AutomationProperties.SetHelpText(pathText, pathText.Text);
 
         var workspaceButton = new Button
         {
@@ -1249,6 +1252,7 @@ layout {
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),
             ColumnSpacing = 4,
             ClipToBounds = true,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Children =
             {
                 pathText,

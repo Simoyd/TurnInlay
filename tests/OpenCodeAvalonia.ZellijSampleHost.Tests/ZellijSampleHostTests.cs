@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -1771,7 +1772,11 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.True(detailGrid.ClipToBounds);
             Assert.Equal(TextTrimming.CharacterEllipsis, pathText.TextTrimming);
             Assert.True(double.IsPositiveInfinity(pathText.MaxWidth));
+            Assert.Equal(1, pathText.MaxLines);
             Assert.Equal(HorizontalAlignment.Stretch, pathText.HorizontalAlignment);
+            Assert.Equal(HorizontalAlignment.Stretch, detailGrid.HorizontalAlignment);
+            Assert.Equal(pathText.Text, ToolTip.GetTip(pathText));
+            Assert.Equal(pathText.Text, AutomationProperties.GetHelpText(pathText));
             Assert.Equal(1, Grid.GetColumn(workspaceButton));
             Assert.Contains("ghost", workspaceButton.Classes);
             Assert.Contains("headerAction", workspaceButton.Classes);
@@ -1787,6 +1792,61 @@ public sealed class ZellijSampleHostTests : IDisposable
 
             Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && ReferenceEquals(block, pathText));
             Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && ReferenceEquals(button, workspaceButton));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PaneToolbarDetailLongWorkspacePathStaysInsideSessionMenu()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        var longWorkspacePath = Path.Combine(
+            workspace.Path,
+            "workspace-detail-overflow",
+            "segment-alpha-0123456789abcdef012345",
+            "segment-beta-0123456789abcdef012345",
+            "segment-gamma-0123456789abcdef012345",
+            "segment-delta-0123456789abcdef012345");
+        Directory.CreateDirectory(longWorkspacePath);
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(longWorkspacePath));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await Task.Delay(50);
+
+            var pane = window.Tabs[0].Panes[0];
+            var expectedPath = Path.GetFullPath(longWorkspacePath);
+            var detailGrid = Assert.IsType<Grid>(pane.Control.ToolbarDetailContent);
+            var pathText = detailGrid.Children.OfType<TextBlock>().Single(block => AutomationProperties.GetName(block) == "Workspace path for Operator");
+            var workspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Change workspace for Operator"));
+
+            Assert.Equal(expectedPath, pathText.Text);
+            Assert.Equal(TextTrimming.CharacterEllipsis, pathText.TextTrimming);
+            Assert.Equal(1, pathText.MaxLines);
+            Assert.Equal(expectedPath, ToolTip.GetTip(pathText));
+            Assert.Equal(expectedPath, AutomationProperties.GetHelpText(pathText));
+
+            FlyoutBase.ShowAttachedFlyout(pane.Control.FindControl<Button>("SessionMenuButton")!);
+            await Task.Delay(50);
+
+            var detailPresenter = pane.Control.FindControl<ContentPresenter>("ToolbarDetailPresenter")!;
+            var presenterWidth = detailPresenter.Bounds.Width;
+            var gridBounds = GetBoundsRelativeTo(detailGrid, detailPresenter);
+            var pathBounds = GetBoundsRelativeTo(pathText, detailPresenter);
+            var buttonBounds = GetBoundsRelativeTo(workspaceButton, detailPresenter);
+
+            Assert.True(pathText.IsEffectivelyVisible);
+            Assert.True(workspaceButton.IsEffectivelyVisible);
+            Assert.True(workspaceButton.IsEnabled);
+            Assert.True(detailGrid.ClipToBounds);
+            Assert.True(presenterWidth > 0);
+            Assert.True(gridBounds.Right <= presenterWidth + 1, "The Zellij detail grid should be contained by the session menu detail presenter.");
+            Assert.True(buttonBounds.Right <= presenterWidth + 1, "Change workspace should remain visible inside the details surface.");
+            Assert.True(pathBounds.Right <= buttonBounds.Left + 1, "The long workspace path should trim before the action button.");
 
             window.Close();
             return true;
@@ -2110,6 +2170,13 @@ public sealed class ZellijSampleHostTests : IDisposable
         var point = control.TranslatePoint(new Point(0, 0), relativeTo);
         Assert.NotNull(point);
         return point.Value;
+    }
+
+    private static Rect GetBoundsRelativeTo(Control control, Visual relativeTo)
+    {
+        var point = control.TranslatePoint(new Point(0, 0), relativeTo);
+        Assert.NotNull(point);
+        return new Rect(point.Value, control.Bounds.Size);
     }
 
     private static void AssertDescendantOf(Control descendant, Control ancestor)

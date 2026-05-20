@@ -35,8 +35,8 @@
               <Button x:Name="SessionMenuButton" Classes="ghost headerAction" Click="OnSessionMenuClick" Content="&#x22EE;" ToolTip.Tip="Session details and actions" automation:AutomationProperties.Name="Open session menu">
                 <primitives:FlyoutBase.AttachedFlyout>
                   <Flyout Placement="BottomEdgeAlignedLeft">
-                    <Border Width="360"
-                            MaxWidth="360"
+                    <Border Width="{DynamicResource OpenCodeControlSessionMenuWidth}"
+                            MaxWidth="{DynamicResource OpenCodeControlSessionMenuWidth}"
                             Padding="{DynamicResource OpenCodeControlSessionMenuPadding}"
                             Background="#111821"
                             BorderBrush="#2B3A4F"
@@ -57,9 +57,14 @@
                             <Button x:Name="CommandPaletteButton" Classes="ghost headerAction" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnCommandPaletteClick" Content="Command palette..." automation:AutomationProperties.Name="Open command palette" />
                           </StackPanel>
 
-                          <StackPanel x:Name="ToolbarDetailMenuSection" Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}" IsVisible="False">
+                          <StackPanel x:Name="ToolbarDetailMenuSection" Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}" IsVisible="False" ClipToBounds="True">
                             <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Details" />
-                            <ContentPresenter x:Name="ToolbarDetailPresenter" IsVisible="False" />
+                            <ContentPresenter x:Name="ToolbarDetailPresenter"
+                                              Width="{DynamicResource OpenCodeControlSessionMenuContentWidth}"
+                                              MaxWidth="{DynamicResource OpenCodeControlSessionMenuContentWidth}"
+                                              HorizontalAlignment="Stretch"
+                                              ClipToBounds="True"
+                                              IsVisible="False" />
                           </StackPanel>
 
                           <StackPanel x:Name="ToolActivityMenuSection"

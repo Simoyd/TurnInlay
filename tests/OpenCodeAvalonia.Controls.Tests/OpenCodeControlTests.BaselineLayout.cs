@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -704,6 +705,82 @@ public sealed partial class OpenCodeControlTests
             Assert.Same(replacementDetail, detailPresenter!.Content);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), block => ReferenceEquals(block, detail));
             Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => ReferenceEquals(block, replacementDetail));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SessionMenuConstrainsToolbarDetailContentToFlyoutWidth()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, statusText: "Ready");
+            var pathText = new TextBlock
+            {
+                Text = "/workspace/" + new string('a', 220),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            var action = new Button
+            {
+                Content = "Change workspace...",
+                MinWidth = 120,
+            };
+            var detail = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                ColumnSpacing = 4,
+                ClipToBounds = true,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Children =
+                {
+                    pathText,
+                    action,
+                },
+            };
+            Grid.SetColumn(action, 1);
+            var control = new OpenCodeControl
+            {
+                ToolbarDetailContent = detail,
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var sessionMenuButton = control.FindControl<Button>("SessionMenuButton")!;
+            var detailPresenter = control.FindControl<ContentPresenter>("ToolbarDetailPresenter")!;
+            FlyoutBase.ShowAttachedFlyout(sessionMenuButton);
+            await WaitForLayoutAsync(3);
+
+            var expectedContentWidth = ReadResource<double>(control, "OpenCodeControlSessionMenuContentWidth");
+            var menuWidth = ReadResource<double>(control, "OpenCodeControlSessionMenuWidth");
+            var detailScrollViewer = detailPresenter.GetVisualAncestors().OfType<ScrollViewer>().First();
+            var detailBounds = GetBoundsRelativeTo(detail, detailPresenter);
+            var pathBounds = GetBoundsRelativeTo(pathText, detailPresenter);
+            var actionBounds = GetBoundsRelativeTo(action, detailPresenter);
+
+            Assert.Equal(360, menuWidth);
+            Assert.Equal(340, expectedContentWidth);
+            Assert.Equal(expectedContentWidth, detailPresenter.Width);
+            Assert.Equal(expectedContentWidth, detailPresenter.MaxWidth);
+            Assert.Equal(HorizontalAlignment.Stretch, detailPresenter.HorizontalAlignment);
+            Assert.True(detailPresenter.ClipToBounds);
+            Assert.Equal(ScrollBarVisibility.Disabled, detailScrollViewer.HorizontalScrollBarVisibility);
+            Assert.True(detail.IsVisible);
+            Assert.True(action.IsVisible);
+            Assert.True(detailBounds.Right <= expectedContentWidth + 1, "Host detail content should stay inside the finite menu detail presenter.");
+            Assert.True(actionBounds.Right <= expectedContentWidth + 1, "The action column should remain visible inside the details surface.");
+            Assert.True(pathBounds.Right <= actionBounds.Left + 1, "The long text column should trim before the action column.");
 
             window.Close();
             await fakeSession.DisposeAsync();
