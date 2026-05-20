@@ -6,7 +6,7 @@ Date: 2026-05-20
 
 - Phase: plan-only root-cause reassessment after the third observed failure; no product implementation has been made in this pass.
 - Last updated: 2026-05-20.
-- Current confidence: High that the previous implementation addressed only part of the identity problem. The screenshots strongly match a same logical prompt being represented by unstable message/part identities while the control faithfully renders the exposed state.
+- Current confidence: Max-confidence planning complete. Six additional read-only review lanes agreed the first mandatory implementation slice is same-ID submitted-prompt part-slot adoption plus active-submit generation tracking, with stable public/raw ID translation treated as an explicit compatibility gate rather than a half-implemented assumption.
 - Current routing: this plan supersedes `plans/2026-05-19-submitted-prompt-duplication-fix-plan.md` and `plans/2026-05-20-prompt-boundary-stability-plan.md` for current prompt-duplication work. Those earlier plans remain historical evidence only.
 
 ## User Request
@@ -41,6 +41,30 @@ The user explicitly requested four `xhigh` investigation agents, a step-back roo
 | Control transcript projection | `session-id-0940` | `OpenCodeControlViewModel` projection, render state, synthetic rows, status/activity rows | Control faithfully joins adjacent text parts with newlines and can also synthesize original-prompt rows; runtime must guarantee one logical prompt and control must avoid two top-level representations of the same represented prompt source. |
 | Sidecar event semantics | `session-id-0939` | Repo-known event/refresh semantics, diagnostic plans, fake-test blind spots | Fake tests modeled idealized ordering. Live sidecar may emit same-ID catch-up first, then different-ID or partial/no-part rows later, outside the narrow rollback/provisional window. |
 | End-to-end architecture | `session-id-0938` | Runtime/control contracts, stable keys, status projection, validation strategy | Treat submit as an operation-level state machine with a stable presentation identity until terminal/settled; stop letting raw sidecar ID churn leak into public transcript/projection keys. |
+
+## Max-Confidence Review Record
+
+After the initial four-agent root-cause pass, the user requested max confidence. Six additional read-only `investigate` lanes reviewed the entire plan:
+
+| Lane | Task/session id | Scope | Material finding |
+| --- | --- | --- | --- |
+| Runtime state model | `session-id-0930` | Submitted-prompt state feasibility, invariants, raw/public IDs | Use the existing generated `msg_...` submitted prompt ID as the stable public row where possible; keep a minimal public-to-raw alias map for actions if raw sidecar IDs diverge. |
+| Diagnostics/proof | `session-id-0929` | Live sidecar diagnostics and manual proof | Current diagnostics can partially classify persistent duplicates but not the first duplicate frame or visual-only recycling; add retained per-frame runtime/control/visual snapshots before claiming visual completion. |
+| Control projection | `session-id-0928` | Avalonia projection, status anchoring, row identity | Active status/inline activity anchoring must be a required control invariant: `Submitting`/`Working` must not attach to an assistant before the latest user prompt. |
+| Test matrix | `session-id-0927` | Automated regression quality | Add part-level and stable-ID sequence assertions; row-count tests alone missed the `test\ntest` case. |
+| Contracts/compatibility | `session-id-0926` | Public IDs, actions, host-facing DTOs | Default to no public API shape change, but explicitly define public message IDs as normalized OpenCodeAvalonia IDs and translate raw sidecar IDs internally for runtime-owned actions. |
+| Sequencing/risk | `session-id-0925` | Smallest coherent implementation slice and overbuild risk | Do not implement the full stable-public-ID rewrite as one broad slice. First fix same-ID part adoption with an active-submit identity nucleus; gate broader raw/public rewriting separately. |
+
+### Synthesized max-confidence defaults
+
+- No human-needed product decision is required before implementation starts.
+- First code slice must be narrow and fail-first: reproduce same-message-ID real-part adoption producing duplicate logical text parts, then fix that path.
+- Add an internal active-submit identity nucleus immediately, but do not rewrite every runtime/public ID path until the same-ID part defect is covered and the required translation points are enumerated.
+- If/when public IDs remain stable while raw sidecar IDs differ, treat public IDs as normalized OpenCodeAvalonia IDs, not host-supported raw sidecar route tokens; translate internally at runtime action/route boundaries.
+- Required raw/public translation points include revert/undo, fork/child source IDs, parent IDs, approval/question message IDs, work boundaries, compaction/replay source IDs, snapshots/checkpoints, and external-open context fields when those paths cross raw sidecar IDs.
+- Diagnostics must avoid raw prompt text by default; use IDs, kinds, lengths, hashes/previews, slot decisions, and retained frame samples. `includeText=true` / raw payload capture are escalation tools for manual repro evidence, not default logging.
+- Control validation must include status-host identity and row/view identity stability, not just visible text counts.
+- Fake-server tests are necessary but remain supplemental; live/manual current-RID proof blocks any claim that the visual flicker is fixed.
 
 ## Evidence From Current Code
 
@@ -98,7 +122,7 @@ The diagnostic window should record submission generation, local prompt ID, raw 
 
 ### 2. Introduce an internal submitted-prompt operation state machine
 
-Replace ad hoc submitted-prompt tracking with an internal `SubmittedPromptTurnState` concept scoped to the active submit operation. It should track at minimum:
+Replace ad hoc submitted-prompt tracking with an internal active-submit identity nucleus, eventually represented as a `SubmittedPromptTurnState` concept scoped to the active submit operation. The first implementation slice should keep this nucleus deliberately small while still tracking the pieces needed to adopt same-ID real parts safely. It should track at minimum:
 
 - stable local submission generation ID;
 - stable public prompt row ID used from optimistic submit through settle;
@@ -107,20 +131,22 @@ Replace ad hoc submitted-prompt tracking with an internal `SubmittedPromptTurnSt
 - prompt part slots built from the submitted text/files/structured parts;
 - preexisting message IDs so old same-text history cannot be captured;
 - rollback state, accepted state, cancelled/superseded state, and terminal/settled state;
-- raw-to-public ID rewrite map for events, refresh snapshots, `/turns`, parent IDs, and follow-up actions.
+- raw-to-public ID rewrite map for events, refresh snapshots, `/turns`, parent IDs, and follow-up actions when implementation reaches the stable-public-ID rewrite gate.
 
 The state should persist until the active turn is terminal/settled or the submit is explicitly rolled back/cancelled/replaced. Do not end the alias window merely because the optimistic message ID appears in a same-ID event.
 
 ### 3. Keep one stable public prompt identity
 
-The public transcript should not swap from optimistic ID to authoritative sidecar ID during the active submit window if that churn can rebuild control rows or briefly expose both identities. Prefer:
+The public transcript should not swap from optimistic ID to authoritative sidecar ID during the active submit window if that churn can rebuild control rows or briefly expose both identities. The conservative compatibility default is:
 
 - keep the stable public ID created for the submitted prompt;
 - map all raw sidecar IDs to that stable public ID internally;
 - rewrite parent IDs and `/turns` boundary IDs through the alias map before publishing; and
 - translate public IDs back to raw sidecar IDs only at runtime/action boundaries that require raw IDs.
 
-If implementation proves stable public IDs are impossible without contract changes, pause and document the narrow public-contract decision before changing DTO/API behavior.
+Public message IDs are normalized OpenCodeAvalonia IDs, not a supported raw-sidecar route contract for hosts. Keep raw sidecar IDs internal. If implementation proves this cannot be preserved without changing public DTO/API shape, pause and document the narrow public-contract decision before changing the contract.
+
+Implementation must not half-apply this rule. If public IDs are kept stable after raw sidecar IDs diverge, the same slice must translate runtime-owned actions and host-facing message ID DTOs that cross raw sidecar boundaries.
 
 ### 4. Adopt same-ID real parts by logical slot, not by string ID order
 
@@ -153,39 +179,51 @@ Control changes should be secondary and evidence-driven. Add or keep control-sid
 
 - diagnostic assertion/logging for duplicate projected IDs and duplicate represented prompt source IDs;
 - suppress an `oca-original-prompt:*` row only when its source/alias is already represented top-level;
-- keep the pending activity/status row keyed by the active submit/turn so it does not attach to an unstable previous assistant row;
+- keep the pending activity/status row keyed by the active submit/turn so it does not attach to an unstable previous assistant row or any assistant before the latest user prompt;
+- verify row/view identity stability across submit alias transitions by projected IDs, row object reuse, collection-change shape, and prompt block counts;
 - verify `OpenCodeMessageRenderState` still renders legitimate repeated text, while runtime tests ensure submitted-prompt parts are not duplicated accidentally.
 
 Do not add a generic `test`-equals-`test` visual dedupe.
 
 ## Implementation Phases For The Later Fix
 
-### Phase A: classification and regression harness
+### Phase A: classification and fail-first regression harness
 
-- Add focused diagnostic capture around submit generation, alias decisions, raw/public IDs, part-slot aliases, projection rows, and visible prompt block counts.
-- Add a failing fake-server regression for same-ID real part adoption that currently produces one message with two equivalent text parts.
-- Add an end-to-end control/headless proof that detects one visible prompt bubble and forbids a block plain text of `test\ntest` unless the submitted prompt literally contained that newline.
+- Add a failing fake-server regression for same-ID real part adoption that currently produces one message with two equivalent text parts. This is the first mandatory gate because it directly matches the `test` / `test` bubble.
+- Assert one public user message, exactly one logical submitted text part, no joined duplicate plain-text source, and the invariant on every `Changed` snapshot.
+- Add focused diagnostic capture around submit generation, alias decisions, raw/public IDs, part-slot aliases, projection rows, represented-source IDs, status-host row ID, and visible prompt block counts.
+- Add an end-to-end control/headless proof that detects one visible prompt bubble and forbids duplicate logical submitted-prompt rendering unless the submitted prompt literally contained that newline or intentional repeated structured parts.
 
-### Phase B: runtime stable submit state
+### Phase B: active-submit identity nucleus and same-ID adoption
 
-- Add `SubmittedPromptTurnState` or equivalent narrow internal data structure.
-- Route submit, `message.updated`, `message.part.updated`, deltas, removals, refresh, and `/turns` normalization through the state.
-- Keep one stable public prompt row through optimistic, provisional, authoritative, refresh, cancel, rollback, and terminal transitions.
+- Add `SubmittedPromptTurnState` or equivalent narrow internal data structure with generation, public submitted message ID, submitted part slots, preexisting message IDs, raw message aliases, raw part ID by slot, and accepted/cancelled/superseded state.
+- Route submit, same-ID `message.updated`, and `message.part.updated` through the state first.
 - Add same-ID part-slot adoption before generic insertion.
+- Define same-ID acceptance and rollback transitions explicitly: failed POST before proven sidecar acceptance rolls back; failed POST after equivalent authoritative parts or another accepted-success condition keeps one accepted prompt.
+- Preserve existing different-ID provisional alias behavior unless it can safely reuse the slot map without widening scope.
 
-### Phase C: repeated-submit and cancellation hardening
+### Phase C: generation, repeated-submit, and cancellation hardening
 
 - Track submit generations so stale same-text rows from prior attempts cannot attach to the current submit.
 - Ensure cancel/rollback/supersede transitions expire only the intended generation and aliases.
 - Preserve legitimate repeated same-text user turns as separate turns once each submit becomes accepted/settled.
+- Add same-ID `message.part.delta` handling only if diagnostics or implementation routing shows deltas can touch active submitted prompt parts; otherwise keep it explicitly deferred.
 
-### Phase D: control projection proof and minimal hardening
+### Phase D: stable public/raw ID rewrite gate
+
+- Only after the active-submit nucleus is passing, decide whether the implementation must keep stable public IDs after raw sidecar IDs diverge.
+- If yes, implement the raw-to-public/public-to-raw map end to end for refresh snapshots, parent IDs, `/turns`, revert/undo, fork/child source IDs, approval/question message IDs, compaction/replay source IDs, snapshots/checkpoints, and external-open context fields.
+- Update `docs/reference/control-contract.md` to state that message IDs exposed by the built-in runtime are normalized OpenCodeAvalonia IDs and are not guaranteed raw sidecar route tokens.
+- If no raw/public divergence remains after same-ID adoption, record why this gate was unnecessary for the current fix and leave broader stable-ID normalization deferred.
+
+### Phase E: control projection proof and minimal hardening
 
 - Add projection diagnostics/invariants for represented prompt source identity.
 - Hide synthetic original-prompt rows only when an alias/source ID is already visible.
+- Add a required status-host invariant: active submit/status UI must not attach to a previous assistant before the latest user prompt.
 - If runtime public state is proven stable but the UI still flickers, add a stable active-turn status projection key; otherwise avoid production control masking.
 
-### Phase E: live/manual validation closeout
+### Phase F: live/manual validation closeout
 
 - Run focused fake-server regressions and control headless tests.
 - Run the fast non-slow suite.
@@ -199,15 +237,19 @@ Do not add a generic `test`-equals-`test` visual dedupe.
 | --- | --- | --- |
 | Runtime | Same message ID, optimistic fake part ID, incoming real text part ID with identical text | One public message, one logical text part, no `test\ntest` render source. |
 | Runtime | Same message ID, incoming real part differs only by normalization/format metadata | Optimistic slot is replaced/merged, not appended. |
+| Runtime | Same-ID `message.updated` without parts followed by POST failure, then equivalent real parts followed by POST failure | Rollback remains possible before proven acceptance; after proven sidecar acceptance the prompt remains once. |
 | Runtime | Different authoritative message ID arrives after same-ID catch-up | Still maps to the active submit generation or is rejected as stale; never exposes two active prompt rows. |
 | Runtime | `message.updated` with no parts, then delayed `message.part.updated` | Public transcript remains one stable prompt row across every `Changed` snapshot. |
 | Runtime | Refresh snapshot contains no-part, partial-part, then full authoritative prompt | No duplicate row or duplicate part; raw IDs map to stable public ID. |
 | Runtime | `/turns` references raw authoritative prompt ID | Boundary validation/projection uses rewritten public IDs and does not uncollapse prior completed `Working` spans. |
+| Runtime | Stable public ID sequence during active submit | Every `Changed` snapshot exposes the same public prompt ID/key until a documented settle/translation point. |
 | Runtime | Cancel then same-text resubmit while stale first-submit SSE arrives | Two legitimate attempts remain distinct; stale first-submit row cannot attach to the second generation. |
 | Runtime | Failed POST before acceptance vs failed POST after authoritative acceptance | Before acceptance rolls back; after acceptance keeps one accepted prompt. |
 | Runtime | Structured text/file/agent parts with non-lexical sidecar IDs | Part-slot aliases preserve order and replace correct slots. |
 | Controls | Runtime emits same-index alias transition | `OpenCodeControlViewModel.Messages` and visible blocks show one user prompt before/after dispatcher/layout turns. |
 | Controls | One message has duplicate text parts | Test reproduces `test\ntest`, proving why runtime part uniqueness matters. |
+| Controls | Active submit/status after latest user prompt | Status/inline activity is keyed to the active submit/turn and is not hosted by a previous assistant before the latest user prompt. |
+| Controls | Alias transition row identity | Projected IDs, row object references, collection-change shape, and prompt block counts remain stable enough to avoid visible duplicate/flicker. |
 | Controls | Synthetic `oca-original-prompt:*` source already visible via raw/alias prompt | One represented prompt source appears top-level; same-text unrelated history remains visible. |
 | Diagnostics | Submit trace across failure window | Trace records raw/public IDs, alias decisions, part-slot aliases, duplicate prompt counts/hashes, status key, projection row IDs. |
 | Live/manual | DebugHost/Zellij current-RID sidecar submit | Screen and diagnostics prove no duplicate prompt bubble and no prior `Working` flash during submit-to-working transition. |
@@ -242,6 +284,8 @@ Do not add a generic `test`-equals-`test` visual dedupe.
 | Synthesize root cause | Complete | This plan records same-ID part adoption gap, operation-window alias instability, and control represented-source risks. |
 | Write robust plan | Complete | This file is the requested Markdown plan and explicitly forbids product implementation in this pass. |
 | Route current plan from index | Complete | `plans/README.md` routes current prompt-submission stable identity work to this plan and leaves earlier prompt-duplication plans as historical. |
+| Run max-confidence review | Complete | Six additional read-only investigate lanes reviewed runtime state, diagnostics/proof, control projection, test matrix, contract compatibility, and sequencing risk. |
+| Synthesize max-confidence findings | Complete | Plan now prioritizes same-ID part-slot adoption as the first mandatory slice, makes active status anchoring a required control invariant, and records normalized public ID/raw sidecar translation defaults. |
 | Implement product fix | Not started | Explicitly out of scope for this user request. |
 | Run docs-only validation | Complete | `git diff --check` passed and Markdown conflict-marker scan under `plans/` found no matches. Product tests are not applicable for this plan/index-only change. |
 | Prepare local handoff scope | Complete | The only intended changes are this plan and the `plans/README.md` routing update; local commit evidence is reported by the coordinating agent final response. |
@@ -253,4 +297,4 @@ Do not add a generic `test`-equals-`test` visual dedupe.
 | Product implementation | Behavior change to fix the bug | Explicit follow-up implementation request after plan review | User explicitly said not to implement in this pass | Plan-only handoff | User requested plan-only | Blocked for this pass by user instruction | Wait for user approval before editing product code/tests. |
 | Live failing-frame evidence | Proving exact first duplicate source | Current-RID sidecar assets and an operator/runtime environment that reproduces the screenshot | This environment has not supplied live sidecar/manual GUI proof during this plan pass | Four-agent source analysis plus planned diagnostics | Not provided yet | Blocking visual no-flicker completion claim | Capture DebugHost/Zellij diagnostic window and screen recording during implementation validation. |
 | Current-RID sidecar smoke | Runtime route/event proof against selected custom sidecar | `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` or app-local current-RID sidecar assets | Previously unavailable in this environment | Use fake-server tests only as supplemental proof | Not bypassed | Blocking sidecar-backed completion claim | Provide/build sidecar assets before final validation. |
-| Public ID contract decision | Whether stable public local IDs can remain exposed while raw IDs are internally mapped | Evidence from implementation about action/route compatibility | Cannot decide safely until raw-action seams are inspected during implementation | Prefer internal alias map; pause if public contract change becomes necessary | Not yet needed | Open risk, not a blocker to planning | Record decision in docs/reference if implementation changes public contract. |
+| Public ID contract decision | Whether stable public local IDs can remain exposed while raw IDs are internally mapped | None before implementation | Max-confidence review found a safe default | Treat built-in runtime public message IDs as normalized OpenCodeAvalonia IDs and translate raw sidecar IDs internally; do not change public API shape unless implementation proves unavoidable | Default accepted by plan synthesis, not yet implemented | Resolved for planning; implementation must update `docs/reference/control-contract.md` if behavior is changed | Inspect and translate all runtime-owned action/DTO paths if raw/public IDs diverge. |
