@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: implementation changes applied in the assigned task worktree; automated validation-lane checks passed and manual screenshot acceptance remains not run.
+- Phase: implementation changes committed on the assigned task branch; push-closeout integration validation passed and manual screenshot acceptance remains not run.
 - Last updated: 2026-05-20.
 - Current confidence: high for scope, implementation shape, and automated validation route; final subjective visual acceptance still needs screenshot/manual comparison.
-- Next action: finalize the local task-branch handoff commit, then complete manual screenshot acceptance against the prompt-input visual reference when a UI route is available.
+- Next action: push the validated task branch tip to `origin/dev`, then complete manual screenshot acceptance against the prompt-input visual reference when a UI route is available.
 
 ## Scope
 
@@ -86,6 +86,7 @@ Implemented state in this worktree:
 ## Implementation Notes
 
 - Integrated current `origin/dev` into `/home/operator/source/repos/worktrees/OpenCodeAvalonia-message-bubble-density-plan` with `git merge --no-commit --no-ff origin/dev` because the implementation prompt required current integration but also prohibited commits.
+- Finalized the implementation handoff commit, then integrated the current fetched `origin/dev` again during push closeout before rerunning validation.
 - Added `OpenCodeControlTranscriptBubbleCornerRadius`, `OpenCodeControlTranscriptDetailBubbleCornerRadius`, and `OpenCodeControlTranscriptNestedContentCornerRadius`, all defaulting to `4`.
 - Tightened `OpenCodeControlTranscriptTextPadding` and `OpenCodeControlTranscriptDetailBubblePadding` to `4,2`.
 - Tightened visually bubble-like nested transcript content while preserving code readability: quote padding to `6,4`, code-block header padding to `6,4`, code-block content padding to `6`, and inline-thinking padding to `6,4`.
@@ -99,7 +100,7 @@ Implemented state in this worktree:
 - passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter TranscriptBubbleDensityResourcesApplyToRepresentativeBorders` (1 passed).
 - passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering"` (7 passed).
 - passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` (15 Controls tests passed; other projects had no matching tests).
-- passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` (Core 15, Runtime 250, Controls 201, DebugHost 21, ZellijSampleHost 60).
+- passed: post-closeout integration rerun of `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` (Core 15, Runtime 264, Controls 204, DebugHost 21, ZellijSampleHost 60).
 - passed: `git diff --check`.
 - not run: manual screenshot comparison against the prompt input visual reference.
 
@@ -127,6 +128,7 @@ Implemented state in this worktree:
 - [x] Updated affected compaction projection geometry coverage for the compact fallback prompt bubble.
 - [x] Ran focused, risk-targeted, whitespace, transcript-scroll, and clean full fast-suite validation through the separate validation lane.
 - [x] Recorded validation-lane automated results in this plan.
+- [x] Integrated the current fetched `origin/dev` during push closeout and reran focused, risk-targeted, transcript-scroll, full fast-suite, and whitespace validation successfully.
 - [ ] Visual/manual screenshot acceptance remains deferred until a UI screenshot route is run and reviewed.
 
 ## Manual Blocker And Bypass Ledger
