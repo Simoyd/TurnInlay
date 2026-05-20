@@ -6,7 +6,7 @@ Branch: `ai/posthoc-stream-instrumentation-plan`
 
 Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-posthoc-stream-instrumentation-plan`
 
-Status: latest diagnostics refinement is being completed in `/home/operator/source/repos/worktrees/OpenCodeAvalonia-stream-root-diagnostics-plan` on `ai/stream-root-diagnostics-plan`; upstream aggregate diagnostics are committed and pushed to `origin/avalonia/stream-root-diagnostics` at `6f849bc2a8a73fd4f00cdce1e7427fe26aa996df`, with parent validation and local handoff pending.
+Status: latest diagnostics refinement is implemented and committed in `/home/operator/source/repos/worktrees/OpenCodeAvalonia-stream-root-diagnostics-plan` on `ai/stream-root-diagnostics-plan`; upstream aggregate diagnostics are committed and pushed to `origin/avalonia/stream-root-diagnostics` at `6f849bc2a8a73fd4f00cdce1e7427fe26aa996df`; live DebugHost rerun/proof remains explicitly out of scope for this lane.
 
 ## Goal
 
@@ -302,6 +302,7 @@ Acceptance matrix for future implementation:
 - passed: upstream pre-push hook `bun turbo typecheck` during `git push origin avalonia/stream-root-diagnostics`; 13/13 typecheck tasks succeeded. Warning only: Bun `1.3.14` differs from expected `1.3.13`.
 - passed: focused runtime aggregate diagnostics via `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~DiagnosticTraceDeltaReceiveStateUsesAggregatesWhenRawEventsDrop|FullyQualifiedName~DiagnosticEventLossTreeUsesUpstreamAggregateSummariesWhenRawEventsOverflow"`; 2/2 passed.
 - passed: focused control render diagnostics via `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~DiagnosticsCapturePresentationAndTranscriptScrollCheckpoints"`; 1/1 passed.
+- passed after parent commit `440fc4b`: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; Core 15/15, Runtime 289/289, Controls 213/213, DebugHost 22/22, ZellijSampleHost 60/60 passed.
 
 ## Manual Blocker And Bypass Ledger
 

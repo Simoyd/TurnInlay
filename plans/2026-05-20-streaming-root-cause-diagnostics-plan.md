@@ -491,6 +491,7 @@ This follow-up implementation slice is diagnostics-only across upstream and pare
 - failed then passed: parallel focused Controls run hit an Avalonia/MSBuild PDB file lock while other test projects built the same Controls assembly; isolated rerun via `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptScroll|Risk=TranscriptRendering"` passed 24/24.
 - failed before parent commit: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` had one `SidecarGitlinkMatchesResolverExpectedCommit` failure because the test reads committed `HEAD:upstream/opencode`, which remained `8f6264705dc45a5a5449cd9b3ad99c2e2151b99c` until the parent handoff commit records the new gitlink; all other matching projects/tests in that run passed.
 - passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"`; 15/15 matching Controls tests passed, other projects had no matching tests.
+- passed after parent commit `440fc4b`: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`; Core 15/15, Runtime 289/289, Controls 213/213, DebugHost 22/22, ZellijSampleHost 60/60 passed.
 - passed: latest `git diff --check`.
 - passed: latest conflict-marker scan via `git grep --untracked -n -E '^(<<<<<<<|=======|>>>>>>>)' -- . ':!upstream/opencode'` found no matches.
 
