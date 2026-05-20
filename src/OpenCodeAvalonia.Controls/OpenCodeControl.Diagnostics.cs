@@ -30,7 +30,17 @@ public partial class OpenCodeControl
                 workBoundaries,
                 _viewModel.ExportProjectionDiagnostics(options),
                 runtime,
+                ExportControlSyncDiagnostics(options.HistoryLimit),
                 options);
         });
+    }
+
+    private IReadOnlyList<OpenCodeControlSyncDiagnosticEvent> ExportControlSyncDiagnostics(int historyLimit)
+    {
+        historyLimit = Math.Clamp(historyLimit, 0, 1000);
+        lock (_syncDiagnosticGate)
+        {
+            return _syncDiagnosticEvents.TakeLast(historyLimit).ToArray();
+        }
     }
 }

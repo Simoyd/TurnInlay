@@ -59,7 +59,9 @@
   <Thickness x:Key="OpenCodeControlSelectorPadding">10,5</Thickness>
   <sys:Double x:Key="OpenCodeControlSelectorMinHeight">34</sys:Double>
   <Thickness x:Key="OpenCodeControlTextBoxPadding">12,9</Thickness>
-  <Thickness x:Key="OpenCodeControlComposerTextBoxPadding">4,2</Thickness>
+  <Thickness x:Key="OpenCodeControlComposerTextBoxPadding">3,0</Thickness>
+  <sys:Double x:Key="OpenCodeControlComposerTextBoxMinHeight">0</sys:Double>
+  <sys:Double x:Key="OpenCodeControlComposerTextBoxLineHeight">20</sys:Double>
   <Thickness x:Key="OpenCodeControlVerticalScrollBarMargin">2,0,0,0</Thickness>
   <Thickness x:Key="OpenCodeControlHorizontalScrollBarMargin">0,2,0,0</Thickness>
   <Thickness x:Key="OpenCodeControlChromePadding">12</Thickness>
@@ -75,6 +77,10 @@
   <CornerRadius x:Key="OpenCodeControlTaskProgressCornerRadius">6</CornerRadius>
   <Thickness x:Key="OpenCodeControlHeaderActionPadding">4,0</Thickness>
   <sys:Double x:Key="OpenCodeControlHeaderActionMinHeight">22</sys:Double>
+  <Thickness x:Key="OpenCodeControlSessionMenuPadding">10</Thickness>
+  <CornerRadius x:Key="OpenCodeControlSessionMenuCornerRadius">14</CornerRadius>
+  <sys:Double x:Key="OpenCodeControlSessionMenuSectionGap">10</sys:Double>
+  <sys:Double x:Key="OpenCodeControlSessionMenuItemGap">5</sys:Double>
   <Thickness x:Key="OpenCodeControlToolbarOptionalRowMargin">0,2,0,0</Thickness>
   <sys:Double x:Key="OpenCodeControlToolbarInlineGap">8</sys:Double>
   <Thickness x:Key="OpenCodeControlToolbarChipMargin">0,0,6,0</Thickness>
@@ -121,6 +127,10 @@
   <sys:Double x:Key="OpenCodeControlComposerSpacing">4</sys:Double>
   <Thickness x:Key="OpenCodeControlComposerInnerPadding">4</Thickness>
   <sys:Double x:Key="OpenCodeControlComposerInnerRowSpacing">4</sys:Double>
+  <Thickness x:Key="OpenCodeControlComposerSurfacePadding">2</Thickness>
+  <sys:Double x:Key="OpenCodeControlComposerPromptRowSpacing">2</sys:Double>
+  <CornerRadius x:Key="OpenCodeControlComposerSurfaceCornerRadius">6</CornerRadius>
+  <CornerRadius x:Key="OpenCodeControlComposerPromptCornerRadius">4</CornerRadius>
   <sys:Double x:Key="OpenCodeControlComposerActionGap">4</sys:Double>
   <sys:Double x:Key="OpenCodeControlComposerPrimaryRailGap">4</sys:Double>
   <Thickness x:Key="OpenCodeControlComposerCardPadding">10</Thickness>

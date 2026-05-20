@@ -968,7 +968,8 @@ public sealed class DebugHostTests : IDisposable
             Array.Empty<OpenCodeMessageDiagnosticView>(),
             Array.Empty<OpenCodeWorkBoundaryDiagnosticView>(),
             OpenCodeProjectionDiagnosticSnapshot.Empty,
-            OpenCodeRuntimeDiagnosticView.Empty);
+            OpenCodeRuntimeDiagnosticView.Empty,
+            Array.Empty<OpenCodeControlSyncDiagnosticEvent>());
         return new DebugHostDiagnosticSnapshot(
             new DebugHostDiagnosticsHealth("OpenCodeAvalonia.DebugHost.Diagnostics", "test", DateTimeOffset.UtcNow, "ses-test", Environment.ProcessId, true),
             new DebugHostDiagnosticsConfig(true, "127.0.0.1", 0, "provided", ["/debug/health"], redaction),

@@ -18,7 +18,20 @@ internal sealed record OpenCodeControlDiagnosticSnapshot(
     IReadOnlyList<OpenCodeMessageDiagnosticView> Messages,
     IReadOnlyList<OpenCodeWorkBoundaryDiagnosticView> WorkBoundaries,
     OpenCodeProjectionDiagnosticSnapshot Projection,
-    OpenCodeRuntimeDiagnosticView Runtime);
+    OpenCodeRuntimeDiagnosticView Runtime,
+    IReadOnlyList<OpenCodeControlSyncDiagnosticEvent> SyncEvents);
+
+internal sealed record OpenCodeControlSyncDiagnosticEvent(
+    long Sequence,
+    DateTimeOffset TimestampUtc,
+    string Phase,
+    string Scope,
+    string? ChangeKind,
+    bool IsOnUiThread,
+    bool? StartedDispatcherQueue,
+    int? MessageCount,
+    double? MillisecondsSinceSessionChanged,
+    double? MillisecondsSinceSyncQueued);
 
 internal sealed record OpenCodeSessionDiagnosticSummary(
     string? SessionId,

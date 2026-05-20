@@ -560,6 +560,7 @@ public sealed partial class OpenCodeControlTests
 
             await control.ResetAsync();
             await Task.Delay(50);
+            await OpenSessionMenuAsync(control);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             var approvalCard = control.FindControl<Border>("ApprovalCard");
@@ -651,6 +652,7 @@ public sealed partial class OpenCodeControlTests
 
             await control.ShutdownAsync();
             await Task.Delay(50);
+            await OpenSessionMenuAsync(control);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             var status = control.FindControl<TextBlock>("StatusTextBlock");
@@ -853,6 +855,7 @@ public sealed partial class OpenCodeControlTests
             BindOwnedSession(control, ownedSession);
             window.Show();
             await Task.Delay(50);
+            await OpenSessionMenuAsync(control);
 
             var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
 
@@ -885,6 +888,7 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await Task.Delay(75);
+            await OpenSessionMenuAsync(control);
 
             var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
             Assert.NotNull(toolItems);
@@ -922,17 +926,18 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await Task.Delay(100);
+            await OpenSessionMenuAsync(control);
 
             var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
+            var toolSection = control.FindControl<StackPanel>("ToolActivityMenuSection");
             Assert.NotNull(toolItems);
+            Assert.NotNull(toolSection);
+            Assert.True(IsEffectivelyVisible(toolSection!));
             Assert.True(toolItems!.IsVisible);
             Assert.Single((IEnumerable<object>)toolItems.ItemsSource!);
             Assert.True(toolItems.Bounds.Width > 0);
-
-            var origin = toolItems.TranslatePoint(new Point(0, 0), control);
-            Assert.NotNull(origin);
-            Assert.InRange(origin!.Value.X, 0, control.Bounds.Width - 1);
-            Assert.InRange(origin.Value.Y, 0, control.Bounds.Height - 1);
+            Assert.True(IsEffectivelyVisible(toolItems));
+            Assert.Contains(toolItems, toolSection!.GetVisualDescendants().OfType<ItemsControl>());
 
             window.Close();
             await fakeSession.DisposeAsync();

@@ -15,7 +15,7 @@ public partial class OpenCodeControl
         _composerTextBox.PlaceholderText = PlaceholderText;
         _headerPresenter.Content = HeaderContent;
         _toolbarPresenter.Content = ToolbarContent;
-        _toolbarDetailPresenter.Content = ToolbarDetailContent;
+        ApplyToolbarDetailContent(ToolbarDetailContent);
         _attachButton.IsEnabled = AllowUserInput && _viewModel.HasNoPendingInteraction;
         _agentPicker.IsEnabled = AllowUserInput;
         _runTargetButton.IsEnabled = AllowUserInput;

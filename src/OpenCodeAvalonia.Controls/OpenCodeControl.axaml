@@ -28,89 +28,123 @@
 
       <Border x:Name="ToolbarPanel" Padding="{DynamicResource OpenCodeControlToolbarPadding}" Background="{DynamicResource OpenCodeControlPanelBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlToolbarCornerRadius}">
         <StackPanel x:Name="ToolbarRows" Spacing="{DynamicResource OpenCodeControlToolbarRowSpacing}">
-          <Grid x:Name="ToolbarTitleRow" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{DynamicResource OpenCodeControlHeaderInlineGap}">
-            <Grid x:Name="HeaderIdentityCluster" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlHeaderIdentityGap}" VerticalAlignment="Center" ClipToBounds="True">
-              <Border x:Name="HeaderStatusDot" Width="{DynamicResource OpenCodeControlStatusDotSize}" Height="{DynamicResource OpenCodeControlStatusDotSize}" Background="{DynamicResource OpenCodeControlAccentBrush}" CornerRadius="999" VerticalAlignment="Center" />
-              <TextBlock x:Name="HeaderTitleTextBlock" Grid.Column="1" FontSize="13" FontWeight="SemiBold" Text="{Binding TitleText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-              <Border x:Name="StatusChip" Grid.Column="2" Padding="{DynamicResource OpenCodeControlChipPadding}" Background="{DynamicResource OpenCodeControlPanelSubtleBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlStatusChipCornerRadius}" MaxWidth="{DynamicResource OpenCodeControlHeaderStatusMaxWidth}" VerticalAlignment="Center">
-                <TextBlock x:Name="StatusTextBlock" FontSize="11" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-              </Border>
-            </Grid>
-            <Button x:Name="CommandPaletteButton" Grid.Column="1" Classes="ghost headerAction" Click="OnCommandPaletteClick" Content="Commands" automation:AutomationProperties.Name="Open command palette" />
-            <ContentPresenter x:Name="ToolbarPresenter" Grid.Column="2" IsVisible="False" VerticalAlignment="Center" />
-          </Grid>
+          <Grid x:Name="ToolbarTitleRow" ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlHeaderInlineGap}">
+            <controls:HeaderIdentityPanel x:Name="HeaderIdentityCluster" Gap="{DynamicResource OpenCodeControlHeaderIdentityGap}" VerticalAlignment="Center" ClipToBounds="True">
+              <Border x:Name="HeaderStatusDot" Width="{DynamicResource OpenCodeControlStatusDotSize}" Height="{DynamicResource OpenCodeControlStatusDotSize}" Background="{DynamicResource OpenCodeControlAccentBrush}" CornerRadius="999" VerticalAlignment="Center" ToolTip.Tip="{Binding StatusText}" automation:AutomationProperties.Name="Session status" automation:AutomationProperties.HelpText="{Binding StatusText}" />
+              <TextBlock x:Name="HeaderTitleTextBlock" FontSize="13" FontWeight="SemiBold" Text="{Binding TitleText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              <Button x:Name="SessionMenuButton" Classes="ghost headerAction" Click="OnSessionMenuClick" Content="&#x22EE;" ToolTip.Tip="Session details and actions" automation:AutomationProperties.Name="Open session menu">
+                <primitives:FlyoutBase.AttachedFlyout>
+                  <Flyout Placement="BottomEdgeAlignedLeft">
+                    <Border Width="360"
+                            MaxWidth="360"
+                            Padding="{DynamicResource OpenCodeControlSessionMenuPadding}"
+                            Background="#111821"
+                            BorderBrush="#2B3A4F"
+                            BorderThickness="1"
+                            CornerRadius="{DynamicResource OpenCodeControlSessionMenuCornerRadius}"
+                            automation:AutomationProperties.Name="Session details and actions">
+                      <ScrollViewer MaxHeight="520" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="{DynamicResource OpenCodeControlSessionMenuSectionGap}">
+                          <StackPanel Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}">
+                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Session" />
+                            <Border x:Name="StatusChip" Padding="{DynamicResource OpenCodeControlChipPadding}" Background="{DynamicResource OpenCodeControlPanelSubtleBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlStatusChipCornerRadius}" MaxWidth="{DynamicResource OpenCodeControlHeaderStatusMaxWidth}" HorizontalAlignment="Left">
+                              <TextBlock x:Name="StatusTextBlock" FontSize="11" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            </Border>
+                          </StackPanel>
 
-          <ContentPresenter x:Name="ToolbarDetailPresenter" IsVisible="False" />
+                          <StackPanel Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}">
+                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Actions" />
+                            <Button x:Name="CommandPaletteButton" Classes="ghost headerAction" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnCommandPaletteClick" Content="Command palette..." automation:AutomationProperties.Name="Open command palette" />
+                          </StackPanel>
 
-          <ItemsControl x:Name="ToolActivityItems"
-                        Margin="{DynamicResource OpenCodeControlToolbarOptionalRowMargin}"
-                        IsVisible="{Binding ActiveToolActivityChips.Count, Converter={x:Static controls:PositiveCountVisibilityConverter.Instance}}"
-                        ItemsSource="{Binding ActiveToolActivityChips}">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <WrapPanel Orientation="Horizontal" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate>
-                <Border Margin="{DynamicResource OpenCodeControlToolbarChipMargin}" Padding="{DynamicResource OpenCodeControlChipPadding}" Background="{DynamicResource OpenCodeControlToolBackgroundBrush}" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="999">
-                  <StackPanel Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlChipContentGap}">
-                    <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding ToolName}" />
-                    <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding StatusText}" />
-                  </StackPanel>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+                          <StackPanel x:Name="ToolbarDetailMenuSection" Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}" IsVisible="False">
+                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Details" />
+                            <ContentPresenter x:Name="ToolbarDetailPresenter" IsVisible="False" />
+                          </StackPanel>
 
-          <ItemsControl x:Name="ChildSessionItems"
-                        Margin="{DynamicResource OpenCodeControlToolbarOptionalRowMargin}"
-                        IsVisible="{Binding ShowChildSessions}"
-                        ItemsSource="{Binding ChildSessions}"
-                        automation:AutomationProperties.Name="Child session navigation">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <WrapPanel Orientation="Horizontal" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate>
-                <Button Classes="ghost headerAction" Margin="{DynamicResource OpenCodeControlToolbarChipMargin}" Click="OnChildSessionClick" CommandParameter="{Binding}" Content="{Binding DisplayTitle}" automation:AutomationProperties.Name="Open child session" />
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+                          <StackPanel x:Name="ToolActivityMenuSection"
+                                      Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}"
+                                      IsVisible="{Binding ActiveToolActivityChips.Count, Converter={x:Static controls:PositiveCountVisibilityConverter.Instance}}">
+                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Active tools" />
+                            <ItemsControl x:Name="ToolActivityItems"
+                                          IsVisible="{Binding ActiveToolActivityChips.Count, Converter={x:Static controls:PositiveCountVisibilityConverter.Instance}}"
+                                          ItemsSource="{Binding ActiveToolActivityChips}">
+                              <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                  <WrapPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                              </ItemsControl.ItemsPanel>
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                  <Border Margin="{DynamicResource OpenCodeControlToolbarChipMargin}" Padding="{DynamicResource OpenCodeControlChipPadding}" Background="{DynamicResource OpenCodeControlToolBackgroundBrush}" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="999">
+                                    <StackPanel Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlChipContentGap}">
+                                      <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding ToolName}" />
+                                      <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding StatusText}" />
+                                    </StackPanel>
+                                  </Border>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </StackPanel>
 
-          <Border x:Name="TaskProgressPanel"
-                  Margin="{DynamicResource OpenCodeControlToolbarOptionalRowMargin}"
-                  Padding="{DynamicResource OpenCodeControlTaskProgressPadding}"
-                  Background="{DynamicResource OpenCodeControlPanelSubtleBrush}"
-                  BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}"
-                  BorderThickness="1"
-                  CornerRadius="{DynamicResource OpenCodeControlTaskProgressCornerRadius}"
-                  IsVisible="{Binding ShowTaskProgress}"
-                  automation:AutomationProperties.Name="Read-only task progress">
-            <StackPanel Spacing="{DynamicResource OpenCodeControlHeaderTaskProgressGap}">
-              <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Task progress" />
-              <ItemsControl ItemsSource="{Binding TodoItems}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <WrapPanel Orientation="Horizontal" />
-                  </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <Border Margin="{DynamicResource OpenCodeControlToolbarChipMargin}" Padding="{DynamicResource OpenCodeControlChipPadding}" Background="#202B39" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="999">
-                      <StackPanel Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlChipContentGap}">
-                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding StatusText}" />
-                        <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding Content}" TextTrimming="CharacterEllipsis" MaxWidth="260" />
-                        <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding PriorityText}" />
-                      </StackPanel>
+                          <StackPanel x:Name="ChildSessionMenuSection" Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}" IsVisible="{Binding ShowChildSessions}">
+                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Child sessions" />
+                            <ItemsControl x:Name="ChildSessionItems"
+                                          IsVisible="{Binding ShowChildSessions}"
+                                          ItemsSource="{Binding ChildSessions}"
+                                          automation:AutomationProperties.Name="Child session navigation">
+                              <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                  <WrapPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                              </ItemsControl.ItemsPanel>
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                  <Button Classes="ghost headerAction" Margin="{DynamicResource OpenCodeControlToolbarChipMargin}" Click="OnChildSessionClick" CommandParameter="{Binding}" Content="{Binding DisplayTitle}" automation:AutomationProperties.Name="Open child session" />
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </StackPanel>
+
+                          <Border x:Name="TaskProgressPanel"
+                                  Padding="{DynamicResource OpenCodeControlTaskProgressPadding}"
+                                  Background="{DynamicResource OpenCodeControlPanelSubtleBrush}"
+                                  BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}"
+                                  BorderThickness="1"
+                                  CornerRadius="{DynamicResource OpenCodeControlTaskProgressCornerRadius}"
+                                  IsVisible="{Binding ShowTaskProgress}"
+                                  automation:AutomationProperties.Name="Read-only task progress">
+                            <StackPanel Spacing="{DynamicResource OpenCodeControlHeaderTaskProgressGap}">
+                              <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Task progress" />
+                              <ItemsControl ItemsSource="{Binding TodoItems}">
+                                <ItemsControl.ItemsPanel>
+                                  <ItemsPanelTemplate>
+                                    <WrapPanel Orientation="Horizontal" />
+                                  </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate>
+                                    <Border Margin="{DynamicResource OpenCodeControlToolbarChipMargin}" Padding="{DynamicResource OpenCodeControlChipPadding}" Background="#202B39" BorderBrush="#2F4053" BorderThickness="1" CornerRadius="999">
+                                      <StackPanel Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlChipContentGap}">
+                                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlAccentStrongBrush}" Text="{Binding StatusText}" />
+                                        <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding Content}" TextTrimming="CharacterEllipsis" MaxWidth="260" />
+                                        <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding PriorityText}" />
+                                      </StackPanel>
+                                    </Border>
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                            </StackPanel>
+                          </Border>
+                        </StackPanel>
+                      </ScrollViewer>
                     </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-          </Border>
+                  </Flyout>
+                </primitives:FlyoutBase.AttachedFlyout>
+              </Button>
+            </controls:HeaderIdentityPanel>
+            <ContentPresenter x:Name="ToolbarPresenter" Grid.Column="1" IsVisible="False" VerticalAlignment="Center" />
+          </Grid>
         </StackPanel>
       </Border>
       </StackPanel>
@@ -602,7 +636,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
-          <Border x:Name="ComposerInputSurface" Padding="{DynamicResource OpenCodeControlComposerInnerPadding}" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="16" HorizontalAlignment="Stretch">
+          <Border x:Name="ComposerInputSurface" Padding="{DynamicResource OpenCodeControlComposerSurfacePadding}" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlComposerSurfaceCornerRadius}" HorizontalAlignment="Stretch">
             <StackPanel Spacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}">
               <Border x:Name="ApprovalCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="#19202A" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingApproval}">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlErrorCardGap}">
@@ -755,7 +789,7 @@
 
               <Grid x:Name="ComposerActionRow">
                 <controls:ComposerPromptLayoutPanel x:Name="ComposerPromptLayout"
-                                                    RowSpacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}"
+                                                    RowSpacing="{DynamicResource OpenCodeControlComposerPromptRowSpacing}"
                                                     ColumnSpacing="{DynamicResource OpenCodeControlComposerActionGap}"
                                                     PrimaryRailSpacing="{DynamicResource OpenCodeControlComposerPrimaryRailGap}"
                                                     KeyboardNavigation.TabNavigation="Local">
@@ -763,6 +797,7 @@
                            AcceptsReturn="True"
                            IsVisible="{Binding HasNoPendingInteraction}"
                            MaxHeight="180"
+                           MinHeight="{DynamicResource OpenCodeControlComposerTextBoxMinHeight}"
                            TextWrapping="Wrap"
                            PlaceholderText="Ask about your code, paste files/images, or attach context"
                            automation:AutomationProperties.Name="Prompt composer" />

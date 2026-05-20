@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -734,8 +735,8 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Contains("but startup failed", window.StatusText, StringComparison.Ordinal);
             Assert.Contains("dynamic fake startup failure", window.StatusText, StringComparison.Ordinal);
             Assert.Contains("Use the center start affordance to retry", window.StatusText, StringComparison.Ordinal);
-            await WaitUntilAsync(() => FindButtons(window, "Change workspace for Pane 6").SingleOrDefault()?.IsVisible == true);
-            Assert.True(FindButton(window, "Change workspace for Pane 6").IsVisible);
+            await WaitUntilAsync(() => pane.CurrentWorkspaceButton?.IsVisible == true);
+            Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
 
             window.Close();
             return true;
@@ -1345,7 +1346,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             var pane = window.Tabs[0].Panes[0];
 
             Assert.True(pane.StartupFailed);
-            Assert.True(FindButton(window, "Change workspace for Operator").IsVisible);
+            Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
 
             var missingPath = Path.Combine(workspace.Path, "missing");
             Assert.False(await window.ChangePaneWorkspaceAsync("a-1", missingPath));
@@ -1404,25 +1405,25 @@ public sealed class ZellijSampleHostTests : IDisposable
 
             Assert.Equal("ses-created-no-prompt", pane.Control.ActiveSessionId);
             Assert.False(pane.HasRecordedUserPrompt);
-            Assert.True(FindButton(window, "Change workspace for Operator").IsVisible);
+            Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
 
             session.AddAssistantMessage("assistant-status", "Ready without a user prompt");
             await Task.Delay(50);
 
             Assert.False(pane.HasRecordedUserPrompt);
-            Assert.True(FindButton(window, "Change workspace for Operator").IsVisible);
+            Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
 
             session.AddUserMessage("user-first", "first real prompt");
             await Task.Delay(50);
 
             Assert.True(pane.HasRecordedUserPrompt);
-            Assert.False(FindButton(window, "Change workspace for Operator").IsVisible);
+            Assert.False(pane.CurrentWorkspaceButton!.IsVisible);
 
             session.ClearMessages();
             await Task.Delay(50);
 
             Assert.False(pane.HasRecordedUserPrompt);
-            Assert.True(FindButton(window, "Change workspace for Operator").IsVisible);
+            Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
 
             pane.IsStarted = false;
             window.Close();
@@ -1714,10 +1715,9 @@ public sealed class ZellijSampleHostTests : IDisposable
             startGate.SetResult();
             await WaitForDefaultStartupAsync(window);
 
-            var workspaceButton = FindButton(window, "Change workspace for Operator");
             var renderedCloseButtonAfterStart = FindButton(window, "Hold to close sample pane Operator");
-            Assert.True(workspaceButton.IsVisible);
-            Assert.True(workspaceButton.IsEnabled);
+            Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
+            Assert.True(pane.CurrentWorkspaceButton.IsEnabled);
             Assert.True(renderedCloseButtonAfterStart.IsEnabled);
             Assert.Contains("Default pane startup finished", window.StatusText, StringComparison.Ordinal);
 
@@ -1728,19 +1728,19 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.False(pane.HasRecordedUserPrompt);
             Assert.Equal(Path.GetFullPath(nextWorkspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath);
             Assert.Equal("unsent draft", pane.Control.GetDraftText());
-            Assert.True(FindButton(window, "Change workspace for Operator").IsVisible);
+            Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
 
             pane.HasRecordedUserPrompt = true;
             window.SelectLayout("stacked");
             await Task.Delay(50);
 
-            Assert.False(FindButton(window, "Change workspace for Operator").IsVisible);
+            Assert.False(pane.CurrentWorkspaceButton!.IsVisible);
 
             pane.HasRecordedUserPrompt = false;
             window.SelectLayout("stacked");
             await Task.Delay(50);
 
-            Assert.True(FindButton(window, "Change workspace for Operator").IsVisible);
+            Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
 
             window.Close();
             return true;
@@ -1775,11 +1775,59 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Equal(1, Grid.GetColumn(workspaceButton));
             Assert.Contains("ghost", workspaceButton.Classes);
             Assert.Contains("headerAction", workspaceButton.Classes);
+            Assert.Equal("Change workspace...", workspaceButton.Content);
             Assert.Equal(HoldToCloseButton.CompactSize, closeButton.Width);
             Assert.Equal(HoldToCloseButton.CompactSize, closeButton.Height);
             Assert.Equal(HoldToCloseButton.CompactSize, closeButton.MinHeight);
             Assert.Contains("ghost", closeButton.Classes);
             Assert.Contains("headerAction", closeButton.Classes);
+
+            FlyoutBase.ShowAttachedFlyout(pane.Control.FindControl<Button>("SessionMenuButton")!);
+            await Task.Delay(50);
+
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && ReferenceEquals(block, pathText));
+            Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && ReferenceEquals(button, workspaceButton));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PaneWorkspaceMenuActionDismissesSessionFlyoutBeforeDialogOpens()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await Task.Delay(50);
+
+            var pane = window.Tabs[0].Panes[0];
+            var workspaceButton = Assert.IsType<Button>(pane.CurrentWorkspaceButton);
+            bool? flyoutVisibleWhenDialogOpened = null;
+            window.PaneWorkspaceDialogOpenedForTesting = (dialog, targetPane) =>
+            {
+                Assert.Same(pane, targetPane);
+                flyoutVisibleWhenDialogOpened = window.GetVisualDescendants()
+                    .OfType<Button>()
+                    .Any(button => ReferenceEquals(button, workspaceButton));
+                dialog.Close(null);
+                return Task.CompletedTask;
+            };
+
+            FlyoutBase.ShowAttachedFlyout(pane.Control.FindControl<Button>("SessionMenuButton")!);
+            await Task.Delay(50);
+
+            Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button => ReferenceEquals(button, workspaceButton));
+
+            workspaceButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => flyoutVisibleWhenDialogOpened.HasValue);
+
+            Assert.False(flyoutVisibleWhenDialogOpened);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => ReferenceEquals(button, workspaceButton));
 
             window.Close();
             return true;
