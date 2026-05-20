@@ -2,17 +2,17 @@
 
 ## Status
 
-- Phase: ready-for-implementation after max-confidence review.
+- Phase: implementation changes applied in the assigned task worktree; automated validation-lane checks passed and manual screenshot acceptance remains not run.
 - Last updated: 2026-05-20.
-- Current confidence: high for scope, implementation shape, and validation route; final subjective visual acceptance still needs screenshot/manual comparison after implementation.
-- Next action: wait for a separate explicit implementation prompt.
+- Current confidence: high for scope, implementation shape, and automated validation route; final subjective visual acceptance still needs screenshot/manual comparison.
+- Next action: finalize the local task-branch handoff commit, then complete manual screenshot acceptance against the prompt-input visual reference when a UI route is available.
 
 ## Scope
 
-- Plan a focused visual-density pass for reusable `OpenCodeControl` transcript message bubbles.
+- Implement a focused visual-density pass for reusable `OpenCodeControl` transcript message bubbles.
 - Reduce the corner radius and interior padding of all border-backed transcript message bubbles so they feel as tight as the prompt input shown by the user.
 - Preserve transcript behavior, message projection, copy/open affordances, public control contracts, runtime behavior, and host/sample shell boundaries.
-- Do not implement this pass in this plan-only task.
+- Keep implementation constrained to reusable control XAML/resources and focused control tests.
 
 ## User Target
 
@@ -21,13 +21,22 @@
 - The visible composer input surface uses `OpenCodeControlComposerSurfaceCornerRadius` (`6`) and `OpenCodeControlComposerSurfacePadding` (`2`), while the text presenter itself is tighter; the message-bubble default should favor the tighter prompt-text feel while avoiding `TextBlock` clipping.
 - The message-bubble pass should move transcript bubbles toward that compact feel without creating clipped text, crowded icon actions, or unreadable code/detail content.
 
-## Current Style Findings
+## Baseline And Implemented Style Findings
+
+Baseline findings before the density implementation:
 
 - Main text and original-prompt bubbles use `OpenCodeControlTranscriptTextPadding` (`8`) and inline `CornerRadius="10"` in `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml`.
 - Detail bubbles use `OpenCodeControlTranscriptDetailBubblePadding` (`7`) with inline radii of `8` or `7` for generated context, reasoning, tool, patch, input, output, and error detail panels.
 - Child-session and file-part bubbles also use `OpenCodeControlTranscriptTextPadding` with `CornerRadius="10"`.
 - Inline-thinking, quote, and code-block content use separate resources/radii: `OpenCodeControlInlineThinkingPadding` (`10,8`), `OpenCodeControlMarkdownQuotePadding` (`10,7`), `OpenCodeControlCodeBlockHeaderPadding` (`10,8`), `OpenCodeControlCodeBlockContentPadding` (`10`), and inline radii from `8` to `14`.
 - Current message-bubble sizing is mostly inline in XAML plus resource-backed padding, so implementation should first centralize radius intent enough to keep future density edits coherent.
+
+Implemented state in this worktree:
+
+- Main text, original-prompt, child-session, and file-part bubbles now use `OpenCodeControlTranscriptTextPadding` (`4,2`) with `OpenCodeControlTranscriptBubbleCornerRadius` (`4`).
+- Generated context, reasoning, tool, patch, input, output, and error detail panels now use `OpenCodeControlTranscriptDetailBubblePadding` (`4,2`) with `OpenCodeControlTranscriptDetailBubbleCornerRadius` (`4`).
+- Visually bubble-like nested transcript content is now tighter while preserving code readability: quote padding is `6,4`, code-block header padding is `6,4`, code-block content padding is `6`, inline-thinking padding is `6,4`, and nested-content radius is `4`.
+- Diagnostics flyouts, protocol notices, compaction marker rows, rails, action buttons, toolbar/status chips, composer cards, error card, runtime/Core contracts, DebugHost, and Zellij SampleHost remain outside the density implementation scope.
 
 ## Planned Implementation When Authorized
 
@@ -74,14 +83,34 @@
 - Likely `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.TranscriptRendering.cs` or `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.BaselineLayout.cs` for focused style/resource coverage.
 - No runtime, Core contract, DebugHost, or Zellij SampleHost changes are expected.
 
-## Validation Plan For The Future Implementation
+## Implementation Notes
 
-- passed target: focused controls test covering transcript bubble style resources and representative applied named-border values.
-- passed target: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` after XAML/resource edits.
-- passed target: matching risk-targeted control/transcript tests, at minimum `Risk=TranscriptRendering`; add `Risk=TranscriptScroll` or exact transcript-scroll/reflow tests if padding changes affect scroll anchoring, detail expansion, or long transcript reflow.
-- passed target: `git diff --check`.
+- Integrated current `origin/dev` into `/home/operator/source/repos/worktrees/OpenCodeAvalonia-message-bubble-density-plan` with `git merge --no-commit --no-ff origin/dev` because the implementation prompt required current integration but also prohibited commits.
+- Added `OpenCodeControlTranscriptBubbleCornerRadius`, `OpenCodeControlTranscriptDetailBubbleCornerRadius`, and `OpenCodeControlTranscriptNestedContentCornerRadius`, all defaulting to `4`.
+- Tightened `OpenCodeControlTranscriptTextPadding` and `OpenCodeControlTranscriptDetailBubblePadding` to `4,2`.
+- Tightened visually bubble-like nested transcript content while preserving code readability: quote padding to `6,4`, code-block header padding to `6,4`, code-block content padding to `6`, and inline-thinking padding to `6,4`.
+- Replaced inline transcript-bubble radii for main text/original prompt/child/file bubbles, generated context/reasoning/tool/detail bubbles, markdown quote/code surfaces, and inline-thinking indicator with resource-backed radii.
+- Left diagnostics flyout, protocol notice rows, compaction marker rows, rails, action buttons, toolbar/status chips, composer cards, error card, runtime/Core contracts, DebugHost, and Zellij SampleHost untouched by the density implementation.
+- Added a focused `TranscriptBubbleDensityResourcesApplyToRepresentativeBorders` control test that checks resource defaults and representative applied named-border padding/radius values.
+- Updated the existing compaction projection geometry assertion to allow the unchanged copy action to sit beside the now-shorter compact fallback prompt bubble without requiring equal bottom edges.
+
+## Validation Results
+
+- passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter TranscriptBubbleDensityResourcesApplyToRepresentativeBorders` (1 passed).
+- passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=TranscriptRendering"` (7 passed).
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"` (15 Controls tests passed; other projects had no matching tests).
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` (Core 15, Runtime 250, Controls 201, DebugHost 21, ZellijSampleHost 60).
+- passed: `git diff --check`.
+- not run: manual screenshot comparison against the prompt input visual reference.
+
+## Validation Targets And Remaining Work
+
+- already passed: focused controls test covering transcript bubble style resources and representative applied named-border values.
+- already passed: matching risk-targeted control/transcript tests, including `Risk=TranscriptRendering` and solution-level `Risk=TranscriptScroll`.
+- already passed: `git diff --check`.
+- already passed: clean full `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` validation-lane rerun.
 - not applicable: runtime sidecar/live provider validation, because this is a visual control resource/layout-only change.
-- manual recommended: screenshot compare against the user-provided prompt input tightness when a Windows/UI smoke route is available; if unavailable, report manual visual proof as `not run` or `blocked`, not as covered by headless tests.
+- manual remaining: screenshot compare against the user-provided prompt input tightness when a Windows/UI smoke route is available; if unavailable, report manual visual proof as `not run` or `blocked`, not as covered by headless tests.
 
 ## Done Ledger
 
@@ -91,12 +120,19 @@
 - [x] Inspected current transcript bubble XAML/resources and existing control-test locations.
 - [x] Wrote this plan without changing product UI code.
 - [x] Ran 4 read-only max-confidence review lanes and synthesized material findings into this plan.
-- [ ] Implementation is intentionally not started per user instruction.
-- [ ] Visual/manual screenshot acceptance is intentionally deferred until implementation is authorized.
+- [x] Received explicit implementation authorization in the follow-up implementation prompt.
+- [x] Integrated current `origin/dev` into the assigned task branch worktree without committing, per the no-commit constraint.
+- [x] Applied resource-backed message-bubble density changes in reusable `OpenCodeControl` XAML/resources only.
+- [x] Added focused test coverage for compact transcript bubble resources and representative applied named borders.
+- [x] Updated affected compaction projection geometry coverage for the compact fallback prompt bubble.
+- [x] Ran focused, risk-targeted, whitespace, transcript-scroll, and clean full fast-suite validation through the separate validation lane.
+- [x] Recorded validation-lane automated results in this plan.
+- [ ] Visual/manual screenshot acceptance remains deferred until a UI screenshot route is run and reviewed.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Plan-only scope | Requested UI implementation | Separate implementation authorization | User explicitly said to make an MD plan and not implement | Plan artifact only; no product UI edits | Confirmed by user instruction | Clear for planning; implementation not started | Wait for separate implementation prompt |
-| Visual screenshot acceptance | Subjective match to prompt-input tightness | Human/UI screenshot review after implementation | This WSL planning pass cannot provide manual visual acceptance and implementation is out of scope | Future implementation should run automated layout tests and report manual screenshot proof as passed/not run/blocked | Not yet requested for implementation | Deferred | Revisit during implementation validation |
+| Plan-only scope | Requested UI implementation | Separate implementation authorization | User previously said to make an MD plan and not implement | Implementation was deferred until explicit authorization | Confirmed by implementation prompt | Clear; implementation authorization received | None |
+| Visual screenshot acceptance | Subjective match to prompt-input tightness | Human/UI screenshot review after implementation | This WSL implementation pass cannot provide manual visual acceptance | Automated layout/resource tests were run; manual screenshot proof remains reported as not run or blocked separately until accepted | Not yet supplied | Deferred to manual acceptance | Run screenshot route and record human acceptance or exact blocker in the separate validation lane |
+| Solution-level fast validation | Clean `Speed!=Slow` solution proof | Separate validation-lane rerun | Earlier implementation-lane run hit Avalonia headless dispatcher/thread failures in DebugHost tests, while DebugHost passed in isolation and touched density scope is Controls-only | Separate validation lane reran the full fast suite successfully | Supplied by validation lane | Clear; passed | None |

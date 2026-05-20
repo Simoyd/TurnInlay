@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.ComponentModel;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
@@ -350,6 +351,335 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.True(entries[0].TranscriptNotifyEmitted);
         Assert.Contains(entries.Skip(1), entry => entry.MillisecondsSincePreviousStreamingDeltaNotification is not null);
         Assert.Equal(deltaSentinel + "b", GetFirstTextPart(session, "msg-stream"));
+    }
+
+    [Fact]
+    public async Task DiagnosticTraceWindowsRetainCompletedSubmitStreamAndRefreshWithoutRawText()
+    {
+        const string promptSentinel = "SECRET_PROMPT_TRACE_CANARY";
+        const string deltaSentinel = "SECRET_DELTA_TRACE_CANARY";
+        const string toolInputSentinel = "SECRET_TOOL_INPUT_TRACE_CANARY";
+        const string windowsPathSentinel = "C:\\repo\\secret-trace-canary.txt";
+        const string unixPathSentinel = "/tmp/secret-trace-canary.txt";
+        const string fileNameSentinel = "secret-trace-canary.txt";
+        const string authorizationSentinel = "Authorization: Bearer SECRET_TRACE_TOKEN";
+        const string requestBodySentinel = "SECRET_REQUEST_BODY_TRACE_CANARY";
+        const string sidecarInternalSentinel = "SECRET_SIDECAR_INTERNAL_TRACE_CANARY";
+        const string agentSentinel = "SECRET_AGENT_TRACE_CANARY";
+        const string runTargetSentinel = "SECRET_RUN_TARGET_TRACE_CANARY";
+        const string providerSentinel = "SECRET_PROVIDER_TRACE_CANARY";
+        const string modelSentinel = "SECRET_MODEL_TRACE_CANARY";
+        const string stableHashSentinel = "sha256:secret-trace-canary-hash";
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        var promptText = string.Join(' ',
+            promptSentinel,
+            toolInputSentinel,
+            windowsPathSentinel,
+            unixPathSentinel,
+            fileNameSentinel,
+            authorizationSentinel,
+            requestBodySentinel,
+            sidecarInternalSentinel,
+            agentSentinel,
+            runTargetSentinel,
+            providerSentinel,
+            modelSentinel,
+            stableHashSentinel);
+        await ((IOpenCodePromptSubmissionSession)session).SubmitAsync(new OpenCodePromptSubmission(promptText,
+            [new OpenCodePromptAttachment($"file:///{fileNameSentinel}", "text/plain", fileNameSentinel)])
+        {
+            Agent = agentSentinel,
+            Model = new OpenCodeModelSelection(providerSentinel, modelSentinel),
+            Variant = "SECRET_VARIANT_TRACE_CANARY",
+        });
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        Assert.Contains(requestBodySentinel, server.LastPromptBodyJson!, StringComparison.Ordinal);
+        Assert.Contains(providerSentinel, server.LastPromptBodyJson!, StringComparison.Ordinal);
+        Assert.Contains(modelSentinel, server.LastPromptBodyJson!, StringComparison.Ordinal);
+        Assert.Contains(agentSentinel, server.LastPromptBodyJson!, StringComparison.Ordinal);
+        Assert.Contains(fileNameSentinel, server.LastPromptBodyJson!, StringComparison.Ordinal);
+        var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage(promptMessageId!, promptSentinel),
+            server.CreateAssistantMessage("msg-trace-final", string.Empty, promptMessageId),
+        ]);
+        server.PushEvent("session.updated", new
+        {
+            sessionID = session.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Id == "msg-trace-final"),
+            TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg-trace-final",
+            partID = "0",
+            field = "text",
+            delta = deltaSentinel,
+            toolInput = toolInputSentinel,
+            path = windowsPathSentinel,
+            file = fileNameSentinel,
+            requestBody = requestBodySentinel,
+            sidecar = sidecarInternalSentinel,
+            agent = agentSentinel,
+            runTarget = runTargetSentinel,
+            providerID = providerSentinel,
+            modelID = modelSentinel,
+            textHash = stableHashSentinel,
+        });
+
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticTraceWindows().Current?.Counters.StreamingDeltasApplied >= 1,
+            TimeSpan.FromSeconds(3));
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage(promptMessageId!, promptSentinel),
+            server.CreateAssistantMessage("msg-trace-final", deltaSentinel, promptMessageId, "stop"),
+        ]);
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = "msg-trace-final",
+                sessionID = session.SessionId,
+            },
+        });
+        server.PushEvent("session.idle", new
+        {
+            sessionID = session.SessionId,
+        });
+
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticTraceWindows().Completed.Count > 0
+                  && session.State == OpenCodeSessionState.Ready,
+            TimeSpan.FromSeconds(3));
+
+        var trace = session.ExportDiagnosticTraceWindows();
+        var window = trace.Completed.Last();
+        var json = JsonSerializer.Serialize(window);
+
+        Assert.Equal("completed", window.Status);
+        Assert.Equal("submit", window.Trigger);
+        Assert.NotNull(window.CompletedAtUtc);
+        Assert.NotNull(window.SettledAtUtc);
+        Assert.True(window.SettledAtUtc >= window.CompletedAtUtc);
+        Assert.True(window.Counters.PromptPostStarts >= 1);
+        Assert.True(window.Counters.PromptPostCompletes >= 1);
+        Assert.True(window.Counters.SseEventsReceived >= 1);
+        Assert.True(window.Counters.StreamingDeltasApplied >= 1);
+        Assert.True(window.Counters.RefreshesQueued >= 1);
+        Assert.True(window.Counters.RefreshesCompleted >= 1);
+        Assert.Contains(window.Events, entry => entry.Phase == "prompt-post" && entry.Action == "complete");
+        Assert.Contains(window.Events, entry => entry.Phase == "stream-delta" && entry.DeltaLength == deltaSentinel.Length);
+        Assert.Contains(window.Events, entry => entry.Phase == "refresh" && entry.Action == "complete");
+        var finalRefresh = window.Events.Last(entry => entry.Phase == "refresh" && entry.Action == "complete");
+        Assert.Contains(window.Events, entry =>
+            entry.Sequence > finalRefresh.Sequence
+            && entry.Phase == "notify"
+            && entry.Action.Contains("Transcript", StringComparison.Ordinal));
+        Assert.DoesNotContain(promptSentinel, json, StringComparison.Ordinal);
+        Assert.DoesNotContain(deltaSentinel, json, StringComparison.Ordinal);
+        Assert.DoesNotContain(toolInputSentinel, json, StringComparison.Ordinal);
+        Assert.DoesNotContain(windowsPathSentinel, json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(unixPathSentinel, json, StringComparison.Ordinal);
+        Assert.DoesNotContain(fileNameSentinel, json, StringComparison.Ordinal);
+        Assert.DoesNotContain(authorizationSentinel, json, StringComparison.Ordinal);
+        Assert.DoesNotContain(requestBodySentinel, json, StringComparison.Ordinal);
+        Assert.DoesNotContain(sidecarInternalSentinel, json, StringComparison.Ordinal);
+        Assert.DoesNotContain(agentSentinel, json, StringComparison.Ordinal);
+        Assert.DoesNotContain(runTargetSentinel, json, StringComparison.Ordinal);
+        Assert.DoesNotContain(providerSentinel, json, StringComparison.Ordinal);
+        Assert.DoesNotContain(modelSentinel, json, StringComparison.Ordinal);
+        Assert.DoesNotContain(stableHashSentinel, json, StringComparison.Ordinal);
+        Assert.DoesNotContain("providerID", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("modelID", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DiagnosticTraceWindowsCapAndNormalizeSidecarMetadata()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await session.SubmitAsync("metadata cap probe");
+        var longEventType = "message." + new string('e', 260) + "\nSECRET_EVENT_TYPE_TAIL";
+        var longMessageId = "msg-" + new string('m', 260) + "\nSECRET_MESSAGE_ID_TAIL";
+        var longPartId = "part-" + new string('p', 260) + "\nSECRET_PART_ID_TAIL";
+
+        server.PushEvent(longEventType, new
+        {
+            sessionID = session.SessionId,
+            messageID = longMessageId,
+            partID = longPartId,
+        });
+
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticTraceWindows().Current?.Events.Any(entry =>
+                entry.EventType is not null && entry.EventType.StartsWith("message.", StringComparison.Ordinal)) == true,
+            TimeSpan.FromSeconds(3));
+
+        var traceEvent = session.ExportDiagnosticTraceWindows().Current!.Events.Last(entry =>
+            entry.EventType is not null && entry.EventType.StartsWith("message.", StringComparison.Ordinal));
+        var diagnosticEvent = session.ExportDiagnosticSnapshot(includeRawPayload: true).Events.Last(entry =>
+            entry.EventType is not null && entry.EventType.StartsWith("message.", StringComparison.Ordinal));
+
+        AssertMetadataCappedAndNormalized(traceEvent.EventType);
+        AssertMetadataCappedAndNormalized(traceEvent.MessageId);
+        AssertMetadataCappedAndNormalized(traceEvent.PartId);
+        AssertMetadataCappedAndNormalized(diagnosticEvent.EventType);
+        AssertMetadataCappedAndNormalized(diagnosticEvent.MessageId);
+        AssertMetadataCappedAndNormalized(diagnosticEvent.PartId);
+        Assert.DoesNotContain("SECRET_EVENT_TYPE_TAIL", JsonSerializer.Serialize(traceEvent), StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_MESSAGE_ID_TAIL", JsonSerializer.Serialize(traceEvent), StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_PART_ID_TAIL", JsonSerializer.Serialize(traceEvent), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DiagnosticTraceWindowsHardTimeoutSettlesNoisyCompletedWindow()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await session.SubmitAsync("hard timeout probe");
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage(promptMessageId!, "hard timeout probe"),
+            server.CreateAssistantMessage("msg-hard-timeout", "done", promptMessageId, "stop"),
+        ]);
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("session.updated", new { sessionID = session.SessionId });
+        server.PushEvent("session.idle", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticTraceWindows().Current?.CompletedAtUtc is not null,
+            TimeSpan.FromSeconds(3));
+
+        while (session.ExportDiagnosticTraceWindows().Completed.Count == 0)
+        {
+            InvokeRecordDiagnosticTraceEvent(session, "notify", "late-terminal-noise");
+            await Task.Delay(50);
+        }
+
+        var window = session.ExportDiagnosticTraceWindows().Completed.Last();
+        Assert.Equal("completed", window.Status);
+        Assert.NotNull(window.SettledAtUtc);
+        Assert.Contains(window.Events, entry => entry.Phase == "notify" && entry.Action == "late-terminal-noise");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DiagnosticTraceWindowsRetainCompletedWindowWhenNextSubmitStartsAfterSettleInterval(bool keepNoisyUntilHardTimeout)
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await session.SubmitAsync("first trace submit");
+        using var firstPrompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var firstPromptMessageId = firstPrompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(firstPromptMessageId));
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage(firstPromptMessageId!, "first trace submit"),
+            server.CreateAssistantMessage("msg-first-trace-submit", "done", firstPromptMessageId, "stop"),
+        ]);
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("session.updated", new { sessionID = session.SessionId });
+        server.PushEvent("session.idle", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Ready
+                  && session.Messages.Any(message => message.Id == "msg-first-trace-submit"),
+            TimeSpan.FromSeconds(3));
+
+        if (keepNoisyUntilHardTimeout)
+        {
+            var deadline = DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(850);
+            do
+            {
+                InvokeRecordDiagnosticTraceEvent(session, "notify", "late-terminal-noise");
+                await Task.Delay(50);
+            }
+            while (DateTimeOffset.UtcNow < deadline);
+        }
+        else
+        {
+            await Task.Delay(150);
+        }
+
+        await session.SubmitAsync("second trace submit");
+
+        var trace = session.ExportDiagnosticTraceWindows();
+        var firstWindow = Assert.Single(trace.Completed);
+        Assert.Equal("completed", firstWindow.Status);
+        Assert.Equal("submit", firstWindow.Trigger);
+        Assert.NotNull(firstWindow.CompletedAtUtc);
+        Assert.NotNull(firstWindow.SettledAtUtc);
+        Assert.Contains(firstWindow.Events, entry => entry.Phase == "refresh" && entry.Action == "complete");
+        Assert.DoesNotContain(firstWindow.Events, entry => entry.Phase == "window" && entry.Status == "superseded");
+
+        Assert.NotNull(trace.Current);
+        Assert.Equal("current", trace.Current.Status);
+        Assert.Equal("submit", trace.Current.Trigger);
+        Assert.True(trace.Current.Sequence > firstWindow.Sequence);
+    }
+
+    [Fact]
+    public async Task DiagnosticTraceWindowsEvictOldCompletedWindowsWithDropCounter()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        for (var index = 0; index < 7; index++)
+        {
+            await session.SubmitAsync($"retention prompt {index.ToString(CultureInfo.InvariantCulture)}");
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+            server.SetMessages(session.SessionId,
+            [
+                server.CreateUserMessage(promptMessageId!, $"retention prompt {index.ToString(CultureInfo.InvariantCulture)}"),
+                server.CreateAssistantMessage($"msg-retention-{index.ToString(CultureInfo.InvariantCulture)}", "done", promptMessageId, "stop"),
+            ]);
+            server.SetStatus(session.SessionId, new { type = "idle" });
+            server.PushEvent("session.updated", new
+            {
+                sessionID = session.SessionId,
+            });
+            server.PushEvent("session.idle", new
+            {
+                sessionID = session.SessionId,
+            });
+
+            var expectedRetainedCount = Math.Min(index + 1, 5);
+            var expectedDroppedCount = Math.Max(0, index - 4);
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticTraceWindows() is { } trace
+                      && trace.Completed.Count == expectedRetainedCount
+                      && trace.DroppedWindowCount == expectedDroppedCount
+                      && session.State == OpenCodeSessionState.Ready,
+                TimeSpan.FromSeconds(3));
+        }
+
+        var trace = session.ExportDiagnosticTraceWindows();
+        Assert.Equal(5, trace.RetentionLimit);
+        Assert.Equal(5, trace.Completed.Count);
+        Assert.Equal(2, trace.DroppedWindowCount);
+        Assert.All(trace.Completed, window => Assert.True(window.Sequence >= 3));
     }
 
     [Fact]
@@ -6207,6 +6537,41 @@ public sealed class OpenCodeRuntimeSessionTests
             "supported",
             error,
         });
+    }
+
+    private static void InvokeRecordDiagnosticTraceEvent(OpenCodeRuntimeSession session, string phase, string action)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "RecordDiagnosticTraceEvent",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        method!.Invoke(session, new object?[]
+        {
+            phase,
+            action,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+        });
+    }
+
+    private static void AssertMetadataCappedAndNormalized(string? value)
+    {
+        Assert.NotNull(value);
+        Assert.True(value!.Length <= 128);
+        Assert.DoesNotContain("\r", value, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n", value, StringComparison.Ordinal);
+        Assert.DoesNotContain("\t", value, StringComparison.Ordinal);
     }
 
     private static void AssertRedactedCredentials(
