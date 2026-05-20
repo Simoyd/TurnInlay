@@ -339,6 +339,80 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task TranscriptMessageSpacingIsTightBetweenFooterAndNextMessage()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-first",
+                    OpenCodeMessageRole.User,
+                    now,
+                    [new OpenCodeTextMessagePart("First prompt")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-second",
+                    OpenCodeMessageRole.Assistant,
+                    now.AddSeconds(1),
+                    [new OpenCodeTextMessagePart("Second answer")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-footer",
+                    OpenCodeMessageRole.Assistant,
+                    now.AddSeconds(2),
+                    [new OpenCodeTextMessagePart("Final answer")],
+                    new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), "build") { FinishReason = "stop" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-next",
+                    OpenCodeMessageRole.User,
+                    now.AddSeconds(3),
+                    [new OpenCodeTextMessagePart("Next prompt")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            Assert.Equal(new Thickness(0, 0, 0, 4), ReadResource<Thickness>(control, "OpenCodeControlTranscriptGroupMargin"));
+
+            var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
+            Assert.NotNull(transcript);
+            var firstBubble = FindTranscriptTextBubble(window, "First prompt");
+            var secondBubble = FindTranscriptTextBubble(window, "Second answer");
+            var footer = Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(), block => IsEffectivelyVisible(block) && block.Name == "TurnFooterTextBlock" && block.Text == "build - openai/gpt-5.5/low");
+            var nextBubble = FindTranscriptTextBubble(window, "Next prompt");
+
+            var transcriptBounds = GetBoundsRelativeTo(transcript!, control);
+            var firstBubbleBounds = GetBoundsRelativeTo(firstBubble, control);
+            var secondBubbleBounds = GetBoundsRelativeTo(secondBubble, control);
+            var footerBounds = GetBoundsRelativeTo(footer, control);
+            var nextBubbleBounds = GetBoundsRelativeTo(nextBubble, control);
+
+            Assert.InRange(firstBubbleBounds.Top - transcriptBounds.Top, 0, 1.5);
+            Assert.InRange(secondBubbleBounds.Top - firstBubbleBounds.Bottom, 3, 4.75);
+            Assert.InRange(nextBubbleBounds.Top - footerBounds.Bottom, 3, 4.75);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task CompletedAssistantTurnFooterHandlesMissingFieldsAndExclusions()
     {
         await _session.Dispatch(async () =>

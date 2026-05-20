@@ -91,7 +91,7 @@
   <Thickness x:Key="OpenCodeControlTaskProgressPadding">4</Thickness>
   <sys:Double x:Key="OpenCodeControlTaskProgressGap">6</sys:Double>
   <sys:Double x:Key="OpenCodeControlHeaderTaskProgressGap">3</sys:Double>
-  <Thickness x:Key="OpenCodeControlTranscriptGroupMargin">0,0,0,8</Thickness>
+  <Thickness x:Key="OpenCodeControlTranscriptGroupMargin">0,0,0,4</Thickness>
   <Thickness x:Key="OpenCodeControlTranscriptContentLaneMargin">24,0,0,0</Thickness>
   <Thickness x:Key="OpenCodeControlTranscriptBracketMargin">0,3,0,3</Thickness>
   <sys:Double x:Key="OpenCodeControlTranscriptBlockSpacing">5</sys:Double>
