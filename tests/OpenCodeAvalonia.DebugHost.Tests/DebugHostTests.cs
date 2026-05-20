@@ -520,7 +520,13 @@ public sealed class DebugHostTests : IDisposable
         var fixtureJson = JsonSerializer.Serialize(diagnosticWindowsSnapshot);
         Assert.Contains("SECRET_PROMPT_TRACE_CANARY", fixtureJson, StringComparison.Ordinal);
         Assert.Contains("SECRET_DELTA_TRACE_CANARY", fixtureJson, StringComparison.Ordinal);
+        Assert.Contains("SECRET_EVENT_TYPE_CANARY", fixtureJson, StringComparison.Ordinal);
+        Assert.Contains("SECRET_ACTION_CANARY", fixtureJson, StringComparison.Ordinal);
+        Assert.Contains("SECRET_MESSAGE_ID_CANARY", fixtureJson, StringComparison.Ordinal);
+        Assert.Contains("SECRET_PART_ID_CANARY", fixtureJson, StringComparison.Ordinal);
+        Assert.Contains("SECRET_TRIGGER_CANARY", fixtureJson, StringComparison.Ordinal);
         Assert.Contains("C:\\\\repo\\\\secret.txt", fixtureJson, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("C%3A%5Crepo%5Csecret.txt", fixtureJson, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("gpt-5.5", fixtureJson, StringComparison.OrdinalIgnoreCase);
         await using var server = new DebugHostDiagnosticsServer(
             new DebugHostDiagnosticsSettings(true, 0, "test-token"),
@@ -554,23 +560,47 @@ public sealed class DebugHostTests : IDisposable
         {
             Assert.Equal("rtw-retained-2", latestBody.RootElement.GetProperty("windowId").GetString());
             Assert.Equal("completed", latestBody.RootElement.GetProperty("status").GetString());
+            Assert.Equal("redacted", latestBody.RootElement.GetProperty("trigger").GetString());
+            Assert.Equal("delta-streaming", latestBody.RootElement.GetProperty("classifications").GetProperty("outputSource").GetString());
+            Assert.True(latestBody.RootElement.GetProperty("textGrowth").GetProperty("assistantAnswerTextGrew").GetBoolean());
+            Assert.True(latestBody.RootElement.GetProperty("sseReceive").GetProperty("rawEventsRead").GetInt32() >= 1);
+            Assert.True(latestBody.RootElement.GetProperty("refreshSummaries").GetArrayLength() >= 1);
+            Assert.StartsWith("local:", latestBody.RootElement.GetProperty("runtimeInstanceId").GetString(), StringComparison.Ordinal);
+            Assert.StartsWith("local:", latestBody.RootElement.GetProperty("sessionId").GetString(), StringComparison.Ordinal);
         }
 
         Assert.DoesNotContain("SECRET_PROMPT_TRACE_CANARY", latestJson, StringComparison.Ordinal);
         Assert.DoesNotContain("SECRET_DELTA_TRACE_CANARY", latestJson, StringComparison.Ordinal);
         Assert.DoesNotContain("C:\\repo\\secret.txt", latestJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("C%3A%5Crepo%5Csecret.txt", latestJson, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("gpt-5.5", latestJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("provider%2FID", latestJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("model%3Asecret", latestJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("agent%23secret", latestJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("hash%23value", latestJson, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("providerID", latestJson, StringComparison.Ordinal);
         Assert.DoesNotContain("modelID", latestJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("rt-local-diagnostic-id", latestJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("ses-diagnostic-test", latestJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("msg-redacted-local-id", latestJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("part-redacted-local-id", latestJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_EVENT_TYPE_CANARY", latestJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_ACTION_CANARY", latestJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_MESSAGE_ID_CANARY", latestJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_PART_ID_CANARY", latestJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_TRIGGER_CANARY", latestJson, StringComparison.Ordinal);
 
         var list = await SendAuthorizedAsync(client, server.Endpoint!, "debug/diagnostic-windows");
-        using (var listBody = JsonDocument.Parse(await list.Content.ReadAsStringAsync()))
+        var listJson = await list.Content.ReadAsStringAsync();
+        using (var listBody = JsonDocument.Parse(listJson))
         {
             Assert.Equal(5, listBody.RootElement.GetProperty("retentionLimit").GetInt32());
             Assert.Equal(2, listBody.RootElement.GetProperty("droppedWindowCount").GetInt32());
             Assert.Equal(2, listBody.RootElement.GetProperty("completed").GetArrayLength());
             Assert.Equal("rtw-current", listBody.RootElement.GetProperty("current").GetProperty("windowId").GetString());
+            Assert.Equal("redacted", listBody.RootElement.GetProperty("completed")[1].GetProperty("trigger").GetString());
         }
+        Assert.DoesNotContain("SECRET_TRIGGER_CANARY", listJson, StringComparison.Ordinal);
 
         var current = await SendAuthorizedAsync(client, server.Endpoint!, "debug/diagnostic-windows/current");
         using (var currentBody = JsonDocument.Parse(await current.Content.ReadAsStringAsync()))
@@ -588,6 +618,7 @@ public sealed class DebugHostTests : IDisposable
         Assert.DoesNotContain("SECRET_PROMPT_TRACE_CANARY", byIdJson, StringComparison.Ordinal);
         Assert.DoesNotContain("SECRET_DELTA_TRACE_CANARY", byIdJson, StringComparison.Ordinal);
         Assert.DoesNotContain("C:\\repo\\secret.txt", byIdJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("C%3A%5Crepo%5Csecret.txt", byIdJson, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("gpt-5.5", byIdJson, StringComparison.OrdinalIgnoreCase);
 
         var export = await SendAuthorizedAsync(client, server.Endpoint!, "debug/diagnostic-windows/export");
@@ -600,7 +631,20 @@ public sealed class DebugHostTests : IDisposable
         Assert.DoesNotContain("SECRET_PROMPT_TRACE_CANARY", exportJson, StringComparison.Ordinal);
         Assert.DoesNotContain("SECRET_DELTA_TRACE_CANARY", exportJson, StringComparison.Ordinal);
         Assert.DoesNotContain("C:\\repo\\secret.txt", exportJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("C%3A%5Crepo%5Csecret.txt", exportJson, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("gpt-5.5", exportJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("provider%2FID", exportJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("model%3Asecret", exportJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("agent%23secret", exportJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("hash%23value", exportJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("ses-diagnostic-test", exportJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("msg-redacted-local-id", exportJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("part-redacted-local-id", exportJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_EVENT_TYPE_CANARY", exportJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_ACTION_CANARY", exportJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_MESSAGE_ID_CANARY", exportJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_PART_ID_CANARY", exportJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_TRIGGER_CANARY", exportJson, StringComparison.Ordinal);
 
         var missing = await SendAuthorizedAsync(client, server.Endpoint!, "debug/diagnostic-windows/missing");
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
@@ -1080,7 +1124,7 @@ public sealed class DebugHostTests : IDisposable
         var redaction = new DebugHostDiagnosticsRedaction(false, 0, false, false, false);
         var started = DateTimeOffset.UtcNow.AddSeconds(-3);
         var first = CreateDiagnosticWindow("rtw-retained-1", 4, "completed", started, redaction);
-        var second = CreateDiagnosticWindow("rtw-retained-2", 5, "completed", started.AddSeconds(1), redaction);
+        var second = CreateDiagnosticWindow("rtw-retained-2", 5, "completed", started.AddSeconds(1), redaction, "SECRET_TRIGGER_CANARY");
         var current = CreateDiagnosticWindow("rtw-current", 6, "current", started.AddSeconds(2), redaction) with
         {
             CompletedAtUtc = null,
@@ -1104,7 +1148,8 @@ public sealed class DebugHostTests : IDisposable
         long sequence,
         string status,
         DateTimeOffset started,
-        DebugHostDiagnosticsRedaction redaction)
+        DebugHostDiagnosticsRedaction redaction,
+        string trigger = "submit")
     {
         var completed = status == "current" ? (DateTimeOffset?)null : started.AddMilliseconds(250);
         var events = new[]
@@ -1127,26 +1172,44 @@ public sealed class DebugHostTests : IDisposable
                 null,
                 null,
                 null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
                 null),
             new OpenCodeRuntimeDiagnosticTraceEvent(
                 sequence * 10 + 1,
                 started.AddMilliseconds(25),
                 25,
                 "stream-delta",
-                "applied",
-                "message.part.delta",
-                "msg-redacted-local-id",
-                "0",
+                "applied SECRET_ACTION_CANARY",
+                "message.part.delta SECRET_EVENT_TYPE_CANARY",
+                "msg-redacted-local-id SECRET_MESSAGE_ID_CANARY",
+                "part-redacted-local-id SECRET_PART_ID_CANARY",
                 25,
                 true,
-                "SECRET_PROMPT_TRACE_CANARY SECRET_DELTA_TRACE_CANARY C:\\repo\\secret.txt gpt-5.5 providerID modelID",
+                "SECRET_PROMPT_TRACE_CANARY SECRET_DELTA_TRACE_CANARY C:\\repo\\secret.txt C%3A%5Crepo%5Csecret.txt gpt-5.5 providerID modelID provider%2FID model%3Asecret agent%23secret hash%23value",
                 null,
                 null,
                 null,
                 null,
                 null,
                 null,
-                null),
+                null,
+                "parsed",
+                null,
+                "properties.sessionID",
+                true,
+                false,
+                true,
+                true,
+                true,
+                1),
         };
         return new DebugHostDiagnosticWindow(
             "runtime-trace-window.v1",
@@ -1155,15 +1218,20 @@ public sealed class DebugHostTests : IDisposable
             "rt-local-diagnostic-id",
             "ses-diagnostic-test",
             status,
-            "submit",
+            trigger,
             started,
             completed,
             completed,
             completed is null ? null : 250,
             completed is null ? null : 250,
             DroppedEventCount: 0,
+            DroppedRefreshSummaryCount: 0,
             DroppedWindowCountBeforeCapture: 2,
             new OpenCodeRuntimeDiagnosticTraceCounters(1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 0, 1),
+            new OpenCodeRuntimeDiagnosticTraceClassifications("delta-streaming", "applied-visible-growth", "route-response-limited"),
+            new OpenCodeRuntimeDiagnosticTextGrowthSummary(true, 40, 0, 25, 25, 0, [25], 0, "sse-delta", null, sequence * 10 + 1, true, false, false, false, true),
+            new OpenCodeRuntimeDiagnosticSseReceiveSummary("managed-global-event", "connected", false, true, true, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 25, 1, 1, [new OpenCodeRuntimeDiagnosticEventTypeCount("message.part.delta SECRET_EVENT_TYPE_CANARY", "applied SECRET_ACTION_CANARY", 1)]),
+            [new OpenCodeRuntimeDiagnosticRefreshSummary(sequence, started, started.AddMilliseconds(10), completed, "sse-event", "Transcript", false, 0, "complete", 20, 0, null, 0, 0, 0, 20, 20, Array.Empty<OpenCodeRuntimeDiagnosticRouteSummary>(), 0, 25, 25, 0, 0, 0, 0, null, 1, null, "route-response-limited")],
             events,
             redaction);
     }

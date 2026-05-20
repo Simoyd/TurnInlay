@@ -273,6 +273,11 @@ Live proof boundary:
 - [x] Synthesized max-confidence findings into this no-smoothing diagnostics plan.
 - [x] Run docs-only validation after this update.
 - [x] Prepare local task-branch handoff commit after this update.
+- [x] Fixed review blockers for retained DebugHost window shape, receive-state aggregation, connected-only classification, bounded chunk lists, local-id sanitization, and metadata-only canaries.
+- [x] Added focused runtime and DebugHost tests for retained-window fields, global-hub receive metadata, lower-case `sessionId`, session/directory mismatch, missing-directory, no-subscriber drops, unsupported-event, parse-error, connected-only classification with prompt metadata, and chunk-list overflow.
+- [x] Updated DebugHost live diagnostics docs for actual retained-window output shape and proof boundary.
+- [x] Fixed second-pass diagnostics blockers for cross-session global-hub trace contamination, separated receive counters, unsupported handler counts, refresh cancellation summaries, actual global directory-header presence, fixed-allowlist DebugHost labels/triggers, retained-window overflow surfacing, and expanded canaries.
+- [x] Fixed final targeted review blockers by keeping lower-case `properties.sessionId` diagnostic-only for routing/apply paths and making dropped retained events force conservative delta receive classification.
 
 ## Validation Ledger
 
@@ -283,6 +288,29 @@ Live proof boundary:
 - passed: `git diff --check` after this max-confidence/no-smoothing update.
 - passed: conflict-marker scan via repository grep tool for `^(<<<<<<<|=======|>>>>>>>)` in Markdown files after this max-confidence/no-smoothing update found no matches.
 - not applicable: product build/tests for this docs-only planning task.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~DiagnosticTraceWindows"` after review-blocker fixes.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~GlobalHubDiagnostics|FullyQualifiedName~DiagnosticTraceClassifiesConnectedOnly|FullyQualifiedName~DiagnosticTraceWindowsBoundAssistantAnswerChunkSizes"` after review-blocker fixes.
+- passed: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~DiagnosticWindowEndpointsReturnRetainedWindowsWithoutLiveSnapshotCapture"` after retained-window DebugHost fixes.
+- failed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~Global"` because existing smoke test `SelectedBuiltInSidecarRequiresGeneratedBasicAuthForHttpAndGlobalEventRoutes` requires `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`; this was an environment/artifact blocker, not a diagnostics assertion failure.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` after review-blocker fixes.
+- passed: `git diff --check` after review-blocker fixes.
+- passed: conflict-marker scan via repository grep tool for `^(<<<<<<<|=======|>>>>>>>)` after review-blocker fixes found no matches.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~GlobalHubDiagnostics|FullyQualifiedName~DiagnosticTraceClassifiesConnectedOnly|FullyQualifiedName~DiagnosticTraceWindowsBoundAssistantAnswerChunkSizes|FullyQualifiedName~DiagnosticRefreshSummaryRecordsCancellationWhileWaitingForRefreshLock"` after second-pass diagnostics fixes.
+- passed: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~DiagnosticWindowEndpointsReturnRetainedWindowsWithoutLiveSnapshotCapture"` after second-pass sanitization fixes.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` after second-pass diagnostics fixes.
+- passed: `git diff --check` after second-pass diagnostics fixes.
+- passed: conflict-marker scan via `rg -n "^(<<<<<<<|=======|>>>>>>>)" .` after second-pass diagnostics fixes found no matches.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~GlobalHubDiagnostics|FullyQualifiedName~DiagnosticTraceDeltaReceiveStateIsInsufficientWhenRetainedEventsDrop"` after final targeted review blocker fixes.
+- failed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` after the first lower-case diagnostic-only adjustment because `GlobalHubDiagnosticsKeepReceiveMetadataWithoutCrossSessionAttribution` still asserted transcript text absence after the fake server message store had been changed; the assertion was narrowed to no session delivery/application diagnostic evidence.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~GlobalHubDiagnostics|FullyQualifiedName~DiagnosticTraceDeltaReceiveStateIsInsufficientWhenRetainedEventsDrop"` after narrowing the lower-case test to diagnostic delivery evidence.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` after final targeted review blocker fixes.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~DiagnosticTraceWindows|FullyQualifiedName~GlobalHubDiagnostics|FullyQualifiedName~DiagnosticTraceClassifiesConnectedOnly|FullyQualifiedName~DiagnosticTraceWindowsBoundAssistantAnswerChunkSizes|FullyQualifiedName~DiagnosticRefreshSummaryRecordsCancellationWhileWaitingForRefreshLock|FullyQualifiedName~DiagnosticTraceDeltaReceiveStateIsInsufficientWhenRetainedEventsDrop"` in the dedicated validation lane, 13 passed and 0 failed.
+- passed: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~DiagnosticWindowEndpointsReturnRetainedWindowsWithoutLiveSnapshotCapture"` in the dedicated validation lane, 1 passed and 0 failed.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` in the dedicated validation lane: Core 15, Runtime 271, Controls 203, DebugHost 21, and ZellijSampleHost 60 passed.
+- passed: `git diff --check` in the dedicated validation lane.
+- passed: conflict-marker scan via `git grep -nE '^(<<<<<<<|=======|>>>>>>>)' || test "$?" -eq 1` in the dedicated validation lane found no matches.
+- blocked: artifact-gated broad global smoke was not run because `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is unset.
+- not run: live DebugHost/provider scenario proof was not run; this implementation does not claim actual scenario root cause or CLI parity fixed.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -291,3 +319,4 @@ Live proof boundary:
 | Provider-vs-sidecar split | Determining whether provider generation or sidecar buffering causes missing/coarse chunks | Sidecar/provider metadata or sidecar/protocol parity investigation after OpenCodeAvalonia receive/filter/apply paths are explained | Runtime retained windows only observe this process receiving/applying sidecar events | Default next slice measures OpenCodeAvalonia receive/filter/apply/refresh critical path and avoids provider-generation claims | Not requested | Deferred | Implement diagnostics steps 1-3 first |
 | Live post-fix proof | Verifying the actual DebugHost scenario and CLI-parity hypothesis | User runs DebugHost scenario and exports retained window after changes | Requires Windows/provider/operator scenario | Use fake-server tests for mechanics, then run live DebugHost proof before actual-scenario claims | User can run scenarios | Deferred | Re-run retained-window capture after diagnostics implementation |
 | Branch freshness | Implementing from current integration truth | Integrate current `origin/dev` or start a fresh task worktree before implementation | The plan branch was created earlier and may not include later `origin/dev` commits | Record handoff note; implementation agent reconciles before coding | Not needed for docs-only review | Deferred to implementation | Verify/fetch/integrate in write mode before code changes |
+| Current-RID sidecar artifact | Running broad filters that include selected built-in sidecar smoke tests | `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` pointing at the current-RID app-local sidecar artifact | The requested implementation scope did not authorize Windows DebugHost launch/sidecar artifact setup | Ran focused fake-server/runtime diagnostics tests and reported the artifact-gated smoke failure honestly | Not requested | Blocked for artifact-gated smoke only | Provide artifact root or run DebugHost sidecar setup before selected-sidecar smoke validation |

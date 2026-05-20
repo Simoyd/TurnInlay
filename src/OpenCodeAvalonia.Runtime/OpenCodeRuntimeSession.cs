@@ -1,9 +1,11 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -82,6 +84,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private CancellationTokenSource? _eventLoopCts;
     private OpenCodeGlobalEventSubscription? _globalEventSubscription;
     private OpenCodeGlobalEventSubscription? _catalogGlobalEventSubscription;
+    private OpenCodeGlobalEventHub? _diagnosticGlobalEventHub;
+    private Action<OpenCodeGlobalEventHubDiagnosticEvent>? _diagnosticGlobalEventHubHandler;
     private CancellationTokenSource? _catalogGlobalEventCts;
     private string? _eventLoopSessionId;
     private long _eventLoopGeneration;
@@ -125,6 +129,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private long _diagnosticSequence;
     private long _liveTranscriptRevision;
     private long _refreshGeneration;
+    private long _diagnosticRefreshSummarySequence;
+    private long _diagnosticRefreshQueueSequence;
+    private DateTimeOffset? _diagnosticRefreshQueuedAtUtc;
+    private string _diagnosticQueuedRefreshSource = "unknown";
+    private int _diagnosticQueuedRefreshCoalescedCount;
+    private DateTimeOffset? _diagnosticLastRefreshCompletedAtUtc;
+    private DateTimeOffset? _diagnosticLastSubmitStartedAtUtc;
     private DateTimeOffset _lastOptimisticMessageCreatedAtUtc = DateTimeOffset.MinValue;
 
     [EditorBrowsable(EditorBrowsableState.Advanced)]
@@ -547,9 +558,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             RecordPromptPostTrace("start");
             var postStarted = Stopwatch.GetTimestamp();
             var statusCode = await SendAndReturnStatusAsync(HttpMethod.Post, $"/session/{SessionId}/prompt_async", body, cancellationToken).ConfigureAwait(false);
-            RecordPromptPostTrace("complete", (int)statusCode, Stopwatch.GetElapsedTime(postStarted, Stopwatch.GetTimestamp()).TotalMilliseconds);
+            RecordPromptPostTrace(
+                "complete",
+                (int)statusCode,
+                Stopwatch.GetElapsedTime(postStarted, Stopwatch.GetTimestamp()).TotalMilliseconds,
+                parts.Count,
+                attachments.Count,
+                model is not null,
+                !string.IsNullOrWhiteSpace(variant),
+                !string.IsNullOrWhiteSpace(agent));
             ClearTrackedStagedContexts();
-            QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State);
+            QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State, "submit");
             EnsurePollingLoop();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -1679,6 +1698,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
         }
 
+        DetachGlobalEventHubDiagnostics();
+
         try
         {
             await DisposeCatalogGlobalEventSubscriptionAsync().ConfigureAwait(false);
@@ -1821,6 +1842,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return;
         }
 
+        AttachGlobalEventHubDiagnostics(globalEventHub);
         await DisposeCatalogGlobalEventSubscriptionAsync().ConfigureAwait(false);
 
         var sessionId = SessionId;
@@ -2006,6 +2028,43 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 _globalEventSubscription = null;
             }
         }
+
+        DetachGlobalEventHubDiagnostics();
+    }
+
+    private void AttachGlobalEventHubDiagnostics(OpenCodeGlobalEventHub globalEventHub)
+    {
+        lock (_eventLoopSync)
+        {
+            if (ReferenceEquals(_diagnosticGlobalEventHub, globalEventHub) && _diagnosticGlobalEventHubHandler is not null)
+            {
+                return;
+            }
+
+            DetachGlobalEventHubDiagnosticsLocked();
+            _diagnosticGlobalEventHub = globalEventHub;
+            _diagnosticGlobalEventHubHandler = RecordDiagnosticGlobalHubEvent;
+            globalEventHub.DiagnosticRecorded += _diagnosticGlobalEventHubHandler;
+        }
+    }
+
+    private void DetachGlobalEventHubDiagnostics()
+    {
+        lock (_eventLoopSync)
+        {
+            DetachGlobalEventHubDiagnosticsLocked();
+        }
+    }
+
+    private void DetachGlobalEventHubDiagnosticsLocked()
+    {
+        if (_diagnosticGlobalEventHub is not null && _diagnosticGlobalEventHubHandler is not null)
+        {
+            _diagnosticGlobalEventHub.DiagnosticRecorded -= _diagnosticGlobalEventHubHandler;
+        }
+
+        _diagnosticGlobalEventHub = null;
+        _diagnosticGlobalEventHubHandler = null;
     }
 
     private bool IsCurrentEventLoopSession(string sessionId, long generation)
@@ -2268,22 +2327,47 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         var hasProperties = root.TryGetProperty("properties", out var properties) && properties.ValueKind == JsonValueKind.Object;
+        var propertiesSessionIDPresent = hasProperties && properties.TryGetProperty("sessionID", out _);
+        var propertiesSessionIdPresent = hasProperties && properties.TryGetProperty("sessionId", out _);
+        var sessionIdSource = propertiesSessionIDPresent
+            ? "properties.sessionID"
+            : propertiesSessionIdPresent
+                ? "properties.sessionId"
+                : null;
         var sessionMatched = hasProperties && IsCurrentSessionEvent(properties);
+        var receiveAction = ResolveSseReceiveAction(type, hasProperties, sessionMatched);
+        var receiveState = receiveAction switch
+        {
+            "received" => "parsed",
+            "ignored-session-mismatch" => "session-mismatch",
+            "unsupported-event" => "unsupported-event",
+            _ => receiveAction,
+        };
         RecordDiagnosticEvent(
             "sse",
             type,
             hasProperties ? sessionMatched : null,
-            !hasProperties || type == "server.connected" || sessionMatched ? "received" : "ignored-session-mismatch",
+            receiveAction,
             hasProperties ? GetDiagnosticMessageId(properties) : null,
             hasProperties ? GetDiagnosticPartId(properties) : null,
             null,
-            payload);
+            payload,
+            routeMode: _serverLease?.GlobalEventHub is null
+                ? (_eventStreamUseUnfiltered ? "session-event-unfiltered" : "session-event-filtered")
+                : "managed-global-event",
+            sessionIdSource,
+            propertiesSessionIDPresent,
+            propertiesSessionIdPresent,
+            activeSubscriptionMatched: IsCurrentEventLoopSession(eventLoopSessionId, generation),
+            directoryHeaderPresent: true,
+            directoryMatched: true,
+            receiveState: receiveState);
 
         if (type == "server.connected")
         {
             if (HasActiveSession)
             {
-                QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Title);
+                QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Title, "sse-event");
             }
 
             return;
@@ -2308,54 +2392,54 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 }
 
                 await ApplyUpstreamStatusAsync(status, cancellationToken).ConfigureAwait(false);
-                QueueRefresh(OpenCodeSessionChangeKind.State);
+                QueueRefresh(OpenCodeSessionChangeKind.State, "sse-event");
                 return;
             case "session.idle":
                 await ApplyUpstreamStatusAsync(IdleStatus, cancellationToken).ConfigureAwait(false);
-                QueueRefresh(OpenCodeSessionChangeKind.State);
+                QueueRefresh(OpenCodeSessionChangeKind.State, "sse-event");
                 return;
             case "permission.asked":
             case "permission.updated":
             case "permission.replied":
-                QueueRefresh(OpenCodeSessionChangeKind.Approval);
+                QueueRefresh(OpenCodeSessionChangeKind.Approval, "sse-event");
                 return;
             case "question.asked":
             case "question.replied":
             case "question.rejected":
-                QueueRefresh(OpenCodeSessionChangeKind.Question);
+                QueueRefresh(OpenCodeSessionChangeKind.Question, "sse-event");
                 return;
             case "message.updated":
                 if (!await TryApplyMessageUpdatedAsync(properties, cancellationToken).ConfigureAwait(false))
                 {
-                    QueueRefresh(OpenCodeSessionChangeKind.Transcript);
+                    QueueRefresh(OpenCodeSessionChangeKind.Transcript, "sse-event");
                 }
 
                 return;
             case "message.removed":
                 if (!await TryApplyMessageRemovedAsync(properties, cancellationToken).ConfigureAwait(false))
                 {
-                    QueueRefresh(OpenCodeSessionChangeKind.Transcript);
+                    QueueRefresh(OpenCodeSessionChangeKind.Transcript, "sse-event");
                 }
 
                 return;
             case "message.part.updated":
                 if (!await TryApplyPartUpdatedAsync(properties, cancellationToken).ConfigureAwait(false))
                 {
-                    QueueRefresh(OpenCodeSessionChangeKind.Transcript);
+                    QueueRefresh(OpenCodeSessionChangeKind.Transcript, "sse-event");
                 }
 
                 return;
             case "message.part.delta":
                 if (!await TryApplyPartDeltaAsync(properties, cancellationToken).ConfigureAwait(false))
                 {
-                    QueueRefresh(OpenCodeSessionChangeKind.Transcript);
+                    QueueRefresh(OpenCodeSessionChangeKind.Transcript, "sse-event");
                 }
 
                 return;
             case "message.part.removed":
                 if (!await TryApplyPartRemovedAsync(properties, cancellationToken).ConfigureAwait(false))
                 {
-                    QueueRefresh(OpenCodeSessionChangeKind.Transcript);
+                    QueueRefresh(OpenCodeSessionChangeKind.Transcript, "sse-event");
                 }
 
                 return;
@@ -2365,7 +2449,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     NotifyChanged(OpenCodeSessionChangeKind.Title);
                 }
 
-                QueueRefresh(OpenCodeSessionChangeKind.Transcript);
+                QueueRefresh(OpenCodeSessionChangeKind.Transcript, "sse-event");
                 return;
             case "todo.updated":
                 if (await TryApplyTodoUpdatedAsync(properties, cancellationToken).ConfigureAwait(false))
@@ -2374,18 +2458,58 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     return;
                 }
 
-                QueueRefresh(OpenCodeSessionChangeKind.TaskProgress | OpenCodeSessionChangeKind.Capabilities);
+                QueueRefresh(OpenCodeSessionChangeKind.TaskProgress | OpenCodeSessionChangeKind.Capabilities, "sse-event");
                 return;
             case "session.created":
             case "session.deleted":
             case "session.diff":
             case "session.compacted":
             case "session.error":
-                QueueRefresh(OpenCodeSessionChangeKind.Transcript);
+                QueueRefresh(OpenCodeSessionChangeKind.Transcript, "sse-event");
                 return;
             default:
                 return;
         }
+    }
+
+    private static string ResolveSseReceiveAction(string type, bool hasProperties, bool sessionMatched)
+    {
+        if (!hasProperties || type == "server.connected")
+        {
+            return IsSupportedSseEventType(type) ? "received" : "unsupported-event";
+        }
+
+        if (!sessionMatched)
+        {
+            return "ignored-session-mismatch";
+        }
+
+        return IsSupportedSseEventType(type) ? "received" : "unsupported-event";
+    }
+
+    private static bool IsSupportedSseEventType(string type)
+    {
+        return type is "server.connected"
+            or "session.status"
+            or "session.idle"
+            or "permission.asked"
+            or "permission.updated"
+            or "permission.replied"
+            or "question.asked"
+            or "question.replied"
+            or "question.rejected"
+            or "message.updated"
+            or "message.removed"
+            or "message.part.updated"
+            or "message.part.delta"
+            or "message.part.removed"
+            or "session.updated"
+            or "todo.updated"
+            or "session.created"
+            or "session.deleted"
+            or "session.diff"
+            or "session.compacted"
+            or "session.error";
     }
 
     private async Task HandleGlobalEventDeliveryAsync(
@@ -2457,7 +2581,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
 
             var sessionId = root.TryGetProperty("properties", out var properties) && properties.ValueKind == JsonValueKind.Object
-                ? GetOptionalString(properties, "sessionID") ?? GetOptionalString(properties, "sessionId")
+                ? GetOptionalString(properties, "sessionID")
                 : null;
             SessionCatalogInvalidated?.Invoke(this, new OpenCodeSessionCatalogInvalidatedEventArgs(kind.Value, sessionId));
             NotifyChanged(OpenCodeSessionChangeKind.SessionCatalog);
@@ -2469,10 +2593,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private bool IsCurrentSessionEvent(JsonElement properties)
     {
-        return HasActiveSession
-               && properties.TryGetProperty("sessionID", out var sessionIdProperty)
-               && sessionIdProperty.ValueKind == JsonValueKind.String
-               && string.Equals(sessionIdProperty.GetString(), SessionId, StringComparison.Ordinal);
+        if (!HasActiveSession)
+        {
+            return false;
+        }
+
+        var sessionId = GetOptionalString(properties, "sessionID");
+        return string.Equals(sessionId, SessionId, StringComparison.Ordinal);
     }
 
     private void UpdateUpstreamStatus(UpstreamSessionStatus status)
@@ -2516,10 +2643,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return false;
         }
 
+        var beforeAssistantLength = 0;
+        var beforeReasoningLength = 0;
+        var afterAssistantLength = 0;
+        var afterReasoningLength = 0;
         await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             EnsureInitialized();
+            beforeAssistantLength = GetAssistantAnswerTextLength(Messages);
+            beforeReasoningLength = GetAssistantReasoningTextLength(Messages);
             var existing = _liveMessages.FirstOrDefault(message => string.Equals(message.Id, messageId, StringComparison.Ordinal));
             var message = ParseMessageInfo(info, existing?.Parts ?? Array.Empty<OpenCodeMessagePart>());
             if (TryBeginActivePendingSubmittedPromptProvisionalAlias(message))
@@ -2542,12 +2675,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 MarkPendingLiveMessage(message.Id);
                 ApplyLiveTranscriptMutation();
             }
+
+            afterAssistantLength = GetAssistantAnswerTextLength(Messages);
+            afterReasoningLength = GetAssistantReasoningTextLength(Messages);
         }
         finally
         {
             _stateLock.Release();
         }
 
+        RecordDiagnosticSnapshotSseTextGrowth("message.updated", afterAssistantLength - beforeAssistantLength, afterReasoningLength - beforeReasoningLength);
         NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities);
         return true;
     }
@@ -2607,10 +2744,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return false;
         }
 
+        var beforeAssistantLength = 0;
+        var beforeReasoningLength = 0;
+        var afterAssistantLength = 0;
+        var afterReasoningLength = 0;
         await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             EnsureInitialized();
+            beforeAssistantLength = GetAssistantAnswerTextLength(Messages);
+            beforeReasoningLength = GetAssistantReasoningTextLength(Messages);
             ClearPendingLivePart(messageId, partId);
             var sourceMessageId = messageId;
             var partWasParsedForProvisionalAlias = TryParseProvisionalSubmittedPromptPart(
@@ -2664,12 +2807,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             TryCoalesceEquivalentActivePendingSubmittedPrompt(message.Id);
             TryCompleteActivePendingSubmittedPromptProvisionalAlias(sourceMessageId);
             ApplyLiveTranscriptMutation();
+            afterAssistantLength = GetAssistantAnswerTextLength(Messages);
+            afterReasoningLength = GetAssistantReasoningTextLength(Messages);
         }
         finally
         {
             _stateLock.Release();
         }
 
+        RecordDiagnosticSnapshotSseTextGrowth("message.part.updated", afterAssistantLength - beforeAssistantLength, afterReasoningLength - beforeReasoningLength);
         NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities);
         return true;
     }
@@ -3791,19 +3937,30 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return partIds.Count;
     }
 
-    private void QueueRefresh(OpenCodeSessionChangeKind kind)
+    private void QueueRefresh(OpenCodeSessionChangeKind kind, string source = "queued-refresh")
     {
         if (_disposed)
         {
             return;
         }
 
-        RecordDiagnosticEvent("refresh", null, null, "queued", null, null, kind.ToString(), null);
-
         lock (_refreshSync)
         {
+            if (_refreshQueued == 0)
+            {
+                _diagnosticRefreshQueueSequence = Interlocked.Increment(ref _diagnosticRefreshSummarySequence);
+                _diagnosticRefreshQueuedAtUtc = DateTimeOffset.UtcNow;
+                _diagnosticQueuedRefreshSource = source;
+                _diagnosticQueuedRefreshCoalescedCount = 0;
+            }
+            else
+            {
+                _diagnosticQueuedRefreshCoalescedCount++;
+            }
+
             _queuedRefreshKind |= kind;
             _refreshQueued = 1;
+            RecordDiagnosticEvent("refresh", null, null, "queued", null, null, _queuedRefreshKind.ToString(), null);
             if (_refreshTask is { IsCompleted: false })
             {
                 return;
@@ -3818,6 +3975,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         while (!cancellationToken.IsCancellationRequested)
         {
             OpenCodeSessionChangeKind refreshKind;
+            long refreshSequence;
+            DateTimeOffset queuedAtUtc;
+            string source;
+            int coalescedCount;
             lock (_refreshSync)
             {
                 if (_refreshQueued == 0)
@@ -3826,8 +3987,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 }
 
                 refreshKind = _queuedRefreshKind;
+                refreshSequence = _diagnosticRefreshQueueSequence == 0
+                    ? Interlocked.Increment(ref _diagnosticRefreshSummarySequence)
+                    : _diagnosticRefreshQueueSequence;
+                queuedAtUtc = _diagnosticRefreshQueuedAtUtc ?? DateTimeOffset.UtcNow;
+                source = _diagnosticQueuedRefreshSource;
+                coalescedCount = _diagnosticQueuedRefreshCoalescedCount;
                 _queuedRefreshKind = OpenCodeSessionChangeKind.None;
                 _refreshQueued = 0;
+                _diagnosticRefreshQueueSequence = 0;
+                _diagnosticRefreshQueuedAtUtc = null;
+                _diagnosticQueuedRefreshSource = "unknown";
+                _diagnosticQueuedRefreshCoalescedCount = 0;
             }
 
             if (refreshKind == OpenCodeSessionChangeKind.None)
@@ -3835,7 +4006,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 continue;
             }
 
-            await RefreshAllAsync(refreshKind, cancellationToken).ConfigureAwait(false);
+            await RefreshAllAsync(refreshKind, cancellationToken, source, direct: false, refreshSequence, queuedAtUtc, coalescedCount, null).ConfigureAwait(false);
 
             try
             {
@@ -3870,7 +4041,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         while (!cancellationToken.IsCancellationRequested)
         {
-            await RefreshAllAsync(OpenCodeSessionChangeKind.Transcript, cancellationToken).ConfigureAwait(false);
+            var refreshSequence = Interlocked.Increment(ref _diagnosticRefreshSummarySequence);
+            await RefreshAllAsync(OpenCodeSessionChangeKind.Transcript, cancellationToken, "poll-tick", direct: true, refreshSequence, DateTimeOffset.UtcNow, 0, null).ConfigureAwait(false);
 
             if (!ShouldContinuePolling())
             {
@@ -3902,32 +4074,80 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private async Task RefreshAllAsync(OpenCodeSessionChangeKind kind, CancellationToken cancellationToken)
+    private async Task RefreshAllAsync(
+        OpenCodeSessionChangeKind kind,
+        CancellationToken cancellationToken,
+        string source = "manual-refresh",
+        bool direct = true,
+        long refreshSequence = 0,
+        DateTimeOffset? queuedAtUtc = null,
+        int coalescedCount = 0,
+        double? debounceWaitMs = null)
     {
-        await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (refreshSequence == 0)
+        {
+            refreshSequence = Interlocked.Increment(ref _diagnosticRefreshSummarySequence);
+        }
+
+        var summaryStartedAtUtc = DateTimeOffset.UtcNow;
+        var summaryQueuedAtUtc = queuedAtUtc ?? summaryStartedAtUtc;
+        var refreshStartedTimestamp = Stopwatch.GetTimestamp();
+        var refreshLockWaitStarted = Stopwatch.GetTimestamp();
+        var refreshLockWaitMs = 0d;
+        var routeSummaries = new ConcurrentBag<RuntimeDiagnosticRouteSummaryBuilder>();
+        var loadedSnapshotAssistantLength = 0;
+        var loadedSnapshotReasoningLength = 0;
+        var preMergeAssistantLength = 0;
+        var preMergeReasoningLength = 0;
+        var postMergeAssistantLength = 0;
+        var postMergeReasoningLength = 0;
+        var preflightStateLockWaitMs = 0d;
+        var preflightStateLockDurationMs = 0d;
+        var mergeStateLockWaitMs = 0d;
+        var mergeStateLockDurationMs = 0d;
+        double? routeFanOutDurationMs = null;
+        double? recoverableSnapshotDurationMs = null;
+        double? notifyDurationMs = null;
+        double? catalogSubscriptionDurationMs = null;
+        var summaryStatus = "cancelled";
+        var refreshLockAcquired = false;
+        Exception? pendingException = null;
         var messagesBefore = 0;
         var workBoundariesBefore = 0;
         var changedKind = OpenCodeSessionChangeKind.None;
         var startCatalogSubscription = false;
+        var skipRouteFanOut = false;
         try
         {
+            await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            refreshLockAcquired = true;
+            refreshLockWaitMs = Stopwatch.GetElapsedTime(refreshLockWaitStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
             var sessionId = string.Empty;
             var refreshGeneration = 0L;
             var refreshStartedRevision = 0L;
             var taskProgressRouteState = OpenCodeRuntimeRouteSupport.Unknown;
             var childSessionsRouteState = OpenCodeRuntimeRouteSupport.Unknown;
             var authoritativeWorkBoundaryRouteState = OpenCodeRuntimeRouteSupport.Unknown;
+            var preflightStateLockWaitStarted = Stopwatch.GetTimestamp();
             await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            preflightStateLockWaitMs = Stopwatch.GetElapsedTime(preflightStateLockWaitStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
+            var preflightStateLockStarted = Stopwatch.GetTimestamp();
             try
             {
                 messagesBefore = Messages.Count;
                 workBoundariesBefore = WorkBoundaries.Count;
+                preMergeAssistantLength = GetAssistantAnswerTextLength(Messages);
+                preMergeReasoningLength = GetAssistantReasoningTextLength(Messages);
                 RecordDiagnosticRefresh("start", kind, messagesBefore, messagesBefore, workBoundariesBefore, workBoundariesBefore, GetAuthoritativeWorkBoundaryRouteState(), null);
                 EnsureRuntimeInitialized();
                 if (!HasActiveSession)
                 {
                     SetState(OpenCodeSessionState.Ready, "Runtime ready");
                     changedKind = kind | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Capabilities;
+                    postMergeAssistantLength = GetAssistantAnswerTextLength(Messages);
+                    postMergeReasoningLength = GetAssistantReasoningTextLength(Messages);
+                    summaryStatus = "no-active";
+                    skipRouteFanOut = true;
                     RecordDiagnosticRefresh("complete", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), null);
                 }
                 else
@@ -3942,37 +4162,51 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
             finally
             {
+                preflightStateLockDurationMs = Stopwatch.GetElapsedTime(preflightStateLockStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
                 _stateLock.Release();
             }
 
-            if (changedKind != OpenCodeSessionChangeKind.None)
+            if (changedKind != OpenCodeSessionChangeKind.None && !skipRouteFanOut)
             {
+                var notifyStarted = Stopwatch.GetTimestamp();
                 NotifyChanged(changedKind);
+                notifyDurationMs = Stopwatch.GetElapsedTime(notifyStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
                 changedKind = OpenCodeSessionChangeKind.None;
-                return;
+                summaryStatus = "complete";
+                skipRouteFanOut = true;
             }
 
-            var sessionInfoTask = LoadSessionInfoAsync(cancellationToken);
-            var messagesTask = LoadMessagesAsync(cancellationToken);
-            var statusTask = LoadSessionStatusAsync(cancellationToken);
-            var approvalTask = LoadPendingApprovalAsync(cancellationToken);
-            var questionTask = LoadPendingQuestionAsync(cancellationToken);
-            var todoTask = FetchTodoItemsAsync(sessionId, taskProgressRouteState, cancellationToken);
-            var childrenTask = FetchChildSessionReferencesAsync(sessionId, childSessionsRouteState, failClosed: false, cancellationToken);
-            var workBoundaryDocumentTask = FetchAuthoritativeWorkBoundaryDocumentAsync(sessionId, authoritativeWorkBoundaryRouteState, cancellationToken);
+            if (!skipRouteFanOut)
+            {
+            var routeFanOutStarted = Stopwatch.GetTimestamp();
+            var sessionInfoTask = MeasureDiagnosticRouteAsync("session.info", () => LoadSessionInfoAsync(cancellationToken), routeSummaries, static _ => 1);
+            var messagesTask = MeasureDiagnosticRouteAsync("session.messages", () => LoadMessagesAsync(cancellationToken), routeSummaries, static result => result.Messages.Count);
+            var statusTask = MeasureDiagnosticRouteAsync("session.status", () => LoadSessionStatusAsync(cancellationToken), routeSummaries, static _ => 1);
+            var approvalTask = MeasureDiagnosticRouteAsync("permission", () => LoadPendingApprovalAsync(cancellationToken), routeSummaries, static result => result is null ? 0 : 1);
+            var questionTask = MeasureDiagnosticRouteAsync("question", () => LoadPendingQuestionAsync(cancellationToken), routeSummaries, static result => result is null ? 0 : 1);
+            var todoTask = MeasureDiagnosticRouteAsync("todo", () => FetchTodoItemsAsync(sessionId, taskProgressRouteState, cancellationToken), routeSummaries, static result => result.Items.Count);
+            var childrenTask = MeasureDiagnosticRouteAsync("children", () => FetchChildSessionReferencesAsync(sessionId, childSessionsRouteState, failClosed: false, cancellationToken), routeSummaries, static result => result.References.Count);
+            var workBoundaryDocumentTask = MeasureDiagnosticRouteAsync("work-boundary", () => FetchAuthoritativeWorkBoundaryDocumentAsync(sessionId, authoritativeWorkBoundaryRouteState, cancellationToken), routeSummaries, static result => result.Document is null ? 0 : 1);
 
             await Task.WhenAll(sessionInfoTask, messagesTask, statusTask, approvalTask, questionTask, todoTask, childrenTask, workBoundaryDocumentTask).ConfigureAwait(false);
+            routeFanOutDurationMs = Stopwatch.GetElapsedTime(routeFanOutStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
+            loadedSnapshotAssistantLength = GetAssistantAnswerTextLength(messagesTask.Result.Messages);
+            loadedSnapshotReasoningLength = GetAssistantReasoningTextLength(messagesTask.Result.Messages);
             using var loadedWorkBoundaryDocument = workBoundaryDocumentTask.Result.Document;
 
+            var mergeStateLockWaitStarted = Stopwatch.GetTimestamp();
             await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            mergeStateLockWaitMs = Stopwatch.GetElapsedTime(mergeStateLockWaitStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
+            var mergeStateLockStarted = Stopwatch.GetTimestamp();
             try
             {
                 if (!string.Equals(SessionId, sessionId, StringComparison.Ordinal) || _refreshGeneration != refreshGeneration)
                 {
+                    summaryStatus = "cancelled";
                     RecordDiagnosticRefresh("cancelled", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), null);
-                    return;
                 }
-
+                else
+                {
                 changedKind = kind
                 | OpenCodeSessionChangeKind.State
                 | OpenCodeSessionChangeKind.ToolActivity
@@ -4073,20 +4307,33 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     Capabilities = Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
                 }
 
+                postMergeAssistantLength = GetAssistantAnswerTextLength(Messages);
+                postMergeReasoningLength = GetAssistantReasoningTextLength(Messages);
+                summaryStatus = "complete";
                 RecordDiagnosticRefresh("complete", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), null);
+                }
             }
             finally
             {
+                mergeStateLockDurationMs = Stopwatch.GetElapsedTime(mergeStateLockStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
                 _stateLock.Release();
             }
 
-            await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
+            if (summaryStatus == "complete")
+            {
+                var recoverableStarted = Stopwatch.GetTimestamp();
+                await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
+                recoverableSnapshotDurationMs = Stopwatch.GetElapsedTime(recoverableStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
+            }
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            summaryStatus = "cancelled";
             RecordDiagnosticRefresh("cancelled", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), null);
+            pendingException = new OperationCanceledException(cancellationToken);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (refreshLockAcquired)
         {
             await _stateLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
@@ -4094,6 +4341,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 LastError = ex.Message;
                 SetState(OpenCodeSessionState.Faulted, ex.Message);
                 changedKind = OpenCodeSessionChangeKind.Error;
+                summaryStatus = "failed";
                 RecordDiagnosticRefresh("failed", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), ex.Message);
             }
             finally
@@ -4103,15 +4351,99 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         finally
         {
-            _refreshLock.Release();
+            if (refreshLockAcquired)
+            {
+                _refreshLock.Release();
+            }
         }
 
         if (changedKind != OpenCodeSessionChangeKind.None)
         {
+            var notifyStarted = Stopwatch.GetTimestamp();
             NotifyChanged(changedKind);
+            notifyDurationMs = Stopwatch.GetElapsedTime(notifyStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
         }
 
-        await ApplyDeferredCatalogSubscriptionAsync(startCatalogSubscription, cancellationToken).ConfigureAwait(false);
+        if (pendingException is null)
+        {
+            var catalogStarted = Stopwatch.GetTimestamp();
+            try
+            {
+                await ApplyDeferredCatalogSubscriptionAsync(startCatalogSubscription, cancellationToken).ConfigureAwait(false);
+                catalogSubscriptionDurationMs = startCatalogSubscription
+                    ? Stopwatch.GetElapsedTime(catalogStarted, Stopwatch.GetTimestamp()).TotalMilliseconds
+                    : null;
+            }
+            catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
+            {
+                summaryStatus = "cancelled";
+                catalogSubscriptionDurationMs = startCatalogSubscription
+                    ? Stopwatch.GetElapsedTime(catalogStarted, Stopwatch.GetTimestamp()).TotalMilliseconds
+                    : null;
+                RecordDiagnosticRefresh("cancelled", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), null);
+                pendingException = ex;
+            }
+            catch (Exception ex)
+            {
+                summaryStatus = "failed";
+                catalogSubscriptionDurationMs = startCatalogSubscription
+                    ? Stopwatch.GetElapsedTime(catalogStarted, Stopwatch.GetTimestamp()).TotalMilliseconds
+                    : null;
+                RecordDiagnosticRefresh("failed", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), ex.Message);
+                pendingException = ex;
+            }
+        }
+
+        var completedAtUtc = DateTimeOffset.UtcNow;
+        var previousGapMs = _diagnosticLastRefreshCompletedAtUtc is { } previousCompletedAtUtc
+            ? (completedAtUtc - previousCompletedAtUtc).TotalMilliseconds
+            : (double?)null;
+        _diagnosticLastRefreshCompletedAtUtc = completedAtUtc;
+        var assistantDelta = postMergeAssistantLength - preMergeAssistantLength;
+        var reasoningDelta = postMergeReasoningLength - preMergeReasoningLength;
+        var routes = routeSummaries
+            .OrderBy(static route => route.StartedAtUtc)
+            .Take(MaxDiagnosticRoutesPerRefresh)
+            .Select(static route => route.ToSummary())
+            .ToArray();
+        var maxRouteDurationMs = routes.Select(static route => route.DurationMs).DefaultIfEmpty().Max();
+        var effectiveDebounceWaitMs = direct ? (double?)null : Math.Max(0, (summaryStartedAtUtc - summaryQueuedAtUtc).TotalMilliseconds);
+        var normalizedSource = NormalizeDiagnosticRefreshSource(source);
+        var summary = new OpenCodeRuntimeDiagnosticRefreshSummary(
+            refreshSequence,
+            summaryQueuedAtUtc,
+            summaryStartedAtUtc,
+            completedAtUtc,
+            normalizedSource,
+            kind.ToString(),
+            direct,
+            coalescedCount,
+            summaryStatus,
+            Stopwatch.GetElapsedTime(refreshStartedTimestamp, Stopwatch.GetTimestamp()).TotalMilliseconds,
+            effectiveDebounceWaitMs,
+            previousGapMs,
+            refreshLockWaitMs,
+            preflightStateLockWaitMs,
+            preflightStateLockDurationMs,
+            routeFanOutDurationMs,
+            maxRouteDurationMs,
+            routes,
+            loadedSnapshotAssistantLength,
+            postMergeAssistantLength,
+            assistantDelta,
+            reasoningDelta,
+            WorkBoundaries.Count - workBoundariesBefore,
+            mergeStateLockWaitMs,
+            mergeStateLockDurationMs,
+            recoverableSnapshotDurationMs,
+            notifyDurationMs,
+            catalogSubscriptionDurationMs,
+            ClassifyRefreshLimiter(refreshLockWaitMs, preflightStateLockWaitMs, mergeStateLockWaitMs, maxRouteDurationMs, mergeStateLockDurationMs, notifyDurationMs, Stopwatch.GetElapsedTime(refreshStartedTimestamp, Stopwatch.GetTimestamp()).TotalMilliseconds, normalizedSource, previousGapMs));
+        RecordDiagnosticRefreshSummary(summary);
+        if (pendingException is not null)
+        {
+            ExceptionDispatchInfo.Capture(pendingException).Throw();
+        }
     }
 
     private void ApplyStatus(UpstreamSessionStatus status)
@@ -4161,6 +4493,129 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         SetState(nextState, statusText);
+    }
+
+    private static async Task<T> MeasureDiagnosticRouteAsync<T>(
+        string label,
+        Func<Task<T>> route,
+        ConcurrentBag<RuntimeDiagnosticRouteSummaryBuilder> summaries,
+        Func<T, int?> getItemCount)
+    {
+        var startedAtUtc = DateTimeOffset.UtcNow;
+        var started = Stopwatch.GetTimestamp();
+        var status = "complete";
+        int? itemCount = null;
+        try
+        {
+            var result = await route().ConfigureAwait(false);
+            itemCount = getItemCount(result);
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            status = "cancelled";
+            throw;
+        }
+        catch
+        {
+            status = "failed";
+            throw;
+        }
+        finally
+        {
+            summaries.Add(new RuntimeDiagnosticRouteSummaryBuilder(
+                label,
+                status,
+                Stopwatch.GetElapsedTime(started, Stopwatch.GetTimestamp()).TotalMilliseconds,
+                itemCount,
+                ContentLength: null,
+                startedAtUtc));
+        }
+    }
+
+    private static int GetAssistantAnswerTextLength(IReadOnlyList<OpenCodeMessage> messages)
+    {
+        return messages
+            .Where(static message => message.Role == OpenCodeMessageRole.Assistant)
+            .SelectMany(static message => message.Parts)
+            .OfType<OpenCodeTextMessagePart>()
+            .Where(static part => !part.IsSynthetic)
+            .Sum(static part => part.Text?.Length ?? 0);
+    }
+
+    private static int GetAssistantReasoningTextLength(IReadOnlyList<OpenCodeMessage> messages)
+    {
+        return messages
+            .Where(static message => message.Role == OpenCodeMessageRole.Assistant)
+            .SelectMany(static message => message.Parts)
+            .OfType<OpenCodeReasoningMessagePart>()
+            .Sum(static part => part.Text?.Length ?? 0);
+    }
+
+    private static string NormalizeDiagnosticRefreshSource(string source)
+    {
+        return source switch
+        {
+            "submit" => "submit",
+            "poll-tick" => "poll-tick",
+            "sse-event" => "sse-event",
+            "state-transition" => "state-transition",
+            "manual-refresh" => "manual-refresh",
+            "reconciliation" => "reconciliation",
+            "queued-refresh" => "queued-refresh",
+            _ => "unknown",
+        };
+    }
+
+    private static string ClassifyRefreshLimiter(
+        double refreshLockWaitMs,
+        double preflightStateLockWaitMs,
+        double mergeStateLockWaitMs,
+        double? maxRouteDurationMs,
+        double? mergeStateLockDurationMs,
+        double? notifyDurationMs,
+        double wallDurationMs,
+        string source,
+        double? previousCompletionGapMs)
+    {
+        if (wallDurationMs <= 0)
+        {
+            return "unknown";
+        }
+
+        if (refreshLockWaitMs >= Math.Max(100, wallDurationMs * 0.5))
+        {
+            return "refresh-lock-limited";
+        }
+
+        if (Math.Max(preflightStateLockWaitMs, mergeStateLockWaitMs) >= Math.Max(100, wallDurationMs * 0.5))
+        {
+            return "state-lock-limited";
+        }
+
+        if (maxRouteDurationMs.GetValueOrDefault() >= Math.Max(150, wallDurationMs * 0.5))
+        {
+            return "route-response-limited";
+        }
+
+        if (mergeStateLockDurationMs.GetValueOrDefault() + notifyDurationMs.GetValueOrDefault() >= Math.Max(100, wallDurationMs * 0.5))
+        {
+            return "merge/notify-limited";
+        }
+
+        if (source == "poll-tick"
+            && previousCompletionGapMs is { } previousGapMs
+            && previousGapMs >= PollDelay.TotalMilliseconds - 50
+            && previousGapMs <= PollDelay.TotalMilliseconds + Math.Max(100, wallDurationMs)
+            && maxRouteDurationMs.GetValueOrDefault() < 100
+            && refreshLockWaitMs < 50
+            && preflightStateLockWaitMs < 50
+            && mergeStateLockWaitMs < 50)
+        {
+            return "poll/idle-limited";
+        }
+
+        return "unknown";
     }
 
     private bool IsPromptSubmissionBlocked()
@@ -6987,6 +7442,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         public void Dispose()
         {
             Document?.Dispose();
+        }
+    }
+
+    private sealed record RuntimeDiagnosticRouteSummaryBuilder(
+        string Label,
+        string Status,
+        double DurationMs,
+        int? ItemCount,
+        long? ContentLength,
+        DateTimeOffset StartedAtUtc)
+    {
+        public OpenCodeRuntimeDiagnosticRouteSummary ToSummary()
+        {
+            return new OpenCodeRuntimeDiagnosticRouteSummary(Label, Status, DurationMs, ItemCount, ContentLength);
         }
     }
 

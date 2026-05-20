@@ -764,6 +764,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_connected", "CONNECTED REFRESH")]);
         server.PushGlobalServerConnected();
         await WaitUntilAsync(() => HasText(session, "CONNECTED REFRESH"), TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                entry.Kind == "global-hub"
+                && entry.EventType == "server.connected"
+                && entry.Action == "delivered"),
+            TimeSpan.FromSeconds(3));
 
         server.PushGlobalHeartbeat();
         await WaitUntilAsync(() => leaseProvider.GetGlobalEventHub(workspace)?.LastHeartbeatUtc is not null, TimeSpan.FromSeconds(3));
@@ -782,6 +788,166 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.Contains(session.ExportDiagnosticSnapshot(includeRawPayload: true).Events, entry =>
             entry.Kind == "global-sse" && entry.Action == "ignored-sync" && entry.RawPayload is null);
         Assert.DoesNotContain(session.Messages, message => HasText(message, "SYNC SHOULD NOT APPLY"));
+    }
+
+    [Fact]
+    public async Task GlobalHubDiagnosticsKeepReceiveMetadataWithoutCrossSessionAttribution()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-diagnostics-filter");
+        await using var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+        await using var second = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+
+        await first.InitializeAsync();
+        await second.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        await first.SubmitAsync("first concurrent diagnostic trace");
+        await second.SubmitAsync("second concurrent diagnostic trace");
+        await WaitUntilAsync(
+            () => first.ExportDiagnosticTraceWindows().Current is not null
+                && second.ExportDiagnosticTraceWindows().Current is not null,
+            TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEnvelope(workspace, new
+        {
+            type = "message.updated",
+            properties = new
+            {
+                sessionId = first.SessionId,
+                info = new { id = "msg_lower_session", sessionID = first.SessionId },
+            },
+        });
+
+        await WaitUntilAsync(
+            () => first.ExportDiagnosticSnapshot().Events.Any(entry =>
+                entry.Kind == "global-hub"
+                && entry.SessionIdSource == "properties.sessionId"
+                && entry.PropertiesSessionUpperFieldPresent == false
+                && entry.PropertiesSessionLowerFieldPresent == true
+                && entry.SessionMatched == true
+                && entry.ReceiveState == "missing-session-id"),
+            TimeSpan.FromSeconds(3));
+        Assert.DoesNotContain(first.ExportDiagnosticSnapshot().Events, entry =>
+            entry.Kind == "global-sse"
+            && entry.EventType == "message.updated"
+            && entry.Action == "received");
+        Assert.Contains(second.ExportDiagnosticSnapshot().Events, entry =>
+            entry.Kind == "global-hub"
+            && entry.EventType == "message.updated"
+            && entry.ReceiveState == "session-mismatch"
+            && entry.ActiveSubscriptionMatched == false);
+        var firstWindow = first.ExportDiagnosticTraceWindows().Current!;
+        var secondWindow = second.ExportDiagnosticTraceWindows().Current!;
+        Assert.Equal("hub-filtered", firstWindow.Classifications.DeltaReceiveState);
+        Assert.Equal(1, firstWindow.SseReceive.RawEventsRead);
+        Assert.Equal(0, firstWindow.SseReceive.ParsedEvents);
+        Assert.Equal(0, firstWindow.SseReceive.DeliveredEvents);
+        Assert.Equal(1, firstWindow.SseReceive.IgnoredMissingSessionId);
+        Assert.Equal(1, firstWindow.SseReceive.SessionIdFromLowerField);
+        Assert.Equal(0, firstWindow.SseReceive.ActiveSubscriptionMatches);
+        Assert.NotEqual("session-mismatch", secondWindow.Classifications.DeltaReceiveState);
+        Assert.Equal(0, secondWindow.SseReceive.RawEventsRead);
+        Assert.Equal(0, secondWindow.SseReceive.ParsedEvents);
+        Assert.Equal(0, secondWindow.SseReceive.DeliveredEvents);
+        Assert.Equal(0, secondWindow.SseReceive.SessionIdMatches);
+    }
+
+    [Fact]
+    public async Task GlobalHubDiagnosticsRecordMissingDirectoryUnsupportedEventAndParseErrorsMetadataOnly()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-diagnostics-errors");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEnvelope(null, new
+        {
+            type = "message.updated",
+            properties = new { sessionID = session.SessionId },
+        });
+        server.PushGlobalEvent(workspace, "message.unknown", new { sessionID = session.SessionId });
+        server.PushGlobalRaw("{not-json");
+
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "global-hub" && entry.ReceiveState == "missing-directory")
+                && session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "sse" && entry.Action == "unsupported-event" && entry.ReceiveState == "unsupported-event")
+                && session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "global-hub" && entry.ReceiveState == "parse-or-envelope-error"),
+            TimeSpan.FromSeconds(3));
+
+        Assert.Contains(session.ExportDiagnosticSnapshot().Events, entry =>
+            entry.Kind == "global-hub"
+            && entry.DirectoryHeaderPresent == false
+            && entry.DirectoryMatched is null);
+        Assert.Equal(1, session.ExportDiagnosticTraceWindows().Current?.SseReceive.IgnoredUnsupportedEvent);
+
+        var json = JsonSerializer.Serialize(session.ExportDiagnosticSnapshot(includeRawPayload: true));
+        Assert.DoesNotContain("{not-json", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GlobalHubDiagnosticsRecordNoSubscriberDropsWithoutPayloadValues()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-no-subscriber");
+        await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        var diagnostics = new ConcurrentQueue<OpenCodeGlobalEventHubDiagnosticEvent>();
+        hub.DiagnosticRecorded += diagnostics.Enqueue;
+        await using var subscription = await hub.SubscribeAsync(
+            workspace,
+            "ses-subscribed",
+            (_, _) => Task.CompletedTask,
+            CancellationToken.None);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEvent(workspace, "message.updated", new { sessionID = "ses-without-subscriber" });
+
+        await WaitUntilAsync(
+            () => diagnostics.Any(entry => entry.Phase == "dispatch" && entry.Action == "drop-no-subscriber" && entry.ReceiveState == "no-subscriber"),
+            TimeSpan.FromSeconds(3));
+        Assert.DoesNotContain(diagnostics, entry => string.Equals(entry.DeliverySessionId, "ses-subscribed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task DiagnosticTraceClassifiesConnectedOnlyWhenPromptMetadataExists()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-connected-only");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        await session.SubmitAsync("connected only diagnostic prompt");
+        server.PushGlobalServerConnected();
+
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticTraceWindows().Current?.SseReceive.RawEventsRead > 0,
+            TimeSpan.FromSeconds(3));
+        var window = session.ExportDiagnosticTraceWindows().Current!;
+
+        Assert.Equal("connected-only", window.Classifications.DeltaReceiveState);
+        Assert.NotEqual("raw-events-no-delta", window.Classifications.DeltaReceiveState);
+        Assert.Contains(window.Events, entry => entry.Phase == "prompt-post" && entry.EventType == "session.prompt_async");
     }
 
     [Fact]

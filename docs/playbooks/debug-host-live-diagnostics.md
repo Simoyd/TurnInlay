@@ -60,9 +60,15 @@ If local HTTP is not reachable from the agent harness, use DebugHost's `Copy JSO
 
 Runtime trace windows are captured automatically around prompt submit, sidecar/client event receipt, streaming delta application, transcript notifications, refreshes, and settle/completion. Fetch `/debug/diagnostic-windows/latest` after a short response completes when a live snapshot could not be captured during the stream.
 
+Each retained window includes compact metadata-only summaries for refresh attempts, answer-text growth, SSE/global-hub receive state, and three independent classifications: output source, delta receive state, and limiter. These labels prefer `unknown` or `insufficient` when retained evidence is dropped, bounded, or ambiguous; they are local runtime diagnostics and do not claim provider generation timing.
+
 Retained window endpoints return already stored sanitized windows; they do not capture a fresh live diagnostic snapshot on read. Retention is memory-only and bounded to the current window plus the last completed windows, with drop counters in the response.
 
-Retained windows intentionally omit raw prompt/model text, tool inputs, paths/file names, raw payloads, run target/provider/model/agent identifiers, stable text hashes, auth/header/request bodies, and sidecar internals. They report local runtime receive/apply/refresh cadence only and do not claim provider-generation timing.
+Retained windows intentionally omit raw prompt/model text, tool inputs, paths/file names, raw payloads, run target/provider/model/agent identifiers, stable text hashes, auth/header/request bodies, and sidecar internals. Prompt diagnostics record request shape only, such as part/attachment counts, presence-only model/variant/agent flags, status, and duration.
+
+SSE/global-hub diagnostics use safe labels and counters only: route mode, connection/first-event state, directory header presence/match booleans, session-id field labels, bounded event type/action summaries, raw/parsed/delivered/drop counters, reconnect/fail-closed counters, and delta rejection/apply metadata. Global-hub rows are filtered or marked as hub/session/directory mismatch before they are attributed to a runtime window, so a retained window should not treat another session's delivery as its own. They do not include raw routes, headers, bodies, tokens, payloads, provider/model/agent values, or filesystem paths.
+
+DebugHost retained-window JSON hashes local runtime/session/message/part identifiers before serving `/debug/diagnostic-windows/latest`, `/current`, `/{windowId}`, or `/export`. The hashes are local diagnostic correlation labels only and are not stable product identifiers or host contracts.
 
 ## Redaction
 

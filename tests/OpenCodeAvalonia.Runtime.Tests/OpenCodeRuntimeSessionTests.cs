@@ -480,6 +480,25 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.True(window.Counters.StreamingDeltasApplied >= 1);
         Assert.True(window.Counters.RefreshesQueued >= 1);
         Assert.True(window.Counters.RefreshesCompleted >= 1);
+        Assert.Equal("delta-streaming", window.Classifications.OutputSource);
+        Assert.Equal("applied-visible-growth", window.Classifications.DeltaReceiveState);
+        Assert.NotEqual("insufficient", window.Classifications.Limiter);
+        Assert.True(window.TextGrowth.AssistantAnswerTextGrew);
+        Assert.Contains(deltaSentinel.Length, window.TextGrowth.AssistantAnswerChunkSizes);
+        Assert.Contains(window.RefreshSummaries, summary =>
+            summary.Sequence > 0
+            && summary.Source is "submit" or "sse-event" or "poll-tick" or "queued-refresh"
+            && summary.Routes.Any(route => route.Label == "session.messages" && route.DurationMs >= 0)
+            && summary.PostMergeAssistantAnswerLength >= summary.LoadedSnapshotAssistantAnswerLength);
+        Assert.Contains(session.ExportDiagnosticSnapshot().Events, entry =>
+            entry.Kind == "prompt-post"
+            && entry.EventType == "session.prompt_async"
+            && entry.Action == "shape"
+            && entry.PromptPartCount == 2
+            && entry.PromptAttachmentCount == 1
+            && entry.PromptModelPresent == true
+            && entry.PromptVariantPresent == true
+            && entry.PromptAgentPresent == true);
         Assert.Contains(window.Events, entry => entry.Phase == "prompt-post" && entry.Action == "complete");
         Assert.Contains(window.Events, entry => entry.Phase == "stream-delta" && entry.DeltaLength == deltaSentinel.Length);
         Assert.Contains(window.Events, entry => entry.Phase == "refresh" && entry.Action == "complete");
@@ -543,6 +562,72 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.DoesNotContain("SECRET_EVENT_TYPE_TAIL", JsonSerializer.Serialize(traceEvent), StringComparison.Ordinal);
         Assert.DoesNotContain("SECRET_MESSAGE_ID_TAIL", JsonSerializer.Serialize(traceEvent), StringComparison.Ordinal);
         Assert.DoesNotContain("SECRET_PART_ID_TAIL", JsonSerializer.Serialize(traceEvent), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DiagnosticTraceWindowsBoundAssistantAnswerChunkSizesWithOverflowCount()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await session.SubmitAsync("chunk cap probe");
+        for (var index = 0; index < 100; index++)
+        {
+            InvokeRecordDiagnosticSnapshotSseTextGrowth(session, assistantDelta: 1, reasoningDelta: 0);
+        }
+
+        var window = session.ExportDiagnosticTraceWindows().Current;
+
+        Assert.NotNull(window);
+        Assert.Equal(80, window!.TextGrowth.AssistantAnswerChunkSizes.Count);
+        Assert.Equal(20, window.TextGrowth.DroppedAssistantAnswerChunkSizeCount);
+        Assert.All(window.TextGrowth.AssistantAnswerChunkSizes, size => Assert.Equal(1, size));
+    }
+
+    [Fact]
+    public async Task DiagnosticTraceDeltaReceiveStateIsInsufficientWhenRetainedEventsDrop()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        InvokeStartDiagnosticTraceWindow(session, "submit");
+
+        for (var index = 0; index < 300; index++)
+        {
+            InvokeRecordDiagnosticTraceEvent(session, "sse", "received");
+        }
+
+        var window = session.ExportDiagnosticTraceWindows().Current;
+
+        Assert.NotNull(window);
+        Assert.True(window!.DroppedEventCount > 0);
+        Assert.Equal("insufficient", window.Classifications.DeltaReceiveState);
+    }
+
+    [Fact]
+    public async Task DiagnosticRefreshSummaryRecordsCancellationWhileWaitingForRefreshLock()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        InvokeStartDiagnosticTraceWindow(session, "submit");
+        var refreshLock = GetRefreshLock(session);
+        await refreshLock.WaitAsync();
+        try
+        {
+            using var cancellation = new CancellationTokenSource();
+            await cancellation.CancelAsync();
+            await Assert.ThrowsAsync<OperationCanceledException>(() =>
+                InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, cancellation.Token));
+        }
+        finally
+        {
+            refreshLock.Release();
+        }
+
+        var window = session.ExportDiagnosticTraceWindows().Current;
+
+        Assert.NotNull(window);
+        Assert.Contains(window!.RefreshSummaries, summary => summary.Status == "cancelled");
+        Assert.Contains(window.Events, entry => entry.Phase == "refresh" && entry.Action == "cancelled");
     }
 
     [Fact]
@@ -7645,6 +7730,14 @@ public sealed class OpenCodeRuntimeSessionTests
             null,
             null,
             rawPayload,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
         });
     }
 
@@ -7691,6 +7784,42 @@ public sealed class OpenCodeRuntimeSessionTests
             null,
             null,
         });
+    }
+
+    private static void InvokeRecordDiagnosticSnapshotSseTextGrowth(OpenCodeRuntimeSession session, int assistantDelta, int reasoningDelta)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "RecordDiagnosticSnapshotSseTextGrowth",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        method!.Invoke(session, new object?[] { "message.updated", assistantDelta, reasoningDelta });
+    }
+
+    private static void InvokeStartDiagnosticTraceWindow(OpenCodeRuntimeSession session, string trigger)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "StartDiagnosticTraceWindow",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        method!.Invoke(session, new object?[] { trigger, null });
+    }
+
+    private static SemaphoreSlim GetRefreshLock(OpenCodeRuntimeSession session)
+    {
+        var field = typeof(OpenCodeRuntimeSession).GetField(
+            "_refreshLock",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        return Assert.IsType<SemaphoreSlim>(field!.GetValue(session));
+    }
+
+    private static Task InvokeRefreshAllAsync(OpenCodeRuntimeSession session, OpenCodeSessionChangeKind kind, CancellationToken cancellationToken)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "RefreshAllAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        return Assert.IsAssignableFrom<Task>(method!.Invoke(session, new object?[] { kind, cancellationToken, "manual-refresh", true, 0L, null, 0, null }));
     }
 
     private static void AssertMetadataCappedAndNormalized(string? value)

@@ -227,8 +227,8 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
                 windows.RetentionLimit,
                 windows.EventLimitPerWindow,
                 windows.DroppedWindowCount,
-                windows.Current is null ? null : DebugHostDiagnosticWindowSummary.From(windows.Current),
-                windows.Completed.Select(DebugHostDiagnosticWindowSummary.From).ToArray());
+                windows.Current is null ? null : SanitizeWindowSummary(DebugHostDiagnosticWindowSummary.From(windows.Current)),
+                windows.Completed.Select(DebugHostDiagnosticWindowSummary.From).Select(SanitizeWindowSummary).ToArray());
         }
 
         if (string.Equals(path, "/debug/diagnostic-windows/export", StringComparison.Ordinal))
@@ -266,10 +266,155 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
     {
         return window with
         {
+            RuntimeInstanceId = SanitizeLocalDiagnosticId(window.RuntimeInstanceId) ?? "local:unknown",
+            SessionId = SanitizeLocalDiagnosticId(window.SessionId),
+            Trigger = SanitizeDiagnosticTrigger(window.Trigger),
+            SseReceive = window.SseReceive with
+            {
+                EventTypeSummaries = window.SseReceive.EventTypeSummaries.Select(summary => summary with
+                {
+                    EventType = SanitizeDiagnosticEventType(summary.EventType),
+                    Action = SanitizeDiagnosticAction(summary.Action),
+                }).ToArray(),
+            },
             Events = window.Events.Select(entry => entry with
             {
+                Phase = SanitizeDiagnosticPhase(entry.Phase),
+                Action = SanitizeDiagnosticAction(entry.Action),
+                EventType = entry.EventType is null ? null : SanitizeDiagnosticEventType(entry.EventType),
+                MessageId = SanitizeLocalDiagnosticId(entry.MessageId),
+                PartId = SanitizeLocalDiagnosticId(entry.PartId),
                 RejectReason = SanitizeTextLikeWindowMetadata(entry.RejectReason, window.Redaction),
+                RefreshKind = SanitizeDiagnosticRefreshKind(entry.RefreshKind),
+                Status = SanitizeDiagnosticStatus(entry.Status),
+                ReceiveState = SanitizeDiagnosticReceiveState(entry.ReceiveState),
+                HubPhase = SanitizeDiagnosticHubPhase(entry.HubPhase),
+                SessionIdSource = SanitizeDiagnosticSessionIdSource(entry.SessionIdSource),
             }).ToArray(),
+        };
+    }
+
+    private static DebugHostDiagnosticWindowSummary SanitizeWindowSummary(DebugHostDiagnosticWindowSummary summary)
+    {
+        return summary with
+        {
+            Trigger = SanitizeDiagnosticTrigger(summary.Trigger),
+        };
+    }
+
+    private static string? SanitizeLocalDiagnosticId(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(value.Trim()));
+        return $"local:{Convert.ToHexString(bytes, 0, 6).ToLowerInvariant()}";
+    }
+
+    private static string SanitizeDiagnosticTrigger(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return "unknown";
+        }
+
+        var trimmed = value.Trim();
+        if (trimmed is "submit" or "manual" or "retry" or "resume" or "state-transition" or "queued-refresh" or "poll-tick")
+        {
+            return trimmed;
+        }
+
+        if (trimmed.StartsWith("event:", StringComparison.Ordinal))
+        {
+            var sanitized = SanitizeDiagnosticEventType(trimmed["event:".Length..]);
+            return sanitized == "redacted" ? "event:unknown" : $"event:{sanitized}";
+        }
+
+        return "redacted";
+    }
+
+    private static string SanitizeDiagnosticPhase(string? value)
+    {
+        return value switch
+        {
+            "window" or "prompt-post" or "sse" or "global-sse" or "global-hub" or "stream-delta" or "refresh" or "notify" or "state" => value,
+            _ => "unknown",
+        };
+    }
+
+    private static string SanitizeDiagnosticEventType(string? value)
+    {
+        return value switch
+        {
+            "server.connected" or "server.heartbeat" or "session.status" or "session.idle" or "session.created" or "session.updated" or "session.deleted" or "session.diff" or "session.compacted" or "session.error" or "permission.asked" or "permission.updated" or "permission.replied" or "question.asked" or "question.replied" or "question.rejected" or "message.updated" or "message.removed" or "message.part.updated" or "message.part.delta" or "message.part.removed" or "todo.updated" or "session.prompt_async" or "event.filtered-fallback" => value,
+            null or "" => "unknown",
+            _ => "redacted",
+        };
+    }
+
+    private static string SanitizeDiagnosticAction(string? value)
+    {
+        return value switch
+        {
+            "start" or "complete" or "failed" or "cancelled" or "queued" or "received" or "unsupported-event" or "ignored-session-mismatch" or "ignored-sync" or "applied" or "rejected" or "parsed" or "ignored" or "connected" or "delivered" or "drop-no-subscriber" or "drop-directory-mismatch" or "retry-delay" or "authorization-failed" or "envelope-error" or "shape" or "superseded" or "new-window-started" or "refresh-complete" or "refresh-failed" or "refresh-cancelled" => value,
+            null or "" => "unknown",
+            _ => "redacted",
+        };
+    }
+
+    private static string? SanitizeDiagnosticRefreshKind(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        return value.All(static character => char.IsAsciiLetter(character) || character is ',' or ' ')
+            && value.Length <= 80
+            ? value
+            : "redacted";
+    }
+
+    private static string? SanitizeDiagnosticStatus(string? value)
+    {
+        return value switch
+        {
+            null => null,
+            "current" or "completed" or "failed" or "cancelled" or "superseded" or "error" or "complete" or "no-active" or "unknown" => value,
+            _ when int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) => value,
+            _ => "redacted",
+        };
+    }
+
+    private static string? SanitizeDiagnosticReceiveState(string? value)
+    {
+        return value switch
+        {
+            null => null,
+            "parsed" or "session-mismatch" or "directory-mismatch" or "missing-directory" or "missing-session-id" or "unsupported-event" or "no-subscriber" or "parse-or-envelope-error" or "diagnostic-only-sync" or "heartbeat" or "delivered" or "reconnect" or "fail-closed" => value,
+            _ => "redacted",
+        };
+    }
+
+    private static string? SanitizeDiagnosticHubPhase(string? value)
+    {
+        return value switch
+        {
+            null => null,
+            "connect" or "first-event" or "raw" or "dispatch" or "parse" or "reconnect" or "fail-closed" => value,
+            _ => "redacted",
+        };
+    }
+
+    private static string? SanitizeDiagnosticSessionIdSource(string? value)
+    {
+        return value switch
+        {
+            null => null,
+            "properties.sessionID" or "properties.sessionId" => value,
+            _ => "redacted",
         };
     }
 
@@ -407,7 +552,8 @@ internal sealed record DebugHostDiagnosticWindowSummary(
     DateTimeOffset? SettledAtUtc,
     double? DurationMs,
     int EventCount,
-    int DroppedEventCount)
+    int DroppedEventCount,
+    int DroppedRefreshSummaryCount)
 {
     public static DebugHostDiagnosticWindowSummary From(DebugHostDiagnosticWindow window)
     {
@@ -421,7 +567,8 @@ internal sealed record DebugHostDiagnosticWindowSummary(
             window.SettledAtUtc,
             window.DurationMs,
             window.Events.Count,
-            window.DroppedEventCount);
+            window.DroppedEventCount,
+            window.DroppedRefreshSummaryCount);
     }
 }
 
@@ -439,8 +586,13 @@ internal sealed record DebugHostDiagnosticWindow(
     double? DurationMs,
     double? SettledAfterMs,
     int DroppedEventCount,
+    int DroppedRefreshSummaryCount,
     int DroppedWindowCountBeforeCapture,
     OpenCodeRuntimeDiagnosticTraceCounters Counters,
+    OpenCodeRuntimeDiagnosticTraceClassifications Classifications,
+    OpenCodeRuntimeDiagnosticTextGrowthSummary TextGrowth,
+    OpenCodeRuntimeDiagnosticSseReceiveSummary SseReceive,
+    IReadOnlyList<OpenCodeRuntimeDiagnosticRefreshSummary> RefreshSummaries,
     IReadOnlyList<OpenCodeRuntimeDiagnosticTraceEvent> Events,
     DebugHostDiagnosticsRedaction Redaction)
 {
@@ -460,8 +612,13 @@ internal sealed record DebugHostDiagnosticWindow(
             window.DurationMs,
             window.SettledAfterMs,
             window.DroppedEventCount,
+            window.DroppedRefreshSummaryCount,
             window.DroppedWindowCountBeforeCapture,
             window.Counters,
+            window.Classifications,
+            window.TextGrowth,
+            window.SseReceive,
+            window.RefreshSummaries,
             window.Events,
             redaction);
     }

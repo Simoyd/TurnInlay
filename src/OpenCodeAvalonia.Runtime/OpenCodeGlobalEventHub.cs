@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -39,6 +40,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     }
 
     public DateTimeOffset? LastHeartbeatUtc { get; private set; }
+
+    public event Action<OpenCodeGlobalEventHubDiagnosticEvent>? DiagnosticRecorded;
 
     public async Task<OpenCodeGlobalEventSubscription> SubscribeAsync(
         string normalizedDirectory,
@@ -172,8 +175,11 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
                 if (IsAuthorizationFailure(ex))
                 {
+                    EmitDiagnostic("fail-closed", null, "authorization-failed", DirectoryHeaderPresent, null, null, null, null, null, null, null, "fail-closed", null);
                     return;
                 }
+
+                EmitDiagnostic("reconnect", null, "retry-delay", DirectoryHeaderPresent, null, null, null, null, null, null, null, "reconnect", null);
 
                 try
                 {
@@ -202,6 +208,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     {
         using var client = CreateHttpClient();
         using var request = new HttpRequestMessage(HttpMethod.Get, "/global/event");
+        var connectStarted = Stopwatch.GetTimestamp();
         using var response = await client
             .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
             .ConfigureAwait(false);
@@ -219,6 +226,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         using var reader = new StreamReader(stream);
         var builder = new StringBuilder();
         var receivedFirstEvent = false;
+        EmitDiagnostic("connect", null, "connected", DirectoryHeaderPresent, null, null, null, null, null, null, null, null, Stopwatch.GetElapsedTime(connectStarted, Stopwatch.GetTimestamp()).TotalMilliseconds);
 
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -240,6 +248,23 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                     var data = builder.ToString();
                     builder.Clear();
                     var delivery = ParseEnvelope(data, firstEvent: !receivedFirstEvent);
+                    EmitDiagnostic(
+                        receivedFirstEvent ? "raw" : "first-event",
+                        delivery.EventType,
+                        delivery.Ignored ? "ignored" : "parsed",
+                        DirectoryHeaderPresent,
+                        delivery.SessionMatched,
+                        delivery.SessionIdSource,
+                        delivery.PropertiesSessionUpperFieldPresent,
+                        delivery.PropertiesSessionLowerFieldPresent,
+                        delivery.DirectoryMatched,
+                        null,
+                        delivery.DiagnosticOnly,
+                        delivery.ReceiveState,
+                        null,
+                        null,
+                        delivery.Directory,
+                        delivery.SessionId);
                     receivedFirstEvent = true;
                     markStartupCompleted();
                     startup.TrySetResult();
@@ -309,7 +334,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             {
                 if (!IsDirectorylessServerEvent(type))
                 {
-                    throw CreateInvalidEnvelope(firstEvent, "OpenCode global event envelope is missing a directory.");
+                    return OpenCodeGlobalEventDelivery.IgnoreEvent(type, "missing-directory", directoryMatched: false);
                 }
             }
             else
@@ -320,34 +345,56 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             if (string.Equals(type, "server.heartbeat", StringComparison.Ordinal))
             {
                 LastHeartbeatUtc = DateTimeOffset.UtcNow;
-                return OpenCodeGlobalEventDelivery.Ignore;
+                return OpenCodeGlobalEventDelivery.IgnoreEvent(type, "heartbeat");
             }
 
             if (string.Equals(type, "server.connected", StringComparison.Ordinal))
             {
-                return OpenCodeGlobalEventDelivery.ForAll(eventDirectory, payload.GetRawText(), diagnosticOnly: false);
+                return OpenCodeGlobalEventDelivery.ForAll(eventDirectory, payload.GetRawText(), diagnosticOnly: false, type, DirectoryMatches(eventDirectory));
             }
 
             if (IsCatalogInvalidationEvent(type))
             {
-                return OpenCodeGlobalEventDelivery.ForAll(eventDirectory, payload.GetRawText(), diagnosticOnly: false);
+                return OpenCodeGlobalEventDelivery.ForAll(eventDirectory, payload.GetRawText(), diagnosticOnly: false, type, DirectoryMatches(eventDirectory));
             }
 
             var sessionId = TryGetSessionId(payload);
-            if (!string.IsNullOrWhiteSpace(sessionId))
+            if (!string.IsNullOrWhiteSpace(sessionId.AuthoritativeValue))
             {
-                return OpenCodeGlobalEventDelivery.ForSession(eventDirectory, sessionId, payload.GetRawText());
+                return OpenCodeGlobalEventDelivery.ForSession(
+                    eventDirectory,
+                    sessionId.AuthoritativeValue!,
+                    payload.GetRawText(),
+                    type,
+                    DirectoryMatches(eventDirectory),
+                    sessionId.Source,
+                    sessionId.HasSessionID,
+                    sessionId.HasSessionId);
+            }
+
+            if (!string.IsNullOrWhiteSpace(sessionId.ObservedLowercaseValue))
+            {
+                return OpenCodeGlobalEventDelivery.IgnoreEvent(
+                    type,
+                    "missing-session-id",
+                    DirectoryMatches(eventDirectory),
+                    sessionId.HasSessionID,
+                    sessionId.HasSessionId,
+                    sessionId.Source,
+                    sessionId.ObservedLowercaseValue,
+                    eventDirectory);
             }
 
             if (IsSyncVariant(type, payload))
             {
-                return OpenCodeGlobalEventDelivery.ForAll(eventDirectory, payload.GetRawText(), diagnosticOnly: true);
+                return OpenCodeGlobalEventDelivery.ForAll(eventDirectory, payload.GetRawText(), diagnosticOnly: true, type, DirectoryMatches(eventDirectory));
             }
 
-            return OpenCodeGlobalEventDelivery.Ignore;
+            return OpenCodeGlobalEventDelivery.IgnoreEvent(type, "missing-session-id", DirectoryMatches(eventDirectory), sessionId.HasSessionID, sessionId.HasSessionId);
         }
         catch (JsonException ex)
         {
+            EmitDiagnostic("parse", null, "envelope-error", DirectoryHeaderPresent, null, null, null, null, null, null, null, "parse-or-envelope-error", null);
             throw CreateInvalidEnvelope(firstEvent, "OpenCode global event stream emitted malformed JSON.", ex);
         }
     }
@@ -366,7 +413,9 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             return;
         }
 
+        var dispatchStarted = Stopwatch.GetTimestamp();
         Subscriber[] subscribers;
+        var directoryMismatch = delivery.DirectoryMatched == false;
         lock (_sync)
         {
             if (_disposed)
@@ -390,6 +439,24 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
             await subscriber.Handler(delivery, cancellationToken).ConfigureAwait(false);
         }
+
+        EmitDiagnostic(
+            "dispatch",
+            delivery.EventType,
+            subscribers.Length == 0 ? (directoryMismatch ? "drop-directory-mismatch" : "drop-no-subscriber") : "delivered",
+            DirectoryHeaderPresent,
+            delivery.SessionMatched,
+            delivery.SessionIdSource,
+            delivery.PropertiesSessionUpperFieldPresent,
+            delivery.PropertiesSessionLowerFieldPresent,
+            delivery.DirectoryMatched,
+            subscribers.Length > 0,
+            delivery.DiagnosticOnly,
+            subscribers.Length == 0 ? (directoryMismatch ? "directory-mismatch" : "no-subscriber") : "delivered",
+            Stopwatch.GetElapsedTime(dispatchStarted, Stopwatch.GetTimestamp()).TotalMilliseconds,
+            subscribers.Length,
+            delivery.Directory,
+            delivery.SessionId);
     }
 
     private static bool SubscriberMatchesDirectory(Subscriber subscriber, string? deliveryDirectory)
@@ -410,18 +477,74 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                || string.Equals(type, "session.deleted", StringComparison.Ordinal);
     }
 
-    private static string? TryGetSessionId(JsonElement payload)
+    private bool DirectoryHeaderPresent => !string.IsNullOrWhiteSpace(_requestDirectory);
+
+    private static GlobalEventSessionIdExtraction TryGetSessionId(JsonElement payload)
     {
         if (payload.TryGetProperty("properties", out var properties) && properties.ValueKind == JsonValueKind.Object)
         {
+            var hasSessionID = properties.TryGetProperty("sessionID", out _);
+            var hasSessionId = properties.TryGetProperty("sessionId", out _);
             var direct = GetOptionalString(properties, "sessionID");
             if (!string.IsNullOrWhiteSpace(direct))
             {
-                return direct;
+                return new GlobalEventSessionIdExtraction(direct, "properties.sessionID", hasSessionID, hasSessionId, null);
             }
+
+            var camel = GetOptionalString(properties, "sessionId");
+            if (!string.IsNullOrWhiteSpace(camel))
+            {
+                return new GlobalEventSessionIdExtraction(null, "properties.sessionId", hasSessionID, hasSessionId, camel);
+            }
+
+            return new GlobalEventSessionIdExtraction(null, null, hasSessionID, hasSessionId, null);
         }
 
-        return null;
+        return new GlobalEventSessionIdExtraction(null, null, false, false, null);
+    }
+
+    private bool? DirectoryMatches(string? eventDirectory)
+    {
+        return string.IsNullOrWhiteSpace(_requestDirectory) || eventDirectory is null
+            ? null
+            : DirectoriesEqual(_requestDirectory, eventDirectory);
+    }
+
+    private void EmitDiagnostic(
+        string phase,
+        string? eventType,
+        string action,
+        bool directoryHeaderPresent,
+        bool? sessionMatched,
+        string? sessionIdSource,
+        bool? propertiesSessionIDPresent,
+        bool? propertiesSessionIdPresent,
+        bool? directoryMatched,
+        bool? activeSubscriptionMatched,
+        bool? diagnosticOnly,
+        string? receiveState,
+        double? dispatchDurationMs,
+        int? subscriberCount = null,
+        string? deliveryDirectory = null,
+        string? deliverySessionId = null)
+    {
+        DiagnosticRecorded?.Invoke(new OpenCodeGlobalEventHubDiagnosticEvent(
+            phase,
+            eventType,
+            action,
+            directoryHeaderPresent,
+            sessionMatched,
+            sessionIdSource,
+            propertiesSessionIDPresent,
+            propertiesSessionIdPresent,
+            directoryMatched,
+            activeSubscriptionMatched,
+            diagnosticOnly,
+            receiveState,
+            dispatchDurationMs,
+            subscriberCount,
+            deliveryDirectory,
+            deliverySessionId));
     }
 
     private static bool IsSyncVariant(string type, JsonElement payload)
@@ -515,20 +638,111 @@ internal sealed record OpenCodeGlobalEventDelivery(
     string? SessionId,
     string PayloadJson,
     bool DiagnosticOnly,
-    bool Ignored)
+    bool Ignored,
+    string? EventType,
+    string? SessionIdSource,
+    bool? PropertiesSessionUpperFieldPresent,
+    bool? PropertiesSessionLowerFieldPresent,
+    bool? DirectoryMatched,
+    bool? SessionMatched,
+    string? ReceiveState)
 {
-    public static OpenCodeGlobalEventDelivery Ignore { get; } = new(null, null, string.Empty, false, true);
+    public static OpenCodeGlobalEventDelivery Ignore { get; } = IgnoreEvent(null, "ignored");
 
-    public static OpenCodeGlobalEventDelivery ForSession(string? directory, string sessionId, string payloadJson)
+    public static OpenCodeGlobalEventDelivery IgnoreEvent(
+        string? eventType,
+        string receiveState,
+        bool? directoryMatched = null,
+        bool? propertiesSessionIDPresent = null,
+        bool? propertiesSessionIdPresent = null,
+        string? sessionIdSource = null,
+        string? diagnosticSessionId = null,
+        string? diagnosticDirectory = null)
     {
-        return new OpenCodeGlobalEventDelivery(directory, sessionId, payloadJson, false, false);
+        return new OpenCodeGlobalEventDelivery(diagnosticDirectory, diagnosticSessionId, string.Empty, false, true, eventType, sessionIdSource, propertiesSessionIDPresent, propertiesSessionIdPresent, directoryMatched, null, receiveState);
     }
 
-    public static OpenCodeGlobalEventDelivery ForAll(string? directory, string payloadJson, bool diagnosticOnly)
+    public static OpenCodeGlobalEventDelivery ForSession(
+        string? directory,
+        string sessionId,
+        string payloadJson,
+        string eventType,
+        bool? directoryMatched,
+        string? sessionIdSource,
+        bool propertiesSessionIDPresent,
+        bool propertiesSessionIdPresent)
     {
-        return new OpenCodeGlobalEventDelivery(directory, null, payloadJson, diagnosticOnly, false);
+        return new OpenCodeGlobalEventDelivery(directory, sessionId, payloadJson, false, false, eventType, sessionIdSource, propertiesSessionIDPresent, propertiesSessionIdPresent, directoryMatched, true, "parsed");
+    }
+
+    public static OpenCodeGlobalEventDelivery ForAll(string? directory, string payloadJson, bool diagnosticOnly, string eventType, bool? directoryMatched)
+    {
+        return new OpenCodeGlobalEventDelivery(directory, null, payloadJson, diagnosticOnly, false, eventType, null, null, null, directoryMatched, null, diagnosticOnly ? "diagnostic-only-sync" : "parsed");
     }
 }
+
+internal sealed record OpenCodeGlobalEventHubDiagnosticEvent(
+    string Phase,
+    string? EventType,
+    string Action,
+    bool DirectoryHeaderPresent,
+    bool? SessionMatched,
+    string? SessionIdSource,
+    bool? PropertiesSessionUpperFieldPresent,
+    bool? PropertiesSessionLowerFieldPresent,
+    bool? DirectoryMatched,
+    bool? ActiveSubscriptionMatched,
+    bool? DiagnosticOnly,
+    string? ReceiveState,
+    double? DispatchDurationMs,
+    int? SubscriberCount,
+    string? DeliveryDirectory,
+    string? DeliverySessionId)
+{
+    public RuntimeRelevance GetRuntimeRelevance(string runtimeDirectory, string? runtimeSessionId)
+    {
+        var directoryMatches = DeliveryDirectory is null || DirectoriesEqualForDiagnostics(runtimeDirectory, DeliveryDirectory);
+        if (!directoryMatches)
+        {
+            return new RuntimeRelevance(true, false, false, false, "directory-mismatch");
+        }
+
+        if (!string.IsNullOrWhiteSpace(DeliverySessionId) && !string.IsNullOrWhiteSpace(runtimeSessionId))
+        {
+            if (!string.Equals(DeliverySessionId, runtimeSessionId, StringComparison.Ordinal))
+            {
+                return new RuntimeRelevance(true, false, false, false, "session-mismatch");
+            }
+
+            return new RuntimeRelevance(true, true, true, ActiveSubscriptionMatched, ReceiveState);
+        }
+
+        var includeInTrace = DeliverySessionId is null || ActiveSubscriptionMatched == true || SessionMatched == true;
+        return new RuntimeRelevance(true, includeInTrace, SessionMatched, ActiveSubscriptionMatched, ReceiveState);
+    }
+
+    private static bool DirectoriesEqualForDiagnostics(string left, string right)
+    {
+        return string.Equals(
+            Path.GetFullPath(left).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            Path.GetFullPath(right).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+}
+
+internal sealed record RuntimeRelevance(
+    bool Record,
+    bool IncludeInTrace,
+    bool? SessionMatched,
+    bool? ActiveSubscriptionMatched,
+    string? ReceiveState);
+
+internal sealed record GlobalEventSessionIdExtraction(
+    string? AuthoritativeValue,
+    string? Source,
+    bool HasSessionID,
+    bool HasSessionId,
+    string? ObservedLowercaseValue);
 
 internal sealed class OpenCodeGlobalEventEnvelopeException : Exception
 {
