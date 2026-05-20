@@ -10,6 +10,68 @@ internal sealed record OpenCodeRuntimeDiagnosticSnapshot(
     IReadOnlyList<OpenCodeRuntimeDiagnosticEvent> Events,
     IReadOnlyList<OpenCodeRuntimeDiagnosticRefresh> Refreshes);
 
+internal sealed record OpenCodeRuntimeDiagnosticTraceSnapshot(
+    DateTimeOffset CapturedAtUtc,
+    int RetentionLimit,
+    int EventLimitPerWindow,
+    int DroppedWindowCount,
+    OpenCodeRuntimeDiagnosticTraceWindow? Current,
+    IReadOnlyList<OpenCodeRuntimeDiagnosticTraceWindow> Completed);
+
+internal sealed record OpenCodeRuntimeDiagnosticTraceWindow(
+    string SchemaVersion,
+    string WindowId,
+    long Sequence,
+    string RuntimeInstanceId,
+    string? SessionId,
+    string Status,
+    string Trigger,
+    DateTimeOffset StartedAtUtc,
+    DateTimeOffset? CompletedAtUtc,
+    DateTimeOffset? SettledAtUtc,
+    double? DurationMs,
+    double? SettledAfterMs,
+    int DroppedEventCount,
+    int DroppedWindowCountBeforeCapture,
+    OpenCodeRuntimeDiagnosticTraceCounters Counters,
+    IReadOnlyList<OpenCodeRuntimeDiagnosticTraceEvent> Events);
+
+internal sealed record OpenCodeRuntimeDiagnosticTraceCounters(
+    int PromptPostStarts,
+    int PromptPostCompletes,
+    int PromptPostFailures,
+    int SseEventsReceived,
+    int SseEventsMatched,
+    int SseEventsIgnored,
+    int StreamingDeltasApplied,
+    int StreamingDeltasRejected,
+    int TranscriptNotificationsEmitted,
+    int RefreshesQueued,
+    int RefreshesStarted,
+    int RefreshesCompleted,
+    int RefreshesFailed,
+    int StateChanges);
+
+internal sealed record OpenCodeRuntimeDiagnosticTraceEvent(
+    long Sequence,
+    DateTimeOffset TimestampUtc,
+    double ElapsedMs,
+    string Phase,
+    string Action,
+    string? EventType,
+    string? MessageId,
+    string? PartId,
+    int? DeltaLength,
+    bool? Applied,
+    string? RejectReason,
+    string? RefreshKind,
+    string? Status,
+    double? DurationMs,
+    int? MessagesBefore,
+    int? MessagesAfter,
+    int? WorkBoundariesBefore,
+    int? WorkBoundariesAfter);
+
 internal sealed record OpenCodeRuntimeDiagnosticEvent(
     long Sequence,
     DateTimeOffset TimestampUtc,

@@ -178,9 +178,10 @@
         <ScrollViewer.Resources>
           <DataTemplate x:Key="TranscriptMessageTemplate">
              <StackPanel x:Name="TranscriptMessageRoot"
-                         Margin="{DynamicResource OpenCodeControlTranscriptGroupMargin}"
-                         HorizontalAlignment="Stretch"
-                         ClipToBounds="False">
+                          Classes="transcriptMessageRoot"
+                          Classes.tightTrailing="{Binding UsesTightTrailingSpacing}"
+                          HorizontalAlignment="Stretch"
+                          ClipToBounds="False">
              <Grid x:Name="TranscriptMessageGroup"
                    HorizontalAlignment="Stretch"
                    ClipToBounds="False"

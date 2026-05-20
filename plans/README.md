@@ -43,14 +43,18 @@ Plans are dated execution records. They are not automatically current authority 
 | Zellij hold-to-close pointer capture fix | `plans/2026-05-08-zellij-hold-close-pointer-capture-plan.md` |
 | Zellij current visual/layout polish routing | `plans/2026-05-17-zellij-polish-routing-plan.md`; host-owned pane/control chrome removal planning in `plans/2026-05-17-remove-host-pane-chrome-plan.md`; header/workspace switch planning in `plans/2026-05-17-zellij-header-workspace-switch-plan.md`; workspace add/remove/context-menu planning in `plans/2026-05-18-zellij-workspace-management-buttons-plan.md`; ultra-tight control header planning in `plans/2026-05-17-ultra-tight-control-header-plan.md`; one-line session header/menu planning in `plans/2026-05-19-one-line-session-header-menu-plan.md`; workspace detail overflow planning in `plans/2026-05-20-workspace-detail-overflow-plan.md`; context header/footer help removal planning in `plans/2026-05-20-context-header-footer-help-plan.md`; default started panes planning in `plans/2026-05-17-zellij-default-started-panes-plan.md`; dynamic `+ Pane` auto-start planning in `plans/2026-05-17-zellij-add-pane-autostart-plan.md`; pane density planning in `plans/2026-05-18-zellij-pane-density-plan.md`; workspace header/card consolidation planning in `plans/2026-05-18-zellij-workspace-header-card-plan.md`; compact workspace chrome options in `plans/2026-05-19-zellij-compact-workspace-chrome-plan.md`; control header top-gap removal planning in `plans/2026-05-18-control-header-top-gap-removal-plan.md` |
 | Transcript message top-gap spacing | `plans/2026-05-20-transcript-message-top-gap-plan.md` |
+| Working block bottom-gap spacing | `plans/2026-05-20-working-block-bottom-gap-plan.md` |
 | Send/streaming latency patch planning | `plans/2026-05-19-send-streaming-latency-plan.md` |
 | Submitted prompt duplication during send | `plans/2026-05-19-submitted-prompt-duplication-fix-plan.md` |
 | Streaming cadence diagnostics instrumentation | `plans/2026-05-19-stream-diagnostics-instrumentation-plan.md` |
+| Post-hoc stream instrumentation redesign | `plans/2026-05-20-posthoc-stream-instrumentation-plan.md` |
 | Composer empty pre-prompt space | `plans/2026-05-17-collapse-empty-composer-preprompt-space-plan.md` |
 | Prompt composer responsive action layout | `plans/2026-05-18-prompt-actions-responsive-layout-plan.md` |
 | Composer Send/Stop button density | `plans/2026-05-19-composer-send-stop-button-density-plan.md` |
 | Bottom composer controls density | `plans/2026-05-19-bottom-composer-controls-density-plan.md` |
 | Prompt composer surface height and radius | `plans/2026-05-19-prompt-composer-surface-height-plan.md` |
+| Prompt composer bottom padding | `plans/2026-05-20-prompt-composer-bottom-padding-plan.md` |
+| Prompt composer top trim | `plans/2026-05-20-prompt-composer-top-trim-plan.md` |
 | Cross-workspace shared-sidecar doc drift cleanup | `plans/2026-05-16-cross-workspace-doc-drift-plan.md` |
 | .NET sidecar ensure tool migration and warm-launch optimization | `plans/2026-05-16-dotnet-sidecar-ensure-tool-plan.md`; follow-up warm-launch plan in `plans/2026-05-17-sidecar-ensure-fast-warm-launch-plan.md` |
 | Temporary GitHub CI disablement | `plans/2026-05-01-disable-ci-plan.md` |

@@ -512,6 +512,103 @@ public sealed class DebugHostTests : IDisposable
     }
 
     [Fact]
+    public async Task DiagnosticWindowEndpointsReturnRetainedWindowsWithoutLiveSnapshotCapture()
+    {
+        var snapshotCaptureCount = 0;
+        var windowsCaptureCount = 0;
+        var diagnosticWindowsSnapshot = CreateDiagnosticWindowsSnapshot();
+        var fixtureJson = JsonSerializer.Serialize(diagnosticWindowsSnapshot);
+        Assert.Contains("SECRET_PROMPT_TRACE_CANARY", fixtureJson, StringComparison.Ordinal);
+        Assert.Contains("SECRET_DELTA_TRACE_CANARY", fixtureJson, StringComparison.Ordinal);
+        Assert.Contains("C:\\\\repo\\\\secret.txt", fixtureJson, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("gpt-5.5", fixtureJson, StringComparison.OrdinalIgnoreCase);
+        await using var server = new DebugHostDiagnosticsServer(
+            new DebugHostDiagnosticsSettings(true, 0, "test-token"),
+            (request, _) =>
+            {
+                snapshotCaptureCount++;
+                return Task.FromResult(CreateDiagnosticSnapshot(request));
+            },
+            _ => { },
+            _ =>
+            {
+                windowsCaptureCount++;
+                return Task.FromResult(diagnosticWindowsSnapshot);
+            });
+        await server.StartAsync();
+        using var client = new HttpClient();
+
+        var unauthorized = await client.GetAsync(new Uri(server.Endpoint!, "debug/diagnostic-windows/latest"));
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+
+        var post = new HttpRequestMessage(HttpMethod.Post, new Uri(server.Endpoint!, "debug/diagnostic-windows/latest"));
+        post.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "test-token");
+        var methodRejected = await client.SendAsync(post);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, methodRejected.StatusCode);
+
+        var latest = await SendAuthorizedAsync(client, server.Endpoint!, "debug/diagnostic-windows/latest");
+        Assert.Equal(HttpStatusCode.OK, latest.StatusCode);
+        Assert.Equal("no-store", latest.Headers.CacheControl?.ToString());
+        var latestJson = await latest.Content.ReadAsStringAsync();
+        using (var latestBody = JsonDocument.Parse(latestJson))
+        {
+            Assert.Equal("rtw-retained-2", latestBody.RootElement.GetProperty("windowId").GetString());
+            Assert.Equal("completed", latestBody.RootElement.GetProperty("status").GetString());
+        }
+
+        Assert.DoesNotContain("SECRET_PROMPT_TRACE_CANARY", latestJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_DELTA_TRACE_CANARY", latestJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("C:\\repo\\secret.txt", latestJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("gpt-5.5", latestJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("providerID", latestJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("modelID", latestJson, StringComparison.Ordinal);
+
+        var list = await SendAuthorizedAsync(client, server.Endpoint!, "debug/diagnostic-windows");
+        using (var listBody = JsonDocument.Parse(await list.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal(5, listBody.RootElement.GetProperty("retentionLimit").GetInt32());
+            Assert.Equal(2, listBody.RootElement.GetProperty("droppedWindowCount").GetInt32());
+            Assert.Equal(2, listBody.RootElement.GetProperty("completed").GetArrayLength());
+            Assert.Equal("rtw-current", listBody.RootElement.GetProperty("current").GetProperty("windowId").GetString());
+        }
+
+        var current = await SendAuthorizedAsync(client, server.Endpoint!, "debug/diagnostic-windows/current");
+        using (var currentBody = JsonDocument.Parse(await current.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("rtw-current", currentBody.RootElement.GetProperty("windowId").GetString());
+            Assert.Equal("current", currentBody.RootElement.GetProperty("status").GetString());
+        }
+
+        var byId = await SendAuthorizedAsync(client, server.Endpoint!, "debug/diagnostic-windows/rtw-retained-1");
+        var byIdJson = await byId.Content.ReadAsStringAsync();
+        using (var byIdBody = JsonDocument.Parse(byIdJson))
+        {
+            Assert.Equal("rtw-retained-1", byIdBody.RootElement.GetProperty("windowId").GetString());
+        }
+        Assert.DoesNotContain("SECRET_PROMPT_TRACE_CANARY", byIdJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_DELTA_TRACE_CANARY", byIdJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("C:\\repo\\secret.txt", byIdJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("gpt-5.5", byIdJson, StringComparison.OrdinalIgnoreCase);
+
+        var export = await SendAuthorizedAsync(client, server.Endpoint!, "debug/diagnostic-windows/export");
+        var exportJson = await export.Content.ReadAsStringAsync();
+        using (var exportBody = JsonDocument.Parse(exportJson))
+        {
+            Assert.Equal(2, exportBody.RootElement.GetProperty("completed").GetArrayLength());
+            Assert.True(exportBody.RootElement.GetProperty("redaction").GetProperty("includeText").ValueKind == JsonValueKind.False);
+        }
+        Assert.DoesNotContain("SECRET_PROMPT_TRACE_CANARY", exportJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_DELTA_TRACE_CANARY", exportJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("C:\\repo\\secret.txt", exportJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("gpt-5.5", exportJson, StringComparison.OrdinalIgnoreCase);
+
+        var missing = await SendAuthorizedAsync(client, server.Endpoint!, "debug/diagnostic-windows/missing");
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal(0, snapshotCaptureCount);
+        Assert.True(windowsCaptureCount >= 5);
+    }
+
+    [Fact]
     public async Task DiagnosticsSnapshotRedactsTextPathsAndToolInputsByDefault()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -976,6 +1073,106 @@ public sealed class DebugHostTests : IDisposable
             new DebugHostDiagnosticsState("ses-test", "ses-test", null, true, null, true, false, false, 0, 0, "Ready", "Navigation", Array.Empty<string>()),
             control,
             redaction);
+    }
+
+    private static DebugHostDiagnosticWindowsSnapshot CreateDiagnosticWindowsSnapshot()
+    {
+        var redaction = new DebugHostDiagnosticsRedaction(false, 0, false, false, false);
+        var started = DateTimeOffset.UtcNow.AddSeconds(-3);
+        var first = CreateDiagnosticWindow("rtw-retained-1", 4, "completed", started, redaction);
+        var second = CreateDiagnosticWindow("rtw-retained-2", 5, "completed", started.AddSeconds(1), redaction);
+        var current = CreateDiagnosticWindow("rtw-current", 6, "current", started.AddSeconds(2), redaction) with
+        {
+            CompletedAtUtc = null,
+            SettledAtUtc = null,
+            DurationMs = null,
+            SettledAfterMs = null,
+        };
+        return new DebugHostDiagnosticWindowsSnapshot(
+            "debug-host-diagnostic-windows.v1",
+            DateTimeOffset.UtcNow,
+            RetentionLimit: 5,
+            EventLimitPerWindow: 300,
+            DroppedWindowCount: 2,
+            current,
+            [first, second],
+            redaction);
+    }
+
+    private static DebugHostDiagnosticWindow CreateDiagnosticWindow(
+        string windowId,
+        long sequence,
+        string status,
+        DateTimeOffset started,
+        DebugHostDiagnosticsRedaction redaction)
+    {
+        var completed = status == "current" ? (DateTimeOffset?)null : started.AddMilliseconds(250);
+        var events = new[]
+        {
+            new OpenCodeRuntimeDiagnosticTraceEvent(
+                sequence * 10,
+                started,
+                0,
+                "prompt-post",
+                "complete",
+                "session.prompt_async",
+                "msg-redacted-local-id",
+                null,
+                null,
+                null,
+                null,
+                null,
+                "200",
+                12,
+                null,
+                null,
+                null,
+                null),
+            new OpenCodeRuntimeDiagnosticTraceEvent(
+                sequence * 10 + 1,
+                started.AddMilliseconds(25),
+                25,
+                "stream-delta",
+                "applied",
+                "message.part.delta",
+                "msg-redacted-local-id",
+                "0",
+                25,
+                true,
+                "SECRET_PROMPT_TRACE_CANARY SECRET_DELTA_TRACE_CANARY C:\\repo\\secret.txt gpt-5.5 providerID modelID",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null),
+        };
+        return new DebugHostDiagnosticWindow(
+            "runtime-trace-window.v1",
+            windowId,
+            sequence,
+            "rt-local-diagnostic-id",
+            "ses-diagnostic-test",
+            status,
+            "submit",
+            started,
+            completed,
+            completed,
+            completed is null ? null : 250,
+            completed is null ? null : 250,
+            DroppedEventCount: 0,
+            DroppedWindowCountBeforeCapture: 2,
+            new OpenCodeRuntimeDiagnosticTraceCounters(1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 0, 1),
+            events,
+            redaction);
+    }
+
+    private static Task<HttpResponseMessage> SendAuthorizedAsync(HttpClient client, Uri endpoint, string relativePath)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, new Uri(endpoint, relativePath));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "test-token");
+        return client.SendAsync(request);
     }
 
     private static void InvokeSessionNavigationRequested(OpenCodeControl control, OpenCodeSessionNavigationRequest request)

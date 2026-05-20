@@ -57,6 +57,7 @@ internal sealed class OpenCodeMessageRenderState
         string plainText,
         OpenCodeExternalTargetViewItem? primaryExternalTarget,
         bool isSummaryMessage,
+        bool usesTightTrailingSpacing,
         string? turnFooterText)
     {
         Fingerprint = fingerprint;
@@ -76,6 +77,7 @@ internal sealed class OpenCodeMessageRenderState
         PlainText = plainText;
         PrimaryExternalTarget = primaryExternalTarget;
         IsSummaryMessage = isSummaryMessage;
+        UsesTightTrailingSpacing = usesTightTrailingSpacing;
         TurnFooterText = turnFooterText;
     }
 
@@ -113,6 +115,8 @@ internal sealed class OpenCodeMessageRenderState
 
     public bool IsSummaryMessage { get; }
 
+    public bool UsesTightTrailingSpacing { get; }
+
     public string? TurnFooterText { get; }
 
     public static OpenCodeMessageRenderState Create(
@@ -127,14 +131,16 @@ internal sealed class OpenCodeMessageRenderState
         if (IsSyntheticWorkingMessage(message))
         {
             var workingPart = message.Parts.OfType<OpenCodeWorkingSpanMessagePart>().FirstOrDefault();
-            var workingMessages = workingPart?.Messages
-                .Select(hiddenMessage => CreateNestedMessageViewItem(
+            var hiddenMessages = workingPart?.Messages ?? Array.Empty<OpenCodeMessage>();
+            var workingMessages = hiddenMessages
+                .Select((hiddenMessage, index) => CreateNestedMessageViewItem(
                     hiddenMessage,
                     options,
                     getMarkdownParseResult,
                     restoreToolExpansionOverride,
-                    restoreTranscriptDetailExpansionOverride))
-                .ToArray() ?? Array.Empty<OpenCodeMessageViewItem>();
+                    restoreTranscriptDetailExpansionOverride,
+                    useTightTrailingSpacing: index == hiddenMessages.Count - 1))
+                .ToArray();
             var working = new OpenCodeWorkingSpanViewItem(OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey(message.Id), workingMessages);
             restoreTranscriptDetailExpansionOverride(working);
             return new OpenCodeMessageRenderState(
@@ -155,6 +161,7 @@ internal sealed class OpenCodeMessageRenderState
                 string.Empty,
                 null,
                 false,
+                true,
                 null);
         }
 
@@ -194,6 +201,7 @@ internal sealed class OpenCodeMessageRenderState
                 summaryPart.FullSummary,
                 null,
                 false,
+                false,
                 null);
         }
 
@@ -219,6 +227,7 @@ internal sealed class OpenCodeMessageRenderState
                 OpenCodeMessageActionAvailability.Copy,
                 promptPart.Text,
                 null,
+                false,
                 false,
                 null);
         }
@@ -360,6 +369,7 @@ internal sealed class OpenCodeMessageRenderState
             string.Join(Environment.NewLine, textSegments.Concat(reasoningSegments)),
             primaryExternalTarget,
             message.Metadata.IsSummaryMessage,
+            false,
             CreateTurnFooterText(message, options));
     }
 
@@ -511,7 +521,8 @@ internal sealed class OpenCodeMessageRenderState
         Func<string, OpenCodeMarkdownParseResult> getMarkdownParseResult,
         Action<OpenCodeToolDetailViewItem> restoreToolExpansionOverride,
         Action<IOpenCodeExpandableTranscriptDetail> restoreTranscriptDetailExpansionOverride,
-        bool suppressEmptySummaryNotices = false)
+        bool suppressEmptySummaryNotices = false,
+        bool useTightTrailingSpacing = false)
     {
         var suppressEmptyAssistantNotice = suppressEmptySummaryNotices && message.Metadata.IsSummaryMessage;
         var renderState = Create(
@@ -524,6 +535,7 @@ internal sealed class OpenCodeMessageRenderState
             restoreTranscriptDetailExpansionOverride);
         var viewItem = new OpenCodeMessageViewItem(message.Id);
         viewItem.Apply(renderState);
+        viewItem.SetUsesTightTrailingSpacing(useTightTrailingSpacing);
         return viewItem;
     }
 

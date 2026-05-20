@@ -413,6 +413,192 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task CollapsedWorkingRowUsesTightTrailingSpacingBeforeNextMessage()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-working-spacing-start",
+                    OpenCodeMessageRole.User,
+                    now,
+                    [new OpenCodeTextMessagePart("Working spacing prompt")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-working-spacing-hidden",
+                    OpenCodeMessageRole.Assistant,
+                    now.AddSeconds(1),
+                    [new OpenCodeTextMessagePart("Working spacing hidden text")],
+                    new OpenCodeMessageMetadata(null, null) { FinishReason = "tool-calls" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage(
+                    "msg-working-spacing-final",
+                    OpenCodeMessageRole.Assistant,
+                    now.AddSeconds(2),
+                    [new OpenCodeTextMessagePart("Working spacing final answer")],
+                    new OpenCodeMessageMetadata(null, null) { FinishReason = "stop" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary(
+                    "work-spacing-collapsed",
+                    "msg-working-spacing-start",
+                    ["msg-working-spacing-hidden"],
+                    Array.Empty<string>(),
+                    "msg-working-spacing-final",
+                    OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            Assert.Equal(new Thickness(0, 0, 0, 4), ReadResource<Thickness>(control, "OpenCodeControlTranscriptGroupMargin"));
+            Assert.Equal(new Thickness(0), ReadResource<Thickness>(control, "OpenCodeControlTranscriptTightTrailingGroupMargin"));
+            var messages = ReadViewModelMessages(control).ToArray();
+            var workingMessage = Assert.Single(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
+            Assert.True(ReadBoolProperty(workingMessage, "UsesTightTrailingSpacing"));
+            var workingRoot = Assert.Single(window.GetVisualDescendants()
+                .OfType<StackPanel>()
+                .Where(panel => panel.Name == "TranscriptMessageRoot" && ReferenceEquals(panel.DataContext, workingMessage)));
+            var workingGroup = Assert.Single(window.GetVisualDescendants()
+                .OfType<Grid>()
+                .Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, workingMessage)));
+            var workingBracket = Assert.Single(window.GetVisualDescendants()
+                .OfType<Grid>()
+                .Where(grid => grid.Name == "TranscriptMessageBracket" && ReferenceEquals(grid.DataContext, workingMessage)));
+            var workingButton = Assert.Single(window.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button) && button.Name == "WorkingDetailToggleButton"));
+            var finalBubble = FindTranscriptTextBubble(window, "Working spacing final answer");
+
+            Assert.Equal(new Thickness(0), workingRoot.Margin);
+            var buttonBounds = GetBoundsRelativeTo(workingButton, control);
+            var groupBounds = GetBoundsRelativeTo(workingGroup, control);
+            var bracketBounds = GetBoundsRelativeTo(workingBracket, control);
+            var finalBubbleBounds = GetBoundsRelativeTo(finalBubble, control);
+            var workingGap = finalBubbleBounds.Top - buttonBounds.Bottom;
+            Assert.InRange(workingGap, 0, 2.5);
+            Assert.True(groupBounds.Bottom - buttonBounds.Bottom <= 2.5, $"Compact Working row slack should stay small; group bottom was {groupBounds.Bottom}, button bottom was {buttonBounds.Bottom}, bracket bottom was {bracketBounds.Bottom}.");
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task ExpandedWorkingRowOnlyTightensLastNestedMessageBeforeNextMessage()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-working-expanded-start",
+                    OpenCodeMessageRole.User,
+                    now,
+                    [new OpenCodeTextMessagePart("Working expanded prompt")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-working-expanded-hidden-first",
+                    OpenCodeMessageRole.Assistant,
+                    now.AddSeconds(1),
+                    [new OpenCodeTextMessagePart("Working expanded hidden first")],
+                    new OpenCodeMessageMetadata(null, null) { FinishReason = "tool-calls" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage(
+                    "msg-working-expanded-hidden-last",
+                    OpenCodeMessageRole.Assistant,
+                    now.AddSeconds(2),
+                    [new OpenCodeTextMessagePart("Working expanded hidden last")],
+                    new OpenCodeMessageMetadata(null, null) { FinishReason = "tool-calls" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+                new OpenCodeMessage(
+                    "msg-working-expanded-final",
+                    OpenCodeMessageRole.Assistant,
+                    now.AddSeconds(3),
+                    [new OpenCodeTextMessagePart("Working expanded final answer")],
+                    new OpenCodeMessageMetadata(null, null) { FinishReason = "stop" },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary(
+                    "work-spacing-expanded",
+                    "msg-working-expanded-start",
+                    ["msg-working-expanded-hidden-first", "msg-working-expanded-hidden-last"],
+                    Array.Empty<string>(),
+                    "msg-working-expanded-final",
+                    OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var workingMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
+            var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(workingMessage)), "Working");
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = working }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(4);
+
+            var hiddenMessages = ReadProperty<IEnumerable<object>>(working, "Messages").ToArray();
+            Assert.Equal(2, hiddenMessages.Length);
+            Assert.False(ReadBoolProperty(hiddenMessages[0], "UsesTightTrailingSpacing"));
+            Assert.True(ReadBoolProperty(hiddenMessages[1], "UsesTightTrailingSpacing"));
+            Assert.All(hiddenMessages, hiddenMessage =>
+            {
+                var group = Assert.Single(window.GetVisualDescendants()
+                    .OfType<Grid>()
+                    .Where(grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, hiddenMessage)));
+                var rail = Assert.Single(window.GetVisualDescendants()
+                    .OfType<Border>()
+                    .Where(border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, hiddenMessage)));
+                Assert.True(group.IsVisible);
+                Assert.True(rail.IsVisible);
+                Assert.True(rail.Bounds.Height > 0, "Expanded Working detail should preserve original-message rails.");
+            });
+
+            var firstHiddenBubble = FindTranscriptTextBubble(window, "Working expanded hidden first");
+            var lastHiddenBubble = FindTranscriptTextBubble(window, "Working expanded hidden last");
+            var finalBubble = FindTranscriptTextBubble(window, "Working expanded final answer");
+            var firstHiddenBounds = GetBoundsRelativeTo(firstHiddenBubble, control);
+            var lastHiddenBounds = GetBoundsRelativeTo(lastHiddenBubble, control);
+            var finalBounds = GetBoundsRelativeTo(finalBubble, control);
+
+            Assert.InRange(lastHiddenBounds.Top - firstHiddenBounds.Bottom, 3, 4.75);
+            Assert.InRange(finalBounds.Top - lastHiddenBounds.Bottom, 0, 4.75);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task CompletedAssistantTurnFooterHandlesMissingFieldsAndExclusions()
     {
         await _session.Dispatch(async () =>
