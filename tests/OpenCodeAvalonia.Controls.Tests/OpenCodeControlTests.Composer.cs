@@ -278,7 +278,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ComposerDensityReducesWideFootprintAndKeepsHelperContextVisible()
+    public async Task ComposerDensityReducesWideFootprintAndKeepsHeaderContextVisible()
     {
         await _session.Dispatch(async () =>
         {
@@ -302,36 +302,34 @@ public sealed partial class OpenCodeControlTests
             var composerRoot = control.FindControl<StackPanel>("ComposerRoot");
             var inputSurface = control.FindControl<Border>("ComposerInputSurface");
             var actionRow = control.FindControl<Grid>("ComposerActionRow");
-            var helperRow = control.FindControl<Grid>("ComposerHelperRow");
+            var titleRow = control.FindControl<Grid>("ToolbarTitleRow");
             var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
             Assert.NotNull(composerRoot);
             Assert.NotNull(inputSurface);
             Assert.NotNull(actionRow);
-            Assert.NotNull(helperRow);
+            Assert.NotNull(titleRow);
             Assert.NotNull(contextSize);
 
-            var helperText = Assert.IsType<TextBlock>(helperRow!.Children[0]);
-            Assert.Equal(TextTrimming.CharacterEllipsis, helperText.TextTrimming);
-            Assert.Equal(11, helperText.FontSize);
+            Assert.Null(control.FindControl<Grid>("ComposerHelperRow"));
+            Assert.Contains(contextSize!, titleRow!.Children);
             Assert.Equal(11, contextSize!.FontSize);
-            Assert.Equal(ReadResource<double>(control, "OpenCodeControlFooterHelperGap"), helperRow.ColumnSpacing);
+            Assert.Equal(TextTrimming.CharacterEllipsis, contextSize.TextTrimming);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlHeaderContextMaxWidth"), contextSize.MaxWidth);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSpacing"), composerRoot!.Spacing);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSurfacePadding"), inputSurface!.Padding);
             Assert.True(ReadResource<Thickness>(control, "OpenCodeControlComposerSurfacePadding").Top < ReadResource<Thickness>(control, "OpenCodeControlComposerInnerPadding").Top);
             Assert.True(ReadResource<double>(control, "OpenCodeControlComposerPromptRowSpacing") < ReadResource<double>(control, "OpenCodeControlComposerInnerRowSpacing"));
             Assert.True(ReadResource<double>(control, "OpenCodeControlComposerInnerRowSpacing") < 8);
-            Assert.True(ReadResource<double>(control, "OpenCodeControlFooterHelperGap") < 10);
+            Assert.DoesNotContain(
+                window.GetVisualDescendants().OfType<TextBlock>(),
+                block => block.IsVisible && string.Equals(block.Text, "Enter sends. Shift+Enter/Ctrl+Enter adds a line. Use / commands, @ mentions, and ! shell.", StringComparison.Ordinal));
 
             var inputBounds = GetBoundsRelativeTo(inputSurface, control);
             var actionBounds = GetBoundsRelativeTo(actionRow!, control);
-            var helperBounds = GetBoundsRelativeTo(helperRow, control);
-            var helperTextBounds = GetBoundsRelativeTo(helperText, control);
             var contextBounds = GetBoundsRelativeTo(contextSize, control);
             Assert.True(inputBounds.Height <= 58.5, "The ready composer input surface should stay within the compact two-row target.");
-            Assert.True(helperBounds.Height < 18, "The helper/context row should stay compact after density tightening.");
-            Assert.True(helperBounds.Top >= actionBounds.Bottom - tolerance);
-            Assert.True(helperTextBounds.Right <= contextBounds.Left + tolerance, "Trimmed helper text should not push the context size offscreen.");
-            Assert.True(contextBounds.Right <= helperBounds.Right + tolerance);
+            Assert.True(actionBounds.Top >= inputBounds.Top);
+            Assert.True(contextBounds.Bottom <= inputBounds.Top + tolerance, "The context size readout should stay in the compact header, not below the composer.");
             Assert.True(contextSize.IsVisible);
 
             window.Close();
@@ -368,12 +366,16 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight"), composer.LineHeight);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerTextBoxMinHeight"), composer.MinHeight);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerTextBoxPadding"), composer.Padding);
-            Assert.True(composer.Padding.Top <= 0 && composer.Padding.Bottom <= 0, "One-line prompt height should come from text metrics, not vertical padding.");
+            Assert.Equal(0, composer.Padding.Top);
+            Assert.Equal(2, composer.Padding.Bottom);
+            var presenterTopTrim = ReadResource<double>(control, "OpenCodeControlComposerTextPresenterTopTrim");
+            Assert.Equal(-1, presenterTopTrim);
             var placeholder = Assert.Single(composer.GetVisualDescendants()
                 .OfType<TextBlock>()
                 .Where(block => block.Name == "PART_Placeholder"));
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight"), placeholder.Height);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight"), placeholder.MaxHeight);
+            AssertComposerTextTopTrim(presenterTopTrim, placeholder.RenderTransform);
             Assert.InRange(composer.Bounds.Height, 18, 26.5);
             Assert.True(composer.Bounds.Height < ReadResource<double>(control, "OpenCodeControlComposerPrimaryActionMinHeight") + 3);
             var emptyPromptHeight = composer.Bounds.Height;
@@ -385,17 +387,25 @@ public sealed partial class OpenCodeControlTests
             var textPresenter = Assert.Single(composer.GetVisualDescendants().OfType<TextPresenter>());
             var textPresenterBounds = GetBoundsRelativeTo(textPresenter, composer);
             Assert.True(textPresenter.IsVisible);
+            AssertComposerTextTopTrim(presenterTopTrim, textPresenter.RenderTransform);
             Assert.True(textPresenter.Bounds.Height > 0, "A non-empty one-line prompt should arrange the live text presenter.");
             Assert.InRange(composer.Bounds.Height, 18, 26.5);
             Assert.True(composer.Bounds.Height <= emptyPromptHeight + tolerance, "A short non-empty one-line prompt should not expand beyond the compact empty baseline.");
             Assert.True(composer.Bounds.Height < ReadResource<double>(control, "OpenCodeControlComposerPrimaryActionMinHeight") + 3);
-            Assert.True(textPresenterBounds.Top >= -tolerance, "The one-line text presenter should not clip above the prompt bounds.");
-            Assert.True(textPresenterBounds.Bottom <= composer.Bounds.Height + tolerance, "The one-line text presenter should fit inside the compact prompt bounds.");
+            Assert.True(textPresenterBounds.Top >= presenterTopTrim - tolerance, "The one-line text presenter should only use the intentional top trim.");
+            Assert.True(textPresenterBounds.Top <= presenterTopTrim + tolerance, "The one-line text presenter should trim the top by one pixel.");
+            Assert.True(textPresenterBounds.Bottom <= composer.Bounds.Height - composer.Padding.Bottom + tolerance, "The one-line text presenter should preserve the prompt bottom inset.");
 
             window.Close();
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
+    }
+
+    private static void AssertComposerTextTopTrim(double topTrim, ITransform? transform)
+    {
+        var translate = Assert.IsType<TranslateTransform>(transform);
+        Assert.Equal(topTrim, translate.Y);
     }
 
     [Fact]

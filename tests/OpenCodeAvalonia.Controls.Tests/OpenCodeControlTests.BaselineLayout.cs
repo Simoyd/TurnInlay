@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -105,7 +106,7 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(contextSize);
             Assert.True(runTargetButton!.IsVisible);
             Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI/GPT 5.4 Mini Fast/balanced");
-            Assert.Equal("Context 4.1K (1%)", contextSize!.Text);
+            Assert.Equal("4.1K (1%)", contextSize!.Text);
             var richMessage = ((IEnumerable<object>)transcript!.ItemsSource!).Single();
             Assert.True(ReadBoolProperty(richMessage, "HasReasoning"));
             Assert.True(ReadBoolProperty(richMessage, "HasCompactionMarkers"));
@@ -139,7 +140,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ComposerUsesSingleInputSurfaceWithHelperBelowActionRow()
+    public async Task ComposerUsesSingleInputSurfaceWithoutVisibleHelperText()
     {
         await _session.Dispatch(async () =>
         {
@@ -161,27 +162,31 @@ public sealed partial class OpenCodeControlTests
             var composerRoot = control.FindControl<StackPanel>("ComposerRoot");
             var inputSurface = control.FindControl<Border>("ComposerInputSurface");
             var actionRow = control.FindControl<Grid>("ComposerActionRow");
-            var helperRow = control.FindControl<Grid>("ComposerHelperRow");
+            var titleRow = control.FindControl<Grid>("ToolbarTitleRow");
             var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
 
             Assert.NotNull(composerRoot);
             Assert.NotNull(inputSurface);
             Assert.NotNull(actionRow);
-            Assert.NotNull(helperRow);
+            Assert.NotNull(titleRow);
             Assert.NotNull(contextSize);
             Assert.Null(control.FindControl<Control>("FooterPresenter"));
+            Assert.Null(control.FindControl<Grid>("ComposerHelperRow"));
             Assert.Contains(inputSurface!, composerRoot!.Children);
-            Assert.Contains(helperRow!, composerRoot.Children);
+            Assert.Contains(contextSize!, titleRow!.Children);
             Assert.Empty(inputSurface.GetVisualAncestors().TakeWhile(ancestor => !ReferenceEquals(ancestor, composerRoot)).OfType<Border>());
-            Assert.DoesNotContain(helperRow.GetVisualAncestors(), ancestor => ReferenceEquals(ancestor, inputSurface));
+            Assert.DoesNotContain(contextSize.GetVisualAncestors(), ancestor => ReferenceEquals(ancestor, inputSurface));
+            Assert.DoesNotContain(
+                window.GetVisualDescendants().OfType<TextBlock>(),
+                block => block.IsVisible && string.Equals(block.Text, "Enter sends. Shift+Enter/Ctrl+Enter adds a line. Use / commands, @ mentions, and ! shell.", StringComparison.Ordinal));
 
             var inputBounds = GetBoundsRelativeTo(inputSurface, control);
             var actionBounds = GetBoundsRelativeTo(actionRow!, control);
-            var helperBounds = GetBoundsRelativeTo(helperRow, control);
-            Assert.True(helperBounds.Top >= actionBounds.Bottom - 1, "The helper/context row should sit below the input action row.");
-            Assert.InRange(Math.Abs(helperBounds.Left - inputBounds.Left), 0, 1);
-            Assert.InRange(Math.Abs(helperBounds.Right - inputBounds.Right), 0, 1);
-            Assert.Equal("Context 4.1K (1%)", contextSize!.Text);
+            var contextBounds = GetBoundsRelativeTo(contextSize, control);
+            Assert.True(contextBounds.Bottom <= inputBounds.Top, "The context size readout should live in the header, above the composer input surface.");
+            Assert.True(actionBounds.Top >= inputBounds.Top);
+            Assert.Equal(1, Grid.GetColumn(contextSize));
+            Assert.Equal("4.1K (1%)", contextSize!.Text);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -712,6 +717,82 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task SessionMenuConstrainsToolbarDetailContentToFlyoutWidth()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, statusText: "Ready");
+            var pathText = new TextBlock
+            {
+                Text = "/workspace/" + new string('a', 220),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            var action = new Button
+            {
+                Content = "Change workspace...",
+                MinWidth = 120,
+            };
+            var detail = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                ColumnSpacing = 4,
+                ClipToBounds = true,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Children =
+                {
+                    pathText,
+                    action,
+                },
+            };
+            Grid.SetColumn(action, 1);
+            var control = new OpenCodeControl
+            {
+                ToolbarDetailContent = detail,
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var sessionMenuButton = control.FindControl<Button>("SessionMenuButton")!;
+            var detailPresenter = control.FindControl<ContentPresenter>("ToolbarDetailPresenter")!;
+            FlyoutBase.ShowAttachedFlyout(sessionMenuButton);
+            await WaitForLayoutAsync(3);
+
+            var expectedContentWidth = ReadResource<double>(control, "OpenCodeControlSessionMenuContentWidth");
+            var menuWidth = ReadResource<double>(control, "OpenCodeControlSessionMenuWidth");
+            var detailScrollViewer = detailPresenter.GetVisualAncestors().OfType<ScrollViewer>().First();
+            var detailBounds = GetBoundsRelativeTo(detail, detailPresenter);
+            var pathBounds = GetBoundsRelativeTo(pathText, detailPresenter);
+            var actionBounds = GetBoundsRelativeTo(action, detailPresenter);
+
+            Assert.Equal(360, menuWidth);
+            Assert.Equal(340, expectedContentWidth);
+            Assert.Equal(expectedContentWidth, detailPresenter.Width);
+            Assert.Equal(expectedContentWidth, detailPresenter.MaxWidth);
+            Assert.Equal(HorizontalAlignment.Stretch, detailPresenter.HorizontalAlignment);
+            Assert.True(detailPresenter.ClipToBounds);
+            Assert.Equal(ScrollBarVisibility.Disabled, detailScrollViewer.HorizontalScrollBarVisibility);
+            Assert.True(detail.IsVisible);
+            Assert.True(action.IsVisible);
+            Assert.True(detailBounds.Right <= expectedContentWidth + 1, "Host detail content should stay inside the finite menu detail presenter.");
+            Assert.True(actionBounds.Right <= expectedContentWidth + 1, "The action column should remain visible inside the details surface.");
+            Assert.True(pathBounds.Right <= actionBounds.Left + 1, "The long text column should trim before the action column.");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task HeaderUsesCompactNormalRowsAndDoesNotShowHiddenOptionalRows()
     {
         await _session.Dispatch(async () =>
@@ -853,13 +934,24 @@ public sealed partial class OpenCodeControlTests
             var titleText = control.FindControl<TextBlock>("HeaderTitleTextBlock")!;
             var sessionMenuButton = control.FindControl<Button>("SessionMenuButton")!;
             var toolbarPresenter = control.FindControl<ContentPresenter>("ToolbarPresenter")!;
+            var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock")!;
 
             var titleBounds = GetBoundsRelativeTo(titleText, control);
             var menuBounds = GetBoundsRelativeTo(sessionMenuButton, control);
             var toolbarBounds = GetBoundsRelativeTo(toolbarPanel, control);
             var presenterBounds = GetBoundsRelativeTo(toolbarPresenter, control);
+            var contextBounds = GetBoundsRelativeTo(contextSize, control);
 
             Assert.InRange(menuBounds.Left - titleBounds.Right, 0, ReadResource<double>(control, "OpenCodeControlHeaderIdentityGap") + 1);
+            Assert.Equal("--", contextSize.Text);
+            Assert.Equal("Context size", AutomationProperties.GetName(contextSize));
+            Assert.Equal(contextSize.Text, AutomationProperties.GetHelpText(contextSize));
+            Assert.Equal(contextSize.Text, ToolTip.GetTip(contextSize));
+            Assert.Equal(TextTrimming.CharacterEllipsis, contextSize.TextTrimming);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlHeaderContextMaxWidth"), contextSize.MaxWidth);
+            Assert.Equal(1, Grid.GetColumn(contextSize));
+            Assert.Equal(2, Grid.GetColumn(toolbarPresenter));
+            Assert.True(contextBounds.Right <= presenterBounds.Left + 1, "The context readout should render immediately left of host toolbar content.");
             Assert.InRange(toolbarBounds.Right - presenterBounds.Right, 0, toolbarPanel.Padding.Right + 2);
 
             window.Close();

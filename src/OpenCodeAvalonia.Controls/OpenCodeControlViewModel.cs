@@ -60,7 +60,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private bool _showTaskProgress;
     private long? _contextTokenCount;
     private OpenCodeStagedContextStatus _stagedContextStatus = OpenCodeStagedContextStatus.Empty;
-    private string _contextSizeText = "Context --";
+    private string _contextSizeText = "--";
     private bool _showDiagnostics;
     private bool _showReasoning;
     private bool _showCompactionMarkers;
@@ -1357,14 +1357,14 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var stagedTokenEstimate = _stagedContextStatus.EstimatedTokenCount;
         if (_contextTokenCount is null && stagedTokenEstimate <= 0)
         {
-            ContextSizeText = "Context --";
+            ContextSizeText = "--";
             return;
         }
 
         var totalTokenCount = (_contextTokenCount ?? 0) + stagedTokenEstimate;
         var text = _contextTokenCount is null
-            ? $"Context ~{FormatTokenCount(stagedTokenEstimate)} staged"
-            : $"Context {FormatTokenCount(totalTokenCount)}";
+            ? $"~{FormatTokenCount(stagedTokenEstimate)} staged"
+            : FormatTokenCount(totalTokenCount);
         if (_contextTokenCount is not null && stagedTokenEstimate > 0)
         {
             text = $"{text} (+~{FormatTokenCount(stagedTokenEstimate)} staged)";

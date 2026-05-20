@@ -28,15 +28,15 @@
 
       <Border x:Name="ToolbarPanel" Padding="{DynamicResource OpenCodeControlToolbarPadding}" Background="{DynamicResource OpenCodeControlPanelBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlToolbarCornerRadius}">
         <StackPanel x:Name="ToolbarRows" Spacing="{DynamicResource OpenCodeControlToolbarRowSpacing}">
-          <Grid x:Name="ToolbarTitleRow" ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlHeaderInlineGap}">
+          <Grid x:Name="ToolbarTitleRow" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{DynamicResource OpenCodeControlHeaderInlineGap}">
             <controls:HeaderIdentityPanel x:Name="HeaderIdentityCluster" Gap="{DynamicResource OpenCodeControlHeaderIdentityGap}" VerticalAlignment="Center" ClipToBounds="True">
               <Border x:Name="HeaderStatusDot" Width="{DynamicResource OpenCodeControlStatusDotSize}" Height="{DynamicResource OpenCodeControlStatusDotSize}" Background="{DynamicResource OpenCodeControlAccentBrush}" CornerRadius="999" VerticalAlignment="Center" ToolTip.Tip="{Binding StatusText}" automation:AutomationProperties.Name="Session status" automation:AutomationProperties.HelpText="{Binding StatusText}" />
               <TextBlock x:Name="HeaderTitleTextBlock" FontSize="13" FontWeight="SemiBold" Text="{Binding TitleText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
               <Button x:Name="SessionMenuButton" Classes="ghost headerAction" Click="OnSessionMenuClick" Content="&#x22EE;" ToolTip.Tip="Session details and actions" automation:AutomationProperties.Name="Open session menu">
                 <primitives:FlyoutBase.AttachedFlyout>
                   <Flyout Placement="BottomEdgeAlignedLeft">
-                    <Border Width="360"
-                            MaxWidth="360"
+                    <Border Width="{DynamicResource OpenCodeControlSessionMenuWidth}"
+                            MaxWidth="{DynamicResource OpenCodeControlSessionMenuWidth}"
                             Padding="{DynamicResource OpenCodeControlSessionMenuPadding}"
                             Background="#111821"
                             BorderBrush="#2B3A4F"
@@ -57,9 +57,14 @@
                             <Button x:Name="CommandPaletteButton" Classes="ghost headerAction" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnCommandPaletteClick" Content="Command palette..." automation:AutomationProperties.Name="Open command palette" />
                           </StackPanel>
 
-                          <StackPanel x:Name="ToolbarDetailMenuSection" Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}" IsVisible="False">
+                          <StackPanel x:Name="ToolbarDetailMenuSection" Spacing="{DynamicResource OpenCodeControlSessionMenuItemGap}" IsVisible="False" ClipToBounds="True">
                             <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Details" />
-                            <ContentPresenter x:Name="ToolbarDetailPresenter" IsVisible="False" />
+                            <ContentPresenter x:Name="ToolbarDetailPresenter"
+                                              Width="{DynamicResource OpenCodeControlSessionMenuContentWidth}"
+                                              MaxWidth="{DynamicResource OpenCodeControlSessionMenuContentWidth}"
+                                              HorizontalAlignment="Stretch"
+                                              ClipToBounds="True"
+                                              IsVisible="False" />
                           </StackPanel>
 
                           <StackPanel x:Name="ToolActivityMenuSection"
@@ -143,7 +148,20 @@
                 </primitives:FlyoutBase.AttachedFlyout>
               </Button>
             </controls:HeaderIdentityPanel>
-            <ContentPresenter x:Name="ToolbarPresenter" Grid.Column="1" IsVisible="False" VerticalAlignment="Center" />
+            <TextBlock x:Name="ContextSizeTextBlock"
+                       Grid.Column="1"
+                       MaxWidth="{DynamicResource OpenCodeControlHeaderContextMaxWidth}"
+                       ClipToBounds="True"
+                       VerticalAlignment="Center"
+                       HorizontalAlignment="Right"
+                       FontSize="11"
+                       Foreground="{DynamicResource OpenCodeControlTextFaintBrush}"
+                       Text="{Binding ContextSizeText}"
+                       TextTrimming="CharacterEllipsis"
+                       ToolTip.Tip="{Binding ContextSizeText}"
+                       automation:AutomationProperties.Name="Context size"
+                       automation:AutomationProperties.HelpText="{Binding ContextSizeText}" />
+            <ContentPresenter x:Name="ToolbarPresenter" Grid.Column="2" IsVisible="False" VerticalAlignment="Center" />
           </Grid>
         </StackPanel>
       </Border>
@@ -160,9 +178,10 @@
         <ScrollViewer.Resources>
           <DataTemplate x:Key="TranscriptMessageTemplate">
              <StackPanel x:Name="TranscriptMessageRoot"
-                         Margin="{DynamicResource OpenCodeControlTranscriptGroupMargin}"
-                         HorizontalAlignment="Stretch"
-                         ClipToBounds="False">
+                          Classes="transcriptMessageRoot"
+                          Classes.tightTrailing="{Binding UsesTightTrailingSpacing}"
+                          HorizontalAlignment="Stretch"
+                          ClipToBounds="False">
              <Grid x:Name="TranscriptMessageGroup"
                    HorizontalAlignment="Stretch"
                    ClipToBounds="False"
@@ -891,11 +910,6 @@
               </Grid>
             </StackPanel>
           </Border>
-
-          <Grid x:Name="ComposerHelperRow" ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlFooterHelperGap}" HorizontalAlignment="Stretch">
-            <TextBlock VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="Enter sends. Shift+Enter/Ctrl+Enter adds a line. Use / commands, @ mentions, and ! shell." TextTrimming="CharacterEllipsis" />
-            <TextBlock x:Name="ContextSizeTextBlock" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="11" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ContextSizeText}" automation:AutomationProperties.Name="Context size" />
-          </Grid>
       </StackPanel>
 
       </Grid>

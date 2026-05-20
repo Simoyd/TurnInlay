@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
@@ -471,6 +472,23 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var parts = BuildPromptPartPayloads(text, attachments, promptParts);
 
         var promptMessageId = CreateUpstreamMessageId();
+        StartDiagnosticTraceWindow("submit", promptMessageId);
+        RecordDiagnosticTraceEvent(
+            "submit",
+            "accepted",
+            eventType: null,
+            messageId: promptMessageId,
+            partId: null,
+            deltaLength: null,
+            applied: null,
+            rejectReason: null,
+            refreshKind: null,
+            status: null,
+            durationMs: null,
+            messagesBefore: null,
+            messagesAfter: null,
+            workBoundariesBefore: null,
+            workBoundariesAfter: null);
 
         await ApplyOptimisticSubmittedMessageAsync(
             promptMessageId,
@@ -480,6 +498,22 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             model,
             agent,
             cancellationToken).ConfigureAwait(false);
+        RecordDiagnosticTraceEvent(
+            "submit",
+            "optimistic-message-applied",
+            eventType: null,
+            messageId: promptMessageId,
+            partId: null,
+            deltaLength: null,
+            applied: null,
+            rejectReason: null,
+            refreshKind: null,
+            status: null,
+            durationMs: null,
+            messagesBefore: null,
+            messagesAfter: Messages.Count,
+            workBoundariesBefore: null,
+            workBoundariesAfter: WorkBoundaries.Count);
         NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Capabilities);
 
         var body = new Dictionary<string, object?>
@@ -510,18 +544,25 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         try
         {
-            await SendAsync(HttpMethod.Post, $"/session/{SessionId}/prompt_async", body, cancellationToken).ConfigureAwait(false);
+            RecordPromptPostTrace("start");
+            var postStarted = Stopwatch.GetTimestamp();
+            var statusCode = await SendAndReturnStatusAsync(HttpMethod.Post, $"/session/{SessionId}/prompt_async", body, cancellationToken).ConfigureAwait(false);
+            RecordPromptPostTrace("complete", (int)statusCode, Stopwatch.GetElapsedTime(postStarted, Stopwatch.GetTimestamp()).TotalMilliseconds);
             ClearTrackedStagedContexts();
             QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State);
             EnsurePollingLoop();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            RecordPromptPostTrace("cancelled");
+            RequestDiagnosticTraceWindowCompletion("cancelled", "submit-cancelled");
             await RollBackOptimisticSubmittedMessageAsync(promptMessageId, _disposeCts.Token).ConfigureAwait(false);
             throw;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            RecordPromptPostTrace("failed");
+            RequestDiagnosticTraceWindowCompletion("failed", "submit-failed");
             await RollBackOptimisticSubmittedMessageAsync(promptMessageId, _disposeCts.Token).ConfigureAwait(false);
             await RecoverFromCommandFailureAsync(
                 ex,
@@ -6857,6 +6898,22 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void NotifyChanged(OpenCodeSessionChangeKind kind)
     {
+        RecordDiagnosticTraceEvent(
+            "notify",
+            kind.ToString(),
+            eventType: null,
+            messageId: null,
+            partId: null,
+            deltaLength: null,
+            applied: null,
+            rejectReason: null,
+            refreshKind: null,
+            status: null,
+            durationMs: null,
+            messagesBefore: null,
+            messagesAfter: Messages.Count,
+            workBoundariesBefore: null,
+            workBoundariesAfter: WorkBoundaries.Count);
         Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(kind));
     }
 
@@ -6864,6 +6921,22 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         State = state;
         StatusText = statusText;
+        RecordDiagnosticTraceEvent(
+            "state",
+            state.ToString(),
+            eventType: null,
+            messageId: null,
+            partId: null,
+            deltaLength: null,
+            applied: null,
+            rejectReason: null,
+            refreshKind: null,
+            status: state.ToString(),
+            durationMs: null,
+            messagesBefore: null,
+            messagesAfter: Messages.Count,
+            workBoundariesBefore: null,
+            workBoundariesAfter: WorkBoundaries.Count);
     }
 
     private void EnsureInitialized()

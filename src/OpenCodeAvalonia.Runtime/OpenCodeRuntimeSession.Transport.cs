@@ -55,6 +55,18 @@ public sealed partial class OpenCodeRuntimeSession
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
     }
 
+    private async Task<HttpStatusCode> SendAndReturnStatusAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, path)
+        {
+            Content = body is null ? null : JsonContent.Create(body),
+        };
+        using var response = await _httpClient!.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        var statusCode = response.StatusCode;
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+        return statusCode;
+    }
+
     private async Task<bool> SendOptionalAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(method, path)
@@ -167,13 +179,13 @@ public sealed partial class OpenCodeRuntimeSession
         var entry = new OpenCodeRuntimeDiagnosticEvent(
             Interlocked.Increment(ref _diagnosticSequence),
             DateTimeOffset.UtcNow,
-            kind,
-            eventType,
+            NormalizeDiagnosticMetadata(kind) ?? string.Empty,
+            NormalizeDiagnosticMetadata(eventType),
             sessionMatched,
-            action,
-            messageId,
-            partId,
-            queuedRefreshKind,
+            NormalizeDiagnosticMetadata(action) ?? string.Empty,
+            NormalizeDiagnosticMetadata(messageId),
+            NormalizeDiagnosticMetadata(partId),
+            NormalizeDiagnosticMetadata(queuedRefreshKind),
             Truncate(RedactSensitiveTransportText(storedRawPayload), MaxStoredRawPayloadChars));
         lock (_diagnosticSync)
         {
@@ -183,6 +195,8 @@ public sealed partial class OpenCodeRuntimeSession
                 _diagnosticEvents.Dequeue();
             }
         }
+
+        RecordDiagnosticTraceFromEvent(entry);
     }
 
     private void RecordStreamingDeltaDiagnosticEvent(
@@ -203,14 +217,14 @@ public sealed partial class OpenCodeRuntimeSession
             "stream-delta",
             "message.part.delta",
             true,
-            action,
-            messageId,
-            partId,
+            NormalizeDiagnosticMetadata(action) ?? string.Empty,
+            NormalizeDiagnosticMetadata(messageId),
+            NormalizeDiagnosticMetadata(partId),
             null,
             null,
             deltaLength,
             applied,
-            rejectReason,
+            NormalizeDiagnosticMetadata(rejectReason),
             pendingCharactersBefore,
             pendingCharactersAfter,
             transcriptNotifyEmitted,
@@ -223,6 +237,8 @@ public sealed partial class OpenCodeRuntimeSession
                 _diagnosticEvents.Dequeue();
             }
         }
+
+        RecordDiagnosticTraceFromEvent(entry);
     }
 
     private static bool ShouldStoreRawDiagnosticPayload(string kind, string? eventType, bool? sessionMatched, string action)
@@ -246,14 +262,14 @@ public sealed partial class OpenCodeRuntimeSession
         var entry = new OpenCodeRuntimeDiagnosticRefresh(
             Interlocked.Increment(ref _diagnosticSequence),
             DateTimeOffset.UtcNow,
-            phase,
-            requestedKind.ToString(),
+            NormalizeDiagnosticMetadata(phase) ?? string.Empty,
+            NormalizeDiagnosticMetadata(requestedKind.ToString()) ?? string.Empty,
             messagesBefore,
             messagesAfter,
             workBoundariesBefore,
             workBoundariesAfter,
-            turnsRouteState,
-            RedactSensitiveTransportText(error));
+            NormalizeDiagnosticMetadata(turnsRouteState),
+            NormalizeDiagnosticMetadata(RedactSensitiveTransportText(error), MaxDiagnosticTraceErrorChars));
         lock (_diagnosticSync)
         {
             _diagnosticRefreshes.Enqueue(entry);
@@ -262,6 +278,8 @@ public sealed partial class OpenCodeRuntimeSession
                 _diagnosticRefreshes.Dequeue();
             }
         }
+
+        RecordDiagnosticTraceFromRefresh(entry);
     }
 
     private string GetAuthoritativeWorkBoundaryRouteState()

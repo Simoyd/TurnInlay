@@ -59,7 +59,8 @@
   <Thickness x:Key="OpenCodeControlSelectorPadding">10,5</Thickness>
   <sys:Double x:Key="OpenCodeControlSelectorMinHeight">34</sys:Double>
   <Thickness x:Key="OpenCodeControlTextBoxPadding">12,9</Thickness>
-  <Thickness x:Key="OpenCodeControlComposerTextBoxPadding">3,0</Thickness>
+  <Thickness x:Key="OpenCodeControlComposerTextBoxPadding">3,0,3,2</Thickness>
+  <sys:Double x:Key="OpenCodeControlComposerTextPresenterTopTrim">-1</sys:Double>
   <sys:Double x:Key="OpenCodeControlComposerTextBoxMinHeight">0</sys:Double>
   <sys:Double x:Key="OpenCodeControlComposerTextBoxLineHeight">20</sys:Double>
   <Thickness x:Key="OpenCodeControlVerticalScrollBarMargin">2,0,0,0</Thickness>
@@ -70,6 +71,7 @@
   <sys:Double x:Key="OpenCodeControlToolbarRowSpacing">0</sys:Double>
   <sys:Double x:Key="OpenCodeControlHeaderInlineGap">4</sys:Double>
   <sys:Double x:Key="OpenCodeControlHeaderIdentityGap">4</sys:Double>
+  <sys:Double x:Key="OpenCodeControlHeaderContextMaxWidth">128</sys:Double>
   <sys:Double x:Key="OpenCodeControlStatusDotSize">6</sys:Double>
   <sys:Double x:Key="OpenCodeControlHeaderStatusMaxWidth">150</sys:Double>
   <CornerRadius x:Key="OpenCodeControlToolbarCornerRadius">6</CornerRadius>
@@ -77,6 +79,8 @@
   <CornerRadius x:Key="OpenCodeControlTaskProgressCornerRadius">6</CornerRadius>
   <Thickness x:Key="OpenCodeControlHeaderActionPadding">4,0</Thickness>
   <sys:Double x:Key="OpenCodeControlHeaderActionMinHeight">22</sys:Double>
+  <sys:Double x:Key="OpenCodeControlSessionMenuWidth">360</sys:Double>
+  <sys:Double x:Key="OpenCodeControlSessionMenuContentWidth">340</sys:Double>
   <Thickness x:Key="OpenCodeControlSessionMenuPadding">10</Thickness>
   <CornerRadius x:Key="OpenCodeControlSessionMenuCornerRadius">14</CornerRadius>
   <sys:Double x:Key="OpenCodeControlSessionMenuSectionGap">10</sys:Double>
@@ -89,7 +93,8 @@
   <Thickness x:Key="OpenCodeControlTaskProgressPadding">4</Thickness>
   <sys:Double x:Key="OpenCodeControlTaskProgressGap">6</sys:Double>
   <sys:Double x:Key="OpenCodeControlHeaderTaskProgressGap">3</sys:Double>
-  <Thickness x:Key="OpenCodeControlTranscriptGroupMargin">0,0,0,8</Thickness>
+  <Thickness x:Key="OpenCodeControlTranscriptGroupMargin">0,0,0,4</Thickness>
+  <Thickness x:Key="OpenCodeControlTranscriptTightTrailingGroupMargin">0</Thickness>
   <Thickness x:Key="OpenCodeControlTranscriptContentLaneMargin">24,0,0,0</Thickness>
   <Thickness x:Key="OpenCodeControlTranscriptBracketMargin">0,3,0,3</Thickness>
   <sys:Double x:Key="OpenCodeControlTranscriptBlockSpacing">5</sys:Double>
