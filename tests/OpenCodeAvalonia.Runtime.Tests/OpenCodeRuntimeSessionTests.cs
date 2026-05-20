@@ -997,7 +997,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 sessionID = session.SessionId,
                 part = new
                 {
-                    id = "0",
+                    id = "part-10",
                     messageID = promptMessageId,
                     type = "text",
                     text = authoritativeText,
@@ -1047,7 +1047,7 @@ public sealed class OpenCodeRuntimeSessionTests
         {
             await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
             maxPromptCount = Math.Max(maxPromptCount, CountUserMessagesWithText(session, promptText));
-            server.SetMessages(session.SessionId, [server.CreateUserMessage(authoritativeMessageId, promptText)]);
+            server.SetMessages(session.SessionId, [CreateUserMessageWithTextPartId(authoritativeMessageId, promptText, "part-10")]);
             server.PushEvent("session.updated", new
             {
                 sessionID = session.SessionId,
@@ -1060,6 +1060,75 @@ public sealed class OpenCodeRuntimeSessionTests
             maxPromptCount = Math.Max(maxPromptCount, CountUserMessagesWithText(session, promptText));
             Assert.Equal(1, maxPromptCount);
             Assert.Equal(1, CountUserMessagesWithText(session, promptText));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal));
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
+    public async Task SubmittedPromptDoesNotDuplicateWhenRefreshContainsPromptBeforePartsArrive()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string promptText = "refresh prompt before parts arrive";
+        const string authoritativeMessageId = "msg_authoritative_refresh_no_parts_prompt";
+        string? optimisticMessageId = null;
+        var maxPromptRows = 0;
+
+        session.Changed += (_, args) =>
+        {
+            if (!args.HasChange(OpenCodeSessionChangeKind.Transcript) || string.IsNullOrWhiteSpace(optimisticMessageId))
+            {
+                return;
+            }
+
+            maxPromptRows = Math.Max(maxPromptRows, CountSubmittedPromptRows(session, promptText, optimisticMessageId, authoritativeMessageId));
+        };
+
+        var submitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            optimisticMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(optimisticMessageId));
+            maxPromptRows = Math.Max(maxPromptRows, CountSubmittedPromptRows(session, promptText, optimisticMessageId!, authoritativeMessageId));
+
+            server.SetMessages(session.SessionId, [CreateUserMessageWithoutParts(authoritativeMessageId)]);
+            server.PushEvent("session.updated", new
+            {
+                sessionID = session.SessionId,
+            });
+
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "pending-prompt-alias" && entry.Action == "accepted:parts-not-ready"),
+                TimeSpan.FromSeconds(3));
+
+            Assert.Equal(1, CountSubmittedPromptRows(session, promptText, optimisticMessageId!, authoritativeMessageId));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, optimisticMessageId, StringComparison.Ordinal));
+            Assert.DoesNotContain(session.Messages, message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal));
+
+            server.SetMessages(session.SessionId, [CreateUserMessageWithTextPartId(authoritativeMessageId, promptText, "part-10")]);
+            server.PushEvent("session.updated", new
+            {
+                sessionID = session.SessionId,
+            });
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal))
+                    && CountSubmittedPromptRows(session, promptText, optimisticMessageId!, authoritativeMessageId) == 1,
+                TimeSpan.FromSeconds(3));
+
+            maxPromptRows = Math.Max(maxPromptRows, CountSubmittedPromptRows(session, promptText, optimisticMessageId!, authoritativeMessageId));
+            Assert.Equal(1, maxPromptRows);
+            Assert.DoesNotContain(session.Messages, message => string.Equals(message.Id, optimisticMessageId, StringComparison.Ordinal));
             Assert.Contains(session.Messages, message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal));
         }
         finally
@@ -1104,6 +1173,725 @@ public sealed class OpenCodeRuntimeSessionTests
             Assert.Equal(1, maxPromptCount);
             Assert.Equal(1, CountUserMessagesWithText(session, promptText));
             Assert.Contains(session.Messages, message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal));
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
+    public async Task SubmittedPromptPartialMessageUpdatedDoesNotExposeDuplicatePrompt()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string promptText = "partial message updated prompt";
+        const string authoritativeMessageId = "msg_authoritative_partial_prompt";
+        string? optimisticMessageId = null;
+        var maxPromptRows = 0;
+
+        session.Changed += (_, args) =>
+        {
+            if (!args.HasChange(OpenCodeSessionChangeKind.Transcript) || string.IsNullOrWhiteSpace(optimisticMessageId))
+            {
+                return;
+            }
+
+            maxPromptRows = Math.Max(maxPromptRows, CountSubmittedPromptRows(session, promptText, optimisticMessageId, authoritativeMessageId));
+        };
+
+        var submitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            optimisticMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(optimisticMessageId));
+            maxPromptRows = Math.Max(maxPromptRows, CountSubmittedPromptRows(session, promptText, optimisticMessageId!, authoritativeMessageId));
+
+            server.PushEvent("message.updated", new
+            {
+                sessionID = session.SessionId,
+                info = new
+                {
+                    id = authoritativeMessageId,
+                    role = "user",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+            });
+
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "pending-prompt-alias" && entry.Action == "accepted:parts-not-ready"),
+                TimeSpan.FromSeconds(3));
+
+            Assert.Equal(1, CountSubmittedPromptRows(session, promptText, optimisticMessageId!, authoritativeMessageId));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, optimisticMessageId, StringComparison.Ordinal));
+            Assert.DoesNotContain(session.Messages, message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal));
+
+            server.PushEvent("message.part.updated", new
+            {
+                sessionID = session.SessionId,
+                part = new
+                {
+                    id = "part-10",
+                    messageID = authoritativeMessageId,
+                    type = "text",
+                    text = promptText,
+                },
+            });
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal))
+                    && CountSubmittedPromptRows(session, promptText, optimisticMessageId!, authoritativeMessageId) == 1,
+                TimeSpan.FromSeconds(3));
+
+            maxPromptRows = Math.Max(maxPromptRows, CountSubmittedPromptRows(session, promptText, optimisticMessageId!, authoritativeMessageId));
+            Assert.Equal(1, maxPromptRows);
+            Assert.DoesNotContain(session.Messages, message => string.Equals(message.Id, optimisticMessageId, StringComparison.Ordinal));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal));
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
+    public async Task SubmittedPromptProvisionalAliasRollsBackWhenPromptPostFailsBeforePartsArrive()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.FailNextPrompt();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string promptText = "rollback provisional alias prompt";
+        const string authoritativeMessageId = "msg_authoritative_rollback_provisional_prompt";
+
+        var submitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var optimisticMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(optimisticMessageId));
+
+            server.PushEvent("message.updated", new
+            {
+                sessionID = session.SessionId,
+                info = new
+                {
+                    id = authoritativeMessageId,
+                    role = "user",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+            });
+
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "pending-prompt-alias" && entry.Action == "accepted:parts-not-ready"),
+                TimeSpan.FromSeconds(3));
+
+            gate.Release();
+            await Assert.ThrowsAnyAsync<Exception>(async () => await submitTask);
+
+            await WaitUntilAsync(
+                () => CountSubmittedPromptRows(session, promptText, optimisticMessageId!, authoritativeMessageId) == 0,
+                TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task SubmittedPromptProvisionalAliasClearsWhenStartingNewConversation()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var firstGate = server.DelayNextPromptAsyncRequest();
+        const string firstPromptText = "stale reset provisional alias prompt";
+        const string firstAuthoritativeMessageId = "msg_authoritative_reset_stale_prompt";
+        const string secondPromptText = "after reset provisional alias prompt";
+        const string secondAuthoritativeMessageId = "msg_authoritative_after_reset_prompt";
+        string? firstOptimisticMessageId = null;
+
+        var firstSubmitTask = session.SubmitAsync(firstPromptText);
+        try
+        {
+            await firstGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using (var prompt = JsonDocument.Parse(server.LastPromptBodyJson!))
+            {
+                firstOptimisticMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            }
+
+            Assert.False(string.IsNullOrWhiteSpace(firstOptimisticMessageId));
+            PushUserMessageUpdatedWithoutParts(server, session.SessionId, firstAuthoritativeMessageId);
+
+            await WaitUntilAsync(
+                () => HasPendingPromptAliasDiagnostic(session, firstAuthoritativeMessageId, "accepted:parts-not-ready"),
+                TimeSpan.FromSeconds(3));
+
+            server.SetMessages(session.SessionId,
+            [
+                server.CreateUserMessage(firstOptimisticMessageId!, firstPromptText),
+                server.CreateAssistantMessage("msg_reset_final_answer", "done", firstOptimisticMessageId!, "stop"),
+            ]);
+
+            firstGate.Release();
+            await firstSubmitTask;
+
+            server.SetStatus(session.SessionId, new { type = "idle" });
+            server.PushEvent("session.updated", new { sessionID = session.SessionId });
+            server.PushEvent("session.idle", new { sessionID = session.SessionId });
+
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.Ready,
+                TimeSpan.FromSeconds(3));
+
+            await session.StartNewConversationAsync();
+
+            var secondGate = server.DelayNextPromptAsyncRequest();
+            var secondSubmitTask = session.SubmitAsync(secondPromptText);
+            try
+            {
+                await secondGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+                PushUserMessageUpdatedWithoutParts(server, session.SessionId, secondAuthoritativeMessageId);
+
+                await WaitUntilAsync(
+                    () => HasPendingPromptAliasDiagnostic(session, secondAuthoritativeMessageId, "accepted:parts-not-ready"),
+                    TimeSpan.FromSeconds(3));
+
+                Assert.DoesNotContain(session.ExportDiagnosticSnapshot().Events, entry =>
+                    entry.Kind == "pending-prompt-alias"
+                    && entry.Action == "rejected:provisional-already-active"
+                    && entry.MessageId == secondAuthoritativeMessageId);
+            }
+            finally
+            {
+                secondGate.Release();
+            }
+
+            await secondSubmitTask;
+        }
+        finally
+        {
+            firstGate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task SubmittedPromptProvisionalAliasClearsWhenPreviousOptimisticIdCatchesUpBeforeNextPrompt()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var firstGate = server.DelayNextPromptAsyncRequest();
+        const string firstPromptText = "catch up provisional alias prompt";
+        const string firstAuthoritativeMessageId = "msg_authoritative_caught_up_stale_prompt";
+        const string secondPromptText = "after caught up provisional alias prompt";
+        const string secondAuthoritativeMessageId = "msg_authoritative_after_caught_up_prompt";
+        string? firstOptimisticMessageId = null;
+
+        var firstSubmitTask = session.SubmitAsync(firstPromptText);
+        try
+        {
+            await firstGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using (var prompt = JsonDocument.Parse(server.LastPromptBodyJson!))
+            {
+                firstOptimisticMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            }
+
+            Assert.False(string.IsNullOrWhiteSpace(firstOptimisticMessageId));
+            PushUserMessageUpdatedWithoutParts(server, session.SessionId, firstAuthoritativeMessageId);
+
+            await WaitUntilAsync(
+                () => HasPendingPromptAliasDiagnostic(session, firstAuthoritativeMessageId, "accepted:parts-not-ready"),
+                TimeSpan.FromSeconds(3));
+
+            server.SetMessages(session.SessionId,
+            [
+                server.CreateUserMessage(firstOptimisticMessageId!, firstPromptText),
+                server.CreateAssistantMessage("msg_caught_up_final_answer", "done", firstOptimisticMessageId!, "stop"),
+            ]);
+
+            firstGate.Release();
+            await firstSubmitTask;
+
+            server.SetStatus(session.SessionId, new { type = "idle" });
+            server.PushEvent("session.updated", new { sessionID = session.SessionId });
+            server.PushEvent("session.idle", new { sessionID = session.SessionId });
+
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.Ready
+                    && session.Messages.Any(message => string.Equals(message.Id, firstOptimisticMessageId, StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(3));
+
+            var secondGate = server.DelayNextPromptAsyncRequest();
+            var secondSubmitTask = session.SubmitAsync(secondPromptText);
+            try
+            {
+                await secondGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+                PushUserMessageUpdatedWithoutParts(server, session.SessionId, secondAuthoritativeMessageId);
+
+                await WaitUntilAsync(
+                    () => HasPendingPromptAliasDiagnostic(session, secondAuthoritativeMessageId, "accepted:parts-not-ready"),
+                    TimeSpan.FromSeconds(3));
+
+                Assert.DoesNotContain(session.ExportDiagnosticSnapshot().Events, entry =>
+                    entry.Kind == "pending-prompt-alias"
+                    && entry.Action == "rejected:provisional-already-active"
+                    && entry.MessageId == secondAuthoritativeMessageId);
+            }
+            finally
+            {
+                secondGate.Release();
+            }
+
+            await secondSubmitTask;
+        }
+        finally
+        {
+            firstGate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task SubmittedPromptProvisionalAliasDoesNotPreservePriorDuplicateWhenNextPromptStartsBeforeCatchUp()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var firstGate = server.DelayNextPromptAsyncRequest();
+        const string firstPromptText = "no catch up before next prompt";
+        const string firstAuthoritativeMessageId = "msg_authoritative_late_prior_prompt";
+        const string secondPromptText = "next prompt keeps alias working";
+        const string secondAuthoritativeMessageId = "msg_authoritative_next_prompt_after_late_prior";
+        string? firstOptimisticMessageId = null;
+        string? secondOptimisticMessageId = null;
+
+        var firstSubmitTask = session.SubmitAsync(firstPromptText);
+        try
+        {
+            await firstGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using (var prompt = JsonDocument.Parse(server.LastPromptBodyJson!))
+            {
+                firstOptimisticMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            }
+
+            Assert.False(string.IsNullOrWhiteSpace(firstOptimisticMessageId));
+            var firstOptimisticMessage = Assert.Single(session.Messages, message => string.Equals(message.Id, firstOptimisticMessageId, StringComparison.Ordinal));
+            PushUserMessageUpdatedWithoutParts(server, session.SessionId, firstAuthoritativeMessageId);
+
+            await WaitUntilAsync(
+                () => HasPendingPromptAliasDiagnostic(session, firstAuthoritativeMessageId, "accepted:parts-not-ready"),
+                TimeSpan.FromSeconds(3));
+
+            server.SetMessages(session.SessionId,
+            [
+                server.CreateAssistantMessage(
+                    "msg_no_catch_up_final_answer",
+                    "done",
+                    firstOptimisticMessageId!,
+                    "stop",
+                    firstOptimisticMessage.CreatedAt.AddMilliseconds(-1)),
+            ]);
+
+            firstGate.Release();
+            await firstSubmitTask;
+
+            server.SetStatus(session.SessionId, new { type = "idle" });
+            server.PushEvent("session.updated", new { sessionID = session.SessionId });
+            server.PushEvent("session.idle", new { sessionID = session.SessionId });
+
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.Ready,
+                TimeSpan.FromSeconds(3));
+
+            var secondGate = server.DelayNextPromptAsyncRequest();
+            var secondSubmitTask = session.SubmitAsync(secondPromptText);
+            try
+            {
+                await secondGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+                Assert.NotNull(server.LastPromptBodyJson);
+                using (var prompt = JsonDocument.Parse(server.LastPromptBodyJson!))
+                {
+                    secondOptimisticMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+                }
+
+                Assert.False(string.IsNullOrWhiteSpace(secondOptimisticMessageId));
+
+                server.SetMessages(session.SessionId,
+                [
+                    CreateUserMessageWithTextPartId(firstAuthoritativeMessageId, firstPromptText, "part-late-prior"),
+                ]);
+                server.PushEvent("session.updated", new { sessionID = session.SessionId });
+
+                await WaitUntilAsync(
+                    () => session.Messages.Any(message => string.Equals(message.Id, firstAuthoritativeMessageId, StringComparison.Ordinal))
+                        && CountSubmittedPromptRows(session, firstPromptText, firstOptimisticMessageId!, firstAuthoritativeMessageId) == 1,
+                    TimeSpan.FromSeconds(3));
+
+                Assert.DoesNotContain(session.Messages, message => string.Equals(message.Id, firstOptimisticMessageId, StringComparison.Ordinal));
+
+                PushUserMessageUpdatedWithoutParts(server, session.SessionId, secondAuthoritativeMessageId);
+
+                await WaitUntilAsync(
+                    () => HasPendingPromptAliasDiagnostic(session, secondAuthoritativeMessageId, "accepted:parts-not-ready"),
+                    TimeSpan.FromSeconds(3));
+
+                Assert.Contains(session.Messages, message => string.Equals(message.Id, secondOptimisticMessageId, StringComparison.Ordinal));
+                Assert.Equal(1, CountSubmittedPromptRows(session, firstPromptText, firstOptimisticMessageId!, firstAuthoritativeMessageId));
+                Assert.DoesNotContain(session.ExportDiagnosticSnapshot().Events, entry =>
+                    entry.Kind == "pending-prompt-alias"
+                    && entry.Action == "rejected:provisional-already-active"
+                    && entry.MessageId == secondAuthoritativeMessageId);
+            }
+            finally
+            {
+                secondGate.Release();
+            }
+
+            await secondSubmitTask;
+        }
+        finally
+        {
+            firstGate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task SubmittedPromptProvisionalAliasClearsWhenProvisionalMessageIsRemoved()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string promptText = "removed provisional message prompt";
+        const string removedAuthoritativeMessageId = "msg_authoritative_removed_provisional_prompt";
+        const string replacementAuthoritativeMessageId = "msg_authoritative_replacement_after_message_removed_prompt";
+
+        var submitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            PushUserMessageUpdatedWithoutParts(server, session.SessionId, removedAuthoritativeMessageId);
+
+            await WaitUntilAsync(
+                () => HasPendingPromptAliasDiagnostic(session, removedAuthoritativeMessageId, "accepted:parts-not-ready"),
+                TimeSpan.FromSeconds(3));
+
+            server.PushEvent("message.removed", new
+            {
+                sessionID = session.SessionId,
+                messageID = removedAuthoritativeMessageId,
+            });
+            PushUserMessageUpdatedWithoutParts(server, session.SessionId, replacementAuthoritativeMessageId);
+
+            await WaitUntilAsync(
+                () => HasPendingPromptAliasDiagnostic(session, replacementAuthoritativeMessageId, "accepted:parts-not-ready"),
+                TimeSpan.FromSeconds(3));
+
+            Assert.DoesNotContain(session.ExportDiagnosticSnapshot().Events, entry =>
+                entry.Kind == "pending-prompt-alias"
+                && entry.Action == "rejected:provisional-already-active"
+                && entry.MessageId == replacementAuthoritativeMessageId);
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
+    public async Task SubmittedPromptProvisionalAliasClearsWhenProvisionalPartIsRemoved()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string promptText = "removed provisional part prompt";
+        const string fileTarget = "file:///repo/src/RemovedPart.cs";
+        const string fileMimeType = "text/plain";
+        const string fileName = "RemovedPart.cs";
+        const string removedAuthoritativeMessageId = "msg_authoritative_removed_part_prompt";
+        const string replacementAuthoritativeMessageId = "msg_authoritative_replacement_after_part_removed_prompt";
+
+        var submitTask = ((IOpenCodePromptSubmissionSession)session).SubmitAsync(new OpenCodePromptSubmission(string.Empty, Array.Empty<OpenCodePromptAttachment>())
+        {
+            Parts = new OpenCodePromptPart[]
+            {
+                new OpenCodePromptTextPart(promptText),
+                new OpenCodePromptFilePart(fileTarget, fileMimeType, fileName),
+            },
+        });
+
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            PushUserMessageUpdatedWithoutParts(server, session.SessionId, removedAuthoritativeMessageId);
+            server.PushEvent("message.part.updated", new
+            {
+                sessionID = session.SessionId,
+                part = new
+                {
+                    id = "part-10",
+                    messageID = removedAuthoritativeMessageId,
+                    type = "text",
+                    text = promptText,
+                },
+            });
+
+            await WaitUntilAsync(
+                () => HasPendingPromptAliasDiagnostic(session, removedAuthoritativeMessageId, "accepted:part"),
+                TimeSpan.FromSeconds(3));
+
+            server.PushEvent("message.part.removed", new
+            {
+                sessionID = session.SessionId,
+                messageID = removedAuthoritativeMessageId,
+                partID = "part-10",
+            });
+            PushUserMessageUpdatedWithoutParts(server, session.SessionId, replacementAuthoritativeMessageId);
+
+            await WaitUntilAsync(
+                () => HasPendingPromptAliasDiagnostic(session, replacementAuthoritativeMessageId, "accepted:parts-not-ready"),
+                TimeSpan.FromSeconds(3));
+
+            Assert.DoesNotContain(session.ExportDiagnosticSnapshot().Events, entry =>
+                entry.Kind == "pending-prompt-alias"
+                && entry.Action == "rejected:provisional-already-active"
+                && entry.MessageId == replacementAuthoritativeMessageId);
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
+    public async Task SubmittedPromptPartialStructuredPartsDoNotExposeDuplicatePrompt()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string promptText = "Review ";
+        const string fileTarget = "file:///repo/src/App.cs";
+        const string fileMimeType = "text/plain";
+        const string fileName = "App.cs";
+        const string authoritativeMessageId = "msg_authoritative_partial_structured_prompt";
+        string? optimisticMessageId = null;
+        var maxPromptRows = 0;
+
+        session.Changed += (_, args) =>
+        {
+            if (!args.HasChange(OpenCodeSessionChangeKind.Transcript) || string.IsNullOrWhiteSpace(optimisticMessageId))
+            {
+                return;
+            }
+
+            maxPromptRows = Math.Max(maxPromptRows, CountSubmittedPromptRows(session, promptText, optimisticMessageId, authoritativeMessageId));
+        };
+
+        var submitTask = ((IOpenCodePromptSubmissionSession)session).SubmitAsync(new OpenCodePromptSubmission(string.Empty, Array.Empty<OpenCodePromptAttachment>())
+        {
+            Parts = new OpenCodePromptPart[]
+            {
+                new OpenCodePromptTextPart(promptText),
+                new OpenCodePromptFilePart(fileTarget, fileMimeType, fileName),
+            },
+        });
+
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            optimisticMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(optimisticMessageId));
+            maxPromptRows = Math.Max(maxPromptRows, CountSubmittedPromptRows(session, promptText, optimisticMessageId!, authoritativeMessageId));
+
+            server.PushEvent("message.updated", new
+            {
+                sessionID = session.SessionId,
+                info = new
+                {
+                    id = authoritativeMessageId,
+                    role = "user",
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+            });
+            server.PushEvent("message.part.updated", new
+            {
+                sessionID = session.SessionId,
+                part = new
+                {
+                    id = "part-10",
+                    messageID = authoritativeMessageId,
+                    type = "text",
+                    text = promptText,
+                },
+            });
+
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "pending-prompt-alias" && entry.Action == "accepted:part"),
+                TimeSpan.FromSeconds(3));
+
+            Assert.Equal(1, CountSubmittedPromptRows(session, promptText, optimisticMessageId!, authoritativeMessageId));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, optimisticMessageId, StringComparison.Ordinal));
+            Assert.DoesNotContain(session.Messages, message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal));
+
+            server.PushEvent("message.part.updated", new
+            {
+                sessionID = session.SessionId,
+                part = new
+                {
+                    id = "part-20",
+                    messageID = authoritativeMessageId,
+                    type = "file",
+                    url = fileTarget,
+                    mime = fileMimeType,
+                    filename = fileName,
+                },
+            });
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal))
+                    && CountStructuredTextFileUserMessages(session, promptText, fileTarget, fileMimeType, fileName) == 1,
+                TimeSpan.FromSeconds(3));
+
+            maxPromptRows = Math.Max(maxPromptRows, CountSubmittedPromptRows(session, promptText, optimisticMessageId!, authoritativeMessageId));
+            Assert.Equal(1, maxPromptRows);
+            Assert.DoesNotContain(session.Messages, message => string.Equals(message.Id, optimisticMessageId, StringComparison.Ordinal));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal));
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
+    public async Task SubmittedPromptPartialRefreshPreservesNonLexicalPartIdsForLaterSseUpdates()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string promptText = "Review nonlexical ";
+        const string updatedPromptText = "Review nonlexical updated ";
+        const string fileTarget = "file:///repo/src/NonLexical.cs";
+        const string fileMimeType = "text/plain";
+        const string fileName = "NonLexical.cs";
+        const string authoritativeMessageId = "msg_authoritative_nonlexical_structured_prompt";
+        string? optimisticMessageId = null;
+        var maxPromptRows = 0;
+
+        session.Changed += (_, args) =>
+        {
+            if (!args.HasChange(OpenCodeSessionChangeKind.Transcript) || string.IsNullOrWhiteSpace(optimisticMessageId))
+            {
+                return;
+            }
+
+            maxPromptRows = Math.Max(maxPromptRows, CountSubmittedPromptRows(session, promptText, optimisticMessageId, authoritativeMessageId));
+        };
+
+        var submitTask = ((IOpenCodePromptSubmissionSession)session).SubmitAsync(new OpenCodePromptSubmission(string.Empty, Array.Empty<OpenCodePromptAttachment>())
+        {
+            Parts = new OpenCodePromptPart[]
+            {
+                new OpenCodePromptTextPart(promptText),
+                new OpenCodePromptFilePart(fileTarget, fileMimeType, fileName),
+            },
+        });
+
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            optimisticMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(optimisticMessageId));
+            maxPromptRows = Math.Max(maxPromptRows, CountSubmittedPromptRows(session, promptText, optimisticMessageId!, authoritativeMessageId));
+
+            server.SetMessages(session.SessionId, [CreateUserMessageWithTextPartId(authoritativeMessageId, promptText, "z-text")]);
+            server.PushEvent("session.updated", new
+            {
+                sessionID = session.SessionId,
+            });
+
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "pending-prompt-alias" && entry.Action == "accepted:partial-parts"),
+                TimeSpan.FromSeconds(3));
+
+            Assert.Equal(1, CountSubmittedPromptRows(session, promptText, optimisticMessageId!, authoritativeMessageId));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, optimisticMessageId, StringComparison.Ordinal));
+            Assert.DoesNotContain(session.Messages, message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal));
+
+            server.PushEvent("message.part.updated", new
+            {
+                sessionID = session.SessionId,
+                part = new
+                {
+                    id = "a-file",
+                    messageID = authoritativeMessageId,
+                    type = "file",
+                    url = fileTarget,
+                    mime = fileMimeType,
+                    filename = fileName,
+                },
+            });
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal))
+                    && CountStructuredTextFileUserMessages(session, promptText, fileTarget, fileMimeType, fileName) == 1,
+                TimeSpan.FromSeconds(3));
+
+            server.PushEvent("message.part.updated", new
+            {
+                sessionID = session.SessionId,
+                part = new
+                {
+                    id = "z-text",
+                    messageID = authoritativeMessageId,
+                    type = "text",
+                    text = updatedPromptText,
+                },
+            });
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal)
+                    && message.Parts.Count == 2
+                    && message.Parts[0] is OpenCodeTextMessagePart textPart
+                    && string.Equals(textPart.Text, updatedPromptText, StringComparison.Ordinal)
+                    && message.Parts[1] is OpenCodeFileMessagePart filePart
+                    && string.Equals(filePart.Target, fileTarget, StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(3));
+
+            maxPromptRows = Math.Max(maxPromptRows, CountSubmittedPromptRows(session, promptText, optimisticMessageId!, authoritativeMessageId));
+            Assert.Equal(1, maxPromptRows);
+            Assert.DoesNotContain(session.Messages, message => string.Equals(message.Id, optimisticMessageId, StringComparison.Ordinal));
+            var authoritativeMessage = Assert.Single(session.Messages, message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal));
+            Assert.Equal(2, authoritativeMessage.Parts.Count);
         }
         finally
         {
@@ -2890,6 +3678,260 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal("msg-first-answer", firstBoundary.FinalOutputMessageId);
         Assert.DoesNotContain("msg-second-answer", firstBoundary.IntermediateMessageIds);
         Assert.Contains(session.Messages, message => message.Id == "msg-second-answer");
+    }
+
+    [Fact]
+    public async Task SubmittedPromptInvalidCurrentTurnDoesNotDropPriorCompletedBoundaries()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-prior-user", "prior prompt"),
+            server.CreateAssistantMessage("msg-prior-tool", "prior work", "msg-prior-user", "tool-calls"),
+            server.CreateAssistantMessage("msg-prior-final", "prior final", "msg-prior-user", "stop"),
+        ]);
+        server.SetTurnsPayload(server.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-prior-user",
+                    startMessageID = "msg-prior-user",
+                    intermediateMessageIDs = new[] { "msg-prior-tool" },
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-prior-final",
+                    status = "complete",
+                },
+            },
+        });
+        await using var session = await server.CreateSessionAsync();
+        Assert.Single(session.WorkBoundaries);
+        var gate = server.DelayNextPromptAsyncRequest();
+        var submitTask = session.SubmitAsync("next prompt");
+
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var nextPromptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(nextPromptMessageId));
+
+            server.SetMessages(session.SessionId,
+            [
+                server.CreateUserMessage("msg-prior-user", "prior prompt"),
+                server.CreateAssistantMessage("msg-prior-tool", "prior work", "msg-prior-user", "tool-calls"),
+                server.CreateAssistantMessage("msg-prior-final", "prior final", "msg-prior-user", "stop"),
+                server.CreateUserMessage(nextPromptMessageId!, "next prompt"),
+            ]);
+            server.SetTurnsPayload(session.SessionId, new
+            {
+                turns = new[]
+                {
+                    new
+                    {
+                        id = "turn:msg-prior-user",
+                        startMessageID = "msg-prior-user",
+                        intermediateMessageIDs = new[] { "msg-prior-tool" },
+                        compactionBoundaryMessageIDs = Array.Empty<string>(),
+                        finalOutputMessageID = "msg-prior-final",
+                        status = "complete",
+                    },
+                    new
+                    {
+                        id = $"turn:{nextPromptMessageId}",
+                        startMessageID = nextPromptMessageId,
+                        intermediateMessageIDs = new[] { "msg-current-missing" },
+                        compactionBoundaryMessageIDs = Array.Empty<string>(),
+                        finalOutputMessageID = string.Empty,
+                        status = "incomplete",
+                    },
+                },
+            });
+            server.SetStatus(session.SessionId, new { type = "busy" });
+            gate.Release();
+            await submitTask;
+
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "turns" && entry.Action.StartsWith("carry-forward:pending-turn", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(3));
+
+            var boundary = Assert.Single(session.WorkBoundaries);
+            Assert.Equal("msg-prior-user", boundary.StartMessageId);
+            Assert.Equal(["msg-prior-tool"], boundary.IntermediateMessageIds);
+            Assert.Equal("msg-prior-final", boundary.FinalOutputMessageId);
+            Assert.DoesNotContain(session.WorkBoundaries, item => string.Equals(item.StartMessageId, nextPromptMessageId, StringComparison.Ordinal));
+            Assert.True(session.Capabilities.SupportsAuthoritativeWorkBoundaries);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task SubmittedPromptDoesNotCarryForwardBoundaryWhenPriorMessageIsDeleted()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-prior-user", "prior prompt"),
+            server.CreateAssistantMessage("msg-prior-tool", "prior work", "msg-prior-user", "tool-calls"),
+            server.CreateAssistantMessage("msg-prior-final", "prior final", "msg-prior-user", "stop"),
+        ]);
+        server.SetTurnsPayload(server.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-prior-user",
+                    startMessageID = "msg-prior-user",
+                    intermediateMessageIDs = new[] { "msg-prior-tool" },
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-prior-final",
+                    status = "complete",
+                },
+            },
+        });
+        await using var session = await server.CreateSessionAsync();
+        Assert.Single(session.WorkBoundaries);
+        var gate = server.DelayNextPromptAsyncRequest();
+        var submitTask = session.SubmitAsync("next prompt after deletion");
+
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var nextPromptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(nextPromptMessageId));
+
+            server.SetMessages(session.SessionId,
+            [
+                server.CreateUserMessage("msg-prior-user", "prior prompt"),
+                server.CreateAssistantMessage("msg-prior-final", "prior final", "msg-prior-user", "stop"),
+                server.CreateUserMessage(nextPromptMessageId!, "next prompt after deletion"),
+            ]);
+            server.SetTurnsPayload(session.SessionId, new
+            {
+                turns = new[]
+                {
+                    new
+                    {
+                        id = "turn:msg-prior-user",
+                        startMessageID = "msg-prior-user",
+                        intermediateMessageIDs = new[] { "msg-prior-tool" },
+                        compactionBoundaryMessageIDs = Array.Empty<string>(),
+                        finalOutputMessageID = "msg-prior-final",
+                        status = "complete",
+                    },
+                    new
+                    {
+                        id = $"turn:{nextPromptMessageId}",
+                        startMessageID = nextPromptMessageId,
+                        intermediateMessageIDs = new[] { "msg-current-missing" },
+                        compactionBoundaryMessageIDs = Array.Empty<string>(),
+                        finalOutputMessageID = string.Empty,
+                        status = "incomplete",
+                    },
+                },
+            });
+            server.SetStatus(session.SessionId, new { type = "busy" });
+            gate.Release();
+            await submitTask;
+            server.PushEvent("message.removed", new
+            {
+                sessionID = session.SessionId,
+                messageID = "msg-prior-tool",
+            });
+            await WaitUntilAsync(
+                () => !session.Messages.Any(message => string.Equals(message.Id, "msg-prior-tool", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(3));
+
+            await WaitUntilAfterPushingMessageUpdateAsync(
+                server,
+                session,
+                () => session.Messages.Any(message => string.Equals(message.Id, nextPromptMessageId, StringComparison.Ordinal))
+                    && session.WorkBoundaries.Count == 0,
+                TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task RuntimeClearsPriorWorkBoundariesWhenTurnsRouteBecomesUnsupported()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-prior-user", "prior prompt"),
+            server.CreateAssistantMessage("msg-prior-final", "prior final", "msg-prior-user", "stop"),
+        ]);
+        server.SetTurnsPayload(server.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-prior-user",
+                    startMessageID = "msg-prior-user",
+                    intermediateMessageIDs = Array.Empty<string>(),
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-prior-final",
+                    status = "complete",
+                },
+            },
+        });
+        await using var session = await server.CreateSessionAsync();
+        Assert.Single(session.WorkBoundaries);
+
+        server.DisableTurnsRoute();
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
+            () => session.WorkBoundaries.Count == 0
+                  && session.Capabilities.AuthoritativeWorkBoundariesRouteState == OpenCodeRuntimeRouteSupport.Unsupported,
+            TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task RuntimeClearsPriorWorkBoundariesWhenStartingNewConversation()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-prior-user", "prior prompt"),
+            server.CreateAssistantMessage("msg-prior-final", "prior final", "msg-prior-user", "stop"),
+        ]);
+        server.SetTurnsPayload(server.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg-prior-user",
+                    startMessageID = "msg-prior-user",
+                    intermediateMessageIDs = Array.Empty<string>(),
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-prior-final",
+                    status = "complete",
+                },
+            },
+        });
+        await using var session = await server.CreateSessionAsync();
+        Assert.Single(session.WorkBoundaries);
+
+        await session.StartNewConversationAsync();
+
+        Assert.Empty(session.WorkBoundaries);
+        Assert.Empty(session.Messages);
     }
 
     [Fact]
@@ -6264,6 +7306,26 @@ public sealed class OpenCodeRuntimeSessionTests
             && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => string.Equals(part.Text, text, StringComparison.Ordinal)));
     }
 
+    private static bool HasPendingPromptAliasDiagnostic(OpenCodeRuntimeSession session, string messageId, string action)
+    {
+        return session.ExportDiagnosticSnapshot().Events.Any(entry =>
+            entry.Kind == "pending-prompt-alias"
+            && entry.Action == action
+            && entry.MessageId == messageId);
+    }
+
+    private static int CountSubmittedPromptRows(
+        OpenCodeRuntimeSession session,
+        string text,
+        string optimisticMessageId,
+        string authoritativeMessageId)
+    {
+        return session.Messages.Count(message => message.Role == OpenCodeMessageRole.User
+            && (string.Equals(message.Id, optimisticMessageId, StringComparison.Ordinal)
+                || string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal)
+                || message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => string.Equals(part.Text, text, StringComparison.Ordinal))));
+    }
+
     private static SemaphoreSlim GetStateLock(OpenCodeRuntimeSession session)
     {
         var field = typeof(OpenCodeRuntimeSession).GetField(
@@ -6291,6 +7353,68 @@ public sealed class OpenCodeRuntimeSessionTests
             && string.Equals(filePart.FileName, fileName, StringComparison.Ordinal));
     }
 
+    private static object CreateUserMessageWithoutParts(string id)
+    {
+        return new
+        {
+            info = new
+            {
+                id,
+                role = "user",
+                time = new
+                {
+                    created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                },
+            },
+            parts = Array.Empty<object>(),
+        };
+    }
+
+    private static object CreateUserMessageWithTextPartId(string id, string text, string partId)
+    {
+        return new
+        {
+            info = new
+            {
+                id,
+                role = "user",
+                time = new
+                {
+                    created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                },
+            },
+            parts = new object[]
+            {
+                new
+                {
+                    id = partId,
+                    type = "text",
+                    text,
+                },
+            },
+        };
+    }
+
+    private static void PushUserMessageUpdatedWithoutParts(
+        FakeOpenCodeServer server,
+        string sessionId,
+        string messageId)
+    {
+        server.PushEvent("message.updated", new
+        {
+            sessionID = sessionId,
+            info = new
+            {
+                id = messageId,
+                role = "user",
+                time = new
+                {
+                    created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                },
+            },
+        });
+    }
+
     private static void PushUserMessageEvents(
         FakeOpenCodeServer server,
         string sessionId,
@@ -6316,7 +7440,7 @@ public sealed class OpenCodeRuntimeSessionTests
             sessionID = sessionId,
             part = new
             {
-                id = "0",
+                id = "part-10",
                 messageID = messageId,
                 type = "text",
                 text,
@@ -6351,7 +7475,7 @@ public sealed class OpenCodeRuntimeSessionTests
             sessionID = sessionId,
             part = new
             {
-                id = "0",
+                id = "part-10",
                 messageID = messageId,
                 type = "text",
                 text,
@@ -6362,7 +7486,7 @@ public sealed class OpenCodeRuntimeSessionTests
             sessionID = sessionId,
             part = new
             {
-                id = "1",
+                id = "part-20",
                 messageID = messageId,
                 type = "file",
                 url = fileTarget,
@@ -6390,9 +7514,13 @@ public sealed class OpenCodeRuntimeSessionTests
             await Task.Delay(50);
         }
 
+        var recentEvents = string.Join(
+            "; ",
+            session.ExportDiagnosticSnapshot().Events.TakeLast(8).Select(entry => $"{entry.Kind}:{entry.Action}:{entry.MessageId}"));
+        var messageIds = string.Join(",", session.Messages.Select(message => message.Id));
         Assert.True(
             predicate(),
-            $"Condition was not met before the timeout elapsed. State={session.State}, Capabilities.SupportsAuthoritativeWorkBoundaries={session.Capabilities.SupportsAuthoritativeWorkBoundaries}, WorkBoundaries={session.WorkBoundaries.Count}, Messages={session.Messages.Count}, LastError={session.LastError ?? "<none>"}.");
+            $"Condition was not met before the timeout elapsed. State={session.State}, Capabilities.SupportsAuthoritativeWorkBoundaries={session.Capabilities.SupportsAuthoritativeWorkBoundaries}, WorkBoundaries={session.WorkBoundaries.Count}, Messages={session.Messages.Count}, MessageIds={messageIds}, LastError={session.LastError ?? "<none>"}, RecentEvents={recentEvents}.");
     }
 
     private static async Task AssertRuntimeBusyStatusForMessagesAsync(
@@ -6846,7 +7974,7 @@ public sealed class OpenCodeRuntimeSessionTests
             return session;
         }
 
-        public object CreateAssistantMessage(string id, string text, string? parentId = null, string? finish = null)
+        public object CreateAssistantMessage(string id, string text, string? parentId = null, string? finish = null, DateTimeOffset? createdAt = null)
         {
             return new
             {
@@ -6859,7 +7987,7 @@ public sealed class OpenCodeRuntimeSessionTests
                     agent = "assistant",
                     time = new
                     {
-                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                        created = (createdAt ?? DateTimeOffset.UtcNow).ToUnixTimeMilliseconds(),
                     },
                     model = new
                     {
