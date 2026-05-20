@@ -2,7 +2,7 @@
 
 Date: 2026-05-20
 
-Status: Max-confidence reviewed; implementation intentionally not started.
+Status: Implemented in task worktree; focused validation passed; manual GUI/no-frame proof not claimed.
 
 ## User-Visible Goal
 
@@ -10,7 +10,7 @@ After a prompt is submitted, the transient `Submitting prompt...` inline activit
 
 ## Scope
 
-- Product control/runtime planning only; no implementation in this work unit.
+- Product control/runtime implementation in the existing task worktree.
 - Fix target is the reusable `OpenCodeControl` transcript presentation path unless implementation proof reveals a runtime notification-order regression.
 - Preserve the landed submitted-prompt de-duplication behavior and optimistic prompt display.
 - Preserve assistant/tool activity display, compaction projection, working rows, scroll follow, retry/copy affordances, rollback, cancellation, and host-owned session support.
@@ -50,6 +50,25 @@ Synthesis: no human-needed product decision or true blocker remains. The main pl
 - `src/OpenCodeAvalonia.Core/OpenCodeContracts.cs:608-619` exposes text-part metadata needed to exclude synthetic, compaction replay/continue, and generated context prompt-shaped rows.
 - `src/OpenCodeAvalonia.Controls/OpenCodeMessageRenderState.cs:208-232` renders synthetic original-prompt rows as user-role display rows, so role and rendered blocks alone are not safe eligibility proof.
 - `src/OpenCodeAvalonia.Controls/OpenCodeMessageRenderState.cs:281-287` and `:437-441` show generated context can render as normal text when small, so generated-context metadata must stay visible to the eligibility decision.
+
+## Implementation Evidence
+
+- `src/OpenCodeAvalonia.Controls/OpenCodeMessageRenderState.cs` now computes an internal `CanHostPendingPromptActivityIndicator` flag from source message semantics: real user text/file prompt content is eligible; synthetic text, compaction continue/replay, `source=host_visible_context`, and projection-only rows are not.
+- `src/OpenCodeAvalonia.Controls/OpenCodeMessageViewItem.cs` now carries separate internal assistant-host and pending-prompt-host predicates without widening public control/runtime contracts.
+- `src/OpenCodeAvalonia.Controls/OpenCodeControlViewModel.cs` now resolves inline indicator hosts by preferring a real tail prompt row, hiding exact `Submitting prompt...` when no real prompt row exists, and otherwise preserving assistant activity hosting.
+- `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.TranscriptRendering.cs` adds focused headless tests for the reported below-prompt placement, state-first and transcript-first event orderings, file-only prompts, synthetic original-prompt exclusion, and generated-context exclusion.
+- `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSessionTests.cs` adds a guard that runtime `Submitting prompt...` notification is not observed before the submitted prompt row is visible.
+
+## Validation Evidence
+
+- passed: `git diff --check`
+- failed then fixed: `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~SubmittingPromptStatus"` initially failed to compile on a render-state helper/property name collision.
+- passed: `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~SubmittingPromptStatus"`
+- passed: `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ThinkingIndicatorShowsInsideActiveAssistantMessageWithSideCopyAction"`
+- passed: `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPromptTranscriptNotificationPrecedesSubmittingStateNotification"`
+- passed: `OpenCodeAvaloniaEnsureDevSidecar=false dotnet build OpenCodeAvalonia.sln -m:1`
+- not run: full `Speed!=Slow` suite; a separate validation lane is expected.
+- not run: manual DebugHost/Zellij GUI smoke; no manual no-frame proof is claimed.
 
 ## Root-Cause Synthesis
 
@@ -131,7 +150,7 @@ Because only assistant rows can host the inline indicator, the pending `Submitti
 
 ## Validation Plan For Implementation
 
-Run after code changes, not during this planning-only task:
+For broader/coordinator validation after this focused implementation lane:
 
 1. Focused controls tests:
    ```bash
@@ -176,9 +195,14 @@ Run after code changes, not during this planning-only task:
 | Ran max-confidence review lanes | Done | `session-id-0921`, `session-id-0920`, `session-id-0919`, `session-id-0918`, `session-id-0917` |
 | Inspected relevant runtime/control/test files | Done | Files and line ranges recorded in Current Evidence |
 | Created and max-confidence-refined implementation plan without changing product code | Done | This file |
+| Implemented control-local inline indicator host resolver | Done | `OpenCodeControlViewModel.SyncInlineThinkingIndicator()` delegates to the new resolver; runtime production code unchanged |
+| Added internal pending-prompt host eligibility | Done | `OpenCodeMessageRenderState` computes `CanHostPendingPromptActivityIndicator`; `OpenCodeMessageViewItem` exposes it internally to the view model/tests |
+| Added focused controls placement and exclusion tests | Done | `SubmittingPromptStatus*` tests cover below-prompt geometry, state-first and transcript-first races, file-only prompts, synthetic original prompts, and generated context |
+| Added runtime submitted-prompt notification ordering guard | Done | `SubmittedPromptTranscriptNotificationPrecedesSubmittingStateNotification` |
+| Ran focused validation and build | Done | Commands and exact outcomes recorded in Validation Evidence |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Visual no-frame acceptance | Proving there is no user-visible frame with `Submitting prompt...` above the submitted prompt | Manual DebugHost/Zellij visual smoke after implementation | Headless tests can check controlled dispatcher/layout states but cannot prove every compositor frame in the live app | Use headless ordering tests plus later manual smoke; do not claim live no-flicker proof until manual validation occurs | Not yet requested for this planning-only task | Open for implementation phase | Add tests and implementation first, then ask for/record manual acceptance checkpoint if needed |
+| Visual no-frame acceptance | Proving there is no user-visible frame with `Submitting prompt...` above the submitted prompt | Manual DebugHost/Zellij visual smoke after implementation | Headless tests can check controlled dispatcher/layout states but cannot prove every compositor frame in the live app | Use headless ordering tests plus later manual smoke; do not claim live no-flicker proof until manual validation occurs | Not requested for this implementation lane | Open for coordinator/manual validation | Run manual DebugHost/Zellij visual smoke if/when manual proof is in scope |

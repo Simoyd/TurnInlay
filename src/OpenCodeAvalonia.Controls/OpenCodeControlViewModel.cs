@@ -818,9 +818,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     private void SyncInlineThinkingIndicator()
     {
-        var activeMessage = IsThinking
-            ? Messages.LastOrDefault(static message => message.CanHostInlineThinkingIndicator)
-            : null;
+        var activeMessage = ResolveInlineThinkingIndicatorHost(IsThinking, ThinkingIndicatorText, Messages);
 
         foreach (var message in Messages)
         {
@@ -829,6 +827,30 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 ThinkingIndicatorText,
                 ThinkingIndicatorDots);
         }
+    }
+
+    private static OpenCodeMessageViewItem? ResolveInlineThinkingIndicatorHost(
+        bool isThinking,
+        string thinkingIndicatorText,
+        IReadOnlyList<OpenCodeMessageViewItem> messages)
+    {
+        if (!isThinking || messages.Count == 0)
+        {
+            return null;
+        }
+
+        var latestMessage = messages[^1];
+        if (latestMessage.CanHostPendingPromptActivityIndicator)
+        {
+            return latestMessage;
+        }
+
+        if (string.Equals(thinkingIndicatorText, "Submitting prompt...", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return messages.LastOrDefault(static message => message.CanHostAssistantActivityIndicator);
     }
 
     private static string ResolveDisplayStatusText(OpenCodeSessionState state, string statusText, IReadOnlyList<OpenCodeMessage> messages)

@@ -135,6 +135,252 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task SubmittingPromptStatusRendersBelowSubmittedUserPromptWhileSubmitIsPending()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Submitting prompt...");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-prior-user", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Prior prompt")]),
+                CreateTestMessage("msg-prior-assistant", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Prior response")]),
+                new OpenCodeMessage(
+                    "msg-submitted-prompt",
+                    OpenCodeMessageRole.User,
+                    now,
+                    [new OpenCodeTextMessagePart("Pending prompt")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            var priorAssistant = Assert.Single(messages, message => ReadStringProperty(message, "Id") == "msg-prior-assistant");
+            var submittedPrompt = Assert.Single(messages, message => ReadStringProperty(message, "Id") == "msg-submitted-prompt");
+            Assert.False(ReadBoolProperty(priorAssistant, "ShowInlineThinkingIndicator"));
+            Assert.True(ReadBoolProperty(submittedPrompt, "ShowInlineThinkingIndicator"));
+            Assert.True(ReadBoolProperty(submittedPrompt, "CanHostPendingPromptActivityIndicator"));
+
+            var indicator = AssertVisibleInlineThinkingIndicator(window);
+            Assert.Equal("msg-submitted-prompt", ReadStringProperty(indicator.DataContext!, "Id"));
+            Assert.Equal("Submitting prompt...", AssertVisibleInlineThinkingIndicatorText(window).Text);
+            var promptBubble = FindTranscriptTextBubble(window, "Pending prompt");
+            Assert.True(
+                GetBoundsRelativeTo(promptBubble, control).Bottom <= GetBoundsRelativeTo(indicator, control).Top + 1,
+                "The inline submitting indicator should render below the submitted prompt bubble.");
+
+            fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Starting response");
+            await WaitUntilAsync(
+                () => string.Equals(AssertVisibleInlineThinkingIndicatorText(window).Text, "Starting response", StringComparison.Ordinal)
+                    && HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt"),
+                TimeSpan.FromSeconds(2));
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SubmittingPromptStatusWaitsForPromptWhenStateChangeArrivesFirst()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Submitting prompt...");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-prior-user", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Prior prompt")]),
+                CreateTestMessage("msg-prior-assistant", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Prior response")]),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            AssertNoVisibleInlineThinkingIndicator(window);
+            Assert.False(ReadBoolProperty(ReadViewModelMessages(control).Single(message => ReadStringProperty(message, "Id") == "msg-prior-assistant"), "ShowInlineThinkingIndicator"));
+
+            fakeSession.Messages = fakeSession.Messages
+                .Append(CreateTestMessage("msg-submitted-prompt", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("State-first pending prompt")]))
+                .ToArray();
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+
+            await WaitUntilAsync(
+                () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt"),
+                TimeSpan.FromSeconds(2));
+            Assert.Equal("Submitting prompt...", AssertVisibleInlineThinkingIndicatorText(window).Text);
+            Assert.True(ReadBoolProperty(ReadViewModelMessages(control).Single(message => ReadStringProperty(message, "Id") == "msg-submitted-prompt"), "ShowInlineThinkingIndicator"));
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SubmittingPromptStatusStaysBelowPromptWhenTranscriptChangeArrivesFirst()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-prior-user", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Prior prompt")]),
+                CreateTestMessage("msg-prior-assistant", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Prior response")]),
+                CreateTestMessage("msg-submitted-prompt", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Transcript-first pending prompt")]),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            AssertNoVisibleInlineThinkingIndicator(window);
+
+            fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Submitting prompt...");
+            await WaitUntilAsync(
+                () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt"),
+                TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(2);
+
+            var indicator = AssertVisibleInlineThinkingIndicator(window);
+            var promptBubble = FindTranscriptTextBubble(window, "Transcript-first pending prompt");
+            Assert.Equal("Submitting prompt...", AssertVisibleInlineThinkingIndicatorText(window).Text);
+            Assert.True(GetBoundsRelativeTo(promptBubble, control).Bottom <= GetBoundsRelativeTo(indicator, control).Top + 1);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SubmittingPromptStatusStaysBelowFileOnlySubmittedPrompt()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Submitting prompt...");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-prior-assistant", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Prior response")]),
+                CreateTestMessage("msg-file-prompt", OpenCodeMessageRole.User, [new OpenCodeFileMessagePart("file:///repo/notes.txt", "text/plain", "notes.txt")]),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            Assert.True(HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-file-prompt"));
+            var filePrompt = Assert.Single(ReadViewModelMessages(control), message => ReadStringProperty(message, "Id") == "msg-file-prompt");
+            Assert.True(ReadBoolProperty(filePrompt, "CanHostPendingPromptActivityIndicator"));
+            Assert.True(ReadBoolProperty(filePrompt, "ShowInlineThinkingIndicator"));
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SubmittingPromptStatusIgnoresSyntheticOriginalPromptTailUntilRealPromptArrives()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Submitting prompt...");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-prior-assistant", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Prior response")]),
+                new OpenCodeMessage(
+                    OpenCodeTranscriptProjectionKeys.CreateOriginalPromptMessageId("work-1"),
+                    OpenCodeMessageRole.User,
+                    DateTimeOffset.UtcNow,
+                    [new OpenCodeOriginalPromptMessagePart("msg-source", "Display-only original prompt", true)],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            AssertNoVisibleInlineThinkingIndicator(window);
+            var syntheticPrompt = Assert.Single(ReadViewModelMessages(control), message => ReadStringProperty(message, "Id").StartsWith(OpenCodeTranscriptProjectionKeys.SyntheticOriginalPromptMessagePrefix, StringComparison.Ordinal));
+            Assert.False(ReadBoolProperty(syntheticPrompt, "CanHostPendingPromptActivityIndicator"));
+
+            fakeSession.Messages = fakeSession.Messages
+                .Append(CreateTestMessage("msg-real-prompt", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Real prompt after synthetic row")]))
+                .ToArray();
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitUntilAsync(
+                () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-real-prompt"),
+                TimeSpan.FromSeconds(2));
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SubmittingPromptStatusIgnoresGeneratedContextTailUntilRealPromptArrives()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Submitting prompt...");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-prior-assistant", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Prior response")]),
+                CreateTestMessage(
+                    "msg-generated-context",
+                    OpenCodeMessageRole.User,
+                    [new OpenCodeTextMessagePart("Generated context rendered as text")
+                    {
+                        Metadata = new Dictionary<string, string>
+                        {
+                            ["source"] = "host_visible_context",
+                        },
+                    }]),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            AssertNoVisibleInlineThinkingIndicator(window);
+            var generatedContext = Assert.Single(ReadViewModelMessages(control), message => ReadStringProperty(message, "Id") == "msg-generated-context");
+            Assert.False(ReadBoolProperty(generatedContext, "CanHostPendingPromptActivityIndicator"));
+
+            fakeSession.Messages = fakeSession.Messages
+                .Append(CreateTestMessage("msg-real-prompt", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Real prompt after generated context")]))
+                .ToArray();
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitUntilAsync(
+                () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-real-prompt"),
+                TimeSpan.FromSeconds(2));
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TranscriptRetryMessageButtonIsNotRenderedWhenRetryIsAvailable()
     {
         await _session.Dispatch(async () =>

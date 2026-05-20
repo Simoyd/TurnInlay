@@ -367,6 +367,14 @@ console.log("markdown");
             CanCancel = canCancel;
         }
 
+        public void SetStateForTest(OpenCodeSessionState state, string statusText, OpenCodeSessionChangeKind changeKind = OpenCodeSessionChangeKind.State)
+        {
+            State = state;
+            StatusText = statusText;
+            CanCancel = state is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool or OpenCodeSessionState.WaitingForApproval or OpenCodeSessionState.Cancelling;
+            RaiseChanged(changeKind);
+        }
+
         public static FakeSession CreateWithState(OpenCodeSessionState state, string? statusText = null)
         {
             return new FakeSession
@@ -1603,6 +1611,37 @@ var value = {index};
             .Distinct()
             .ToArray();
         return Assert.Single(bubbles)!;
+    }
+
+    private static Border AssertVisibleInlineThinkingIndicator(Window window)
+    {
+        return Assert.Single(window.GetVisualDescendants()
+            .OfType<Border>()
+            .Where(border => border.Name == "InlineThinkingIndicatorCard" && IsEffectivelyVisible(border)));
+    }
+
+    private static TextBlock AssertVisibleInlineThinkingIndicatorText(Window window)
+    {
+        return Assert.Single(window.GetVisualDescendants()
+            .OfType<TextBlock>()
+            .Where(block => block.Name == "InlineThinkingIndicatorTextBlock" && IsEffectivelyVisible(block)));
+    }
+
+    private static void AssertNoVisibleInlineThinkingIndicator(Window window)
+    {
+        Assert.DoesNotContain(window.GetVisualDescendants()
+            .OfType<Border>(),
+            border => border.Name == "InlineThinkingIndicatorCard" && IsEffectivelyVisible(border));
+    }
+
+    private static bool HasVisibleInlineThinkingIndicatorHostedBy(Window window, string messageId)
+    {
+        return window.GetVisualDescendants()
+            .OfType<Border>()
+            .Any(border => border.Name == "InlineThinkingIndicatorCard"
+                && IsEffectivelyVisible(border)
+                && border.DataContext is not null
+                && string.Equals(ReadStringProperty(border.DataContext, "Id"), messageId, StringComparison.Ordinal));
     }
 
     private static void AssertContainedInControl(Rect bounds, Control control, string label)

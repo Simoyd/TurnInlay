@@ -57,6 +57,7 @@ internal sealed class OpenCodeMessageRenderState
         string plainText,
         OpenCodeExternalTargetViewItem? primaryExternalTarget,
         bool isSummaryMessage,
+        bool canHostPendingPromptActivityIndicator,
         bool usesTightTrailingSpacing,
         string? turnFooterText)
     {
@@ -77,6 +78,7 @@ internal sealed class OpenCodeMessageRenderState
         PlainText = plainText;
         PrimaryExternalTarget = primaryExternalTarget;
         IsSummaryMessage = isSummaryMessage;
+        CanHostPendingPromptActivityIndicator = canHostPendingPromptActivityIndicator;
         UsesTightTrailingSpacing = usesTightTrailingSpacing;
         TurnFooterText = turnFooterText;
     }
@@ -114,6 +116,8 @@ internal sealed class OpenCodeMessageRenderState
     public OpenCodeExternalTargetViewItem? PrimaryExternalTarget { get; }
 
     public bool IsSummaryMessage { get; }
+
+    public bool CanHostPendingPromptActivityIndicator { get; }
 
     public bool UsesTightTrailingSpacing { get; }
 
@@ -161,6 +165,7 @@ internal sealed class OpenCodeMessageRenderState
                 string.Empty,
                 null,
                 false,
+                false,
                 true,
                 null);
         }
@@ -202,6 +207,7 @@ internal sealed class OpenCodeMessageRenderState
                 null,
                 false,
                 false,
+                false,
                 null);
         }
 
@@ -227,6 +233,7 @@ internal sealed class OpenCodeMessageRenderState
                 OpenCodeMessageActionAvailability.Copy,
                 promptPart.Text,
                 null,
+                false,
                 false,
                 false,
                 null);
@@ -369,8 +376,26 @@ internal sealed class OpenCodeMessageRenderState
             string.Join(Environment.NewLine, textSegments.Concat(reasoningSegments)),
             primaryExternalTarget,
             message.Metadata.IsSummaryMessage,
+            DetermineCanHostPendingPromptActivityIndicator(message),
             false,
             CreateTurnFooterText(message, options));
+    }
+
+    private static bool DetermineCanHostPendingPromptActivityIndicator(OpenCodeMessage message)
+    {
+        return message.Role == OpenCodeMessageRole.User
+               && (message.Parts.OfType<OpenCodeFileMessagePart>().Any()
+                   || message.Parts.OfType<OpenCodeTextMessagePart>().Any(IsRealPromptTextPart));
+    }
+
+    private static bool IsRealPromptTextPart(OpenCodeTextMessagePart part)
+    {
+        return !string.IsNullOrWhiteSpace(part.Text)
+               && !part.IsSynthetic
+               && !part.IsCompactionContinue
+               && !part.IsCompactionReplay
+               && (!part.Metadata.TryGetValue("source", out var source)
+                   || !string.Equals(source, HostVisibleContextMetadataSource, StringComparison.Ordinal));
     }
 
     private static IReadOnlyList<OpenCodeDiagnosticViewItem> CreateDiagnosticItems(OpenCodeMessage message, bool showDiagnostics, string timestamp)

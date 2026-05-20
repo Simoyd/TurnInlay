@@ -24,6 +24,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     private bool _showInlineThinkingIndicator;
     private bool _isDiagnosticsDisclosureOpen;
     private bool _isSummaryMessage;
+    private bool _canHostPendingPromptActivityIndicator;
     private bool _usesTightTrailingSpacing;
     private string? _turnFooterText;
     private string _inlineThinkingIndicatorText = "Thinking";
@@ -78,7 +79,8 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     public bool CanRetry => string.Equals(Role, nameof(OpenCodeMessageRole.User), StringComparison.OrdinalIgnoreCase)
         && Actions.HasFlag(OpenCodeMessageActionAvailability.Retry);
     public bool CanOpenExternal => PrimaryExternalTarget is not null;
-    public bool CanHostInlineThinkingIndicator => string.Equals(Role, nameof(OpenCodeMessageRole.Assistant), StringComparison.OrdinalIgnoreCase);
+    public bool CanHostAssistantActivityIndicator => string.Equals(Role, nameof(OpenCodeMessageRole.Assistant), StringComparison.OrdinalIgnoreCase);
+    public bool CanHostPendingPromptActivityIndicator => _canHostPendingPromptActivityIndicator;
     public void Apply(OpenCodeMessageRenderState renderState)
     {
         if (_hasRenderState && _renderFingerprint == renderState.Fingerprint)
@@ -103,6 +105,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         _plainText = renderState.PlainText;
         _primaryExternalTarget = renderState.PrimaryExternalTarget;
         _isSummaryMessage = renderState.IsSummaryMessage;
+        _canHostPendingPromptActivityIndicator = renderState.CanHostPendingPromptActivityIndicator;
         _usesTightTrailingSpacing = renderState.UsesTightTrailingSpacing;
         _turnFooterText = renderState.TurnFooterText;
         if (_diagnosticItems.Count == 0)
@@ -141,7 +144,8 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanCopy));
         OnPropertyChanged(nameof(CanRetry));
         OnPropertyChanged(nameof(CanOpenExternal));
-        OnPropertyChanged(nameof(CanHostInlineThinkingIndicator));
+        OnPropertyChanged(nameof(CanHostAssistantActivityIndicator));
+        OnPropertyChanged(nameof(CanHostPendingPromptActivityIndicator));
     }
     public void InvalidateRenderState()
     {

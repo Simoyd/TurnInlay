@@ -935,6 +935,53 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task SubmittedPromptTranscriptNotificationPrecedesSubmittingStateNotification()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string promptText = "notification ordered prompt";
+        var sawTranscriptWithPrompt = false;
+        var sawSubmittingState = false;
+        var sawSubmittingStateBeforePrompt = false;
+
+        session.Changed += (_, args) =>
+        {
+            var hasPrompt = session.Messages.Any(message =>
+                message.Role == OpenCodeMessageRole.User
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => string.Equals(part.Text, promptText, StringComparison.Ordinal)));
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript) && hasPrompt)
+            {
+                sawTranscriptWithPrompt = true;
+            }
+
+            if (args.HasChange(OpenCodeSessionChangeKind.State)
+                && session.State == OpenCodeSessionState.Running
+                && string.Equals(session.StatusText, "Submitting prompt...", StringComparison.Ordinal))
+            {
+                sawSubmittingState = true;
+                sawSubmittingStateBeforePrompt |= !hasPrompt;
+            }
+        };
+
+        var submitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+
+            Assert.True(sawTranscriptWithPrompt, "The optimistic submitted prompt should be visible in the transcript notification before the prompt request is released.");
+            Assert.True(sawSubmittingState, "The submit path should notify the transient submitting state while the prompt request is pending.");
+            Assert.False(sawSubmittingStateBeforePrompt, "The runtime must not notify Submitting prompt... before the submitted prompt row is visible.");
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
     public async Task FailedPromptAsyncRollsBackUnacceptedOptimisticPrompt()
     {
         using var server = new FakeOpenCodeServer();
