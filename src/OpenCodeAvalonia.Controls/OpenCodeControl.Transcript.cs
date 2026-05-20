@@ -16,6 +16,7 @@ public partial class OpenCodeControl
 {
     private void OnTranscriptMessagesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
+        RecordTranscriptScrollDiagnosticEvent("messages-changed");
         if (_transcriptBottomLocked)
         {
             QueueTranscriptAutoFollow();
@@ -29,6 +30,7 @@ public partial class OpenCodeControl
     {
         EnsureTranscriptScrollViewer();
         var geometryChanged = TrackTranscriptScrollGeometry(_transcriptScrollViewer);
+        RecordTranscriptScrollDiagnosticEvent("layout-updated", geometryChanged);
         if (!_transcriptBottomLocked || _transcriptUserScrollActive)
         {
             return;
@@ -50,7 +52,8 @@ public partial class OpenCodeControl
     private void OnTranscriptSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         EnsureTranscriptScrollViewer();
-        _ = TrackTranscriptScrollGeometry(_transcriptScrollViewer);
+        var geometryChanged = TrackTranscriptScrollGeometry(_transcriptScrollViewer);
+        RecordTranscriptScrollDiagnosticEvent("size-changed", geometryChanged);
         if (_transcriptBottomLocked)
         {
             QueueTranscriptAutoFollow();
@@ -268,6 +271,7 @@ public partial class OpenCodeControl
         }
 
         var geometryChanged = TrackTranscriptScrollGeometry(scrollViewer);
+        RecordTranscriptScrollDiagnosticEvent("scroll-changed", geometryChanged);
 
         if (_transcriptProgrammaticScroll)
         {
@@ -321,6 +325,7 @@ public partial class OpenCodeControl
         }
 
         _transcriptFollowQueued = true;
+        RecordTranscriptScrollDiagnosticEvent("follow-queued");
         var generation = _transcriptFollowGeneration;
         Dispatcher.UIThread.Post(() =>
         {
@@ -343,6 +348,7 @@ public partial class OpenCodeControl
 
         EnsureTranscriptScrollViewer();
         ScrollTranscriptToBottom();
+        RecordTranscriptScrollDiagnosticEvent("follow-pass");
 
         if (_transcriptBottomLocked && !_transcriptUserScrollActive && pass < 4)
         {
@@ -386,6 +392,7 @@ public partial class OpenCodeControl
             }
 
             _ = TrackTranscriptScrollGeometry(_transcriptScrollViewer);
+            RecordTranscriptScrollDiagnosticEvent("scroll-to-bottom");
         }
         finally
         {
@@ -582,6 +589,7 @@ public partial class OpenCodeControl
         _transcriptFollowGeneration++;
         _transcriptUserScrollStartOffsetY = _transcriptScrollViewer.Offset.Y;
         _transcriptUserScrollStartBottomY = Math.Max(0, _transcriptScrollViewer.Extent.Height - _transcriptScrollViewer.Viewport.Height);
+        RecordTranscriptScrollDiagnosticEvent("user-scroll-begin");
 
         QueueTranscriptUserScrollIdleCheck(_transcriptUserScrollGeneration);
     }
@@ -739,6 +747,7 @@ public partial class OpenCodeControl
         _transcriptUserScrollGeneration++;
         _transcriptUserScrollActive = false;
         _transcriptUserScrollPending = false;
+        RecordTranscriptScrollDiagnosticEvent("user-scroll-end");
 
         EnsureTranscriptScrollViewer();
         var bottom = Math.Max(0, _transcriptScrollViewer.Extent.Height - _transcriptScrollViewer.Viewport.Height);

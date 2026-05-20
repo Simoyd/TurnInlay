@@ -2350,6 +2350,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return;
         }
 
+        var eventReceivedTimestamp = Stopwatch.GetTimestamp();
+
         if (type == "server.heartbeat")
         {
             return;
@@ -2464,7 +2466,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
                 return;
             case "message.part.delta":
-                if (!await TryApplyPartDeltaAsync(properties, cancellationToken).ConfigureAwait(false))
+                if (!await TryApplyPartDeltaAsync(properties, eventReceivedTimestamp, cancellationToken).ConfigureAwait(false))
                 {
                     QueueRefresh(OpenCodeSessionChangeKind.Transcript, "sse-event");
                 }
@@ -2929,16 +2931,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return changed;
     }
 
-    private async Task<bool> TryApplyPartDeltaAsync(JsonElement properties, CancellationToken cancellationToken)
+    private async Task<bool> TryApplyPartDeltaAsync(JsonElement properties, long eventReceivedTimestamp, CancellationToken cancellationToken)
     {
         var messageId = GetOptionalString(properties, "messageID");
         var partId = GetOptionalString(properties, "partID");
         var field = GetOptionalString(properties, "field");
         var delta = GetOptionalString(properties, "delta");
         var deltaLength = delta?.Length;
+        var activeRefreshOverlap = _refreshLock.CurrentCount == 0;
         var rejectReason = GetPartDeltaRejectReason(messageId, partId, field, delta);
         if (rejectReason is not null)
         {
+            var receiveToApplyMs = Stopwatch.GetElapsedTime(eventReceivedTimestamp, Stopwatch.GetTimestamp()).TotalMilliseconds;
             RecordStreamingDeltaDiagnosticEvent(
                 "rejected",
                 messageId,
@@ -2949,7 +2953,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 pendingCharactersBefore: null,
                 pendingCharactersAfter: null,
                 transcriptNotifyEmitted: false,
-                millisecondsSincePreviousNotification: null);
+                millisecondsSincePreviousNotification: null,
+                receiveToApplyMs: receiveToApplyMs,
+                activeRefreshOverlap: activeRefreshOverlap);
             return false;
         }
 
@@ -2962,7 +2968,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         int? pendingCharactersBefore = null;
         int? pendingCharactersAfter = null;
         double? millisecondsSincePreviousNotification = null;
+        double? stateLockWaitMs = null;
+        double? stateLockDurationMs = null;
+        var stateLockWaitStarted = Stopwatch.GetTimestamp();
         await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        stateLockWaitMs = Stopwatch.GetElapsedTime(stateLockWaitStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
+        var stateLockStarted = Stopwatch.GetTimestamp();
         try
         {
             EnsureInitialized();
@@ -3027,8 +3038,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         finally
         {
+            stateLockDurationMs = Stopwatch.GetElapsedTime(stateLockStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
             _stateLock.Release();
         }
+
+        var applyCompletedTimestamp = Stopwatch.GetTimestamp();
+        var receiveToApplyAfterLockMs = Stopwatch.GetElapsedTime(eventReceivedTimestamp, applyCompletedTimestamp).TotalMilliseconds;
 
         if (!applied)
         {
@@ -3042,8 +3057,19 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 pendingCharactersBefore,
                 pendingCharactersAfter,
                 transcriptNotifyEmitted: false,
-                millisecondsSincePreviousNotification: null);
+                millisecondsSincePreviousNotification: null,
+                receiveToApplyMs: receiveToApplyAfterLockMs,
+                stateLockWaitMs: stateLockWaitMs,
+                stateLockDurationMs: stateLockDurationMs,
+                activeRefreshOverlap: activeRefreshOverlap);
             return false;
+        }
+
+        double? applyToNotifyMs = null;
+        if (shouldNotify)
+        {
+            NotifyChanged(OpenCodeSessionChangeKind.Transcript);
+            applyToNotifyMs = Stopwatch.GetElapsedTime(applyCompletedTimestamp, Stopwatch.GetTimestamp()).TotalMilliseconds;
         }
 
         RecordStreamingDeltaDiagnosticEvent(
@@ -3056,12 +3082,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             pendingCharactersBefore,
             pendingCharactersAfter,
             transcriptNotifyEmitted: shouldNotify,
-            millisecondsSincePreviousNotification);
-
-        if (shouldNotify)
-        {
-            NotifyChanged(OpenCodeSessionChangeKind.Transcript);
-        }
+            millisecondsSincePreviousNotification,
+            receiveToApplyMs: receiveToApplyAfterLockMs,
+            stateLockWaitMs: stateLockWaitMs,
+            stateLockDurationMs: stateLockDurationMs,
+            applyToNotifyMs: applyToNotifyMs,
+            activeRefreshOverlap: activeRefreshOverlap);
 
         return true;
     }
@@ -4375,6 +4401,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         double? recoverableSnapshotDurationMs = null;
         double? notifyDurationMs = null;
         double? catalogSubscriptionDurationMs = null;
+        var refreshStartedLiveRevision = 0L;
+        var refreshCompletedLiveRevision = 0L;
+        var pendingLiveMessageCountBeforeMerge = 0;
+        var pendingLivePartCountBeforeMerge = 0;
+        var pendingLiveMessageCountAfterMerge = 0;
+        var pendingLivePartCountAfterMerge = 0;
+        var mergeOutcome = "unknown";
         var summaryStatus = "cancelled";
         var refreshLockAcquired = false;
         Exception? pendingException = null;
@@ -4421,6 +4454,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     sessionId = SessionId;
                     refreshGeneration = _refreshGeneration;
                     refreshStartedRevision = _liveTranscriptRevision;
+                    refreshStartedLiveRevision = refreshStartedRevision;
                     taskProgressRouteState = _routeSupport.TaskProgress;
                     childSessionsRouteState = _routeSupport.ChildSessions;
                     authoritativeWorkBoundaryRouteState = _routeSupport.AuthoritativeWorkBoundary;
@@ -4486,9 +4520,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     changedKind |= OpenCodeSessionChangeKind.Title;
                 }
 
+                pendingLiveMessageCountBeforeMerge = _pendingLiveMessageIds.Count;
+                pendingLivePartCountBeforeMerge = CountPendingLivePartIds();
                 var messageSnapshot = MergeRefreshedSnapshotWithLiveState(messagesTask.Result, refreshStartedRevision);
                 _liveMessages = messageSnapshot.Messages;
                 _livePartIdsByMessageId = messageSnapshot.PartIdsByMessageId;
+                pendingLiveMessageCountAfterMerge = _pendingLiveMessageIds.Count;
+                pendingLivePartCountAfterMerge = CountPendingLivePartIds();
+                refreshCompletedLiveRevision = _liveTranscriptRevision;
                 _livePendingApproval = approvalTask.Result;
                 _livePendingQuestion = questionTask.Result;
                 var todoResult = todoTask.Result;
@@ -4575,6 +4614,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
                 postMergeAssistantLength = GetAssistantAnswerTextLength(Messages);
                 postMergeReasoningLength = GetAssistantReasoningTextLength(Messages);
+                mergeOutcome = ClassifyDiagnosticRefreshMergeOutcome(
+                    refreshStartedLiveRevision,
+                    refreshCompletedLiveRevision,
+                    pendingLiveMessageCountBeforeMerge,
+                    pendingLivePartCountBeforeMerge,
+                    pendingLiveMessageCountAfterMerge,
+                    pendingLivePartCountAfterMerge,
+                    loadedSnapshotAssistantLength,
+                    preMergeAssistantLength,
+                    postMergeAssistantLength);
                 summaryStatus = "complete";
                 RecordDiagnosticRefresh("complete", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), null);
                 }
@@ -4704,7 +4753,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             recoverableSnapshotDurationMs,
             notifyDurationMs,
             catalogSubscriptionDurationMs,
-            ClassifyRefreshLimiter(refreshLockWaitMs, preflightStateLockWaitMs, mergeStateLockWaitMs, maxRouteDurationMs, mergeStateLockDurationMs, notifyDurationMs, Stopwatch.GetElapsedTime(refreshStartedTimestamp, Stopwatch.GetTimestamp()).TotalMilliseconds, normalizedSource, previousGapMs));
+            ClassifyRefreshLimiter(refreshLockWaitMs, preflightStateLockWaitMs, mergeStateLockWaitMs, maxRouteDurationMs, mergeStateLockDurationMs, notifyDurationMs, Stopwatch.GetElapsedTime(refreshStartedTimestamp, Stopwatch.GetTimestamp()).TotalMilliseconds, normalizedSource, previousGapMs),
+            refreshStartedLiveRevision,
+            refreshCompletedLiveRevision,
+            pendingLiveMessageCountBeforeMerge,
+            pendingLivePartCountBeforeMerge,
+            pendingLiveMessageCountAfterMerge,
+            pendingLivePartCountAfterMerge,
+            mergeOutcome);
         RecordDiagnosticRefreshSummary(summary);
         if (pendingException is null && IsDiagnosticTraceTerminalState())
         {
@@ -5262,6 +5318,47 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         return new LiveMessageSnapshot(messages.ToReadOnly(), partIdsByMessageId);
+    }
+
+    private int CountPendingLivePartIds()
+    {
+        return _pendingLivePartIdsByMessageId.Values.Sum(static partIds => partIds.Count);
+    }
+
+    private static string ClassifyDiagnosticRefreshMergeOutcome(
+        long startedRevision,
+        long completedRevision,
+        int pendingMessagesBefore,
+        int pendingPartsBefore,
+        int pendingMessagesAfter,
+        int pendingPartsAfter,
+        int loadedAssistantLength,
+        int preMergeAssistantLength,
+        int postMergeAssistantLength)
+    {
+        var pendingBefore = pendingMessagesBefore + pendingPartsBefore;
+        var pendingAfter = pendingMessagesAfter + pendingPartsAfter;
+        if (pendingBefore > 0 && pendingAfter < pendingBefore)
+        {
+            return "pending-live-caught-up";
+        }
+
+        if (postMergeAssistantLength > loadedAssistantLength)
+        {
+            return "live-text-preserved";
+        }
+
+        if (startedRevision != completedRevision)
+        {
+            return "live-revision-overlap";
+        }
+
+        if (preMergeAssistantLength > loadedAssistantLength && postMergeAssistantLength <= loadedAssistantLength)
+        {
+            return "snapshot-replaced-live";
+        }
+
+        return "snapshot-current";
     }
 
     private bool TrySuppressRefreshedProvisionalActivePendingSubmittedPrompt(

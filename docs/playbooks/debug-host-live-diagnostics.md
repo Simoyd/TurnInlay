@@ -64,13 +64,13 @@ If local HTTP is not reachable from the agent harness, use DebugHost's `Copy JSO
 
 Runtime trace windows are captured automatically around prompt submit, sidecar/client event receipt, streaming delta application, transcript notifications, refreshes, and settle/completion. Fetch `/debug/diagnostic-windows/latest` after a short response completes when a live snapshot could not be captured during the stream.
 
-Each retained window includes compact metadata-only summaries for refresh attempts, answer-text growth, SSE/global-hub receive state, and three independent classifications: output source, delta receive state, and limiter. These labels prefer `unknown` or `insufficient` when retained evidence is dropped, bounded, or ambiguous; they are local runtime diagnostics and do not claim provider generation timing.
+Each retained window includes compact metadata-only summaries for refresh attempts, answer-text growth, applied streaming-delta cadence/timing, refresh/live-merge interference, SSE/global-hub receive state, and three independent classifications: output source, delta receive state, and limiter. These labels prefer `unknown` or `insufficient` when retained evidence is dropped, bounded, or ambiguous; they are local runtime diagnostics and do not claim provider generation timing.
 
 When stream diagnostics are enabled, retained windows also include:
 
 - `sidecarProvenance`: safe artifact kind, current RID, expected fork commit, stamp/source and executable-hash match booleans, diagnostic schema marker, diagnostic-enabled state, source-launch-disabled state, version label, and an opaque launch label.
 - `upstreamChain`: a bounded metadata-only snapshot from the sidecar private `/debug/stream-diagnostics` route, correlated through the opaque prompt/window label sent as `x-opencode-avalonia-stream-diagnostic`.
-- `protocolProbe`: independent bounded probes for managed `/global/event`, filtered `/event?sessionID=<active>`, and unfiltered `/event`; these probes do not feed transcript state.
+- `protocolProbe`: independent bounded probes for managed `/global/event`, filtered `/event?sessionID=<active>`, and unfiltered `/event`; these probes include useful-event cadence, burst, gap, and delta-length counters and do not feed transcript state.
 - `routeCorrelation` and `eventLossTree`: safe booleans/classifications that downgrade to `insufficient` for subscription races, retention overflow, missing correlation, or unproven instrumented artifacts.
 
 Retained window endpoints return already stored sanitized windows; they do not capture a fresh live diagnostic snapshot on read. Retention is memory-only and bounded to the current window plus the last completed windows, with drop counters in the response.
@@ -82,6 +82,8 @@ SSE/global-hub diagnostics use safe labels and counters only: route mode, connec
 Stream-diagnostics additions are metadata-only. They must not include raw prompts, model output, request/response bodies, raw SSE payloads, endpoints, query strings, executable paths, process ids, command lines, environment values, provider/model/account values, tool inputs/outputs, workspace paths, file paths, or deterministic hashes of those values.
 
 DebugHost retained-window JSON hashes local runtime/session/message/part identifiers before serving `/debug/diagnostic-windows/latest`, `/current`, `/{windowId}`, or `/export`. The hashes are local diagnostic correlation labels only and are not stable product identifiers or host contracts.
+
+Live diagnostic snapshots include bounded control-level `presentationEvents` and `transcriptScrollEvents` in addition to `syncEvents`. These capture metadata-only checkpoints such as `sync-applied`, `render-priority`, `layout-updated`, `follow-pass`, and `scroll-to-bottom`; `render-priority` proves only that Avalonia render-priority work ran, not that the operating-system compositor painted a frame.
 
 ## Redaction
 

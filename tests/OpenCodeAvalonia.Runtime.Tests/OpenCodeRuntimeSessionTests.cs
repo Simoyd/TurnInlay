@@ -455,7 +455,20 @@ public sealed class OpenCodeRuntimeSessionTests
                     FirstEventAfterConnectMs: 1,
                     FirstUsefulEventAfterPromptStartMs: 1,
                     EndState: "active",
-                    EventShapeCategory: "bus-payload"),
+                    EventShapeCategory: "bus-payload",
+                    UsefulEventCount: 3,
+                    LastUsefulEventAfterPromptStartMs: 650,
+                    MaxUsefulInterEventGapMs: 520,
+                    AverageUsefulInterEventGapMs: 324,
+                    UsefulGapOver250MsCount: 1,
+                    UsefulGapOver500MsCount: 1,
+                    UsefulGapOver1000MsCount: 0,
+                    UsefulGapOver1500MsCount: 0,
+                    BurstCount: 2,
+                    MaxUsefulEventsPerBurst: 2,
+                    DeltaLengthMin: 4,
+                    DeltaLengthMax: 8,
+                    DeltaLengthTotal: 12),
             ]));
 
         var window = session.ExportDiagnosticTraceWindows().Current;
@@ -463,6 +476,10 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.NotNull(window);
         Assert.Equal("runtime-receive-missing", window!.EventLossTree.Classification);
         Assert.Equal("runtime.receive", window.EventLossTree.FirstMissingStage);
+        var route = Assert.Single(window.ProtocolProbe.Routes);
+        Assert.Equal(3, route.UsefulEventCount);
+        Assert.Equal(2, route.BurstCount);
+        Assert.Equal(12, route.DeltaLengthTotal);
     }
 
     [Fact]
@@ -578,10 +595,21 @@ public sealed class OpenCodeRuntimeSessionTests
             Assert.Null(entry.DeltaRejectReason);
             Assert.NotNull(entry.PendingStreamingCharactersBefore);
             Assert.NotNull(entry.PendingStreamingCharactersAfter);
+            Assert.NotNull(entry.ReceiveToApplyMs);
+            Assert.NotNull(entry.StateLockWaitMs);
+            Assert.NotNull(entry.StateLockDurationMs);
             Assert.Null(entry.RawPayload);
         });
         Assert.True(entries[0].TranscriptNotifyEmitted);
         Assert.Contains(entries.Skip(1), entry => entry.MillisecondsSincePreviousStreamingDeltaNotification is not null);
+        var window = session.ExportDiagnosticTraceWindows().Current;
+        Assert.NotNull(window);
+        Assert.True(window!.StreamingDeltas.AppliedCount >= 2);
+        Assert.True(window.StreamingDeltas.NotifyEmittedCount >= 1);
+        Assert.True(window.StreamingDeltas.DeltaLengthTotal >= deltaSentinel.Length + 1);
+        Assert.True(window.StreamingDeltas.MaxDeltaLength >= deltaSentinel.Length);
+        Assert.NotNull(window.StreamingDeltas.AverageReceiveToApplyMs);
+        Assert.NotNull(window.StreamingDeltas.AverageStateLockDurationMs);
         Assert.Equal(deltaSentinel + "b", GetFirstTextPart(session, "msg-stream"));
     }
 
@@ -722,6 +750,8 @@ public sealed class OpenCodeRuntimeSessionTests
             && summary.Source is "submit" or "sse-event" or "poll-tick" or "queued-refresh"
             && summary.Routes.Any(route => route.Label == "session.messages" && route.DurationMs >= 0)
             && summary.PostMergeAssistantAnswerLength >= summary.LoadedSnapshotAssistantAnswerLength);
+        Assert.True(window.RefreshInterference.RefreshCount >= 1);
+        Assert.Contains(window.RefreshSummaries, summary => summary.MergeOutcome is "snapshot-current" or "live-text-preserved" or "pending-live-caught-up" or "live-revision-overlap" or "snapshot-replaced-live");
         Assert.Contains(session.ExportDiagnosticSnapshot().Events, entry =>
             entry.Kind == "prompt-post"
             && entry.EventType == "session.prompt_async"
@@ -817,7 +847,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task DiagnosticTraceDeltaReceiveStateIsInsufficientWhenRetainedEventsDrop()
+    public async Task DiagnosticTraceDeltaReceiveStateUsesAggregatesWhenRawEventsDrop()
     {
         using var server = new FakeOpenCodeServer();
         await using var session = await server.CreateSessionAsync();
@@ -832,7 +862,8 @@ public sealed class OpenCodeRuntimeSessionTests
 
         Assert.NotNull(window);
         Assert.True(window!.DroppedEventCount > 0);
-        Assert.Equal("insufficient", window.Classifications.DeltaReceiveState);
+        Assert.Equal("connected-only", window.Classifications.DeltaReceiveState);
+        Assert.Equal("activity-only", window.Classifications.OutputSource);
     }
 
     [Fact]
@@ -8425,24 +8456,11 @@ public sealed class OpenCodeRuntimeSessionTests
             "RecordDiagnosticTraceEvent",
             BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
-        method!.Invoke(session, new object?[]
-        {
-            phase,
-            action,
-            eventType,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-        });
+        var arguments = new object?[method!.GetParameters().Length];
+        arguments[0] = phase;
+        arguments[1] = action;
+        arguments[2] = eventType;
+        method.Invoke(session, arguments);
     }
 
     private static void InvokeRecordDiagnosticSnapshotSseTextGrowth(OpenCodeRuntimeSession session, int assistantDelta, int reasoningDelta)

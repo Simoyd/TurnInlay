@@ -1144,7 +1144,9 @@ public sealed class DebugHostTests : IDisposable
             Array.Empty<OpenCodeWorkBoundaryDiagnosticView>(),
             OpenCodeProjectionDiagnosticSnapshot.Empty,
             OpenCodeRuntimeDiagnosticView.Empty,
-            Array.Empty<OpenCodeControlSyncDiagnosticEvent>());
+            Array.Empty<OpenCodeControlSyncDiagnosticEvent>(),
+            Array.Empty<OpenCodeControlPresentationDiagnosticEvent>(),
+            Array.Empty<OpenCodeControlTranscriptScrollDiagnosticEvent>());
         return new DebugHostDiagnosticSnapshot(
             new DebugHostDiagnosticsHealth("OpenCodeAvalonia.DebugHost.Diagnostics", "test", DateTimeOffset.UtcNow, "ses-test", Environment.ProcessId, true),
             new DebugHostDiagnosticsConfig(true, "127.0.0.1", 0, "provided", ["/debug/health"], redaction),
@@ -1264,6 +1266,8 @@ public sealed class DebugHostTests : IDisposable
             new OpenCodeRuntimeDiagnosticTraceCounters(1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 0, 1),
             new OpenCodeRuntimeDiagnosticTraceClassifications("delta-streaming", "applied-visible-growth", "route-response-limited"),
             new OpenCodeRuntimeDiagnosticTextGrowthSummary(true, 40, 0, 25, 25, 0, [25], 0, "sse-delta", null, sequence * 10 + 1, true, false, false, false, true),
+            new OpenCodeRuntimeDiagnosticStreamingDeltaSummary(1, 0, 1, 0, 0, 25, 25, 25, 25, 1, 1, 0, 0, 0, 0, 1, 1, null, null),
+            new OpenCodeRuntimeDiagnosticRefreshInterferenceSummary(1, 0, 0, 0, 0, 0, 0, 0, 0, 0),
             new OpenCodeRuntimeDiagnosticSseReceiveSummary("managed-global-event", "connected", false, true, true, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 25, 1, 1, [new OpenCodeRuntimeDiagnosticEventTypeCount("message.part.delta SECRET_EVENT_TYPE_CANARY", "applied SECRET_ACTION_CANARY", 1)]),
             new OpenCodeRuntimeDiagnosticSidecarProvenance("dev-artifact", "linux-x64", OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, true, true, "opencode.avalonia.stream.diagnostics.v1", true, true, OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, "launch-test"),
             new OpenCodeRuntimeDiagnosticUpstreamChain(

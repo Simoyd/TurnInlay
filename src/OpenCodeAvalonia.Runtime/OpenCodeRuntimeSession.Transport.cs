@@ -339,7 +339,12 @@ public sealed partial class OpenCodeRuntimeSession
         int? pendingCharactersBefore,
         int? pendingCharactersAfter,
         bool? transcriptNotifyEmitted,
-        double? millisecondsSincePreviousNotification)
+        double? millisecondsSincePreviousNotification,
+        double? receiveToApplyMs = null,
+        double? stateLockWaitMs = null,
+        double? stateLockDurationMs = null,
+        double? applyToNotifyMs = null,
+        bool? activeRefreshOverlap = null)
     {
         var entry = new OpenCodeRuntimeDiagnosticEvent(
             Interlocked.Increment(ref _diagnosticSequence),
@@ -358,7 +363,12 @@ public sealed partial class OpenCodeRuntimeSession
             pendingCharactersBefore,
             pendingCharactersAfter,
             transcriptNotifyEmitted,
-            millisecondsSincePreviousNotification);
+            millisecondsSincePreviousNotification,
+            ReceiveToApplyMs: receiveToApplyMs,
+            StateLockWaitMs: stateLockWaitMs,
+            StateLockDurationMs: stateLockDurationMs,
+            ApplyToNotifyMs: applyToNotifyMs,
+            ActiveRefreshOverlap: activeRefreshOverlap);
         lock (_diagnosticSync)
         {
             _diagnosticEvents.Enqueue(entry);

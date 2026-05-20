@@ -25,6 +25,8 @@ public partial class OpenCodeControl : UserControl
 {
     private const double TranscriptBottomTolerance = 8;
     private const int MaxControlSyncDiagnosticEvents = 300;
+    private const int MaxControlPresentationDiagnosticEvents = 300;
+    private const int MaxControlTranscriptScrollDiagnosticEvents = 300;
 
     private static readonly IOpenCodeSession EmptySessionInstance = new EmptySession();
 
@@ -177,7 +179,11 @@ public partial class OpenCodeControl : UserControl
     private OpenCodeFeatureToggles _featureToggles = OpenCodeFeatureToggles.Default;
     private readonly object _syncGate = new();
     private readonly object _syncDiagnosticGate = new();
+    private readonly object _presentationDiagnosticGate = new();
+    private readonly object _transcriptScrollDiagnosticGate = new();
     private readonly Queue<OpenCodeControlSyncDiagnosticEvent> _syncDiagnosticEvents = new();
+    private readonly Queue<OpenCodeControlPresentationDiagnosticEvent> _presentationDiagnosticEvents = new();
+    private readonly Queue<OpenCodeControlTranscriptScrollDiagnosticEvent> _transcriptScrollDiagnosticEvents = new();
     private readonly SemaphoreSlim _startGate = new(1, 1);
     private readonly CancellationTokenSource _shutdownCts = new();
     private CancellationTokenSource _hostBridgeCts = new();
@@ -188,8 +194,12 @@ public partial class OpenCodeControl : UserControl
     private OpenCodeControlSyncScope _queuedSyncScope = OpenCodeControlSyncScope.None;
     private bool _syncQueued;
     private long _syncDiagnosticSequence;
+    private long _presentationDiagnosticSequence;
+    private long _transcriptScrollDiagnosticSequence;
     private DateTimeOffset _lastSessionChangedDiagnosticUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _lastSyncQueuedDiagnosticUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastSyncAppliedDiagnosticUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastPresentationQueuedDiagnosticUtc = DateTimeOffset.MinValue;
     private string? _handledApprovalRequestId;
     private string? _handledQuestionRequestId;
     private string? _lastPublishedApprovalRequestId;

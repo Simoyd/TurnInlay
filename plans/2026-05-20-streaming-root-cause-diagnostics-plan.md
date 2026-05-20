@@ -6,7 +6,7 @@ Branch: `ai/stream-root-diagnostics-plan`
 
 Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-stream-root-diagnostics-plan`
 
-Status: parent/product diagnostics implemented in task worktree; focused fake-server/runtime and DebugHost endpoint validation passed; live current-RID sidecar proof is blocked by local Node/Vite runtime requirements until a Node 20.19+ or 22.12+ sidecar build path is available.
+Status: parent/product diagnostics implemented in task worktree; diagnostics-only aggregate runtime/protocol/refresh/control presentation refinement is implemented and validated; live exact-loss proof remains outside this slice until the next DebugHost retained-window repro is run against a proven current-RID diagnostic sidecar.
 
 ## Goal
 
@@ -389,6 +389,10 @@ If deltas apply but UI does not update:
 
 - Fix notification/control projection, not sidecar.
 
+## Diagnostics-Only Refinement Slice
+
+This follow-up implementation slice stays parent-side and diagnostics-only. It adds overflow-safe aggregate timing summaries for runtime receive/apply/notify, protocol probe useful-event bursts, refresh/live-merge overlap, and control presentation/layout/scroll checkpoints so a later DebugHost retained window can distinguish runtime streaming from Avalonia presentation cadence without changing streaming behavior, adding smoothing, editing upstream, or widening public host contracts.
+
 ## Done Ledger
 
 - [x] Captured current retained-window evidence and source-review conclusions in this plan.
@@ -418,6 +422,8 @@ If deltas apply but UI does not update:
 - [x] Updated `OpenCodeAvalonia.SidecarEnsure` so WSL UNC or mapped WSL repo roots run repo/submodule Git checks through `wsl.exe --distribution <distro> --cd <linux-path> --exec git`, preserving the tracked-change rejection against authoritative WSL Git instead of bypassing it.
 - [x] Updated Windows-local Bun workspace preparation for WSL checkouts to copy `upstream/opencode` through WSL tar with symlink dereferencing, avoiding WSL UNC reparse-point copy failures while preserving the existing Windows-local build workspace behavior for Bun.
 - [x] Updated current-state/workflow docs for the WSL UNC sidecar ensure route.
+- [x] Added diagnostics-only aggregate runtime/protocol/refresh-control presentation instrumentation without changing streaming behavior or public host contracts.
+- [x] Updated DebugHost live diagnostics playbook for aggregate runtime summaries and control presentation/scroll checkpoints.
 
 ## Validation Ledger
 
@@ -463,6 +469,15 @@ If deltas apply but UI does not update:
 - passed: final `dotnet build tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj`.
 - passed: final `git diff --check`.
 - passed: final conflict-marker scan `git grep -n -E '^(<<<<<<<|=======|>>>>>>>)' -- '*.cs' '*.md' '*.cmd' '*.csproj'`.
+- failed then fixed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --no-restore --filter "FullyQualifiedName~DiagnosticsRecordAppliedStreamingDeltaCadenceWithoutRawText|FullyQualifiedName~DiagnosticTraceDeltaReceiveStateUsesAggregatesWhenRawEventsDrop|FullyQualifiedName~DiagnosticEventLossTreeAcceptsUsefulRouteProbeEvidence"` initially failed because the reflected test helper used the pre-refinement `RecordDiagnosticTraceEvent` parameter count.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --no-restore --filter "FullyQualifiedName~DiagnosticsRecordAppliedStreamingDeltaCadenceWithoutRawText|FullyQualifiedName~DiagnosticTraceDeltaReceiveStateUsesAggregatesWhenRawEventsDrop|FullyQualifiedName~DiagnosticEventLossTreeAcceptsUsefulRouteProbeEvidence"`.
+- passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --no-restore --filter "FullyQualifiedName~DiagnosticsCapturePresentationAndTranscriptScrollCheckpoints"`.
+- failed then fixed: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --no-restore --filter "FullyQualifiedName~DiagnosticWindowEndpointsReturnRetainedWindowsWithoutLiveSnapshotCapture"` initially failed to compile because the DebugHost test fixture used the pre-refinement `OpenCodeControlDiagnosticSnapshot` constructor.
+- passed: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --no-restore --filter "FullyQualifiedName~DiagnosticWindowEndpointsReturnRetainedWindowsWithoutLiveSnapshotCapture"`.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"`.
+- passed: aggregate-refinement final `git diff --check`.
+- passed: aggregate-refinement conflict-marker scan via repository grep tool for `^(<<<<<<<|=======|>>>>>>>)` in C#/Markdown/XAML/project/JSON files found no matches.
 
 ## Manual Blocker And Bypass Ledger
 

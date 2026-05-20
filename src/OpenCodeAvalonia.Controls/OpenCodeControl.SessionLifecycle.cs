@@ -222,6 +222,8 @@ public partial class OpenCodeControl
                 changeKind: null,
                 startedDispatcherQueue: null,
                 messageCount: _activeSession?.Messages.Count);
+            RecordControlPresentationDiagnosticEvent("sync-applied", scope);
+            QueueRenderPriorityPresentationDiagnostic(scope);
         }
     }
 

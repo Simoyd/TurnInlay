@@ -132,6 +132,54 @@ Here is wide code.
     }
 
     [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task DiagnosticsCapturePresentationAndTranscriptScrollCheckpoints()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(60);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 640,
+                Height = 500,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            fakeSession.UpdateTailText(CreateMultilineText("diagnostic tail", 70));
+            var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(2);
+            OpenCodeControlDiagnosticSnapshot diagnostics;
+            do
+            {
+                await WaitForLayoutAsync(1);
+                diagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions(HistoryLimit: 300));
+                if (diagnostics.PresentationEvents.Any(entry => entry.Phase == "sync-applied")
+                    && diagnostics.PresentationEvents.Any(entry => entry.Phase == "render-priority")
+                    && diagnostics.TranscriptScrollEvents.Any(entry => entry.Phase == "layout-updated")
+                    && diagnostics.TranscriptScrollEvents.Any(entry => entry.Phase is "follow-pass" or "scroll-to-bottom"))
+                {
+                    break;
+                }
+            }
+            while (DateTimeOffset.UtcNow < deadline);
+
+            Assert.Contains(diagnostics.PresentationEvents, entry => entry.Phase == "sync-applied" && entry.ProjectedRowCount > 0 && entry.TailTextLength > 0);
+            Assert.Contains(diagnostics.PresentationEvents, entry => entry.Phase == "render-priority" && entry.MillisecondsSincePresentationQueued is >= 0);
+            Assert.Contains(diagnostics.TranscriptScrollEvents, entry => entry.Phase == "layout-updated" && entry.ProjectedRowCount > 0);
+            Assert.Contains(diagnostics.TranscriptScrollEvents, entry => entry.Phase is "follow-pass" or "scroll-to-bottom");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task CompactionHeavyTranscriptAppendsIncrementallyWithoutResettingExistingItems()
     {
         await _session.Dispatch(async () =>

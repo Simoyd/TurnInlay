@@ -78,7 +78,8 @@ internal sealed class OpenCodeStreamingProtocolProbe : IAsyncDisposable
                 routes.All(static route => route.ReadyBeforePromptPost),
                 routes.Any(static route => route.PromptPostStartedAtUtc is not null && !route.ReadyBeforePromptPost),
                 _droppedEventCount,
-                routes);
+                routes,
+                DroppedRequiredEvidenceCount: 0);
         }
     }
 
@@ -155,6 +156,7 @@ internal sealed class OpenCodeStreamingProtocolProbe : IAsyncDisposable
         var elapsedMs = Stopwatch.GetElapsedTime(started, Stopwatch.GetTimestamp()).TotalMilliseconds;
         string? eventType = null;
         var shape = "unknown";
+        int? deltaLength = null;
         try
         {
             using var document = JsonDocument.Parse(data);
@@ -163,11 +165,13 @@ internal sealed class OpenCodeStreamingProtocolProbe : IAsyncDisposable
             {
                 shape = "global-envelope";
                 eventType = GetOptionalString(payload, "type");
+                deltaLength = ExtractDeltaLength(payload);
             }
             else if (root.ValueKind == JsonValueKind.Object)
             {
                 shape = root.TryGetProperty("properties", out _) ? "bus-payload" : "event-label";
                 eventType = GetOptionalString(root, "type");
+                deltaLength = ExtractDeltaLength(root);
             }
         }
         catch (JsonException)
@@ -198,7 +202,7 @@ internal sealed class OpenCodeStreamingProtocolProbe : IAsyncDisposable
                 }
                 else if (IsUsefulMessageEvent(eventType))
                 {
-                    route.FirstUsefulEventAfterPromptStartMs ??= route.PromptPostStartedAtUtc is null ? null : Math.Max(0, (DateTimeOffset.UtcNow - route.PromptPostStartedAtUtc.Value).TotalMilliseconds);
+                    route.RecordUsefulEvent(DateTimeOffset.UtcNow, eventType, deltaLength);
                 }
 
                 switch (eventType)
@@ -248,6 +252,18 @@ internal sealed class OpenCodeStreamingProtocolProbe : IAsyncDisposable
     private static bool IsUsefulMessageEvent(string eventType)
     {
         return eventType is "message.part.delta" or "message.part.updated" or "message.updated";
+    }
+
+    private static int? ExtractDeltaLength(JsonElement eventRoot)
+    {
+        if (!eventRoot.TryGetProperty("properties", out var properties) || properties.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        return properties.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.String
+            ? delta.GetString()?.Length
+            : null;
     }
 
     private static string? GetOptionalString(JsonElement element, string propertyName)
@@ -311,9 +327,98 @@ internal sealed class OpenCodeStreamingProtocolProbe : IAsyncDisposable
 
         public double? FirstUsefulEventAfterPromptStartMs { get; set; }
 
+        public double? LastUsefulEventAfterPromptStartMs { get; set; }
+
+        public DateTimeOffset? LastUsefulEventAtUtc { get; set; }
+
+        public int UsefulEventCount { get; set; }
+
+        public double UsefulInterEventGapTotalMs { get; set; }
+
+        public int UsefulInterEventGapCount { get; set; }
+
+        public double? MaxUsefulInterEventGapMs { get; set; }
+
+        public int UsefulGapOver250MsCount { get; set; }
+
+        public int UsefulGapOver500MsCount { get; set; }
+
+        public int UsefulGapOver1000MsCount { get; set; }
+
+        public int UsefulGapOver1500MsCount { get; set; }
+
+        public int BurstCount { get; set; }
+
+        public int CurrentBurstUsefulEventCount { get; set; }
+
+        public int MaxUsefulEventsPerBurst { get; set; }
+
+        public int DeltaLengthMin { get; set; }
+
+        public int DeltaLengthMax { get; set; }
+
+        public int DeltaLengthTotal { get; set; }
+
         public string EndState { get; set; } = "active";
 
         public string EventShapeCategory { get; set; } = "unknown";
+
+        public void RecordUsefulEvent(DateTimeOffset now, string eventType, int? deltaLength)
+        {
+            var afterPromptMs = PromptPostStartedAtUtc is null ? (double?)null : Math.Max(0, (now - PromptPostStartedAtUtc.Value).TotalMilliseconds);
+            FirstUsefulEventAfterPromptStartMs ??= afterPromptMs;
+            LastUsefulEventAfterPromptStartMs = afterPromptMs;
+            UsefulEventCount++;
+
+            if (LastUsefulEventAtUtc is { } previous)
+            {
+                var gapMs = Math.Max(0, (now - previous).TotalMilliseconds);
+                UsefulInterEventGapTotalMs += gapMs;
+                UsefulInterEventGapCount++;
+                MaxUsefulInterEventGapMs = Math.Max(MaxUsefulInterEventGapMs.GetValueOrDefault(), gapMs);
+                if (gapMs > 250)
+                {
+                    UsefulGapOver250MsCount++;
+                }
+
+                if (gapMs > 500)
+                {
+                    UsefulGapOver500MsCount++;
+                    BurstCount++;
+                    CurrentBurstUsefulEventCount = 1;
+                }
+                else
+                {
+                    CurrentBurstUsefulEventCount++;
+                }
+
+                if (gapMs > 1000)
+                {
+                    UsefulGapOver1000MsCount++;
+                }
+
+                if (gapMs > 1500)
+                {
+                    UsefulGapOver1500MsCount++;
+                }
+            }
+            else
+            {
+                BurstCount = 1;
+                CurrentBurstUsefulEventCount = 1;
+            }
+
+            MaxUsefulEventsPerBurst = Math.Max(MaxUsefulEventsPerBurst, CurrentBurstUsefulEventCount);
+            LastUsefulEventAtUtc = now;
+
+            if (eventType == "message.part.delta" && deltaLength.GetValueOrDefault() > 0)
+            {
+                var length = deltaLength.GetValueOrDefault();
+                DeltaLengthMin = DeltaLengthMin == 0 ? length : Math.Min(DeltaLengthMin, length);
+                DeltaLengthMax = Math.Max(DeltaLengthMax, length);
+                DeltaLengthTotal += length;
+            }
+        }
 
         public OpenCodeStreamingProtocolProbeRouteSnapshot ToSnapshot()
         {
@@ -335,7 +440,20 @@ internal sealed class OpenCodeStreamingProtocolProbe : IAsyncDisposable
                 FirstEventAfterConnectMs,
                 FirstUsefulEventAfterPromptStartMs,
                 EndState,
-                EventShapeCategory);
+                EventShapeCategory,
+                UsefulEventCount,
+                LastUsefulEventAfterPromptStartMs,
+                MaxUsefulInterEventGapMs,
+                UsefulInterEventGapCount == 0 ? null : UsefulInterEventGapTotalMs / UsefulInterEventGapCount,
+                UsefulGapOver250MsCount,
+                UsefulGapOver500MsCount,
+                UsefulGapOver1000MsCount,
+                UsefulGapOver1500MsCount,
+                BurstCount,
+                MaxUsefulEventsPerBurst,
+                DeltaLengthMin,
+                DeltaLengthMax,
+                DeltaLengthTotal);
         }
     }
 }
@@ -344,7 +462,8 @@ internal sealed record OpenCodeStreamingProtocolProbeSnapshot(
     bool AllRoutesReadyBeforePromptPost,
     bool SubscriptionRaceSuspected,
     int DroppedEventCount,
-    IReadOnlyList<OpenCodeStreamingProtocolProbeRouteSnapshot> Routes);
+    IReadOnlyList<OpenCodeStreamingProtocolProbeRouteSnapshot> Routes,
+    int DroppedRequiredEvidenceCount = 0);
 
 internal sealed record OpenCodeStreamingProtocolProbeRouteSnapshot(
     string RouteMode,
@@ -364,4 +483,17 @@ internal sealed record OpenCodeStreamingProtocolProbeRouteSnapshot(
     double? FirstEventAfterConnectMs,
     double? FirstUsefulEventAfterPromptStartMs,
     string EndState,
-    string EventShapeCategory);
+    string EventShapeCategory,
+    int UsefulEventCount = 0,
+    double? LastUsefulEventAfterPromptStartMs = null,
+    double? MaxUsefulInterEventGapMs = null,
+    double? AverageUsefulInterEventGapMs = null,
+    int UsefulGapOver250MsCount = 0,
+    int UsefulGapOver500MsCount = 0,
+    int UsefulGapOver1000MsCount = 0,
+    int UsefulGapOver1500MsCount = 0,
+    int BurstCount = 0,
+    int MaxUsefulEventsPerBurst = 0,
+    int DeltaLengthMin = 0,
+    int DeltaLengthMax = 0,
+    int DeltaLengthTotal = 0);

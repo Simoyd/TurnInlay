@@ -37,6 +37,8 @@ internal sealed record OpenCodeRuntimeDiagnosticTraceWindow(
     OpenCodeRuntimeDiagnosticTraceCounters Counters,
     OpenCodeRuntimeDiagnosticTraceClassifications Classifications,
     OpenCodeRuntimeDiagnosticTextGrowthSummary TextGrowth,
+    OpenCodeRuntimeDiagnosticStreamingDeltaSummary StreamingDeltas,
+    OpenCodeRuntimeDiagnosticRefreshInterferenceSummary RefreshInterference,
     OpenCodeRuntimeDiagnosticSseReceiveSummary SseReceive,
     OpenCodeRuntimeDiagnosticSidecarProvenance SidecarProvenance,
     OpenCodeRuntimeDiagnosticUpstreamChain UpstreamChain,
@@ -84,6 +86,39 @@ internal sealed record OpenCodeRuntimeDiagnosticTextGrowthSummary(
     bool LoadedSnapshotGrowth,
     bool PostMergeGrowth,
     bool LiveSseGrowth);
+
+internal sealed record OpenCodeRuntimeDiagnosticStreamingDeltaSummary(
+    int AppliedCount,
+    int RejectedCount,
+    int NotifyEmittedCount,
+    int NotifySuppressedCount,
+    int ActiveRefreshOverlapCount,
+    int DeltaLengthTotal,
+    int MinDeltaLength,
+    int MaxDeltaLength,
+    double? AverageDeltaLength,
+    double? MaxReceiveToApplyMs,
+    double? AverageReceiveToApplyMs,
+    double? MaxStateLockWaitMs,
+    double? AverageStateLockWaitMs,
+    double? MaxStateLockDurationMs,
+    double? AverageStateLockDurationMs,
+    double? MaxApplyToNotifyMs,
+    double? AverageApplyToNotifyMs,
+    double? MaxInterAppliedDeltaGapMs,
+    double? AverageInterAppliedDeltaGapMs);
+
+internal sealed record OpenCodeRuntimeDiagnosticRefreshInterferenceSummary(
+    int RefreshCount,
+    int LiveRevisionOverlapCount,
+    int PendingLiveStateBeforeMergeCount,
+    int PendingLiveStateAfterMergeCount,
+    int LiveTextPreservedCount,
+    int PendingLiveStateCaughtUpCount,
+    int SnapshotReplacedLiveCount,
+    int MaxPendingLiveMessageCountBeforeMerge,
+    int MaxPendingLivePartCountBeforeMerge,
+    long MaxLiveRevisionDeltaDuringRefresh);
 
 internal sealed record OpenCodeRuntimeDiagnosticSseReceiveSummary(
     string RouteMode,
@@ -185,7 +220,8 @@ internal sealed record OpenCodeRuntimeDiagnosticProtocolProbe(
     bool StartedBeforePromptPost,
     string Readiness,
     int DroppedEventCount,
-    IReadOnlyList<OpenCodeRuntimeDiagnosticProtocolProbeRoute> Routes);
+    IReadOnlyList<OpenCodeRuntimeDiagnosticProtocolProbeRoute> Routes,
+    int DroppedRequiredEvidenceCount = 0);
 
 internal sealed record OpenCodeRuntimeDiagnosticProtocolProbeRoute(
     string RouteMode,
@@ -204,7 +240,20 @@ internal sealed record OpenCodeRuntimeDiagnosticProtocolProbeRoute(
     double? FirstEventAfterConnectMs,
     double? FirstUsefulEventAfterPromptStartMs,
     string EndState,
-    string EventShapeCategory);
+    string EventShapeCategory,
+    int UsefulEventCount = 0,
+    double? LastUsefulEventAfterPromptStartMs = null,
+    double? MaxUsefulInterEventGapMs = null,
+    double? AverageUsefulInterEventGapMs = null,
+    int UsefulGapOver250MsCount = 0,
+    int UsefulGapOver500MsCount = 0,
+    int UsefulGapOver1000MsCount = 0,
+    int UsefulGapOver1500MsCount = 0,
+    int BurstCount = 0,
+    int MaxUsefulEventsPerBurst = 0,
+    int DeltaLengthMin = 0,
+    int DeltaLengthMax = 0,
+    int DeltaLengthTotal = 0);
 
 internal sealed record OpenCodeRuntimeDiagnosticRouteCorrelation(
     bool PromptCorrelationLabelSent,
@@ -252,7 +301,14 @@ internal sealed record OpenCodeRuntimeDiagnosticRefreshSummary(
     double? RecoverableSnapshotDurationMs,
     double? NotifyDurationMs,
     double? CatalogSubscriptionDurationMs,
-    string Limiter);
+    string Limiter,
+    long RefreshStartedLiveRevision = 0,
+    long RefreshCompletedLiveRevision = 0,
+    int PendingLiveMessageCountBeforeMerge = 0,
+    int PendingLivePartCountBeforeMerge = 0,
+    int PendingLiveMessageCountAfterMerge = 0,
+    int PendingLivePartCountAfterMerge = 0,
+    string MergeOutcome = "unknown");
 
 internal sealed record OpenCodeRuntimeDiagnosticRouteSummary(
     string Label,
@@ -288,7 +344,12 @@ internal sealed record OpenCodeRuntimeDiagnosticTraceEvent(
     bool? ActiveSubscriptionMatched,
     bool? DirectoryHeaderPresent,
     bool? DirectoryMatched,
-    int? SubscriberCount);
+    int? SubscriberCount,
+    double? ReceiveToApplyMs = null,
+    double? StateLockWaitMs = null,
+    double? StateLockDurationMs = null,
+    double? ApplyToNotifyMs = null,
+    bool? ActiveRefreshOverlap = null);
 
 internal sealed record OpenCodeRuntimeDiagnosticEvent(
     long Sequence,
@@ -323,7 +384,12 @@ internal sealed record OpenCodeRuntimeDiagnosticEvent(
     bool? PromptAgentPresent = null,
     int? PromptResponseStatus = null,
     double? PromptDurationMs = null,
-    bool? QueuedRefresh = null);
+    bool? QueuedRefresh = null,
+    double? ReceiveToApplyMs = null,
+    double? StateLockWaitMs = null,
+    double? StateLockDurationMs = null,
+    double? ApplyToNotifyMs = null,
+    bool? ActiveRefreshOverlap = null);
 
 internal sealed record OpenCodeRuntimeDiagnosticRefresh(
     long Sequence,

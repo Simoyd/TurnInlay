@@ -12,6 +12,8 @@ internal static class OpenCodeControlDiagnosticSnapshotBuilder
         OpenCodeProjectionDiagnosticSnapshot projection,
         OpenCodeRuntimeDiagnosticSnapshot? runtime,
         IReadOnlyList<OpenCodeControlSyncDiagnosticEvent> syncEvents,
+        IReadOnlyList<OpenCodeControlPresentationDiagnosticEvent> presentationEvents,
+        IReadOnlyList<OpenCodeControlTranscriptScrollDiagnosticEvent> transcriptScrollEvents,
         OpenCodeDiagnosticCaptureOptions options)
     {
         return new OpenCodeControlDiagnosticSnapshot(
@@ -21,7 +23,9 @@ internal static class OpenCodeControlDiagnosticSnapshotBuilder
             BuildWorkBoundaryViews(workBoundaries, messages, options),
             projection,
             BuildRuntimeDiagnosticView(runtime),
-            syncEvents);
+            syncEvents,
+            presentationEvents,
+            transcriptScrollEvents);
     }
 
     private static OpenCodeSessionDiagnosticSummary BuildSessionSummary(

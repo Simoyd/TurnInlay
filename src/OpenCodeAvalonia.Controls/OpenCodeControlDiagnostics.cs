@@ -19,7 +19,9 @@ internal sealed record OpenCodeControlDiagnosticSnapshot(
     IReadOnlyList<OpenCodeWorkBoundaryDiagnosticView> WorkBoundaries,
     OpenCodeProjectionDiagnosticSnapshot Projection,
     OpenCodeRuntimeDiagnosticView Runtime,
-    IReadOnlyList<OpenCodeControlSyncDiagnosticEvent> SyncEvents);
+    IReadOnlyList<OpenCodeControlSyncDiagnosticEvent> SyncEvents,
+    IReadOnlyList<OpenCodeControlPresentationDiagnosticEvent> PresentationEvents,
+    IReadOnlyList<OpenCodeControlTranscriptScrollDiagnosticEvent> TranscriptScrollEvents);
 
 internal sealed record OpenCodeControlSyncDiagnosticEvent(
     long Sequence,
@@ -32,6 +34,36 @@ internal sealed record OpenCodeControlSyncDiagnosticEvent(
     int? MessageCount,
     double? MillisecondsSinceSessionChanged,
     double? MillisecondsSinceSyncQueued);
+
+internal sealed record OpenCodeControlPresentationDiagnosticEvent(
+    long Sequence,
+    DateTimeOffset TimestampUtc,
+    string Phase,
+    string? Scope,
+    bool IsOnUiThread,
+    int ProjectedRowCount,
+    string? TailMessageId,
+    string? TailRole,
+    int TailTextLength,
+    double? MillisecondsSinceSyncApplied,
+    double? MillisecondsSincePresentationQueued);
+
+internal sealed record OpenCodeControlTranscriptScrollDiagnosticEvent(
+    long Sequence,
+    DateTimeOffset TimestampUtc,
+    string Phase,
+    bool IsOnUiThread,
+    bool BottomLocked,
+    bool UserScrollActive,
+    bool ProgrammaticScroll,
+    bool FollowQueued,
+    bool? GeometryChanged,
+    double ExtentHeight,
+    double ViewportHeight,
+    double OffsetY,
+    double BottomOffsetY,
+    bool AtBottom,
+    int ProjectedRowCount);
 
 internal sealed record OpenCodeSessionDiagnosticSummary(
     string? SessionId,

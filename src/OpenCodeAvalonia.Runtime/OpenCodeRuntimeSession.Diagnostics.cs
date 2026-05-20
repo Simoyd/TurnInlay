@@ -183,7 +183,12 @@ public sealed partial class OpenCodeRuntimeSession
         int? messagesBefore,
         int? messagesAfter,
         int? workBoundariesBefore,
-        int? workBoundariesAfter)
+        int? workBoundariesAfter,
+        double? receiveToApplyMs = null,
+        double? stateLockWaitMs = null,
+        double? stateLockDurationMs = null,
+        double? applyToNotifyMs = null,
+        bool? activeRefreshOverlap = null)
     {
         lock (_diagnosticSync)
         {
@@ -207,7 +212,12 @@ public sealed partial class OpenCodeRuntimeSession
                 messagesBefore,
                 messagesAfter,
                 workBoundariesBefore,
-                workBoundariesAfter);
+                workBoundariesAfter,
+                receiveToApplyMs: receiveToApplyMs,
+                stateLockWaitMs: stateLockWaitMs,
+                stateLockDurationMs: stateLockDurationMs,
+                applyToNotifyMs: applyToNotifyMs,
+                activeRefreshOverlap: activeRefreshOverlap);
         }
     }
 
@@ -260,7 +270,12 @@ public sealed partial class OpenCodeRuntimeSession
                 activeSubscriptionMatched: entry.ActiveSubscriptionMatched,
                 directoryHeaderPresent: entry.DirectoryHeaderPresent,
                 directoryMatched: entry.DirectoryMatched,
-                subscriberCount: null);
+                subscriberCount: null,
+                receiveToApplyMs: entry.ReceiveToApplyMs,
+                stateLockWaitMs: entry.StateLockWaitMs,
+                stateLockDurationMs: entry.StateLockDurationMs,
+                applyToNotifyMs: entry.ApplyToNotifyMs,
+                activeRefreshOverlap: entry.ActiveRefreshOverlap);
         }
     }
 
@@ -564,18 +579,16 @@ public sealed partial class OpenCodeRuntimeSession
         bool? activeSubscriptionMatched = null,
         bool? directoryHeaderPresent = null,
         bool? directoryMatched = null,
-        int? subscriberCount = null)
+        int? subscriberCount = null,
+        double? receiveToApplyMs = null,
+        double? stateLockWaitMs = null,
+        double? stateLockDurationMs = null,
+        double? applyToNotifyMs = null,
+        bool? activeRefreshOverlap = null)
     {
         var window = _diagnosticTraceCurrentWindow;
         if (window is null)
         {
-            return;
-        }
-
-        UpdateDiagnosticTraceCounters(window, phase, action, eventType, applied);
-        if (window.Events.Count >= MaxDiagnosticTraceEventsPerWindow)
-        {
-            window.DroppedEventCount++;
             return;
         }
 
@@ -608,9 +621,21 @@ public sealed partial class OpenCodeRuntimeSession
             activeSubscriptionMatched,
             directoryHeaderPresent,
             directoryMatched,
-            subscriberCount);
-        window.Events.Add(traceEvent);
+            subscriberCount,
+            receiveToApplyMs,
+            stateLockWaitMs,
+            stateLockDurationMs,
+            applyToNotifyMs,
+            activeRefreshOverlap);
+        UpdateDiagnosticTraceCounters(window, phase, action, eventType, applied);
         ApplyDiagnosticTraceAggregate(window, traceEvent);
+        if (window.Events.Count >= MaxDiagnosticTraceEventsPerWindow)
+        {
+            window.DroppedEventCount++;
+            return;
+        }
+
+        window.Events.Add(traceEvent);
     }
 
     private OpenCodeRuntimeDiagnosticSidecarProvenance GetDiagnosticSidecarProvenance()
@@ -727,6 +752,37 @@ public sealed partial class OpenCodeRuntimeSession
 
         if (traceEvent.Phase is "sse" or "global-sse" or "global-hub")
         {
+            window.HasReceivePathEvent = true;
+            if (traceEvent.Action == "no-subscription")
+            {
+                window.HasNoSubscriptionReceiveEvent = true;
+            }
+
+            if (traceEvent.Action == "ignored-session-mismatch" || traceEvent.ReceiveState == "session-mismatch")
+            {
+                window.HasSessionMismatchReceiveEvent = true;
+            }
+
+            if (traceEvent.Phase == "global-hub" && (traceEvent.Action.StartsWith("drop", StringComparison.Ordinal) || traceEvent.ReceiveState is "directory-mismatch" or "missing-directory" or "missing-session-id" or "unsupported-event" or "no-subscriber"))
+            {
+                window.HasHubFilteredReceiveEvent = true;
+            }
+
+            if (traceEvent.Action == "unsupported-event")
+            {
+                window.HasUnsupportedReceiveEvent = true;
+            }
+
+            if (IsUsefulDiagnosticTranscriptMessageEvent(traceEvent.EventType))
+            {
+                window.HasDeltaCapableReceiveEvent = true;
+            }
+
+            if (IsUsefulDiagnosticTranscriptMessageEvent(traceEvent.EventType) && traceEvent.Action is "received" or "unsupported-event" or "applied")
+            {
+                window.RuntimeReceivedUsefulTranscriptMessageEvent = true;
+            }
+
             window.SseRouteMode = traceEvent.Phase == "global-hub" ? "managed-global-event" : window.SseRouteMode;
             if (traceEvent.Action is "received" or "unsupported-event"
                 || traceEvent is { Phase: "global-hub", HubPhase: "raw" or "first-event", ReceiveState: "parsed" or "diagnostic-only-sync" })
@@ -741,11 +797,23 @@ public sealed partial class OpenCodeRuntimeSession
 
         if (traceEvent.Phase == "stream-delta")
         {
+            window.HasReceivePathEvent = true;
+            if (IsUsefulDiagnosticTranscriptMessageEvent(traceEvent.EventType))
+            {
+                window.HasDeltaCapableReceiveEvent = true;
+            }
+
+            if (IsUsefulDiagnosticTranscriptMessageEvent(traceEvent.EventType) && traceEvent.Action is "received" or "unsupported-event" or "applied")
+            {
+                window.RuntimeReceivedUsefulTranscriptMessageEvent = true;
+            }
+
             if (traceEvent.Applied == true && IsUsefulDiagnosticTranscriptMessageEvent(traceEvent.EventType) && traceEvent.DeltaLength.GetValueOrDefault() > 0)
             {
                 window.AppliedDeltaVisibleGrowth = true;
                 window.LiveSseGrowth = true;
                 var deltaLength = traceEvent.DeltaLength.GetValueOrDefault();
+                window.RecordStreamingDeltaTiming(traceEvent, deltaLength);
                 window.AddAssistantAnswerChunkSize(deltaLength);
                 window.AssistantAnswerGrowthTotal += deltaLength;
                 window.LastGrowthSource = "sse-delta";
@@ -756,6 +824,7 @@ public sealed partial class OpenCodeRuntimeSession
             else if (traceEvent.Applied == false)
             {
                 window.DeltaApplyRejected = true;
+                window.RecordRejectedStreamingDeltaTiming(traceEvent);
             }
         }
     }
@@ -1027,6 +1096,64 @@ public sealed partial class OpenCodeRuntimeSession
 
         public bool UpstreamOverflow { get; set; }
 
+        public bool HasReceivePathEvent { get; set; }
+
+        public bool HasNoSubscriptionReceiveEvent { get; set; }
+
+        public bool HasSessionMismatchReceiveEvent { get; set; }
+
+        public bool HasHubFilteredReceiveEvent { get; set; }
+
+        public bool HasUnsupportedReceiveEvent { get; set; }
+
+        public bool HasDeltaCapableReceiveEvent { get; set; }
+
+        public bool RuntimeReceivedUsefulTranscriptMessageEvent { get; set; }
+
+        public int StreamingDeltaNotifyEmittedCount { get; set; }
+
+        public int StreamingDeltaNotifySuppressedCount { get; set; }
+
+        public int StreamingDeltaActiveRefreshOverlapCount { get; set; }
+
+        public int StreamingDeltaLengthTotal { get; set; }
+
+        public int StreamingDeltaLengthMin { get; set; }
+
+        public int StreamingDeltaLengthMax { get; set; }
+
+        public double StreamingDeltaReceiveToApplyTotalMs { get; set; }
+
+        public int StreamingDeltaReceiveToApplyCount { get; set; }
+
+        public double StreamingDeltaReceiveToApplyMaxMs { get; set; }
+
+        public double StreamingDeltaStateLockWaitTotalMs { get; set; }
+
+        public int StreamingDeltaStateLockWaitCount { get; set; }
+
+        public double StreamingDeltaStateLockWaitMaxMs { get; set; }
+
+        public double StreamingDeltaStateLockDurationTotalMs { get; set; }
+
+        public int StreamingDeltaStateLockDurationCount { get; set; }
+
+        public double StreamingDeltaStateLockDurationMaxMs { get; set; }
+
+        public double StreamingDeltaApplyToNotifyTotalMs { get; set; }
+
+        public int StreamingDeltaApplyToNotifyCount { get; set; }
+
+        public double StreamingDeltaApplyToNotifyMaxMs { get; set; }
+
+        public double StreamingDeltaInterAppliedGapTotalMs { get; set; }
+
+        public int StreamingDeltaInterAppliedGapCount { get; set; }
+
+        public double StreamingDeltaInterAppliedGapMaxMs { get; set; }
+
+        public DateTimeOffset? PreviousAppliedStreamingDeltaAtUtc { get; set; }
+
         public int DroppedAssistantAnswerChunkSizeCount { get; private set; }
 
         public void AddAssistantAnswerChunkSize(int deltaLength)
@@ -1103,6 +1230,8 @@ public sealed partial class OpenCodeRuntimeSession
                     LoadedSnapshotGrowth,
                     PostMergeGrowth,
                     LiveSseGrowth),
+                BuildStreamingDeltaSummary(),
+                BuildRefreshInterferenceSummary(),
                 new OpenCodeRuntimeDiagnosticSseReceiveSummary(
                     SseRouteMode,
                     SseEventsReceived > 0 ? "connected" : "unknown",
@@ -1149,6 +1278,163 @@ public sealed partial class OpenCodeRuntimeSession
                 Events.ToArray());
         }
 
+        public void RecordStreamingDeltaTiming(OpenCodeRuntimeDiagnosticTraceEvent traceEvent, int deltaLength)
+        {
+            if (deltaLength > 0)
+            {
+                StreamingDeltaLengthTotal += deltaLength;
+                StreamingDeltaLengthMin = StreamingDeltaLengthMin == 0 ? deltaLength : Math.Min(StreamingDeltaLengthMin, deltaLength);
+                StreamingDeltaLengthMax = Math.Max(StreamingDeltaLengthMax, deltaLength);
+            }
+
+            if (traceEvent.ActiveRefreshOverlap == true)
+            {
+                StreamingDeltaActiveRefreshOverlapCount++;
+            }
+
+            if (traceEvent.ApplyToNotifyMs is null)
+            {
+                StreamingDeltaNotifySuppressedCount++;
+            }
+            else
+            {
+                StreamingDeltaNotifyEmittedCount++;
+                (StreamingDeltaApplyToNotifyTotalMs, StreamingDeltaApplyToNotifyCount, StreamingDeltaApplyToNotifyMaxMs) = AddTiming(
+                    traceEvent.ApplyToNotifyMs.Value,
+                    StreamingDeltaApplyToNotifyTotalMs,
+                    StreamingDeltaApplyToNotifyCount,
+                    StreamingDeltaApplyToNotifyMaxMs);
+            }
+
+            if (traceEvent.ReceiveToApplyMs is { } receiveToApplyMs)
+            {
+                (StreamingDeltaReceiveToApplyTotalMs, StreamingDeltaReceiveToApplyCount, StreamingDeltaReceiveToApplyMaxMs) = AddTiming(
+                    receiveToApplyMs,
+                    StreamingDeltaReceiveToApplyTotalMs,
+                    StreamingDeltaReceiveToApplyCount,
+                    StreamingDeltaReceiveToApplyMaxMs);
+            }
+
+            if (traceEvent.StateLockWaitMs is { } stateLockWaitMs)
+            {
+                (StreamingDeltaStateLockWaitTotalMs, StreamingDeltaStateLockWaitCount, StreamingDeltaStateLockWaitMaxMs) = AddTiming(
+                    stateLockWaitMs,
+                    StreamingDeltaStateLockWaitTotalMs,
+                    StreamingDeltaStateLockWaitCount,
+                    StreamingDeltaStateLockWaitMaxMs);
+            }
+
+            if (traceEvent.StateLockDurationMs is { } stateLockDurationMs)
+            {
+                (StreamingDeltaStateLockDurationTotalMs, StreamingDeltaStateLockDurationCount, StreamingDeltaStateLockDurationMaxMs) = AddTiming(
+                    stateLockDurationMs,
+                    StreamingDeltaStateLockDurationTotalMs,
+                    StreamingDeltaStateLockDurationCount,
+                    StreamingDeltaStateLockDurationMaxMs);
+            }
+
+            if (PreviousAppliedStreamingDeltaAtUtc is { } previous)
+            {
+                var gapMs = Math.Max(0, (traceEvent.TimestampUtc - previous).TotalMilliseconds);
+                StreamingDeltaInterAppliedGapTotalMs += gapMs;
+                StreamingDeltaInterAppliedGapCount++;
+                StreamingDeltaInterAppliedGapMaxMs = Math.Max(StreamingDeltaInterAppliedGapMaxMs, gapMs);
+            }
+
+            PreviousAppliedStreamingDeltaAtUtc = traceEvent.TimestampUtc;
+        }
+
+        public void RecordRejectedStreamingDeltaTiming(OpenCodeRuntimeDiagnosticTraceEvent traceEvent)
+        {
+            if (traceEvent.ActiveRefreshOverlap == true)
+            {
+                StreamingDeltaActiveRefreshOverlapCount++;
+            }
+
+            if (traceEvent.ReceiveToApplyMs is { } receiveToApplyMs)
+            {
+                (StreamingDeltaReceiveToApplyTotalMs, StreamingDeltaReceiveToApplyCount, StreamingDeltaReceiveToApplyMaxMs) = AddTiming(
+                    receiveToApplyMs,
+                    StreamingDeltaReceiveToApplyTotalMs,
+                    StreamingDeltaReceiveToApplyCount,
+                    StreamingDeltaReceiveToApplyMaxMs);
+            }
+
+            if (traceEvent.StateLockWaitMs is { } stateLockWaitMs)
+            {
+                (StreamingDeltaStateLockWaitTotalMs, StreamingDeltaStateLockWaitCount, StreamingDeltaStateLockWaitMaxMs) = AddTiming(
+                    stateLockWaitMs,
+                    StreamingDeltaStateLockWaitTotalMs,
+                    StreamingDeltaStateLockWaitCount,
+                    StreamingDeltaStateLockWaitMaxMs);
+            }
+
+            if (traceEvent.StateLockDurationMs is { } stateLockDurationMs)
+            {
+                (StreamingDeltaStateLockDurationTotalMs, StreamingDeltaStateLockDurationCount, StreamingDeltaStateLockDurationMaxMs) = AddTiming(
+                    stateLockDurationMs,
+                    StreamingDeltaStateLockDurationTotalMs,
+                    StreamingDeltaStateLockDurationCount,
+                    StreamingDeltaStateLockDurationMaxMs);
+            }
+        }
+
+        private OpenCodeRuntimeDiagnosticStreamingDeltaSummary BuildStreamingDeltaSummary()
+        {
+            return new OpenCodeRuntimeDiagnosticStreamingDeltaSummary(
+                StreamingDeltasApplied,
+                StreamingDeltasRejected,
+                StreamingDeltaNotifyEmittedCount,
+                StreamingDeltaNotifySuppressedCount,
+                StreamingDeltaActiveRefreshOverlapCount,
+                StreamingDeltaLengthTotal,
+                StreamingDeltaLengthMin,
+                StreamingDeltaLengthMax,
+                StreamingDeltasApplied == 0 ? null : (double)StreamingDeltaLengthTotal / StreamingDeltasApplied,
+                AverageOrNull(StreamingDeltaReceiveToApplyTotalMs, StreamingDeltaReceiveToApplyCount, max: true, maxValue: StreamingDeltaReceiveToApplyMaxMs),
+                AverageOrNull(StreamingDeltaReceiveToApplyTotalMs, StreamingDeltaReceiveToApplyCount),
+                AverageOrNull(StreamingDeltaStateLockWaitTotalMs, StreamingDeltaStateLockWaitCount, max: true, maxValue: StreamingDeltaStateLockWaitMaxMs),
+                AverageOrNull(StreamingDeltaStateLockWaitTotalMs, StreamingDeltaStateLockWaitCount),
+                AverageOrNull(StreamingDeltaStateLockDurationTotalMs, StreamingDeltaStateLockDurationCount, max: true, maxValue: StreamingDeltaStateLockDurationMaxMs),
+                AverageOrNull(StreamingDeltaStateLockDurationTotalMs, StreamingDeltaStateLockDurationCount),
+                AverageOrNull(StreamingDeltaApplyToNotifyTotalMs, StreamingDeltaApplyToNotifyCount, max: true, maxValue: StreamingDeltaApplyToNotifyMaxMs),
+                AverageOrNull(StreamingDeltaApplyToNotifyTotalMs, StreamingDeltaApplyToNotifyCount),
+                AverageOrNull(StreamingDeltaInterAppliedGapTotalMs, StreamingDeltaInterAppliedGapCount, max: true, maxValue: StreamingDeltaInterAppliedGapMaxMs),
+                AverageOrNull(StreamingDeltaInterAppliedGapTotalMs, StreamingDeltaInterAppliedGapCount));
+        }
+
+        private OpenCodeRuntimeDiagnosticRefreshInterferenceSummary BuildRefreshInterferenceSummary()
+        {
+            var refreshes = RefreshSummaries.ToArray();
+            return new OpenCodeRuntimeDiagnosticRefreshInterferenceSummary(
+                refreshes.Length,
+                refreshes.Count(static summary => summary.RefreshCompletedLiveRevision != summary.RefreshStartedLiveRevision),
+                refreshes.Count(static summary => summary.PendingLiveMessageCountBeforeMerge > 0 || summary.PendingLivePartCountBeforeMerge > 0),
+                refreshes.Count(static summary => summary.PendingLiveMessageCountAfterMerge > 0 || summary.PendingLivePartCountAfterMerge > 0),
+                refreshes.Count(static summary => summary.MergeOutcome == "live-text-preserved"),
+                refreshes.Count(static summary => summary.MergeOutcome == "pending-live-caught-up"),
+                refreshes.Count(static summary => summary.MergeOutcome == "snapshot-replaced-live"),
+                refreshes.Select(static summary => summary.PendingLiveMessageCountBeforeMerge).DefaultIfEmpty().Max(),
+                refreshes.Select(static summary => summary.PendingLivePartCountBeforeMerge).DefaultIfEmpty().Max(),
+                refreshes.Select(static summary => Math.Max(0, summary.RefreshCompletedLiveRevision - summary.RefreshStartedLiveRevision)).DefaultIfEmpty().Max());
+        }
+
+        private static (double Total, int Count, double Max) AddTiming(double value, double total, int count, double max)
+        {
+            value = Math.Max(0, value);
+            return (total + value, count + 1, Math.Max(max, value));
+        }
+
+        private static double? AverageOrNull(double total, int count, bool max = false, double maxValue = 0)
+        {
+            if (count == 0)
+            {
+                return null;
+            }
+
+            return max ? maxValue : total / count;
+        }
+
         private OpenCodeRuntimeDiagnosticUpstreamChain BuildUpstreamChain(string? correlationLabel)
         {
             var correlationMatched = !string.IsNullOrWhiteSpace(correlationLabel)
@@ -1188,7 +1474,8 @@ public sealed partial class OpenCodeRuntimeSession
                     StartedBeforePromptPost: false,
                     "not-started",
                     DroppedEventCount: 0,
-                    Routes: Array.Empty<OpenCodeRuntimeDiagnosticProtocolProbeRoute>());
+                    Routes: Array.Empty<OpenCodeRuntimeDiagnosticProtocolProbeRoute>(),
+                    DroppedRequiredEvidenceCount: 0);
             }
 
             var routes = snapshot.Routes.Select(static route => new OpenCodeRuntimeDiagnosticProtocolProbeRoute(
@@ -1208,13 +1495,27 @@ public sealed partial class OpenCodeRuntimeSession
                 route.FirstEventAfterConnectMs,
                 route.FirstUsefulEventAfterPromptStartMs,
                 route.EndState,
-                route.EventShapeCategory)).ToArray();
+                route.EventShapeCategory,
+                route.UsefulEventCount,
+                route.LastUsefulEventAfterPromptStartMs,
+                route.MaxUsefulInterEventGapMs,
+                route.AverageUsefulInterEventGapMs,
+                route.UsefulGapOver250MsCount,
+                route.UsefulGapOver500MsCount,
+                route.UsefulGapOver1000MsCount,
+                route.UsefulGapOver1500MsCount,
+                route.BurstCount,
+                route.MaxUsefulEventsPerBurst,
+                route.DeltaLengthMin,
+                route.DeltaLengthMax,
+                route.DeltaLengthTotal)).ToArray();
             return new OpenCodeRuntimeDiagnosticProtocolProbe(
                 Enabled: true,
                 snapshot.AllRoutesReadyBeforePromptPost,
                 snapshot.SubscriptionRaceSuspected ? "insufficient/subscription-race" : "ready",
                 snapshot.DroppedEventCount,
-                routes);
+                routes,
+                snapshot.DroppedRequiredEvidenceCount);
         }
 
         private static OpenCodeRuntimeDiagnosticRouteCorrelation BuildRouteCorrelation(
@@ -1247,7 +1548,7 @@ public sealed partial class OpenCodeRuntimeSession
                 return new OpenCodeRuntimeDiagnosticEventLossTree("blocked/instrumented-artifact-not-proven", "sidecar.provenance", "blocked", true, "sidecar provenance does not prove the expected instrumented artifact");
             }
 
-            if (DroppedEventCount > 0 || DroppedRefreshSummaryCount > 0 || UpstreamDroppedEventCount > 0 || protocolProbe.DroppedEventCount > 0)
+            if (DroppedRefreshSummaryCount > 0 || UpstreamDroppedEventCount > 0 || protocolProbe.DroppedRequiredEvidenceCount > 0)
             {
                 return new OpenCodeRuntimeDiagnosticEventLossTree("insufficient/retention-overflow", "retention", "insufficient", true, "bounded diagnostics dropped required evidence");
             }
@@ -1370,10 +1671,7 @@ public sealed partial class OpenCodeRuntimeSession
 
         private bool HasRuntimeReceivedUsefulTranscriptMessageEvent()
         {
-            return Events.Any(static entry =>
-                IsReceivePathPhase(entry.Phase)
-                && IsUsefulTranscriptMessageEvent(entry.EventType)
-                && entry.Action is "received" or "unsupported-event" or "applied");
+            return RuntimeReceivedUsefulTranscriptMessageEvent;
         }
 
         private static bool HasUsefulRouteEvents(OpenCodeRuntimeDiagnosticProtocolProbeRoute route)
@@ -1387,11 +1685,6 @@ public sealed partial class OpenCodeRuntimeSession
 
         private string ClassifyOutputSource()
         {
-            if (DroppedEventCount > 0 || DroppedRefreshSummaryCount > 0)
-            {
-                return "insufficient";
-            }
-
             if (AppliedDeltaVisibleGrowth)
             {
                 return "delta-streaming";
@@ -1491,18 +1784,12 @@ public sealed partial class OpenCodeRuntimeSession
 
         private string ClassifyDeltaReceiveState()
         {
-            if (DroppedEventCount > 0 || DroppedRefreshSummaryCount > 0)
-            {
-                return "insufficient";
-            }
-
-            var receiveEvents = Events.Where(static entry => IsReceivePathPhase(entry.Phase)).ToArray();
-            if (receiveEvents.Any(static entry => entry.Action == "no-subscription"))
+            if (HasNoSubscriptionReceiveEvent)
             {
                 return "no-subscription";
             }
 
-            if (receiveEvents.Any(static entry => entry.Phase is "sse" or "global-sse" && (entry.Action == "ignored-session-mismatch" || entry.ReceiveState == "session-mismatch")))
+            if (HasSessionMismatchReceiveEvent)
             {
                 return "session-mismatch";
             }
@@ -1517,24 +1804,24 @@ public sealed partial class OpenCodeRuntimeSession
                 return "applied-visible-growth";
             }
 
-            if (receiveEvents.Any(static entry => entry.Phase == "stream-delta" && entry.Applied == true))
+            if (StreamingDeltasApplied > 0)
             {
                 return "applied-no-visible-growth";
             }
 
-            if (receiveEvents.Any(static entry => entry.Phase == "global-hub" && (entry.Action.StartsWith("drop", StringComparison.Ordinal) || entry.ReceiveState is "directory-mismatch" or "missing-directory" or "missing-session-id" or "unsupported-event" or "no-subscriber")))
+            if (HasHubFilteredReceiveEvent)
             {
                 return "hub-filtered";
             }
 
-            if (receiveEvents.Any(static entry => entry.Phase is "sse" or "global-sse" && entry.Action == "unsupported-event"))
+            if (HasUnsupportedReceiveEvent)
             {
                 return "raw-events-no-delta";
             }
 
-            if (receiveEvents.Length > 0 && !receiveEvents.Any(static entry => IsDeltaCapableEvent(entry.EventType)))
+            if (HasReceivePathEvent && !HasDeltaCapableReceiveEvent)
             {
-                return receiveEvents.All(static entry => entry.EventType is null || entry.EventType.StartsWith("server.", StringComparison.Ordinal))
+                return Events.Where(static entry => IsReceivePathPhase(entry.Phase)).All(static entry => entry.EventType is null || entry.EventType.StartsWith("server.", StringComparison.Ordinal))
                     ? "connected-only"
                     : "raw-events-no-delta";
             }
