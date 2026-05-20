@@ -1025,6 +1025,263 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task SubmittedPromptSameIdRealPartAdoptsOptimisticSlotWithoutDuplicateTextParts()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string promptText = "test";
+        string? promptMessageId = null;
+        var maxMatchingTextParts = 0;
+        string? duplicatePlainTextSource = null;
+
+        session.Changed += (_, args) =>
+        {
+            if (!args.HasChange(OpenCodeSessionChangeKind.Transcript) || string.IsNullOrWhiteSpace(promptMessageId))
+            {
+                return;
+            }
+
+            var snapshot = GetSubmittedPromptTextPartSnapshot(session, promptMessageId, promptText);
+            maxMatchingTextParts = Math.Max(maxMatchingTextParts, snapshot.MatchingTextPartCount);
+            if (string.Equals(snapshot.PlainTextSource, promptText + Environment.NewLine + promptText, StringComparison.Ordinal))
+            {
+                duplicatePlainTextSource = snapshot.PlainTextSource;
+            }
+        };
+
+        var submitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+            maxMatchingTextParts = Math.Max(
+                maxMatchingTextParts,
+                GetSubmittedPromptTextPartSnapshot(session, promptMessageId!, promptText).MatchingTextPartCount);
+
+            PushUserMessageUpdatedWithoutParts(server, session.SessionId, promptMessageId!);
+            server.PushEvent("message.part.updated", new
+            {
+                sessionID = session.SessionId,
+                part = new
+                {
+                    id = "part-real-submitted-prompt",
+                    messageID = promptMessageId,
+                    type = "text",
+                    text = promptText,
+                },
+            });
+
+            await WaitUntilAsync(
+                () => GetSubmittedPromptTextPartSnapshot(session, promptMessageId!, promptText).MatchingTextPartCount != 1
+                    || session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                        entry.Kind == "submitted-prompt-slot"
+                        && entry.Action == "accepted:same-id-part"
+                        && entry.MessageId == promptMessageId
+                        && entry.PartId == "part-real-submitted-prompt"),
+                TimeSpan.FromSeconds(3));
+
+            var finalSnapshot = GetSubmittedPromptTextPartSnapshot(session, promptMessageId!, promptText);
+            maxMatchingTextParts = Math.Max(maxMatchingTextParts, finalSnapshot.MatchingTextPartCount);
+            Assert.Equal(1, finalSnapshot.MatchingTextPartCount);
+            Assert.Equal(1, maxMatchingTextParts);
+            Assert.NotEqual(promptText + Environment.NewLine + promptText, finalSnapshot.PlainTextSource);
+            Assert.Null(duplicatePlainTextSource);
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
+    public async Task SubmittedPromptSameIdNoPartCatchUpStillRollsBackWhenPromptPostFails()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.FailNextPrompt();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string promptText = "same id no part rollback prompt";
+
+        var submitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+
+            PushUserMessageUpdatedWithoutParts(server, session.SessionId, promptMessageId!);
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                    entry.EventType == "message.updated" && entry.MessageId == promptMessageId),
+                TimeSpan.FromSeconds(3));
+
+            gate.Release();
+            await Assert.ThrowsAnyAsync<Exception>(async () => await submitTask);
+
+            await WaitUntilAsync(
+                () => session.Messages.All(message => !string.Equals(message.Id, promptMessageId, StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task SubmittedPromptSameIdNoPartRefreshStillRollsBackWhenPromptPostFails()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.FailNextPrompt();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string promptText = "same id no part refresh rollback prompt";
+
+        var submitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+
+            var completedRefreshesBefore = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
+            server.SetMessages(session.SessionId, [CreateUserMessageWithoutParts(promptMessageId!)]);
+            server.PushEvent("session.updated", new
+            {
+                sessionID = session.SessionId,
+            });
+
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBefore,
+                TimeSpan.FromSeconds(3));
+            Assert.Contains(session.Messages, message =>
+                string.Equals(message.Id, promptMessageId, StringComparison.Ordinal)
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => string.Equals(part.Text, promptText, StringComparison.Ordinal)));
+
+            gate.Release();
+            await Assert.ThrowsAnyAsync<Exception>(async () => await submitTask);
+
+            await WaitUntilAsync(
+                () => session.Messages.All(message => !string.Equals(message.Id, promptMessageId, StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task SubmittedPromptSameIdEquivalentRealPartSurvivesFailedPromptPostOnce()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.FailNextPrompt();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string promptText = "same id accepted equivalent prompt";
+
+        var submitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+
+            PushUserMessageUpdatedWithoutParts(server, session.SessionId, promptMessageId!);
+            server.PushEvent("message.part.updated", new
+            {
+                sessionID = session.SessionId,
+                part = new
+                {
+                    id = "part-real-accepted-prompt",
+                    messageID = promptMessageId,
+                    type = "text",
+                    text = promptText,
+                },
+            });
+
+            await WaitUntilAsync(
+                () => GetSubmittedPromptTextPartSnapshot(session, promptMessageId!, promptText).MatchingTextPartCount != 1
+                    || session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                        entry.Kind == "submitted-prompt-slot"
+                        && entry.Action == "accepted:same-id-part"
+                        && entry.MessageId == promptMessageId
+                        && entry.PartId == "part-real-accepted-prompt"),
+                TimeSpan.FromSeconds(3));
+
+            gate.Release();
+            await Assert.ThrowsAnyAsync<Exception>(async () => await submitTask);
+
+            var message = Assert.Single(session.Messages.Where(message => string.Equals(message.Id, promptMessageId, StringComparison.Ordinal)));
+            Assert.Equal(1, message.Parts.OfType<OpenCodeTextMessagePart>().Count(part => string.Equals(part.Text, promptText, StringComparison.Ordinal)));
+            Assert.NotEqual(promptText + Environment.NewLine + promptText, GetSubmittedPromptTextPartSnapshot(session, promptMessageId!, promptText).PlainTextSource);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task SubmittedPromptSameIdEquivalentRefreshPartSurvivesFailedPromptPostOnce()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.FailNextPrompt();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string promptText = "same id accepted equivalent refresh prompt";
+
+        var submitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+
+            var completedRefreshesBefore = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
+            server.SetMessages(session.SessionId, [CreateUserMessageWithTextPartId(promptMessageId!, promptText, "part-real-refresh-accepted-prompt")]);
+            server.PushEvent("session.updated", new
+            {
+                sessionID = session.SessionId,
+            });
+
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                        entry.Kind == "submitted-prompt-slot"
+                        && entry.Action == "accepted:same-id-refresh-part"
+                        && entry.MessageId == promptMessageId
+                        && entry.PartId == "part-real-refresh-accepted-prompt")
+                    && session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBefore,
+                TimeSpan.FromSeconds(3));
+
+            gate.Release();
+            await Assert.ThrowsAnyAsync<Exception>(async () => await submitTask);
+
+            var message = Assert.Single(session.Messages.Where(message => string.Equals(message.Id, promptMessageId, StringComparison.Ordinal)));
+            Assert.Equal(1, message.Parts.OfType<OpenCodeTextMessagePart>().Count(part => string.Equals(part.Text, promptText, StringComparison.Ordinal)));
+            Assert.NotEqual(promptText + Environment.NewLine + promptText, GetSubmittedPromptTextPartSnapshot(session, promptMessageId!, promptText).PlainTextSource);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
     public async Task SubmittedPromptDoesNotDuplicateWhenRefreshContainsEquivalentPromptWhileRequestIsPending()
     {
         using var server = new FakeOpenCodeServer();
@@ -7324,6 +7581,23 @@ public sealed class OpenCodeRuntimeSessionTests
             && (string.Equals(message.Id, optimisticMessageId, StringComparison.Ordinal)
                 || string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal)
                 || message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => string.Equals(part.Text, text, StringComparison.Ordinal))));
+    }
+
+    private static (int MatchingTextPartCount, string PlainTextSource) GetSubmittedPromptTextPartSnapshot(
+        OpenCodeRuntimeSession session,
+        string messageId,
+        string text)
+    {
+        var message = session.Messages.FirstOrDefault(message => string.Equals(message.Id, messageId, StringComparison.Ordinal));
+        if (message is null)
+        {
+            return (0, string.Empty);
+        }
+
+        var textParts = message.Parts.OfType<OpenCodeTextMessagePart>().ToArray();
+        return (
+            textParts.Count(part => string.Equals(part.Text, text, StringComparison.Ordinal)),
+            string.Join(Environment.NewLine, textParts.Select(part => part.Text)));
     }
 
     private static SemaphoreSlim GetStateLock(OpenCodeRuntimeSession session)

@@ -4,9 +4,9 @@ Date: 2026-05-20
 
 ## Status
 
-- Phase: plan-only root-cause reassessment after the third observed failure; no product implementation has been made in this pass.
+- Phase: first mandatory implementation slice plus review must-fix refresh rollback correction applied locally and independently validated; broader stable public/raw ID rewrite remains deferred.
 - Last updated: 2026-05-20.
-- Current confidence: Max-confidence planning complete. Six additional read-only review lanes agreed the first mandatory implementation slice is same-ID submitted-prompt part-slot adoption plus active-submit generation tracking, with stable public/raw ID translation treated as an explicit compatibility gate rather than a half-implemented assumption.
+- Current confidence: First mandatory same-ID runtime slice is implemented with focused regression coverage for SSE and refresh acceptance/rollback paths. Post-must-fix review approved with no remaining must-fix findings, automated validation passed, and implementation did not reach the broader stable public/raw ID compatibility gate. Current-RID sidecar smoke and manual visual no-flicker proof remain blocked/not run, so no live visual closeout is claimed.
 - Current routing: this plan supersedes `plans/2026-05-19-submitted-prompt-duplication-fix-plan.md` and `plans/2026-05-20-prompt-boundary-stability-plan.md` for current prompt-duplication work. Those earlier plans remain historical evidence only.
 
 ## User Request
@@ -18,15 +18,18 @@ The user reported that the submitted-prompt duplication is still happening after
 
 The user explicitly requested four `xhigh` investigation agents, a step-back root-cause analysis, a robust solution plan, and a new Markdown plan in the repo. The user explicitly said not to implement yet.
 
+Follow-up implementation authorization was later given for the first mandatory slice only: reproduce and fix the same-message-ID real-part adoption gap that can render one submitted prompt bubble as `test` plus newline plus `test`, preserve rollback/cancel/repeated same-text semantics, add focused proof, and update this plan ledger without committing, pushing, merging, or cleaning up.
+
 ## Scope
 
 - Root-cause the remaining prompt duplication and working/status visual instability across runtime state, sidecar event semantics, control projection, and validation gaps.
 - Plan a robust implementation under reusable `src/` runtime/control layers and matching tests.
-- Write a durable Markdown plan only; do not change product code, tests, or runtime behavior in this pass.
+- Implement the authorized first mandatory slice only: same-message-ID submitted-prompt slot adoption for SSE and refresh paths, failed-POST rollback preservation until real-part acceptance, focused runtime/control proof, and plan ledger updates.
+- Leave the broader stable public/raw ID rewrite, live/manual sidecar proof, and UI visual closeout claims deferred until explicitly authorized and validated.
 
 ## Non-Goals
 
-- No product-code implementation in this plan-only pass.
+- No broad stable public/raw ID rewrite in this first implementation slice.
 - No broad same-text transcript deduplication.
 - No sample-host-only workaround.
 - No visual masking that hides legitimate repeated prompts or historical same-text turns.
@@ -282,19 +285,27 @@ Do not add a generic `test`-equals-`test` visual dedupe.
 | Create plan-only task worktree | Complete | Worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-prompt-duplication-root-cause-plan` on branch `ai/prompt-duplication-root-cause-plan`. |
 | Run four xhigh investigation lanes | Complete | Read-only investigate sessions `session-id-0941`, `session-id-0940`, `session-id-0939`, and `session-id-0938`. |
 | Synthesize root cause | Complete | This plan records same-ID part adoption gap, operation-window alias instability, and control represented-source risks. |
-| Write robust plan | Complete | This file is the requested Markdown plan and explicitly forbids product implementation in this pass. |
+| Write robust plan | Complete | This file is the requested Markdown plan and records that implementation was initially out of scope until the later first-slice authorization. |
 | Route current plan from index | Complete | `plans/README.md` routes current prompt-submission stable identity work to this plan and leaves earlier prompt-duplication plans as historical. |
 | Run max-confidence review | Complete | Six additional read-only investigate lanes reviewed runtime state, diagnostics/proof, control projection, test matrix, contract compatibility, and sequencing risk. |
 | Synthesize max-confidence findings | Complete | Plan now prioritizes same-ID part-slot adoption as the first mandatory slice, makes active status anchoring a required control invariant, and records normalized public ID/raw sidecar translation defaults. |
-| Implement product fix | Not started | Explicitly out of scope for this user request. |
-| Run docs-only validation | Complete | `git diff --check` passed and Markdown conflict-marker scan under `plans/` found no matches. Product tests are not applicable for this plan/index-only change. |
-| Prepare local handoff scope | Complete | The only intended changes are this plan and the `plans/README.md` routing update; local commit evidence is reported by the coordinating agent final response. |
+| Implement first mandatory same-ID runtime slice | Complete | `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs` now creates a narrow active submitted-prompt turn state with generation, public submitted message ID, submitted part slots, raw part IDs by slot, accepted state, and same-ID slot adoption before generic part insertion. The review must-fix additionally routes same-ID refresh snapshots through the same slot/acceptance rule before clearing rollback. |
+| Add fail-first same-ID runtime regressions | Complete | `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSessionTests.cs` includes same-ID SSE part adoption, failed-POST rollback after no-part SSE catch-up, failed-POST rollback after no-part same-ID refresh, equivalent SSE real-part acceptance after failed POST, and equivalent refresh real-part acceptance after failed POST. |
+| Preserve rollback and repeated same-text scope | Complete | Same-ID `message.updated` or refresh snapshots without a compatible real part no longer prove acceptance or clear rollback; equivalent same-ID real-part adoption clears rollback and keeps one accepted prompt. Rollback tombstones the unaccepted optimistic message so a stale no-part refresh cannot re-add it during failure recovery. Existing `FullyQualifiedName~SubmittedPrompt` tests, including same-text history/cancel cases, passed. |
+| Add focused control rendering proof | Complete | `TranscriptRenderingShowsDuplicateSubmittedPromptPartsAsJoinedLines` proves duplicate text parts render as `test` + `Environment.NewLine` + `test`; no control-side masking or public API change was added. |
+| Stable public/raw ID rewrite gate | Deferred | This slice fixed same-ID adoption without public/raw message ID divergence. `docs/reference/control-contract.md` was not updated because public message ID semantics and host-facing DTO/API shape were unchanged. |
+| Changed-file scope | Complete | Product/test/docs changes are limited to `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs`, `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSessionTests.cs`, `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.TranscriptRendering.cs`, and this plan. |
+| Record post-must-fix review | Complete | Independent review after the must-fix refresh rollback correction approved the slice with no remaining must-fix findings. |
+| Run focused implementation validation | Complete | `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPromptSameId"` passed 5/5. `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPrompt"` passed 28/28. `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptRenderingShowsDuplicateSubmittedPromptPartsAsJoinedLines"` passed 1/1. |
+| Run broader implementation validation | Complete | `OpenCodeAvaloniaEnsureDevSidecar=false dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 warnings/0 errors. The first `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` run had one Avalonia headless teardown NRE in `RawExternalOpenClassificationOnlyTreatsHttpAndHttpsAsUrls`; exact failed-filter rerun passed 3/3, and the subsequent full fast-suite rerun passed Core 15, Runtime 269, Controls 204, DebugHost 21, and ZellijSampleHost 60. |
+| Run docs/product validation | Complete | `git diff --check` passed and conflict-marker scan for edited `.cs`/`.md` files passed. Product validation passed focused same-ID, submitted-prompt, control rendering, solution build, failed-filter rerun, and full non-slow solution test routes listed above. |
+| Prepare local handoff scope | Complete | This implementation lane is intentionally uncommitted per user instruction; coordinator/review lane owns any later commit, push, merge, cleanup, or closeout decision. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Product implementation | Behavior change to fix the bug | Explicit follow-up implementation request after plan review | User explicitly said not to implement in this pass | Plan-only handoff | User requested plan-only | Blocked for this pass by user instruction | Wait for user approval before editing product code/tests. |
-| Live failing-frame evidence | Proving exact first duplicate source | Current-RID sidecar assets and an operator/runtime environment that reproduces the screenshot | This environment has not supplied live sidecar/manual GUI proof during this plan pass | Four-agent source analysis plus planned diagnostics | Not provided yet | Blocking visual no-flicker completion claim | Capture DebugHost/Zellij diagnostic window and screen recording during implementation validation. |
-| Current-RID sidecar smoke | Runtime route/event proof against selected custom sidecar | `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` or app-local current-RID sidecar assets | Previously unavailable in this environment | Use fake-server tests only as supplemental proof | Not bypassed | Blocking sidecar-backed completion claim | Provide/build sidecar assets before final validation. |
-| Public ID contract decision | Whether stable public local IDs can remain exposed while raw IDs are internally mapped | None before implementation | Max-confidence review found a safe default | Treat built-in runtime public message IDs as normalized OpenCodeAvalonia IDs and translate raw sidecar IDs internally; do not change public API shape unless implementation proves unavoidable | Default accepted by plan synthesis, not yet implemented | Resolved for planning; implementation must update `docs/reference/control-contract.md` if behavior is changed | Inspect and translate all runtime-owned action/DTO paths if raw/public IDs diverge. |
+| Product implementation | Behavior change to fix the bug | Explicit follow-up implementation request after plan review | User originally requested plan-only, then explicitly authorized first-slice implementation | Narrow same-ID slice only; no broad stable-ID rewrite | User authorized implementation for this slice | Resolved for first mandatory slice; broader phases remain out of scope | Coordinator/review lane should decide whether to continue later phases after reviewing evidence. |
+| Live failing-frame evidence | Proving exact first duplicate source and visual no-flicker outcome | Current-RID sidecar assets and an operator/runtime environment that reproduces the screenshot | Manual DebugHost/Zellij visual proof was not run in this implementation lane | Fail-first fake-server runtime tests plus focused control render proof | Not provided yet | Blocking any claim that the live/manual visual flicker is fully fixed | Capture DebugHost/Zellij diagnostic window and screen recording with current-RID custom sidecar before claiming visual closeout. |
+| Current-RID sidecar smoke | Runtime route/event proof against selected custom sidecar | `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` or app-local current-RID sidecar assets | `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` was unset and no usable asset root was found | Use fake-server tests only as supplemental proof | Not bypassed | Blocked; no current-RID sidecar proof is claimed | Provide/build sidecar assets before final validation. |
+| Public ID contract decision | Whether stable public local IDs can remain exposed while raw IDs are internally mapped | None for this same-ID slice | Same-ID adoption did not create public/raw message ID divergence or change host-facing DTO/API shape | Leave stable public/raw rewrite deferred; do not update `docs/reference/control-contract.md` until semantics change | Default accepted by plan synthesis | Deferred, not reached by this slice | Inspect and translate all runtime-owned action/DTO paths only if a later slice intentionally preserves public IDs across raw sidecar ID divergence. |

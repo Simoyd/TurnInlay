@@ -1044,6 +1044,41 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task TranscriptRenderingShowsDuplicateSubmittedPromptPartsAsJoinedLines()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-duplicate-submitted-prompt-parts",
+                    OpenCodeMessageRole.User,
+                    DateTimeOffset.UtcNow,
+                    [
+                        new OpenCodeTextMessagePart("test"),
+                        new OpenCodeTextMessagePart("test"),
+                    ],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+
+            await Task.Delay(75);
+
+            var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
+            var transcriptBlock = Assert.Single(ReadTranscriptBlocks(message));
+
+            Assert.Equal("Text", ReadEnumName(transcriptBlock, "Kind"));
+            Assert.Equal("test" + Environment.NewLine + "test", ReadProperty<string>(transcriptBlock, "TextForCopy"));
+
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TranscriptMessageGroupsUseRailInsteadOfOuterBubbleCard()
     {
         await _session.Dispatch(async () =>
