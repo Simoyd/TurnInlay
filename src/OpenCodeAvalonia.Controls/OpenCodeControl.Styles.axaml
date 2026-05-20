@@ -227,6 +227,12 @@
   <Style Selector="ScrollViewer#TranscriptScrollViewer">
     <Setter Property="Background" Value="Transparent" />
   </Style>
+  <Style Selector="StackPanel.transcriptMessageRoot">
+    <Setter Property="Margin" Value="{DynamicResource OpenCodeControlTranscriptGroupMargin}" />
+  </Style>
+  <Style Selector="StackPanel.transcriptMessageRoot.tightTrailing">
+    <Setter Property="Margin" Value="{DynamicResource OpenCodeControlTranscriptTightTrailingGroupMargin}" />
+  </Style>
   <Style Selector="ItemsRepeater#TranscriptItems">
     <Setter Property="HorizontalAlignment" Value="Stretch" />
   </Style>

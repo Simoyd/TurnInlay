@@ -4,11 +4,13 @@ Date: 2026-05-20
 
 ## Status
 
-- Phase: max-confidence review complete; ready for implementation when explicitly requested.
+- Phase: implementation, review, validation, and local task-branch handoff commit complete; push/merge/cleanup remain out of scope.
 - User request: there appears to be extra vertical space after the `Working` disclosure row in both expanded and collapsed states; make a Markdown plan to fix it.
 - Branch: `ai/working-block-spacing-plan`.
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-working-block-spacing-plan`.
 - Current confidence: high for a small control-layer spacing fix after geometry proof. The collapsed and expanded gaps likely share the synthetic `Working` message row trailing margin; compact-row bracket/rail height may also contribute visible slack, and expanded mode can additionally stack the last nested message margin with the outer synthetic row margin.
+- Implementation lane result: added an internal resource-backed tight trailing presentation hint for synthetic `Working` rows and only the last expanded nested `Working` message. Normal transcript rows still use `OpenCodeControlTranscriptGroupMargin`; tight rows use `OpenCodeControlTranscriptTightTrailingGroupMargin` through XAML style class binding.
+- Review lane result: approved with no required changes; normal spacing remains resource-backed, XAML scope is narrow, only synthetic `Working` rows and the final expanded nested `Working` message get tight trailing spacing, and geometry tests are meaningful.
 - Max-confidence lanes: 4 read-only `investigate`/xhigh reviews: Avalonia layout (`session-id-0955`), projection/presentation state (`session-id-0954`), validation strategy (`session-id-0953`), and UX/scope/workflow (`session-id-0952`).
 
 ## Screenshot Reading
@@ -88,6 +90,15 @@ Out of scope:
 - Disclosure button hit target, padding, min height, automation name, pointer handlers, and keyboard handlers remain intact.
 - No public API, runtime, sidecar, sample orchestration, provider/account, or host-owned shell behavior changes.
 
+## Implementation Notes
+
+- Changed `src/OpenCodeAvalonia.Controls/OpenCodeMessageViewItem.cs` and `src/OpenCodeAvalonia.Controls/OpenCodeMessageRenderState.cs` to carry an internal `UsesTightTrailingSpacing` presentation hint. Synthetic `Working` rows set it to `true`; ordinary rows remain `false`.
+- Changed expanded `Working` nested-message projection so only the last hidden original message is marked tight. Earlier hidden messages keep ordinary message spacing, preserving normal nested original-message rhythm.
+- Changed `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml`, `src/OpenCodeAvalonia.Controls/OpenCodeControl.Styles.axaml`, and `src/OpenCodeAvalonia.Controls/OpenCodeControl.Resources.axaml` so `TranscriptMessageRoot` margin is style/resource driven: normal rows use `OpenCodeControlTranscriptGroupMargin`; tight rows use new `OpenCodeControlTranscriptTightTrailingGroupMargin`.
+- Added focused headless geometry tests in `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.TranscriptRendering.cs` for collapsed and expanded `Working` boundaries. The collapsed test verifies the `WorkingDetailToggleButton` to next text bubble gap stays within `0` to `2.5` DIP and records bracket/group slack. The expanded test verifies only the final hidden nested row is tight, hidden-to-hidden spacing remains in the normal `3` to `4.75` DIP range, the last hidden bubble to next outer bubble stays within `0` to `4.75` DIP, and expanded original-message rails remain visible.
+- Expanded `Working` did need last-nested-only tightening after the outer synthetic row fix to avoid preserving the last nested message's own trailing group margin at the boundary. The implementation leaves all non-final nested hidden messages on normal resource-backed spacing.
+- No public control APIs, runtime behavior, work-boundary detection semantics, host/sample shell behavior, provider/account flows, disclosure button padding/min-height/automation/pointer/keyboard handlers, markdown spacing, footer metadata spacing, or message action layout were changed.
+
 ## Validation Plan
 
 - Focused new Controls geometry tests for collapsed and expanded `Working` bottom boundary spacing.
@@ -107,16 +118,27 @@ Out of scope:
 - [x] Inspected current transcript resources, `Working` XAML template, recursive expanded detail rendering, existing spacing geometry test, and historical working-detail plans.
 - [x] Wrote this plan with current evidence, implementation shape, validation plan, and blocker ledger.
 - [x] Ran 4 max-confidence read-only `investigate`/xhigh review lanes and synthesized material findings into this plan.
-- [ ] Implement collapsed and expanded `Working` spacing fix.
-- [ ] Add focused geometry tests.
-- [ ] Run implementation validation.
-- [ ] Commit implementation handoff.
+- [x] Implement collapsed and expanded `Working` spacing fix.
+- [x] Add focused geometry tests.
+- [x] Run implementation validation.
+- [x] Commit implementation handoff.
 
 ## Planning Validation Evidence
 
 - Source inspection plus max-confidence review only; no product build/test was run for this plan-only change.
 - Max-confidence read-only review lanes returned no human-needed decisions and no true blockers. Material findings were incorporated into the current evidence, synthesis, implementation shape, acceptance criteria, and validation plan sections.
 - Product tests are not applicable until code/test implementation begins.
+
+## Implementation Validation Evidence
+
+- passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~CollapsedWorkingRowUsesTightTrailingSpacingBeforeNextMessage|FullyQualifiedName~ExpandedWorkingRowOnlyTightensLastNestedMessageBeforeNextMessage|FullyQualifiedName~TranscriptMessageSpacingIsTightBetweenFooterAndNextMessage|FullyQualifiedName~TranscriptCollapsesCompletedRuntimeWorkBoundaryToWorkingRow" -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false -- RunConfiguration.MaxCpuCount=1` (`4` passed, `0` failed).
+- passed: `dotnet build OpenCodeAvalonia.sln -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`0` warnings, `0` errors).
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptRendering|Risk=TranscriptScroll" -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false -- RunConfiguration.MaxCpuCount=1` (`21` matching Controls tests passed; other projects reported no matching tests).
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false -- RunConfiguration.MaxCpuCount=1` (Core `15`, Runtime `244`, Controls `200`, DebugHost `20`, ZellijSampleHost `60`; `539` total passed, `0` failed).
+- passed: `git diff --check`.
+- passed: changed-file conflict-marker scan using ripgrep for `^(<<<<<<<|=======|>>>>>>>)` returned no matches.
+- not run: post-fix manual screenshot/operator visual acceptance.
+- not applicable: runtime/current-RID live sidecar proof for this UI-only spacing scope.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -125,3 +147,4 @@ Out of scope:
 | Exact visual acceptance | The screenshots identify perceived excess space, not a numeric pixel target | User/operator comparison screenshot after implementation | Headless geometry tests can quantify layout but not fully prove subjective visual feel | Use tight automated geometry thresholds and report manual screenshot acceptance separately | User supplied before-fix screenshots only | Open, non-blocking for planning | Do not claim screenshot acceptance until a post-fix visual check exists. |
 | Collapsed vs expanded root cause | Avoid fixing only one state if the two gaps have different contributors | Geometry measurements from focused tests | Static XAML inspection shows likely contributors but not final rendered bounds | Add tests before changing resources and preserve separate collapsed/expanded assertions | Not yet requested beyond plan | Clear default | Implementation should measure both states first. |
 | Sidecar/toolchain build path | Broad build may trigger sidecar ensure in environments with incompatible Node/Vite | Fixed local sidecar toolchain or approved sidecar-ensure opt-out for UI-only validation | Prior task showed sidecar ensure can fail for environment reasons unrelated to UI spacing | Use `-p:OpenCodeAvaloniaEnsureDevSidecar=false` for UI-only build/tests unless sidecar proof is explicitly required | Not separately confirmed for this task | Known non-blocking bypass | Record exact validation command and status during implementation. |
+| Implementation lane handoff commit | Repo normal write flow expects a local task-branch commit for durable handoff | Handoff-mode coordinator/user authorization after implementation lane | The implementation lane was explicitly forbidden from committing, but this handoff lane is authorized to create the local commit | Review status/diff/conflicts/secrets, update final evidence, then create the local task-branch commit | Handoff request explicitly authorized local commit only | Clear | Do not push, merge, rebase, amend, reset, cleanup, or delete branches. |
