@@ -191,14 +191,27 @@ internal sealed record OpenCodeRuntimeDiagnosticUpstreamChain(
     bool Overflow,
     bool CorrelationMatched,
     IReadOnlyList<OpenCodeRuntimeDiagnosticUpstreamStageSummary> StageSummaries,
-    IReadOnlyList<OpenCodeRuntimeDiagnosticUpstreamEvent> Events);
+    IReadOnlyList<OpenCodeRuntimeDiagnosticUpstreamEvent> Events,
+    int DroppedStageSummaryCount = 0,
+    bool StageSummaryOverflow = false);
 
 internal sealed record OpenCodeRuntimeDiagnosticUpstreamStageSummary(
     string Stage,
     string Action,
     string EventType,
     int Count,
-    bool CorrelationMatched);
+    bool CorrelationMatched,
+    string Shape = "unknown",
+    string RouteMode = "unknown",
+    double FirstRelativeMs = 0,
+    double LastRelativeMs = 0,
+    double MinRelativeMs = 0,
+    double MaxRelativeMs = 0,
+    int? MinCount = null,
+    int? MaxCount = null,
+    int? MinLength = null,
+    int? MaxLength = null,
+    int LengthTotal = 0);
 
 internal sealed record OpenCodeRuntimeDiagnosticUpstreamEvent(
     long Sequence,

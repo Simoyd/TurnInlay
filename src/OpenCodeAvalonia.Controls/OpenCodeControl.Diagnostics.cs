@@ -1,4 +1,6 @@
+using Avalonia.Controls;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Runtime;
 
@@ -98,6 +100,8 @@ public partial class OpenCodeControl
     {
         var now = DateTimeOffset.UtcNow;
         var tail = _viewModel.Messages.LastOrDefault();
+        var apply = _viewModel.LastRenderApplyDiagnostics;
+        var tailBounds = CaptureTailRenderBounds(tail);
         lock (_presentationDiagnosticGate)
         {
             var elapsedSinceSyncApplied = _lastSyncAppliedDiagnosticUtc == DateTimeOffset.MinValue
@@ -117,7 +121,17 @@ public partial class OpenCodeControl
                 tail?.Role,
                 tail?.PlainText.Length ?? 0,
                 elapsedSinceSyncApplied,
-                elapsedSincePresentationQueued));
+                elapsedSincePresentationQueued,
+                apply?.RowsApplied,
+                apply?.RowsChanged,
+                apply?.RowsNoOp,
+                apply?.TailKind,
+                apply?.TailRenderFingerprintBefore,
+                apply?.TailRenderFingerprintAfter,
+                apply?.TailRenderCacheHit,
+                apply?.ApplyDurationMs,
+                tailBounds is not null,
+                tailBounds));
             while (_presentationDiagnosticEvents.Count > MaxControlPresentationDiagnosticEvents)
             {
                 _presentationDiagnosticEvents.Dequeue();
@@ -128,6 +142,26 @@ public partial class OpenCodeControl
                 _lastSyncAppliedDiagnosticUtc = now;
             }
         }
+    }
+
+    private OpenCodeControlRenderBoundsDiagnostic? CaptureTailRenderBounds(OpenCodeMessageViewItem? tail)
+    {
+        if (tail is null)
+        {
+            return null;
+        }
+
+        var tailVisual = _transcriptItems
+            .GetVisualDescendants()
+            .OfType<Control>()
+            .FirstOrDefault(control => ReferenceEquals(control.DataContext, tail));
+        if (tailVisual is null)
+        {
+            return null;
+        }
+
+        var bounds = tailVisual.Bounds;
+        return new OpenCodeControlRenderBoundsDiagnostic(bounds.X, bounds.Y, bounds.Width, bounds.Height);
     }
 
     private void RecordTranscriptScrollDiagnosticEvent(string phase, bool? geometryChanged = null)

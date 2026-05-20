@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using OpenCodeAvalonia.Core;
@@ -35,6 +36,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private readonly Dictionary<string, OpenCodeMessageViewItem> _messagesById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OpenCodeTranscriptDetailExpansionState> _detailExpansionOverrides = new(StringComparer.Ordinal);
     private OpenCodeProjectionDiagnosticSnapshot _lastProjectionDiagnostics = OpenCodeProjectionDiagnosticSnapshot.Empty;
+    private OpenCodeControlRenderApplyDiagnostic? _lastRenderApplyDiagnostics;
     private string _titleText = DefaultTitleText;
     private string _statusText = "Not started";
     private string? _errorText;
@@ -373,6 +375,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         get => _contextSizeText;
         private set => SetField(ref _contextSizeText, value);
     }
+
+    internal OpenCodeControlRenderApplyDiagnostic? LastRenderApplyDiagnostics => _lastRenderApplyDiagnostics;
 
     public bool ShowDiagnostics
     {
@@ -1059,19 +1063,44 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetCompleteFinalOutputMessageIds(workBoundaries));
         var projected = ProjectMessagesForWorkBoundaries(source, workBoundaries, renderOptions);
         var suppressEmptyAssistantNoticeMessageId = ResolveLiveEmptyAssistantNoticeSuppressionMessageId(projected, sessionState);
+        var beforeTail = Messages.LastOrDefault();
+        var beforeTailId = beforeTail?.Id;
+        var beforeTailFingerprint = beforeTail?.HasRenderState == true ? (int?)beforeTail.RenderFingerprint : null;
+        var stopwatch = Stopwatch.StartNew();
+        RenderApplyCounts applyCounts;
 
         if (HasSameMessageOrder(projected))
         {
-            ApplyProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId);
+            applyCounts = ApplyProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId);
         }
         else if (IsAppendOnlyProjection(projected))
         {
-            AppendProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId);
+            applyCounts = AppendProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId);
         }
         else
         {
-            RebuildProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId);
+            applyCounts = RebuildProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId);
         }
+
+        stopwatch.Stop();
+        var afterTail = Messages.LastOrDefault();
+        var afterTailFingerprint = afterTail?.HasRenderState == true ? (int?)afterTail.RenderFingerprint : null;
+        _lastRenderApplyDiagnostics = new OpenCodeControlRenderApplyDiagnostic(
+            projected.Count,
+            applyCounts.Applied,
+            applyCounts.Changed,
+            applyCounts.NoOp,
+            afterTail?.Id,
+            afterTail?.Role,
+            GetDiagnosticTailKind(afterTail),
+            afterTail?.PlainText.Length ?? 0,
+            string.Equals(beforeTailId, afterTail?.Id, StringComparison.Ordinal) ? beforeTailFingerprint : null,
+            afterTailFingerprint,
+            beforeTailFingerprint is not null
+                && afterTailFingerprint is not null
+                && string.Equals(beforeTailId, afterTail?.Id, StringComparison.Ordinal)
+                && beforeTailFingerprint == afterTailFingerprint,
+            stopwatch.Elapsed.TotalMilliseconds);
 
         _lastProjectionDiagnostics = BuildProjectionDiagnostics(source, workBoundaries, projected, renderOptions, new OpenCodeDiagnosticCaptureOptions());
         _contextTokenCount = ExtractLatestContextTokenCount(source);
@@ -1115,27 +1144,33 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         return true;
     }
 
-    private void ApplyProjectedMessages(
+    private RenderApplyCounts ApplyProjectedMessages(
         IReadOnlyList<OpenCodeMessage> projected,
         OpenCodeMessageRenderOptions renderOptions,
         string? suppressEmptyAssistantNoticeMessageId)
     {
+        var changed = 0;
         for (var index = 0; index < projected.Count; index++)
         {
             var message = projected[index];
-            Messages[index].Apply(GetOrCreateRenderState(
+            if (Messages[index].Apply(GetOrCreateRenderState(
                 message,
                 renderOptions,
-                ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId)));
+                ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId))))
+            {
+                changed++;
+            }
         }
+
+        return new RenderApplyCounts(projected.Count, changed, projected.Count - changed);
     }
 
-    private void AppendProjectedMessages(
+    private RenderApplyCounts AppendProjectedMessages(
         IReadOnlyList<OpenCodeMessage> projected,
         OpenCodeMessageRenderOptions renderOptions,
         string? suppressEmptyAssistantNoticeMessageId)
     {
-        ApplyProjectedMessages(projected.Take(Messages.Count).ToArray(), renderOptions, suppressEmptyAssistantNoticeMessageId);
+        var counts = ApplyProjectedMessages(projected.Take(Messages.Count).ToArray(), renderOptions, suppressEmptyAssistantNoticeMessageId);
 
         for (var index = Messages.Count; index < projected.Count; index++)
         {
@@ -1144,21 +1179,38 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 message,
                 renderOptions,
                 ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId)));
+            counts = counts with
+            {
+                Applied = counts.Applied + 1,
+                Changed = counts.Changed + 1,
+            };
         }
+
+        return counts;
     }
 
-    private void RebuildProjectedMessages(
+    private RenderApplyCounts RebuildProjectedMessages(
         IReadOnlyList<OpenCodeMessage> projected,
         OpenCodeMessageRenderOptions renderOptions,
         string? suppressEmptyAssistantNoticeMessageId)
     {
         var projectedIds = projected.Select(message => message.Id).ToHashSet(StringComparer.Ordinal);
-        var next = projected
-            .Select(message => GetOrCreateMessageViewItem(
+        var changed = 0;
+        var next = new OpenCodeMessageViewItem[projected.Count];
+        for (var index = 0; index < projected.Count; index++)
+        {
+            var message = projected[index];
+            next[index] = GetOrCreateMessageViewItem(
                 message,
                 renderOptions,
-                ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId)))
-            .ToArray();
+                ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId),
+                out var itemChanged);
+            if (itemChanged)
+            {
+                changed++;
+            }
+        }
+
         foreach (var staleId in _messagesById.Keys.Where(id => !projectedIds.Contains(id)).ToArray())
         {
             _messagesById.Remove(staleId);
@@ -1169,6 +1221,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             Messages.Add(message);
         }
+
+        return new RenderApplyCounts(projected.Count, changed, projected.Count - changed);
     }
 
     private OpenCodeMessageViewItem GetOrCreateMessageViewItem(
@@ -1176,15 +1230,38 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         OpenCodeMessageRenderOptions renderOptions,
         bool suppressEmptyAssistantNotice)
     {
+        return GetOrCreateMessageViewItem(message, renderOptions, suppressEmptyAssistantNotice, out _);
+    }
+
+    private OpenCodeMessageViewItem GetOrCreateMessageViewItem(
+        OpenCodeMessage message,
+        OpenCodeMessageRenderOptions renderOptions,
+        bool suppressEmptyAssistantNotice,
+        out bool changed)
+    {
         if (!_messagesById.TryGetValue(message.Id, out var item))
         {
             item = new OpenCodeMessageViewItem(message.Id);
             _messagesById[message.Id] = item;
         }
 
-        item.Apply(GetOrCreateRenderState(message, renderOptions, suppressEmptyAssistantNotice));
+        changed = item.Apply(GetOrCreateRenderState(message, renderOptions, suppressEmptyAssistantNotice));
         return item;
     }
+
+    private static string? GetDiagnosticTailKind(OpenCodeMessageViewItem? item)
+    {
+        if (item is null)
+        {
+            return null;
+        }
+
+        return item.Blocks.Count == 0
+            ? "empty"
+            : string.Join(",", item.Blocks.Select(static block => block.Kind.ToString()).Distinct(StringComparer.Ordinal));
+    }
+
+    private readonly record struct RenderApplyCounts(int Applied, int Changed, int NoOp);
 
     private static string? ResolveLiveEmptyAssistantNoticeSuppressionMessageId(
         IReadOnlyList<OpenCodeMessage> projected,

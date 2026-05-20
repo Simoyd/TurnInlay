@@ -299,6 +299,8 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
                     Stage = SanitizeDiagnosticStage(summary.Stage),
                     Action = SanitizeDiagnosticAction(summary.Action),
                     EventType = SanitizeDiagnosticEventType(summary.EventType),
+                    Shape = SanitizeDiagnosticShape(summary.Shape) ?? "unknown",
+                    RouteMode = SanitizeDiagnosticRouteMode(summary.RouteMode) ?? "unknown",
                 }).ToArray(),
                 Events = window.UpstreamChain.Events.Select(entry => entry with
                 {

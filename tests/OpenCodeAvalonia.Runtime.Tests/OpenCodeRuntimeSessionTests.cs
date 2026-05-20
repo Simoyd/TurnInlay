@@ -853,17 +853,61 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
         InvokeStartDiagnosticTraceWindow(session, "submit");
 
+        InvokeRecordDiagnosticTraceEvent(session, "stream-delta", "applied", eventType: "message.part.delta", deltaLength: 12, applied: true);
+
         for (var index = 0; index < 300; index++)
         {
-            InvokeRecordDiagnosticTraceEvent(session, "sse", "received");
+            InvokeRecordDiagnosticTraceEvent(session, "sse", "received", eventType: "session.status");
         }
 
         var window = session.ExportDiagnosticTraceWindows().Current;
 
         Assert.NotNull(window);
         Assert.True(window!.DroppedEventCount > 0);
-        Assert.Equal("connected-only", window.Classifications.DeltaReceiveState);
-        Assert.Equal("activity-only", window.Classifications.OutputSource);
+        Assert.Equal("applied-visible-growth", window.Classifications.DeltaReceiveState);
+        Assert.Equal("delta-streaming", window.Classifications.OutputSource);
+        Assert.Equal(1, window.StreamingDeltas.AppliedCount);
+        Assert.Equal(300, window.SseReceive.RawEventsRead);
+        Assert.Contains(window.SseReceive.EventTypeSummaries, summary => summary.EventType == "session.status" && summary.Action == "received" && summary.Count == 300);
+    }
+
+    [Fact]
+    public async Task DiagnosticEventLossTreeUsesUpstreamAggregateSummariesWhenRawEventsOverflow()
+    {
+        await using var session = CreateUninitializedSessionWithCredentials(
+            OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password"));
+        const string correlation = "ocav-999999999999999999999999";
+
+        InvokeStartDiagnosticTraceWindow(session, "submit", correlation);
+        InvokeRecordUpstreamStreamDiagnosticsSnapshot(
+            session,
+            correlation,
+            dropped: 500,
+            overflow: true,
+            stageSummaries:
+            [
+                new { stage = "provider.stream", action = "chunk", eventType = "text-delta", shape = "text-delta", correlation, match = true, count = 4, minLength = 4, maxLength = 8, lengthTotal = 20, firstRelativeMs = 1, lastRelativeMs = 8, minRelativeMs = 1, maxRelativeMs = 8 },
+                new { stage = "processor.delta", action = "updated", eventType = "text-delta", shape = "text-delta", correlation, match = true, count = 4, minLength = 4, maxLength = 8, lengthTotal = 20, firstRelativeMs = 2, lastRelativeMs = 9, minRelativeMs = 2, maxRelativeMs = 9 },
+                new { stage = "session.updatePartDelta", action = "returned", eventType = "message.part.delta", shape = "bus-payload", correlation, match = true, count = 4, firstRelativeMs = 3, lastRelativeMs = 10, minRelativeMs = 3, maxRelativeMs = 10 },
+                new { stage = "bus.publish", action = "published", eventType = "message.part.delta", shape = "bus-payload", correlation, match = true, count = 4, firstRelativeMs = 4, lastRelativeMs = 11, minRelativeMs = 4, maxRelativeMs = 11 },
+                new { stage = "global.bus", action = "emit", eventType = "message.part.delta", shape = "global-envelope", correlation, match = true, count = 4, firstRelativeMs = 5, lastRelativeMs = 12, minRelativeMs = 5, maxRelativeMs = 12 },
+                new { stage = "route.event", action = "write", eventType = "message.part.delta", shape = "bus-payload", routeMode = "instance-event-filtered", correlation, match = true, count = 4, firstRelativeMs = 6, lastRelativeMs = 13, minRelativeMs = 6, maxRelativeMs = 13 },
+            ],
+            events:
+            [
+                new { seq = 999, relativeMs = 999, stage = "route.event", action = "disconnect", correlation },
+            ]);
+
+        var window = session.ExportDiagnosticTraceWindows().Current;
+
+        Assert.NotNull(window);
+        Assert.True(window!.UpstreamChain.Overflow);
+        Assert.Equal(500, window.UpstreamChain.DroppedEventCount);
+        Assert.False(window.UpstreamChain.StageSummaryOverflow);
+        Assert.True(window.UpstreamChain.CorrelationMatched);
+        Assert.Contains(window.UpstreamChain.StageSummaries, summary => summary.Stage == "provider.stream" && summary.Count == 4 && summary.MaxLength == 8);
+        Assert.Equal("runtime-receive-missing", window.EventLossTree.Classification);
+        Assert.Equal("runtime.receive", window.EventLossTree.FirstMissingStage);
     }
 
     [Fact]
@@ -8450,7 +8494,13 @@ public sealed class OpenCodeRuntimeSessionTests
         });
     }
 
-    private static void InvokeRecordDiagnosticTraceEvent(OpenCodeRuntimeSession session, string phase, string action, string? eventType = null)
+    private static void InvokeRecordDiagnosticTraceEvent(
+        OpenCodeRuntimeSession session,
+        string phase,
+        string action,
+        string? eventType = null,
+        int? deltaLength = null,
+        bool? applied = null)
     {
         var method = typeof(OpenCodeRuntimeSession).GetMethod(
             "RecordDiagnosticTraceEvent",
@@ -8460,6 +8510,8 @@ public sealed class OpenCodeRuntimeSessionTests
         arguments[0] = phase;
         arguments[1] = action;
         arguments[2] = eventType;
+        arguments[5] = deltaLength;
+        arguments[6] = applied;
         method.Invoke(session, arguments);
     }
 
@@ -8492,6 +8544,17 @@ public sealed class OpenCodeRuntimeSessionTests
 
     private static void InvokeRecordUpstreamStreamDiagnostics(OpenCodeRuntimeSession session, string correlationLabel, params object[] events)
     {
+        InvokeRecordUpstreamStreamDiagnosticsSnapshot(session, correlationLabel, dropped: 0, overflow: false, stageSummaries: [], events);
+    }
+
+    private static void InvokeRecordUpstreamStreamDiagnosticsSnapshot(
+        OpenCodeRuntimeSession session,
+        string correlationLabel,
+        int dropped,
+        bool overflow,
+        object[] stageSummaries,
+        object[] events)
+    {
         var method = typeof(OpenCodeRuntimeSession).GetMethod(
             "RecordUpstreamStreamDiagnostics",
             BindingFlags.Instance | BindingFlags.NonPublic);
@@ -8500,8 +8563,11 @@ public sealed class OpenCodeRuntimeSessionTests
         {
             schema = "opencode.avalonia.stream.diagnostics.v1",
             enabled = true,
-            dropped = 0,
-            overflow = false,
+            dropped,
+            overflow,
+            droppedSummaries = 0,
+            summaryOverflow = false,
+            stageSummaries,
             events,
         }));
         method!.Invoke(session, new object?[] { document.RootElement, correlationLabel });

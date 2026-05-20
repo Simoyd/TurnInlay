@@ -6,7 +6,7 @@ Branch: `ai/posthoc-stream-instrumentation-plan`
 
 Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-posthoc-stream-instrumentation-plan`
 
-Status: first implementation slice is implemented in the assigned task worktree; post-review fixes are being applied for runtime settle/quiet retention, final notification capture, metadata caps, stronger leak canaries, and plan freshness, with no commit/push/merge per coordinator instruction.
+Status: latest diagnostics refinement is being completed in `/home/operator/source/repos/worktrees/OpenCodeAvalonia-stream-root-diagnostics-plan` on `ai/stream-root-diagnostics-plan`; upstream aggregate diagnostics are committed and pushed to `origin/avalonia/stream-root-diagnostics` at `6f849bc2a8a73fd4f00cdce1e7427fe26aa996df`, with parent validation and local handoff pending.
 
 ## Goal
 
@@ -225,7 +225,7 @@ Acceptance matrix for future implementation:
 
 ## Out Of Scope For This Implementation Slice
 
-- Control `PresentationEvents`, dispatcher/render/layout timing, sidecar/provider timestamp metadata, public telemetry APIs, HTTP marker mutation, typewriter smoothing, Zellij diagnostics, dynamic sidecar negotiation, official sidecar support, and ambient sidecar acceptance remain out of scope.
+- Sidecar/provider timestamp metadata, public telemetry APIs, HTTP marker mutation, typewriter smoothing, Zellij diagnostics, dynamic sidecar negotiation, official sidecar support, and ambient sidecar acceptance remain out of scope. Control render-apply and tail-layout metadata is now included only as bounded diagnostics; UI rendering behavior, cadence, and throttles are unchanged.
 - No raw prompt/model-output logging by default.
 - No event replay protocol, persisted SSE cursor, `Last-Event-ID`, or durable stream log.
 - No public telemetry/observability API commitment for host apps.
@@ -256,6 +256,12 @@ Acceptance matrix for future implementation:
 - [x] Strengthen DebugHost retained-window endpoint canaries by seeding the fixture with sensitive text-like metadata and sanitizing default endpoint/export responses before serialization.
 - [x] Fix remaining review failure so a new submit first settles/retains an already terminal current trace window instead of overwriting its `completed`, `failed`, or `cancelled` status with `superseded`.
 - [x] Triaged transient full-suite autosave timeout and found no reproducible evidence that current diagnostics changes affected autosave/snapshot timing or test isolation.
+- [x] Added upstream retention-proof aggregate `stageSummaries` with bounded stage/action/event/shape/route/correlation keys, timing/count/length ranges, and explicit summary-overflow counters.
+- [x] Committed and pushed upstream branch `origin/avalonia/stream-root-diagnostics` at `6f849bc2a8a73fd4f00cdce1e7427fe26aa996df`.
+- [x] Updated the parent submodule gitlink and resolver expected fork commit to `6f849bc2a8a73fd4f00cdce1e7427fe26aa996df`.
+- [x] Updated parent runtime consumption so upstream stage summaries and SSE receive summaries/classifications use aggregate counters instead of retained raw events.
+- [x] Added control render-apply/fingerprint/tail-bounds diagnostics through existing presentation events.
+- [x] Updated DebugHost diagnostics playbook and current-state docs for aggregate/render diagnostics and the remaining live-rerun requirement.
 
 ## Validation Ledger
 
@@ -291,11 +297,17 @@ Acceptance matrix for future implementation:
 - passed: autosave timeout triage `git diff --check`.
 - passed: autosave timeout triage full fast-suite rerun via `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" --logger "console;verbosity=minimal"` with Core 15/15, Runtime 250/250, Controls 197/197, DebugHost 21/21, and ZellijSampleHost 60/60 passed.
 - passed: autosave timeout triage post-ledger `git diff --check`.
+- blocked: initial upstream focused test from submodule root via `bun test packages/opencode/test/diagnostic/stream.test.ts` refused to run from the repository root because upstream config points root test scans at `do-not-run-tests-from-root`; reran from `packages/opencode`.
+- passed: upstream focused diagnostic tests via `bun test test/diagnostic/stream.test.ts` from `upstream/opencode/packages/opencode` with 8/8 passed.
+- passed: upstream pre-push hook `bun turbo typecheck` during `git push origin avalonia/stream-root-diagnostics`; 13/13 typecheck tasks succeeded. Warning only: Bun `1.3.14` differs from expected `1.3.13`.
+- passed: focused runtime aggregate diagnostics via `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~DiagnosticTraceDeltaReceiveStateUsesAggregatesWhenRawEventsDrop|FullyQualifiedName~DiagnosticEventLossTreeUsesUpstreamAggregateSummariesWhenRawEventsOverflow"`; 2/2 passed.
+- passed: focused control render diagnostics via `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~DiagnosticsCapturePresentationAndTranscriptScrollCheckpoints"`; 1/1 passed.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Post-hoc live proof | Proving real provider/sidecar/runtime/control cadence after implementation | Run DebugHost with retained-window instrumentation and export the last completed window after a real response | Live Windows/provider proof requires an operator/provider run outside this implementation slice | Implemented retained windows with fake-server and endpoint proof; do not claim real provider cadence until live capture happens | User requested first implementation slice only | Deferred, not a blocker for this slice | Run DebugHost and inspect `/debug/diagnostic-windows/latest` after a real response |
+| Latest diagnostics live rerun | Proving the new upstream aggregate summaries and control render diagnostics in a real DebugHost/provider run | Run DebugHost with diagnostics enabled against the selected current-RID custom sidecar and export `/debug/diagnostic-windows/latest` after a real streamed response | User explicitly scoped live DebugHost rerun/proof out of this implementation lane | Implement source/tests/docs now; report live proof as the exact next action | User marked live rerun out of scope | Deferred, not a blocker for this lane | Run `debug-windows.cmd`, send a streaming prompt, then fetch/copy `/debug/diagnostic-windows/latest` |
 | Provider-vs-sidecar split | Separating provider generation cadence from sidecar buffering | Sidecar-emitted metadata timestamps/counters or accepted narrower claim | Runtime can only observe when events reach this process | Treat runtime receive cadence as sidecar/client cadence unless sidecar metadata is added | Not yet decided | Open design constraint | During implementation planning, decide whether sidecar metadata is needed for the desired proof level |
 | HTTP marker mutation | Attaching markers after completion without weakening the current read-only diagnostics posture | Explicit decision to add mutating diagnostic endpoints if UI-local markers are insufficient | Current DebugHost diagnostics are GET-only/read-only and tests cover non-GET rejection | Default to UI-local predefined markers or defer marker support | Not requested | Deferred, not a blocker for post-hoc capture | Do not add marker POST/PUT endpoints in the first implementation slice |

@@ -160,6 +160,7 @@ Here is wide code.
                 diagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions(HistoryLimit: 300));
                 if (diagnostics.PresentationEvents.Any(entry => entry.Phase == "sync-applied")
                     && diagnostics.PresentationEvents.Any(entry => entry.Phase == "render-priority")
+                    && diagnostics.PresentationEvents.Any(entry => entry.RowsApplied > 0 && entry.TailRenderFingerprintAfter is not null)
                     && diagnostics.TranscriptScrollEvents.Any(entry => entry.Phase == "layout-updated")
                     && diagnostics.TranscriptScrollEvents.Any(entry => entry.Phase is "follow-pass" or "scroll-to-bottom"))
                 {
@@ -170,6 +171,9 @@ Here is wide code.
 
             Assert.Contains(diagnostics.PresentationEvents, entry => entry.Phase == "sync-applied" && entry.ProjectedRowCount > 0 && entry.TailTextLength > 0);
             Assert.Contains(diagnostics.PresentationEvents, entry => entry.Phase == "render-priority" && entry.MillisecondsSincePresentationQueued is >= 0);
+            Assert.Contains(diagnostics.PresentationEvents, entry => entry.RowsApplied > 0 && entry.RowsChanged >= 0 && entry.RowsNoOp >= 0 && entry.ApplyDurationMs >= 0);
+            Assert.Contains(diagnostics.PresentationEvents, entry => entry.TailMessageId is not null && entry.TailRole is not null && entry.TailKind is not null && entry.TailTextLength > 0 && entry.TailRenderFingerprintAfter is not null);
+            Assert.Contains(diagnostics.PresentationEvents, entry => entry.Phase == "render-priority" && entry.TailRealizedVisual == true && entry.TailBounds is { Height: > 0, Width: > 0 });
             Assert.Contains(diagnostics.TranscriptScrollEvents, entry => entry.Phase == "layout-updated" && entry.ProjectedRowCount > 0);
             Assert.Contains(diagnostics.TranscriptScrollEvents, entry => entry.Phase is "follow-pass" or "scroll-to-bottom");
 

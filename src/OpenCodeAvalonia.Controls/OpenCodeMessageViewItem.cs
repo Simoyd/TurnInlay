@@ -72,6 +72,8 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     public bool UsesTightTrailingSpacing => _usesTightTrailingSpacing;
     public string? TurnFooterText => _turnFooterText;
     public bool HasTurnFooter => !string.IsNullOrWhiteSpace(TurnFooterText);
+    internal int RenderFingerprint => _renderFingerprint;
+    internal bool HasRenderState => _hasRenderState;
     public string DiagnosticsLabel => DiagnosticItems.Count == 1
         ? "Debug 1"
         : $"Debug {DiagnosticItems.Count.ToString(CultureInfo.InvariantCulture)}";
@@ -81,11 +83,11 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     public bool CanOpenExternal => PrimaryExternalTarget is not null;
     public bool CanHostAssistantActivityIndicator => string.Equals(Role, nameof(OpenCodeMessageRole.Assistant), StringComparison.OrdinalIgnoreCase);
     public bool CanHostPendingPromptActivityIndicator => _canHostPendingPromptActivityIndicator;
-    public void Apply(OpenCodeMessageRenderState renderState)
+    public bool Apply(OpenCodeMessageRenderState renderState)
     {
         if (_hasRenderState && _renderFingerprint == renderState.Fingerprint)
         {
-            return;
+            return false;
         }
         _hasRenderState = true;
         _renderFingerprint = renderState.Fingerprint;
@@ -146,6 +148,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanOpenExternal));
         OnPropertyChanged(nameof(CanHostAssistantActivityIndicator));
         OnPropertyChanged(nameof(CanHostPendingPromptActivityIndicator));
+        return true;
     }
     public void InvalidateRenderState()
     {

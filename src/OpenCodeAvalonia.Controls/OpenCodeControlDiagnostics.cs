@@ -46,7 +46,37 @@ internal sealed record OpenCodeControlPresentationDiagnosticEvent(
     string? TailRole,
     int TailTextLength,
     double? MillisecondsSinceSyncApplied,
-    double? MillisecondsSincePresentationQueued);
+    double? MillisecondsSincePresentationQueued,
+    int? RowsApplied = null,
+    int? RowsChanged = null,
+    int? RowsNoOp = null,
+    string? TailKind = null,
+    int? TailRenderFingerprintBefore = null,
+    int? TailRenderFingerprintAfter = null,
+    bool? TailRenderCacheHit = null,
+    double? ApplyDurationMs = null,
+    bool? TailRealizedVisual = null,
+    OpenCodeControlRenderBoundsDiagnostic? TailBounds = null);
+
+internal sealed record OpenCodeControlRenderBoundsDiagnostic(
+    double X,
+    double Y,
+    double Width,
+    double Height);
+
+internal sealed record OpenCodeControlRenderApplyDiagnostic(
+    int ProjectedRowCount,
+    int RowsApplied,
+    int RowsChanged,
+    int RowsNoOp,
+    string? TailMessageId,
+    string? TailRole,
+    string? TailKind,
+    int TailTextLength,
+    int? TailRenderFingerprintBefore,
+    int? TailRenderFingerprintAfter,
+    bool TailRenderCacheHit,
+    double ApplyDurationMs);
 
 internal sealed record OpenCodeControlTranscriptScrollDiagnosticEvent(
     long Sequence,
