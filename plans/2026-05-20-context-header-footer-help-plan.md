@@ -1,13 +1,13 @@
 # Context Header And Footer Help Removal Plan
 
 Date: 2026-05-20
-Status: Max-confidence reviewed; ready for a separate implementation prompt. No product implementation in this branch.
+Status: Implementation, review, and validation evidence recorded in the existing task worktree. Not committed, merged, pushed, or cleaned up by request.
 
 ## Request
 
 Remove the bottom composer help text and move the context-size readout to the top chrome immediately left of the pane close `X`. The visible context text should omit the leading word `Context`; a normal populated value should read like `123.2K (12%)`.
 
-## Current Findings
+## Pre-Implementation Findings
 
 - `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml` renders the top header row in `ToolbarTitleRow`; the host-provided right-side chrome is `ToolbarPresenter` at the far right.
 - The Zellij sample close `X` is a `HoldToCloseButton` assigned through `pane.Control.ToolbarContent` in `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`, so placing the context readout immediately before `ToolbarPresenter` puts it to the left of the `X` without sample-specific layout code.
@@ -24,6 +24,25 @@ Remove the bottom composer help text and move the context-size readout to the to
   - Test coverage, validation strategy, and acceptance criteria, task `session-id-0950`.
   - User outcome, Zellij visual intent, accessibility, and product/sample boundary, task `session-id-0949`.
 - Synthesis: no human-needed decisions or true blockers were found. The material refinements are to update docs during implementation, cover the `_contextSizeText` initializer, bound/truncate the header context readout so host toolbar content/close buttons stay visible, preserve accessible naming despite dropping the visible `Context` label, and expand tests to prove both absence of the bottom help row and header ordering before the host toolbar slot.
+
+## Completed Lane Evidence
+
+- Implementation lane verdict: implemented.
+- Review lane verdict: approved; no material findings. Review validation was not run.
+- Validation lane verdict: validated for the UI-only implementation route using `-p:OpenCodeAvaloniaEnsureDevSidecar=false` where build/test commands needed to avoid the local sidecar Web UI toolchain blocker.
+- Sidecar-inclusive build status: blocked. A normal sidecar-inclusive `dotnet build OpenCodeAvalonia.sln -m:1` is blocked by the local Node/Vite toolchain because Node.js is `18.19.1`, while Vite requires `20.19+` or `22.12+`; the observed failure is `crypto.hash is not a function`.
+- Scope of proof: no sidecar-inclusive runtime artifact proof is claimed. The accepted validation evidence is UI/control/sample-host focused, with the sidecar ensure disabled for commands that would otherwise enter the blocked sidecar Web UI build.
+- Validation passed: `dotnet build OpenCodeAvalonia.sln -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false` with `0` warnings and `0` errors.
+- Validation passed: `dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~OpenCodeControlTests" -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false -- RunConfiguration.MaxCpuCount=1`; Controls `216/216`.
+- Validation passed: `dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~ZellijSampleHostTests" -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false -- RunConfiguration.MaxCpuCount=1`; ZellijSampleHost `51/51`.
+- Validation passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false -- RunConfiguration.MaxCpuCount=1`; Controls `7/7`.
+- Validation passed after intermittent fast-suite failures were rerun exactly: `dotnet test OpenCodeAvalonia.sln --no-build --filter "Speed!=Slow" -m:1 -- RunConfiguration.MaxCpuCount=1`; Core `15/15`, Runtime `244/244`, Controls `199/199`, DebugHost `20/20`, ZellijSampleHost `60/60`.
+- Validation passed: `git diff --check`.
+- Validation passed: Markdown conflict-marker scan.
+- Validation passed: targeted stale footer wording scan in changed current docs.
+- State artifact evidence: parent `git status --short` had only tracked modified task files and no parent untracked files at validation-lane handoff.
+- State artifact evidence: `upstream/opencode` was initialized and its tracked/untracked non-ignored state was clean at validation-lane handoff.
+- No-cleanup state: ignored submodule artifacts from sidecar ensure/build, including `node_modules/` and ignored model snapshot files, were left in place because cleanup was out of scope.
 
 ## Implementation Plan
 
@@ -81,12 +100,29 @@ Remove the bottom composer help text and move the context-size readout to the to
 - [x] Wrote the implementation plan without changing product code.
 - [x] Ran three read-only max-confidence review lanes and synthesized material refinements.
 - [x] Updated this plan with review results, docs obligations, acceptance criteria, and strengthened validation.
-- [ ] Implementation not started by request.
-- [ ] Product validation not run; not applicable for this plan-only change.
+- [x] Recorded implementation lane verdict: implemented.
+- [x] Recorded review lane verdict: approved with no material findings; review validation not run.
+- [x] Implemented the header context readout directly before `ToolbarPresenter` in `OpenCodeControl.axaml`.
+- [x] Removed the visible bottom composer helper/context row without adding replacement help text.
+- [x] Updated `_contextSizeText` and `RefreshContextSizeText()` so all visible context-size strings omit the `Context` prefix.
+- [x] Added bounded/trimming header context styling and preserved `Context size` automation identity with value help/tooltip text.
+- [x] Updated control and Zellij tests for header placement, old helper absence, unprefixed normal/staged/staged-only text, and close-button ordering.
+- [x] Updated `docs/reference/control-contract.md` and `docs/architecture/current-state.md` for the new header/footer shape.
+- [x] Recorded validation lane verdict: validated for the UI-only implementation using `-p:OpenCodeAvaloniaEnsureDevSidecar=false`; no sidecar-inclusive proof claimed.
+- [x] Validation passed: `dotnet build OpenCodeAvalonia.sln -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false` with `0` warnings and `0` errors.
+- [x] Validation passed: `dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~OpenCodeControlTests" -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false -- RunConfiguration.MaxCpuCount=1`; Controls `216/216`.
+- [x] Validation passed: `dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~ZellijSampleHostTests" -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false -- RunConfiguration.MaxCpuCount=1`; ZellijSampleHost `51/51`.
+- [x] Validation passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false -- RunConfiguration.MaxCpuCount=1`; Controls `7/7`.
+- [x] Validation passed after initial intermittent fast-suite failures were rerun exactly: `dotnet test OpenCodeAvalonia.sln --no-build --filter "Speed!=Slow" -m:1 -- RunConfiguration.MaxCpuCount=1`; Core `15/15`, Runtime `244/244`, Controls `199/199`, DebugHost `20/20`, ZellijSampleHost `60/60`.
+- [x] Validation passed: `git diff --check`.
+- [x] Validation passed: Markdown conflict-marker scan.
+- [x] Validation passed: targeted stale footer wording scan in changed current docs.
+- [x] Recorded validation-lane state artifacts: parent worktree had only tracked modified task files and no parent untracked files; initialized `upstream/opencode` tracked/untracked non-ignored state was clean; ignored sidecar ensure/build artifacts remained because cleanup was out of scope.
 
 ## Manual Blocker And Bypass Ledger
 
-- Manual blockers: none for planning.
-- Bypasses used: none.
-- Unavailable resources: no manual screenshot/smoke validation requested or needed for plan-only work.
-- Scope guard: implementation is intentionally blocked by the user's `don't implement` instruction.
+- Manual blockers: normal sidecar-inclusive `dotnet build OpenCodeAvalonia.sln -m:1` is blocked in this environment because the dev sidecar Web UI build uses Vite requiring Node.js `20.19+` or `22.12+`, while the available Node.js is `18.19.1`; the observed sidecar error is `crypto.hash is not a function`.
+- Bypasses used: no code/runtime bypasses; validation used `-p:OpenCodeAvaloniaEnsureDevSidecar=false` for the UI-only implementation proof, and no sidecar-inclusive runtime artifact proof is claimed.
+- Unavailable resources: manual screenshot/Windows smoke not requested or run.
+- Cleanup blockers/constraints: cleanup was explicitly out of scope. The validation handoff recorded no parent untracked files and a tracked/untracked non-ignored clean `upstream/opencode`, but ignored submodule artifacts from sidecar ensure/build, including `node_modules/` and ignored model snapshot files, remained in place.
+- Scope guard: no runtime/core sidecar behavior or public API changes were made.

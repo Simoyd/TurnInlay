@@ -1765,8 +1765,15 @@ public sealed class ZellijSampleHostTests : IDisposable
             var pathText = detailGrid.Children.OfType<TextBlock>().Single(block => AutomationProperties.GetName(block) == "Workspace path for Operator");
             var workspaceButton = Assert.IsType<Button>(detailGrid.Children.Single(child => AutomationProperties.GetName(child) == "Change workspace for Operator"));
             var closeButton = Assert.IsType<HoldToCloseButton>(FindButton(window, "Hold to close sample pane Operator"));
+            var contextSize = pane.Control.FindControl<TextBlock>("ContextSizeTextBlock");
+            var toolbarPresenter = pane.Control.FindControl<ContentPresenter>("ToolbarPresenter");
 
             Assert.Equal("Pane toolbar detail for Operator", AutomationProperties.GetName(detailGrid));
+            Assert.NotNull(contextSize);
+            Assert.NotNull(toolbarPresenter);
+            Assert.Equal("--", contextSize!.Text);
+            Assert.Equal(1, Grid.GetColumn(contextSize));
+            Assert.Equal(2, Grid.GetColumn(toolbarPresenter));
             Assert.Equal(2, detailGrid.ColumnDefinitions.Count);
             Assert.Equal(4, detailGrid.ColumnSpacing);
             Assert.True(detailGrid.ClipToBounds);
@@ -1786,6 +1793,9 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Equal(HoldToCloseButton.CompactSize, closeButton.MinHeight);
             Assert.Contains("ghost", closeButton.Classes);
             Assert.Contains("headerAction", closeButton.Classes);
+            var contextBounds = GetBoundsRelativeTo(contextSize, window);
+            var closeBounds = GetBoundsRelativeTo(closeButton, window);
+            Assert.True(contextBounds.Right <= closeBounds.Left + 1, "The reusable control header should render context size immediately left of the sample close button.");
 
             FlyoutBase.ShowAttachedFlyout(pane.Control.FindControl<Button>("SessionMenuButton")!);
             await Task.Delay(50);

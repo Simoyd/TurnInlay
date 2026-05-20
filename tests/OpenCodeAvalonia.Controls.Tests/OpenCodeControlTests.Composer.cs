@@ -278,7 +278,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ComposerDensityReducesWideFootprintAndKeepsHelperContextVisible()
+    public async Task ComposerDensityReducesWideFootprintAndKeepsHeaderContextVisible()
     {
         await _session.Dispatch(async () =>
         {
@@ -302,36 +302,34 @@ public sealed partial class OpenCodeControlTests
             var composerRoot = control.FindControl<StackPanel>("ComposerRoot");
             var inputSurface = control.FindControl<Border>("ComposerInputSurface");
             var actionRow = control.FindControl<Grid>("ComposerActionRow");
-            var helperRow = control.FindControl<Grid>("ComposerHelperRow");
+            var titleRow = control.FindControl<Grid>("ToolbarTitleRow");
             var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
             Assert.NotNull(composerRoot);
             Assert.NotNull(inputSurface);
             Assert.NotNull(actionRow);
-            Assert.NotNull(helperRow);
+            Assert.NotNull(titleRow);
             Assert.NotNull(contextSize);
 
-            var helperText = Assert.IsType<TextBlock>(helperRow!.Children[0]);
-            Assert.Equal(TextTrimming.CharacterEllipsis, helperText.TextTrimming);
-            Assert.Equal(11, helperText.FontSize);
+            Assert.Null(control.FindControl<Grid>("ComposerHelperRow"));
+            Assert.Contains(contextSize!, titleRow!.Children);
             Assert.Equal(11, contextSize!.FontSize);
-            Assert.Equal(ReadResource<double>(control, "OpenCodeControlFooterHelperGap"), helperRow.ColumnSpacing);
+            Assert.Equal(TextTrimming.CharacterEllipsis, contextSize.TextTrimming);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlHeaderContextMaxWidth"), contextSize.MaxWidth);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSpacing"), composerRoot!.Spacing);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSurfacePadding"), inputSurface!.Padding);
             Assert.True(ReadResource<Thickness>(control, "OpenCodeControlComposerSurfacePadding").Top < ReadResource<Thickness>(control, "OpenCodeControlComposerInnerPadding").Top);
             Assert.True(ReadResource<double>(control, "OpenCodeControlComposerPromptRowSpacing") < ReadResource<double>(control, "OpenCodeControlComposerInnerRowSpacing"));
             Assert.True(ReadResource<double>(control, "OpenCodeControlComposerInnerRowSpacing") < 8);
-            Assert.True(ReadResource<double>(control, "OpenCodeControlFooterHelperGap") < 10);
+            Assert.DoesNotContain(
+                window.GetVisualDescendants().OfType<TextBlock>(),
+                block => block.IsVisible && string.Equals(block.Text, "Enter sends. Shift+Enter/Ctrl+Enter adds a line. Use / commands, @ mentions, and ! shell.", StringComparison.Ordinal));
 
             var inputBounds = GetBoundsRelativeTo(inputSurface, control);
             var actionBounds = GetBoundsRelativeTo(actionRow!, control);
-            var helperBounds = GetBoundsRelativeTo(helperRow, control);
-            var helperTextBounds = GetBoundsRelativeTo(helperText, control);
             var contextBounds = GetBoundsRelativeTo(contextSize, control);
             Assert.True(inputBounds.Height <= 58.5, "The ready composer input surface should stay within the compact two-row target.");
-            Assert.True(helperBounds.Height < 18, "The helper/context row should stay compact after density tightening.");
-            Assert.True(helperBounds.Top >= actionBounds.Bottom - tolerance);
-            Assert.True(helperTextBounds.Right <= contextBounds.Left + tolerance, "Trimmed helper text should not push the context size offscreen.");
-            Assert.True(contextBounds.Right <= helperBounds.Right + tolerance);
+            Assert.True(actionBounds.Top >= inputBounds.Top);
+            Assert.True(contextBounds.Bottom <= inputBounds.Top + tolerance, "The context size readout should stay in the compact header, not below the composer.");
             Assert.True(contextSize.IsVisible);
 
             window.Close();
