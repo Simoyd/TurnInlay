@@ -45,6 +45,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Send/streaming latency patch planning | `plans/2026-05-19-send-streaming-latency-plan.md` |
 | Submitted prompt duplication during send | `plans/2026-05-19-submitted-prompt-duplication-fix-plan.md` |
 | Streaming cadence diagnostics instrumentation | `plans/2026-05-19-stream-diagnostics-instrumentation-plan.md` |
+| Post-hoc stream instrumentation redesign | `plans/2026-05-20-posthoc-stream-instrumentation-plan.md` |
 | Composer empty pre-prompt space | `plans/2026-05-17-collapse-empty-composer-preprompt-space-plan.md` |
 | Prompt composer responsive action layout | `plans/2026-05-18-prompt-actions-responsive-layout-plan.md` |
 | Composer Send/Stop button density | `plans/2026-05-19-composer-send-stop-button-density-plan.md` |
