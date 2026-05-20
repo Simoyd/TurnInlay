@@ -73,7 +73,7 @@ For docs-only changes that do not alter code/build/test/runtime/public contracts
 
 ## Windows App Launchers
 
-`run-windows.cmd` and `debug-windows.cmd` are side-effecting Windows smoke launchers for this WSL checkout. They map the WSL UNC checkout through `pushd`, run Windows `dotnet`, pre-run `tools/OpenCodeAvalonia.SidecarEnsure` with visible failures, route .NET artifacts under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\...`, and preserve the underlying exit code.
+`run-windows.cmd` and `debug-windows.cmd` are side-effecting Windows smoke launchers for this WSL checkout. They map the WSL UNC checkout through `pushd`, run Windows `dotnet`, pre-run `tools/OpenCodeAvalonia.SidecarEnsure` with visible failures, route .NET artifacts under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\...`, and preserve the underlying exit code. For WSL UNC checkouts, sidecar ensure runs repo/submodule Git checks through WSL `git` and prepares the Windows-local Bun build workspace through WSL tar so Windows Git/UNC symlink behavior is not treated as authoritative source dirtiness.
 
 Run them from Windows PowerShell when validating the GUI paths:
 

@@ -61,16 +61,17 @@ internal static class Program
     {
         var targetDirectory = Path.GetFullPath(options.TargetDir.Trim().Trim('"'));
         var repoRoot = ResolveRepoRoot(options.RepoRoot);
-        var gitPath = ResolveCommandPath("git");
+        var git = ResolveGitTool(repoRoot);
 
-        var actualRepoRoot = await InvokeToolTextAsync(
-            gitPath,
+        var actualRepoRoot = await InvokeGitTextAsync(
+            git,
             ["rev-parse", "--show-toplevel"],
             repoRoot,
             "Unable to verify the OpenCodeAvalonia repository root.").ConfigureAwait(false);
-        if (!PathsEquivalent(actualRepoRoot, repoRoot))
+        var expectedGitRepoRoot = GetGitWorkingDirectory(git, repoRoot);
+        if (!GitPathsEquivalent(git, actualRepoRoot, expectedGitRepoRoot))
         {
-            Fail($"Tool resolved repo root '{repoRoot}', but git reported '{actualRepoRoot}'.");
+            Fail($"Tool resolved repo root '{expectedGitRepoRoot}', but git reported '{actualRepoRoot}'.");
         }
 
         var upstreamRoot = Path.Combine(repoRoot, "upstream", "opencode");
@@ -87,7 +88,7 @@ internal static class Program
         if (!options.Force)
         {
             var cheapIdentity = await TryCreateCheapExpectedIdentityAsync(
-                gitPath,
+                git,
                 repoRoot,
                 upstreamRoot,
                 rid,
@@ -120,8 +121,8 @@ internal static class Program
         }
 
         WriteStep("Ensuring upstream/opencode submodule is initialized at the parent-recorded gitlink.");
-        await InvokeToolAsync(
-            gitPath,
+        await InvokeGitAsync(
+            git,
             ["submodule", "update", "--init", "--", "upstream/opencode"],
             repoRoot,
             failureMessage: "Unable to initialize or update upstream/opencode.").ConfigureAwait(false);
@@ -132,8 +133,8 @@ internal static class Program
             Fail("The upstream/opencode checkout is missing package.json or bun.lock after submodule initialization.");
         }
 
-        var trackedChanges = await InvokeToolTextAsync(
-            gitPath,
+        var trackedChanges = await InvokeGitTextAsync(
+            git,
             ["status", "--porcelain", "--untracked-files=no"],
             upstreamRoot,
             "Unable to inspect upstream/opencode status.").ConfigureAwait(false);
@@ -142,13 +143,13 @@ internal static class Program
             Fail("upstream/opencode has tracked local changes. Commit/revert them or use the explicit dev-source launch path before building a repo-recorded dev sidecar.");
         }
 
-        var parentGitlink = await InvokeToolTextAsync(
-            gitPath,
+        var parentGitlink = await InvokeGitTextAsync(
+            git,
             ["rev-parse", "HEAD:upstream/opencode"],
             repoRoot,
             "Unable to read the parent-recorded upstream/opencode gitlink.").ConfigureAwait(false);
-        var upstreamCommit = await InvokeToolTextAsync(
-            gitPath,
+        var upstreamCommit = await InvokeGitTextAsync(
+            git,
             ["rev-parse", "HEAD"],
             upstreamRoot,
             "Unable to read upstream/opencode HEAD.").ConfigureAwait(false);
@@ -180,7 +181,7 @@ internal static class Program
             return;
         }
 
-        var bunBuildRoot = CopyUpstreamForWindowsBunBuild(upstreamRoot, identity.Identity, identity.IdentityHash, options.Force);
+        var bunBuildRoot = await CopyUpstreamForWindowsBunBuildAsync(upstreamRoot, identity.Identity, identity.IdentityHash, options.Force, git).ConfigureAwait(false);
         var bunPackageRoot = Path.Combine(bunBuildRoot, "packages", "opencode");
         var bunPath = ResolveCommandPath("bun");
         var bunVersion = await InvokeToolTextAsync(bunPath, ["--version"], repoRoot, "Unable to run bun --version.").ConfigureAwait(false);
@@ -220,7 +221,7 @@ internal static class Program
             GeneratedAtUtc: DateTimeOffset.UtcNow.ToString("O"),
             IdentityHash: identity.IdentityHash,
             Identity: identity.Identity,
-            Tools: new ToolStamp(GitPath: gitPath, BunPath: bunPath, BunVersion: bunVersion),
+            Tools: new ToolStamp(GitPath: git.DisplayPath, BunPath: bunPath, BunVersion: bunVersion),
             Cache: new CacheStamp(Root: cacheRoot, ExecutablePath: cacheExecutable, ExecutableSha256: cacheHash, Version: builtVersion));
 
         Directory.CreateDirectory(cacheRoot);
@@ -332,7 +333,7 @@ internal static class Program
     }
 
     private static async Task<SidecarIdentityState?> TryCreateCheapExpectedIdentityAsync(
-        string gitPath,
+        GitTool git,
         string repoRoot,
         string upstreamRoot,
         string rid,
@@ -340,8 +341,8 @@ internal static class Program
         string devVersion,
         string configuration)
     {
-        var parentGitlink = await TryInvokeToolTextAsync(
-            gitPath,
+        var parentGitlink = await TryInvokeGitTextAsync(
+            git,
             ["rev-parse", "HEAD:upstream/opencode"],
             repoRoot).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(parentGitlink) || !HasRequiredIdentityInputs(repoRoot, upstreamRoot))
@@ -627,7 +628,7 @@ internal static class Program
         }
     }
 
-    private static string CopyUpstreamForWindowsBunBuild(string sourceRoot, SidecarIdentity identity, string identityHash, bool force)
+    private static async Task<string> CopyUpstreamForWindowsBunBuildAsync(string sourceRoot, SidecarIdentity identity, string identityHash, bool force, GitTool git)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -660,7 +661,15 @@ internal static class Program
         }
 
         Directory.CreateDirectory(buildRoot);
-        CopyDirectoryContents(sourceRoot, buildRoot, WindowsBuildWorkspaceExcludedNames);
+        if (git.WslDistroName is not null)
+        {
+            await CopyWslUpstreamForWindowsBunBuildAsync(git, sourceRoot, buildRoot).ConfigureAwait(false);
+        }
+        else
+        {
+            CopyDirectoryContents(sourceRoot, buildRoot, WindowsBuildWorkspaceExcludedNames);
+        }
+
         var stamp = new WindowsBuildWorkspaceStamp(
             SchemaVersion: StampSchemaVersion,
             WrittenAtUtc: DateTimeOffset.UtcNow.ToString("O"),
@@ -672,6 +681,26 @@ internal static class Program
             ExcludedNames: WindowsBuildWorkspaceExcludedNames.OrderBy(static name => name, StringComparer.Ordinal).ToArray());
         File.WriteAllText(workspaceStampPath, JsonSerializer.Serialize(stamp, CompactJsonOptions), Encoding.UTF8);
         return buildRoot;
+    }
+
+    private static async Task CopyWslUpstreamForWindowsBunBuildAsync(GitTool git, string sourceRoot, string buildRoot)
+    {
+        var linuxSourceRoot = GetGitWorkingDirectory(git, sourceRoot);
+        var linuxBuildRoot = await InvokeToolTextAsync(
+            git.FilePath,
+            ["--distribution", git.WslDistroName!, "--exec", "wslpath", "-u", buildRoot],
+            GetWindowsToolWorkingDirectory(),
+            "Unable to map the Windows-local Bun build workspace into WSL.").ConfigureAwait(false);
+        var excludeArguments = string.Join(
+            " ",
+            WindowsBuildWorkspaceExcludedNames.Select(static name => $"--exclude='./{name}' --exclude='*/{name}'"));
+        var script = $"set -euo pipefail; dest=$1; tar --dereference {excludeArguments} -cf - . | tar -xf - -C \"$dest\"";
+
+        await InvokeToolAsync(
+            git.FilePath,
+            ["--distribution", git.WslDistroName!, "--cd", linuxSourceRoot, "--exec", "bash", "-lc", script, "bash", linuxBuildRoot],
+            GetWindowsToolWorkingDirectory(),
+            failureMessage: "Unable to copy WSL upstream/opencode into the Windows-local Bun build workspace.").ConfigureAwait(false);
     }
 
     private static bool IsWindowsBuildWorkspaceCurrent(
@@ -744,7 +773,22 @@ internal static class Program
 
             var destinationPath = Path.Combine(destinationRoot, name);
             var attributes = File.GetAttributes(sourcePath);
-            if (attributes.HasFlag(FileAttributes.Directory) && !attributes.HasFlag(FileAttributes.ReparsePoint))
+            if (attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                var target = ResolveLinkTarget(sourcePath, attributes);
+                var targetAttributes = File.GetAttributes(target.FullName);
+                if (targetAttributes.HasFlag(FileAttributes.Directory))
+                {
+                    Directory.CreateDirectory(destinationPath);
+                    CopyDirectoryContents(target.FullName, destinationPath, excludedNames);
+                    continue;
+                }
+
+                File.Copy(target.FullName, destinationPath, overwrite: true);
+                continue;
+            }
+
+            if (attributes.HasFlag(FileAttributes.Directory))
             {
                 Directory.CreateDirectory(destinationPath);
                 CopyDirectoryContents(sourcePath, destinationPath, excludedNames);
@@ -753,6 +797,16 @@ internal static class Program
 
             File.Copy(sourcePath, destinationPath, overwrite: true);
         }
+    }
+
+    private static FileSystemInfo ResolveLinkTarget(string path, FileAttributes attributes)
+    {
+        FileSystemInfo sourceInfo = attributes.HasFlag(FileAttributes.Directory)
+            ? new DirectoryInfo(path)
+            : new FileInfo(path);
+
+        return sourceInfo.ResolveLinkTarget(returnFinalTarget: true)
+            ?? throw new ToolFailureException($"Unable to resolve linked upstream path '{path}' while preparing the Windows-local Bun build workspace.");
     }
 
     private static string ResolveCommandPath(string name)
@@ -781,6 +835,51 @@ internal static class Program
 
         Fail($"Required tool '{name}' was not found. Install it or set PATH so the DebugHost can build the repo-recorded OpenCode dev sidecar.");
         return name;
+    }
+
+    private static GitTool ResolveGitTool(string repoRoot)
+    {
+        if (OperatingSystem.IsWindows()
+            && TryResolveWslCheckout(repoRoot, out var distroName, out var linuxRepoRoot))
+        {
+            var wslPath = ResolveCommandPath("wsl");
+            var displayPath = $"{wslPath} --distribution {distroName} --exec git";
+            WriteStep($"Using WSL git for WSL checkout checks: {distroName}:{linuxRepoRoot}");
+            return new GitTool(wslPath, displayPath, distroName, Path.GetFullPath(repoRoot), linuxRepoRoot);
+        }
+
+        var gitPath = ResolveCommandPath("git");
+        return new GitTool(gitPath, gitPath, WslDistroName: null, WindowsRepoRoot: null, LinuxRepoRoot: null);
+    }
+
+    private static bool TryResolveWslCheckout(string repoRoot, out string distroName, out string linuxRepoRoot)
+    {
+        distroName = string.Empty;
+        linuxRepoRoot = string.Empty;
+
+        var fullPath = Path.GetFullPath(repoRoot.Trim());
+        var uncPath = TryConvertMappedDriveToUnc(fullPath).Replace('/', '\\').TrimEnd('\\');
+        foreach (var prefix in new[] { @"\\wsl.localhost\", @"\\wsl$\" })
+        {
+            if (!uncPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var remainder = uncPath[prefix.Length..];
+            var separator = remainder.IndexOf('\\', StringComparison.Ordinal);
+            if (separator <= 0)
+            {
+                return false;
+            }
+
+            distroName = remainder[..separator];
+            var relativeLinuxPath = remainder[(separator + 1)..].Replace('\\', '/').Trim('/');
+            linuxRepoRoot = string.IsNullOrEmpty(relativeLinuxPath) ? "/" : $"/{relativeLinuxPath}";
+            return true;
+        }
+
+        return false;
     }
 
     private static IEnumerable<string> GetExecutableExtensions(string name)
@@ -837,6 +936,108 @@ internal static class Program
     {
         var result = await RunProcessAsync(filePath, arguments, workingDirectory, environment: null, streamOutput: false).ConfigureAwait(false);
         return result.ExitCode == 0 ? result.CombinedOutput.Trim() : null;
+    }
+
+    private static Task InvokeGitAsync(
+        GitTool git,
+        IReadOnlyList<string> arguments,
+        string workingDirectory,
+        string failureMessage = "Git command failed.")
+    {
+        var invocation = CreateGitInvocation(git, arguments, workingDirectory);
+        return InvokeToolAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory, failureMessage: failureMessage);
+    }
+
+    private static Task<string> InvokeGitTextAsync(
+        GitTool git,
+        IReadOnlyList<string> arguments,
+        string workingDirectory,
+        string failureMessage)
+    {
+        var invocation = CreateGitInvocation(git, arguments, workingDirectory);
+        return InvokeToolTextAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory, failureMessage);
+    }
+
+    private static async Task<string?> TryInvokeGitTextAsync(
+        GitTool git,
+        IReadOnlyList<string> arguments,
+        string workingDirectory)
+    {
+        var invocation = CreateGitInvocation(git, arguments, workingDirectory);
+        return await TryInvokeToolTextAsync(invocation.FilePath, invocation.Arguments, invocation.WorkingDirectory).ConfigureAwait(false);
+    }
+
+    private static ToolInvocation CreateGitInvocation(GitTool git, IReadOnlyList<string> arguments, string workingDirectory)
+    {
+        if (git.WslDistroName is null)
+        {
+            return new ToolInvocation(git.FilePath, arguments, workingDirectory);
+        }
+
+        var gitArguments = new List<string>
+        {
+            "--distribution",
+            git.WslDistroName,
+            "--cd",
+            GetGitWorkingDirectory(git, workingDirectory),
+            "--exec",
+            "git",
+        };
+        gitArguments.AddRange(arguments);
+
+        return new ToolInvocation(git.FilePath, gitArguments, GetWindowsToolWorkingDirectory());
+    }
+
+    private static string GetGitWorkingDirectory(GitTool git, string workingDirectory)
+    {
+        if (git.WslDistroName is null)
+        {
+            return workingDirectory;
+        }
+
+        var windowsRepoRoot = git.WindowsRepoRoot
+            ?? throw new ToolFailureException("WSL git invocation is missing the Windows repository root.");
+        var linuxRepoRoot = git.LinuxRepoRoot
+            ?? throw new ToolFailureException("WSL git invocation is missing the Linux repository root.");
+
+        var relativePath = Path.GetRelativePath(windowsRepoRoot, Path.GetFullPath(workingDirectory));
+        if (relativePath == ".")
+        {
+            return linuxRepoRoot;
+        }
+
+        if (Path.IsPathRooted(relativePath)
+            || relativePath == ".."
+            || relativePath.StartsWith(@"..\", StringComparison.Ordinal)
+            || relativePath.StartsWith("../", StringComparison.Ordinal))
+        {
+            throw new ToolFailureException($"Unable to map git working directory '{workingDirectory}' under WSL repo root '{windowsRepoRoot}'.");
+        }
+
+        return CombineLinuxPath(linuxRepoRoot, relativePath.Replace('\\', '/'));
+    }
+
+    private static string CombineLinuxPath(string root, string relativePath)
+    {
+        var trimmedRoot = root.TrimEnd('/');
+        var trimmedRelative = relativePath.Trim('/');
+        if (string.IsNullOrEmpty(trimmedRoot))
+        {
+            return $"/{trimmedRelative}";
+        }
+
+        return string.IsNullOrEmpty(trimmedRelative) ? trimmedRoot : $"{trimmedRoot}/{trimmedRelative}";
+    }
+
+    private static string GetWindowsToolWorkingDirectory()
+    {
+        var systemDirectory = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        if (!string.IsNullOrWhiteSpace(systemDirectory) && Directory.Exists(systemDirectory))
+        {
+            return systemDirectory;
+        }
+
+        return Environment.CurrentDirectory;
     }
 
     private static async Task<ProcessResult> RunProcessAsync(
@@ -974,6 +1175,21 @@ internal static class Program
     private static bool PathsEquivalent(string left, string right)
     {
         return string.Equals(ConvertToComparablePath(left), ConvertToComparablePath(right), StringComparison.Ordinal);
+    }
+
+    private static bool GitPathsEquivalent(GitTool git, string left, string right)
+    {
+        if (git.WslDistroName is not null)
+        {
+            return string.Equals(ConvertToComparableLinuxPath(left), ConvertToComparableLinuxPath(right), StringComparison.Ordinal);
+        }
+
+        return PathsEquivalent(left, right);
+    }
+
+    private static string ConvertToComparableLinuxPath(string path)
+    {
+        return path.Trim().Replace('\\', '/').TrimEnd('/');
     }
 
     private static string ConvertToComparablePath(string path)
@@ -1156,6 +1372,15 @@ internal sealed record WindowsBuildWorkspaceStamp(
     string SourceRoot,
     string ExcludedNamesVersion,
     string[] ExcludedNames);
+
+internal sealed record GitTool(
+    string FilePath,
+    string DisplayPath,
+    string? WslDistroName,
+    string? WindowsRepoRoot,
+    string? LinuxRepoRoot);
+
+internal sealed record ToolInvocation(string FilePath, IReadOnlyList<string> Arguments, string WorkingDirectory);
 
 internal sealed record ProcessResult(int ExitCode, string StandardOutput, string StandardError)
 {
