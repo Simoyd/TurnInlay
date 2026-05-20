@@ -580,6 +580,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 model is not null,
                 !string.IsNullOrWhiteSpace(variant),
                 !string.IsNullOrWhiteSpace(agent));
+            await CompleteActiveSubmittedPromptSubmitAsync(promptMessageId, _disposeCts.Token).ConfigureAwait(false);
             ClearTrackedStagedContexts();
             QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State, "submit");
             EnsurePollingLoop();
@@ -954,26 +955,41 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private async Task RollBackOptimisticSubmittedMessageAsync(string messageId, CancellationToken cancellationToken)
     {
         await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        var changed = false;
+        var changeKind = OpenCodeSessionChangeKind.None;
         try
         {
             if (!_optimisticRollbackMessageIds.Remove(messageId))
             {
-                return;
+                if (TryClearActiveSubmittedPromptSubmitHandoff(messageId))
+                {
+                    changeKind |= OpenCodeSessionChangeKind.State;
+                }
+                else if (IsCoalescedSubmittedPromptRollbackMiss(messageId)
+                    && TryRecomputeSubmittedPromptHandoffState())
+                {
+                    changeKind |= OpenCodeSessionChangeKind.State;
+                }
             }
-
-            ClearPendingLiveMessage(messageId);
-            _activePendingSubmittedPromptPreexistingMessageIds.Clear();
-            ClearActivePendingSubmittedPromptProvisionalAlias();
-            ClearActiveSubmittedPromptTurn(messageId);
-            var messages = _liveMessages.ToList();
-            if (messages.RemoveAll(message => string.Equals(message.Id, messageId, StringComparison.Ordinal)) > 0)
+            else
             {
-                _liveMessages = messages.ToReadOnly();
-                _livePartIdsByMessageId.Remove(messageId);
-                ApplyLiveTranscriptMutation();
-                MarkLiveMessageRemoved(messageId);
-                changed = true;
+                ClearPendingLiveMessage(messageId);
+                _activePendingSubmittedPromptPreexistingMessageIds.Clear();
+                ClearActivePendingSubmittedPromptProvisionalAlias();
+                ClearActiveSubmittedPromptTurn(messageId);
+                var messages = _liveMessages.ToList();
+                if (messages.RemoveAll(message => string.Equals(message.Id, messageId, StringComparison.Ordinal)) > 0)
+                {
+                    _liveMessages = messages.ToReadOnly();
+                    _livePartIdsByMessageId.Remove(messageId);
+                    ApplyLiveTranscriptMutation();
+                    MarkLiveMessageRemoved(messageId);
+                    changeKind |= OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities;
+                }
+
+                if (TryRecomputeSubmittedPromptHandoffState())
+                {
+                    changeKind |= OpenCodeSessionChangeKind.State;
+                }
             }
         }
         finally
@@ -981,9 +997,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             _stateLock.Release();
         }
 
-        if (changed)
+        if (changeKind != OpenCodeSessionChangeKind.None)
         {
-            NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities);
+            NotifyChanged(changeKind);
         }
     }
 
@@ -2683,6 +2699,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var beforeReasoningLength = 0;
         var afterAssistantLength = 0;
         var afterReasoningLength = 0;
+        var publishState = false;
         await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -2719,6 +2736,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             afterAssistantLength = GetAssistantAnswerTextLength(Messages);
             afterReasoningLength = GetAssistantReasoningTextLength(Messages);
+            publishState = TryApplySubmittedPromptAssistantActivityState();
         }
         finally
         {
@@ -2726,7 +2744,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         RecordDiagnosticSnapshotSseTextGrowth("message.updated", afterAssistantLength - beforeAssistantLength, afterReasoningLength - beforeReasoningLength);
-        NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities);
+        var changeKind = OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities;
+        if (publishState)
+        {
+            changeKind |= OpenCodeSessionChangeKind.State;
+        }
+
+        NotifyChanged(changeKind);
         return true;
     }
 
@@ -2790,6 +2814,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var beforeReasoningLength = 0;
         var afterAssistantLength = 0;
         var afterReasoningLength = 0;
+        var publishState = false;
         await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         var activeSubmittedPromptPartApplied = false;
         try
@@ -2864,6 +2889,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             afterAssistantLength = GetAssistantAnswerTextLength(Messages);
             afterReasoningLength = GetAssistantReasoningTextLength(Messages);
+            publishState = TryApplySubmittedPromptAssistantActivityState();
         }
         finally
         {
@@ -2871,7 +2897,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         RecordDiagnosticSnapshotSseTextGrowth("message.part.updated", afterAssistantLength - beforeAssistantLength, afterReasoningLength - beforeReasoningLength);
-        NotifyChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities);
+        var changeKind = OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities;
+        if (publishState)
+        {
+            changeKind |= OpenCodeSessionChangeKind.State;
+        }
+
+        NotifyChanged(changeKind);
         return true;
     }
 
@@ -2965,6 +2997,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         var shouldNotify = false;
         var applied = false;
+        var publishState = false;
         int? pendingCharactersBefore = null;
         int? pendingCharactersAfter = null;
         double? millisecondsSincePreviousNotification = null;
@@ -3027,6 +3060,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
                         pendingCharactersAfter = _pendingStreamingDeltaCharacters;
                         applied = true;
+                        publishState = TryApplySubmittedPromptAssistantActivityState();
                     }
                 }
             }
@@ -3088,6 +3122,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             stateLockDurationMs: stateLockDurationMs,
             applyToNotifyMs: applyToNotifyMs,
             activeRefreshOverlap: activeRefreshOverlap);
+
+        if (publishState)
+        {
+            NotifyChanged(OpenCodeSessionChangeKind.State);
+        }
 
         return true;
     }
@@ -3682,6 +3721,129 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private bool IsActiveSubmittedPromptAccepted(string messageId)
     {
         return _activeSubmittedPromptTurn is { Accepted: true } turn && turn.MatchesMessageId(messageId);
+    }
+
+    private async Task CompleteActiveSubmittedPromptSubmitAsync(string messageId, CancellationToken cancellationToken)
+    {
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_activeSubmittedPromptTurn?.MatchesMessageId(messageId) == true)
+            {
+                _activeSubmittedPromptTurn.MarkSubmitCompleted();
+            }
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+    }
+
+    private bool TryApplySubmittedPromptAssistantActivityState()
+    {
+        if (!CanApplySubmittedPromptAssistantActivityState())
+        {
+            return false;
+        }
+
+        if (!HasAssistantActivityAfterLatestSubmittedPrompt())
+        {
+            return false;
+        }
+
+        var statusText = ResolveLatestTurnActivityStatusText() ?? "Working";
+        var nextState = OpenCodeSessionState.Running;
+        if (State == nextState && string.Equals(StatusText, statusText, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        SetState(nextState, statusText);
+        return true;
+    }
+
+    private bool CanApplySubmittedPromptAssistantActivityState()
+    {
+        return State == OpenCodeSessionState.Running
+               && (string.Equals(StatusText, "Submitting prompt...", StringComparison.Ordinal)
+                   || string.Equals(StatusText, "Starting response", StringComparison.Ordinal)
+                   || string.Equals(StatusText, "Working", StringComparison.Ordinal)
+                   || string.Equals(StatusText, "Thinking", StringComparison.Ordinal));
+    }
+
+    private bool TryClearActiveSubmittedPromptSubmitHandoff(string messageId)
+    {
+        var turn = _activeSubmittedPromptTurn;
+        if (turn is not { SubmitPending: true } || !turn.MatchesMessageId(messageId))
+        {
+            return false;
+        }
+
+        turn.MarkSubmitCompleted();
+        return TryRecomputeSubmittedPromptHandoffState();
+    }
+
+    private bool IsCoalescedSubmittedPromptRollbackMiss(string messageId)
+    {
+        return State == OpenCodeSessionState.Running
+               && string.Equals(StatusText, "Submitting prompt...", StringComparison.Ordinal)
+               && !string.IsNullOrWhiteSpace(_latestSubmittedPromptMessageId)
+               && !string.Equals(_latestSubmittedPromptMessageId, messageId, StringComparison.Ordinal)
+               && !_optimisticRollbackMessageIds.Contains(_latestSubmittedPromptMessageId)
+               && FindLiveMessageIndex(_latestSubmittedPromptMessageId) >= 0;
+    }
+
+    private bool TryRecomputeSubmittedPromptHandoffState()
+    {
+        if (State != OpenCodeSessionState.Running
+            || !string.Equals(StatusText, "Submitting prompt...", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var nextState = OpenCodeSessionState.Ready;
+        var statusText = "Ready";
+        if (PendingApproval is not null || PendingQuestion is not null)
+        {
+            nextState = OpenCodeSessionState.WaitingForApproval;
+            statusText = PendingApproval is not null ? "Waiting for approval" : "Waiting for input";
+        }
+        else if (ToolActivities.Any(activity => activity.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running))
+        {
+            nextState = OpenCodeSessionState.WaitingForTool;
+            statusText = "Using tools";
+        }
+        else if (HasUnfinishedLatestUserTurn() || _upstreamBusy)
+        {
+            nextState = OpenCodeSessionState.Running;
+            statusText = ResolveLatestTurnActivityStatusText() ?? "Working";
+        }
+
+        SetState(nextState, statusText);
+        return true;
+    }
+
+    private bool HasAssistantActivityAfterLatestSubmittedPrompt()
+    {
+        if (string.IsNullOrWhiteSpace(_latestSubmittedPromptMessageId))
+        {
+            return false;
+        }
+
+        var submittedPromptIndex = -1;
+        for (var index = Messages.Count - 1; index >= 0; index--)
+        {
+            var message = Messages[index];
+            if (string.Equals(message.Id, _latestSubmittedPromptMessageId, StringComparison.Ordinal)
+                || _activeSubmittedPromptTurn?.MatchesMessageId(message.Id) == true)
+            {
+                submittedPromptIndex = index;
+                break;
+            }
+        }
+
+        return submittedPromptIndex >= 0
+               && Messages.Skip(submittedPromptIndex + 1).Any(static message => message.Role == OpenCodeMessageRole.Assistant);
     }
 
     private bool TryApplyActiveSubmittedPromptPartUpdate(
@@ -4796,6 +4958,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             nextState = OpenCodeSessionState.WaitingForTool;
             statusText = "Using tools";
         }
+        else if (HasPendingSubmittedPromptSubmitHandoff())
+        {
+            nextState = OpenCodeSessionState.Running;
+            statusText = "Submitting prompt...";
+        }
         else if (HasUnfinishedLatestUserTurn())
         {
             nextState = OpenCodeSessionState.Running;
@@ -4973,6 +5140,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return assistantMessages.Length == 0 || !HasTerminalAssistantTurnMessage(assistantMessages);
     }
 
+    private bool HasPendingSubmittedPromptSubmitHandoff()
+    {
+        return _activeSubmittedPromptTurn is { SubmitPending: true }
+               && !HasAssistantActivityAfterLatestSubmittedPrompt();
+    }
+
     private string? ResolveLatestTurnActivityStatusText()
     {
         if (!TryGetLatestTurnMessages(out var turnMessages))
@@ -5130,14 +5303,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return false;
         }
 
-        var textParts = message.Parts.OfType<OpenCodeTextMessagePart>().ToArray();
-        return textParts.Any(part => !string.IsNullOrWhiteSpace(part.Text))
-               && textParts.All(part =>
-                   !part.IsSynthetic
-                   && !part.IsCompactionContinue
-                   && !part.IsCompactionReplay
-                   && (!part.Metadata.TryGetValue("source", out var source)
-                       || !string.Equals(source, "host_visible_context", StringComparison.Ordinal)));
+        return message.Parts.OfType<OpenCodeFileMessagePart>().Any()
+               || message.Parts.OfType<OpenCodeTextMessagePart>().Any(IsRealPromptTextPart);
+    }
+
+    private static bool IsRealPromptTextPart(OpenCodeTextMessagePart part)
+    {
+        return !string.IsNullOrWhiteSpace(part.Text)
+               && !part.IsSynthetic
+               && !part.IsCompactionContinue
+               && !part.IsCompactionReplay
+               && (!part.Metadata.TryGetValue("source", out var source)
+                   || !string.Equals(source, "host_visible_context", StringComparison.Ordinal));
     }
 
     private static bool IsTerminalAssistantTurnMessage(OpenCodeMessage message)
@@ -7862,6 +8039,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             Generation = generation;
             PublicSubmittedMessageId = publicSubmittedMessageId;
+            SubmitPending = true;
             _rawMessageIds.Add(publicSubmittedMessageId);
             _slots = submittedParts
                 .Select((part, index) => new SubmittedPromptPartSlot(index, part))
@@ -7873,6 +8051,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         public string PublicSubmittedMessageId { get; }
 
         public bool Accepted { get; private set; }
+
+        public bool SubmitPending { get; private set; }
 
         public IReadOnlyList<SubmittedPromptPartSlot> Slots => _slots;
 
@@ -7939,6 +8119,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         public void Accept()
         {
             Accepted = true;
+        }
+
+        public void MarkSubmitCompleted()
+        {
+            SubmitPending = false;
         }
 
         private int FindOnlyCompatibleSlotIndex(OpenCodeMessagePart part, bool requireUnmapped)

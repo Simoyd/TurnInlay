@@ -227,7 +227,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task SubmittingPromptStatusStaysBelowPromptWhenTranscriptChangeArrivesFirst()
+    public async Task SubmittingPromptStatusWaitsForSubmitTranscriptPinWhenTranscriptChangeArrivesFirst()
     {
         await _session.Dispatch(async () =>
         {
@@ -246,6 +246,10 @@ public sealed partial class OpenCodeControlTests
             AssertNoVisibleInlineThinkingIndicator(window);
 
             fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Submitting prompt...");
+            await WaitForLayoutAsync(4);
+            AssertNoVisibleInlineThinkingIndicator(window);
+
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
             await WaitUntilAsync(
                 () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt"),
                 TimeSpan.FromSeconds(2));
@@ -255,6 +259,153 @@ public sealed partial class OpenCodeControlTests
             var promptBubble = FindTranscriptTextBubble(window, "Transcript-first pending prompt");
             Assert.Equal("Submitting prompt...", AssertVisibleInlineThinkingIndicatorText(window).Text);
             Assert.True(GetBoundsRelativeTo(promptBubble, control).Bottom <= GetBoundsRelativeTo(indicator, control).Top + 1);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SubmittingPromptStatusSurvivesTranscriptOnlyAssistantTail()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Submitting prompt...");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-submitted-prompt", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Pending prompt before assistant tail")]),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            Assert.True(HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt"));
+
+            fakeSession.Messages = fakeSession.Messages
+                .Append(CreateTestMessage("msg-empty-assistant-tail", OpenCodeMessageRole.Assistant, []))
+                .ToArray();
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+
+            await WaitUntilAsync(
+                () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt"),
+                TimeSpan.FromSeconds(2));
+            Assert.Equal("Submitting prompt...", AssertVisibleInlineThinkingIndicatorText(window).Text);
+            var messages = ReadViewModelMessages(control).ToArray();
+            Assert.False(ReadBoolProperty(messages.Single(message => ReadStringProperty(message, "Id") == "msg-empty-assistant-tail"), "ShowInlineThinkingIndicator"));
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SubmittingPromptStatusDoesNotAttachToOldPromptWhenStateArrivesAfterIdleTranscript()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-old-prompt", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Old prompt")]),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            AssertNoVisibleInlineThinkingIndicator(window);
+
+            fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Submitting prompt...");
+            await WaitForLayoutAsync(4);
+
+            AssertNoVisibleInlineThinkingIndicator(window);
+            var messages = ReadViewModelMessages(control).ToArray();
+            Assert.False(ReadBoolProperty(messages.Single(message => ReadStringProperty(message, "Id") == "msg-old-prompt"), "ShowInlineThinkingIndicator"));
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SubmittingPromptStatusClearsPriorPinAfterReadyTranscriptSync()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Submitting prompt...");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-completed-prompt", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Completed prompt")]),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            Assert.True(HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-completed-prompt"));
+
+            fakeSession.SetStateForTest(
+                OpenCodeSessionState.Ready,
+                "Ready",
+                OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Transcript);
+            await WaitForLayoutAsync(4);
+            AssertNoVisibleInlineThinkingIndicator(window);
+
+            fakeSession.SetStateForTest(OpenCodeSessionState.Running, "Submitting prompt...");
+            await WaitForLayoutAsync(4);
+
+            AssertNoVisibleInlineThinkingIndicator(window);
+            Assert.False(ReadBoolProperty(ReadViewModelMessages(control).Single(message => ReadStringProperty(message, "Id") == "msg-completed-prompt"), "ShowInlineThinkingIndicator"));
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SubmittingPromptStatusClearsWhenPinnedPromptIsRemovedOrIneligible()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Submitting prompt...");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-submitted-prompt", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Prompt that will disappear")]),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            Assert.True(HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-submitted-prompt"));
+
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-prior-assistant", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Prior answer")]),
+                CreateTestMessage(
+                    "msg-generated-context",
+                    OpenCodeMessageRole.User,
+                    [new OpenCodeTextMessagePart("Generated context")
+                    {
+                        Metadata = new Dictionary<string, string>
+                        {
+                            ["source"] = "host_visible_context",
+                        },
+                    }]),
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+
+            await WaitForLayoutAsync(4);
+            AssertNoVisibleInlineThinkingIndicator(window);
 
             window.Close();
             await control.ResetAsync();

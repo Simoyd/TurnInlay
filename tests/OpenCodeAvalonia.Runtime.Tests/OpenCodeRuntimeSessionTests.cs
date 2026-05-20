@@ -1382,6 +1382,122 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task SubmittedPromptSubmittingStatusSurvivesQueuedRefreshWhilePromptPostIsPending()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+
+        var submitTask = session.SubmitAsync("stay submitting during queued refresh");
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            var completedRefreshesBefore = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
+            server.SetStatus(session.SessionId, new { type = "idle" });
+            server.PushEvent("session.idle", new { sessionID = session.SessionId });
+
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBefore,
+                TimeSpan.FromSeconds(3));
+
+            Assert.False(submitTask.IsCompleted);
+            Assert.Equal(OpenCodeSessionState.Running, session.State);
+            Assert.Equal("Submitting prompt...", session.StatusText);
+            Assert.Contains(session.Messages, message =>
+                message.Role == OpenCodeMessageRole.User
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "stay submitting during queued refresh"));
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
+    public async Task SubmittedPromptAssistantTailPublishesWorkingStateBeforeRefresh()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+
+        var submitTask = session.SubmitAsync("advance when assistant opens");
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+
+            server.PushEvent("message.updated", new
+            {
+                sessionID = session.SessionId,
+                info = new
+                {
+                    id = "msg-assistant-tail",
+                    role = "assistant",
+                    parentID = promptMessageId,
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+            });
+
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.Running
+                      && session.StatusText == "Working"
+                      && session.Messages.Any(message => message.Id == "msg-assistant-tail"),
+                TimeSpan.FromSeconds(3));
+
+            Assert.False(submitTask.IsCompleted);
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
+    public async Task SubmittedPromptFileOnlyPromptStaysSubmittingWhilePromptPostIsPending()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+        var attachment = new OpenCodePromptAttachment("file:///repo/notes.txt", "text/plain", "notes.txt");
+
+        var submitTask = ((IOpenCodePromptSubmissionSession)session).SubmitAsync(new OpenCodePromptSubmission(string.Empty, [attachment]));
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            var completedRefreshesBefore = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
+            server.SetStatus(session.SessionId, new { type = "idle" });
+            server.PushEvent("session.idle", new { sessionID = session.SessionId });
+
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBefore,
+                TimeSpan.FromSeconds(3));
+
+            Assert.False(submitTask.IsCompleted);
+            Assert.Equal(OpenCodeSessionState.Running, session.State);
+            Assert.Equal("Submitting prompt...", session.StatusText);
+            Assert.Contains(session.Messages, message =>
+                message.Role == OpenCodeMessageRole.User
+                && message.Parts.OfType<OpenCodeFileMessagePart>().Any(part => part.FileName == "notes.txt"));
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
     public async Task FailedPromptAsyncRollsBackUnacceptedOptimisticPrompt()
     {
         using var server = new FakeOpenCodeServer();
@@ -1460,6 +1576,11 @@ public sealed class OpenCodeRuntimeSessionTests
             gate.Release();
             await Assert.ThrowsAnyAsync<Exception>(async () => await submitTask);
 
+            await WaitUntilAsync(
+                () => !string.Equals(session.StatusText, "Submitting prompt...", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(3));
+            Assert.Equal(OpenCodeSessionState.Running, session.State);
+            Assert.Equal("Starting response", session.StatusText);
             Assert.Single(session.Messages.Where(message => string.Equals(message.Id, promptMessageId, StringComparison.Ordinal)));
             Assert.Contains(session.Messages, message =>
                 string.Equals(message.Id, promptMessageId, StringComparison.Ordinal)
@@ -1469,6 +1590,162 @@ public sealed class OpenCodeRuntimeSessionTests
         {
             gate.Release();
         }
+    }
+
+    [Fact]
+    public async Task SubmittedPromptSameIdAcceptedCallerCancellationClearsSubmittingHandoff()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+        using var cancellation = new CancellationTokenSource();
+        const string promptText = "accepted before caller cancellation";
+
+        var submitTask = session.SubmitAsync(promptText, cancellation.Token);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+
+            PushUserMessageUpdatedWithoutParts(server, session.SessionId, promptMessageId!);
+            server.PushEvent("message.part.updated", new
+            {
+                sessionID = session.SessionId,
+                part = new
+                {
+                    id = "part-cancelled-accepted-prompt",
+                    messageID = promptMessageId,
+                    type = "text",
+                    text = promptText,
+                },
+            });
+
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                    entry.Kind == "submitted-prompt-slot"
+                    && entry.Action == "accepted:same-id-part"
+                    && entry.MessageId == promptMessageId
+                    && entry.PartId == "part-cancelled-accepted-prompt"),
+                TimeSpan.FromSeconds(3));
+
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await submitTask);
+
+            await WaitUntilAsync(
+                () => !string.Equals(session.StatusText, "Submitting prompt...", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(3));
+            Assert.Equal(OpenCodeSessionState.Running, session.State);
+            Assert.Equal("Starting response", session.StatusText);
+            Assert.Contains(session.Messages, message =>
+                string.Equals(message.Id, promptMessageId, StringComparison.Ordinal)
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == promptText));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task SubmittedPromptDifferentIdAcceptedCallerCancellationClearsSubmittingHandoff()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+        using var cancellation = new CancellationTokenSource();
+        const string promptText = "different id accepted before caller cancellation";
+        const string authoritativeMessageId = "msg_authoritative_cancelled_prompt";
+
+        var submitTask = session.SubmitAsync(promptText, cancellation.Token);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var optimisticMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(optimisticMessageId));
+
+            PushUserMessageEvents(server, session.SessionId, authoritativeMessageId, promptText);
+            await WaitUntilAsync(
+                () => session.Messages.Any(message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal))
+                    && CountUserMessagesWithText(session, promptText) == 1,
+                TimeSpan.FromSeconds(3));
+
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await submitTask);
+
+            await WaitUntilAsync(
+                () => !string.Equals(session.StatusText, "Submitting prompt...", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(3));
+            Assert.Equal(OpenCodeSessionState.Running, session.State);
+            Assert.Equal("Starting response", session.StatusText);
+            Assert.Equal(1, CountUserMessagesWithText(session, promptText));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal));
+            Assert.DoesNotContain(session.Messages, message => string.Equals(message.Id, optimisticMessageId, StringComparison.Ordinal));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task SubmittedPromptAssistantActivityDoesNotDemoteWaitingForApproval()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+
+        var submitTask = session.SubmitAsync("approval should stay pending");
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+
+            server.SetPermissions(session.SessionId, [server.CreateApproval("perm-submit-activity", "edit", "call-1", promptMessageId!)]);
+            server.PushEvent("permission.asked", new
+            {
+                sessionID = session.SessionId,
+            });
+
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.WaitingForApproval && session.PendingApproval is not null,
+                TimeSpan.FromSeconds(3));
+
+            server.PushEvent("message.updated", new
+            {
+                sessionID = session.SessionId,
+                info = new
+                {
+                    id = "msg-assistant-while-approval-pending",
+                    role = "assistant",
+                    parentID = promptMessageId,
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+            });
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message => message.Id == "msg-assistant-while-approval-pending"),
+                TimeSpan.FromSeconds(3));
+
+            Assert.Equal(OpenCodeSessionState.WaitingForApproval, session.State);
+            Assert.NotNull(session.PendingApproval);
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
     }
 
     [Fact]

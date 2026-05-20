@@ -71,6 +71,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private bool _isStarting;
     private string _thinkingIndicatorText = "Thinking";
     private string _thinkingIndicatorDots = ".";
+    private string? _submittedPromptInlineHostMessageId;
     private bool _showShareConfirmation;
     private string? _shareNoticeText;
     private string? _shareNoticeUrl;
@@ -525,7 +526,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         if (scope.HasFlag(OpenCodeControlSyncScope.State) || scope.HasFlag(OpenCodeControlSyncScope.Transcript))
         {
-            SyncInlineThinkingIndicator();
+            SyncInlineThinkingIndicator(scope.HasFlag(OpenCodeControlSyncScope.Transcript));
         }
     }
 
@@ -820,9 +821,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         ThinkingIndicatorText = ResolveThinkingIndicatorText(state, statusText, messages);
     }
 
-    private void SyncInlineThinkingIndicator()
+    private void SyncInlineThinkingIndicator(bool transcriptSynced = false)
     {
-        var activeMessage = ResolveInlineThinkingIndicatorHost(IsThinking, ThinkingIndicatorText, Messages);
+        var activeMessage = ResolveInlineThinkingIndicatorHost(IsThinking, ThinkingIndicatorText, Messages, transcriptSynced);
 
         foreach (var message in Messages)
         {
@@ -833,14 +834,34 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         }
     }
 
-    private static OpenCodeMessageViewItem? ResolveInlineThinkingIndicatorHost(
+    private OpenCodeMessageViewItem? ResolveInlineThinkingIndicatorHost(
         bool isThinking,
         string thinkingIndicatorText,
-        IReadOnlyList<OpenCodeMessageViewItem> messages)
+        IReadOnlyList<OpenCodeMessageViewItem> messages,
+        bool transcriptSynced)
     {
-        if (!isThinking || messages.Count == 0)
+        if (messages.Count == 0)
         {
+            _submittedPromptInlineHostMessageId = null;
             return null;
+        }
+
+        if (!isThinking)
+        {
+            _submittedPromptInlineHostMessageId = null;
+            return null;
+        }
+
+        var isSubmittingPrompt = string.Equals(thinkingIndicatorText, "Submitting prompt...", StringComparison.Ordinal);
+        if (transcriptSynced && isSubmittingPrompt && messages[^1].CanHostPendingPromptActivityIndicator)
+        {
+            _submittedPromptInlineHostMessageId = messages[^1].Id;
+        }
+
+        var pinnedPrompt = ResolvePinnedSubmittedPromptHost(messages);
+        if (isSubmittingPrompt)
+        {
+            return pinnedPrompt;
         }
 
         var latestMessage = messages[^1];
@@ -849,12 +870,52 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             return latestMessage;
         }
 
-        if (string.Equals(thinkingIndicatorText, "Submitting prompt...", StringComparison.Ordinal))
+        if (pinnedPrompt is not null)
+        {
+            var pinnedIndex = IndexOfMessage(messages, pinnedPrompt.Id);
+            var laterAssistant = pinnedIndex >= 0
+                ? messages.Skip(pinnedIndex + 1).LastOrDefault(static message => message.CanHostAssistantActivityIndicator)
+                : null;
+            if (laterAssistant is null)
+            {
+                return pinnedPrompt;
+            }
+
+            _submittedPromptInlineHostMessageId = null;
+            return laterAssistant;
+        }
+
+        return messages.LastOrDefault(static message => message.CanHostAssistantActivityIndicator);
+    }
+
+    private OpenCodeMessageViewItem? ResolvePinnedSubmittedPromptHost(IReadOnlyList<OpenCodeMessageViewItem> messages)
+    {
+        if (string.IsNullOrWhiteSpace(_submittedPromptInlineHostMessageId))
         {
             return null;
         }
 
-        return messages.LastOrDefault(static message => message.CanHostAssistantActivityIndicator);
+        var pinned = messages.FirstOrDefault(message => string.Equals(message.Id, _submittedPromptInlineHostMessageId, StringComparison.Ordinal));
+        if (pinned?.CanHostPendingPromptActivityIndicator == true)
+        {
+            return pinned;
+        }
+
+        _submittedPromptInlineHostMessageId = null;
+        return null;
+    }
+
+    private static int IndexOfMessage(IReadOnlyList<OpenCodeMessageViewItem> messages, string messageId)
+    {
+        for (var index = 0; index < messages.Count; index++)
+        {
+            if (string.Equals(messages[index].Id, messageId, StringComparison.Ordinal))
+            {
+                return index;
+            }
+        }
+
+        return -1;
     }
 
     private static string ResolveDisplayStatusText(OpenCodeSessionState state, string statusText, IReadOnlyList<OpenCodeMessage> messages)
