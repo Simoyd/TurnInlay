@@ -13,6 +13,12 @@ if errorlevel 1 (
     echo Failed to map and enter repo root: %~dp0 1>&2
     exit /b 1
 )
+set "REPO_ROOT=%CD%"
+if not exist "%REPO_ROOT%\OpenCodeAvalonia.sln" (
+    echo Launcher did not enter the OpenCodeAvalonia repo root: %REPO_ROOT% 1>&2
+    popd >nul
+    exit /b 1
+)
 
 if not exist "%ARTIFACT_ROOT%" mkdir "%ARTIFACT_ROOT%" >nul 2>nul
 if errorlevel 1 (
@@ -22,7 +28,7 @@ if errorlevel 1 (
 )
 
 echo Ensuring OpenCode dev sidecar...
-dotnet run --project "tools\OpenCodeAvalonia.SidecarEnsure\OpenCodeAvalonia.SidecarEnsure.csproj" --artifacts-path "%ARTIFACT_ROOT%" -- --target-dir "%SIDECAR_TARGET_DIR%\." --configuration "Debug" --repo-root "%CD%"
+dotnet run --project "tools\OpenCodeAvalonia.SidecarEnsure\OpenCodeAvalonia.SidecarEnsure.csproj" --artifacts-path "%ARTIFACT_ROOT%" -- --target-dir "%SIDECAR_TARGET_DIR%\." --configuration "Debug" --repo-root "%REPO_ROOT%"
 if errorlevel 1 (
     set "EXIT_CODE=!ERRORLEVEL!"
     echo OpenCode dev sidecar setup failed with exit code !EXIT_CODE!. 1>&2
@@ -48,7 +54,7 @@ if not exist "%DEBUGHOST_EXE%" (
 )
 
 echo Launching DebugHost with diagnostics on http://127.0.0.1:51234/debug/health
-start "OpenCodeAvalonia.DebugHost" /wait "%DEBUGHOST_EXE%" --workspace "%CD%" --diagnostics-http true --diagnostics-port 51234 --diagnostics-token local-debug %*
+start "OpenCodeAvalonia.DebugHost" /wait "%DEBUGHOST_EXE%" --workspace "%REPO_ROOT%" --diagnostics-http true --diagnostics-port 51234 --diagnostics-token local-debug %*
 set "EXIT_CODE=!ERRORLEVEL!"
 
 popd >nul
