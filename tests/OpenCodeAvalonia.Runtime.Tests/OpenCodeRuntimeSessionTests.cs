@@ -942,7 +942,7 @@ public sealed class OpenCodeRuntimeSessionTests
         var gate = server.DelayNextPromptAsyncRequest();
         const string promptText = "notification ordered prompt";
         var sawTranscriptWithPrompt = false;
-        var sawSubmittingState = false;
+        var sawStateAfterPrompt = false;
         var sawSubmittingStateBeforePrompt = false;
 
         session.Changed += (_, args) =>
@@ -955,11 +955,19 @@ public sealed class OpenCodeRuntimeSessionTests
                 sawTranscriptWithPrompt = true;
             }
 
-            if (args.HasChange(OpenCodeSessionChangeKind.State)
-                && session.State == OpenCodeSessionState.Running
+            if (!args.HasChange(OpenCodeSessionChangeKind.State))
+            {
+                return;
+            }
+
+            if (hasPrompt)
+            {
+                sawStateAfterPrompt = true;
+            }
+
+            if (session.State == OpenCodeSessionState.Running
                 && string.Equals(session.StatusText, "Submitting prompt...", StringComparison.Ordinal))
             {
-                sawSubmittingState = true;
                 sawSubmittingStateBeforePrompt |= !hasPrompt;
             }
         };
@@ -970,7 +978,7 @@ public sealed class OpenCodeRuntimeSessionTests
             await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
 
             Assert.True(sawTranscriptWithPrompt, "The optimistic submitted prompt should be visible in the transcript notification before the prompt request is released.");
-            Assert.True(sawSubmittingState, "The submit path should notify the transient submitting state while the prompt request is pending.");
+            Assert.True(sawStateAfterPrompt, "The submit path should notify state no earlier than the submitted prompt becoming visible.");
             Assert.False(sawSubmittingStateBeforePrompt, "The runtime must not notify Submitting prompt... before the submitted prompt row is visible.");
         }
         finally

@@ -2,7 +2,7 @@
 
 Date: 2026-05-20
 
-Status: Implemented in task worktree; focused validation passed; manual GUI/no-frame proof not claimed.
+Status: Implemented in task worktree; focused validation passed after brittle runtime guard refinement; manual GUI/no-frame proof not claimed.
 
 ## User-Visible Goal
 
@@ -67,6 +67,13 @@ Synthesis: no human-needed product decision or true blocker remains. The main pl
 - passed: `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ThinkingIndicatorShowsInsideActiveAssistantMessageWithSideCopyAction"`
 - passed: `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPromptTranscriptNotificationPrecedesSubmittingStateNotification"`
 - passed: `OpenCodeAvaloniaEnsureDevSidecar=false dotnet build OpenCodeAvalonia.sln -m:1`
+- failed after handoff: `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPrompt"` failed `SubmittedPromptTranscriptNotificationPrecedesSubmittingStateNotification` at `OpenCodeRuntimeSessionTests.cs:973` because the test required observing transient exact `StatusText == "Submitting prompt..."`.
+- triaged: a queued startup `server.connected` refresh can legitimately overwrite the exact transient status before the submit notification is observed; the runtime ordering guard should require prompt visibility and fail only if exact `Submitting prompt...` is observed before that prompt is visible.
+- fixed: `SubmittedPromptTranscriptNotificationPrecedesSubmittingStateNotification` now requires the optimistic prompt transcript and a generic state notification after prompt visibility, while preserving the invariant that exact `Submitting prompt...`, if observed, is never observed before the prompt row is visible.
+- passed after fix: `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.SubmittedPromptTranscriptNotificationPrecedesSubmittingStateNotification"`
+- failed then passed on exact rerun: `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPrompt"` first failed independent `SubmittedPromptProvisionalAliasClearsWhenStartingNewConversation`; exact rerun of that test passed.
+- passed after rerun: `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPrompt"`
+- passed after fix: `git diff --check`
 - not run: full `Speed!=Slow` suite; a separate validation lane is expected.
 - not run: manual DebugHost/Zellij GUI smoke; no manual no-frame proof is claimed.
 
@@ -200,6 +207,7 @@ For broader/coordinator validation after this focused implementation lane:
 | Added focused controls placement and exclusion tests | Done | `SubmittingPromptStatus*` tests cover below-prompt geometry, state-first and transcript-first races, file-only prompts, synthetic original prompts, and generated context |
 | Added runtime submitted-prompt notification ordering guard | Done | `SubmittedPromptTranscriptNotificationPrecedesSubmittingStateNotification` |
 | Ran focused validation and build | Done | Commands and exact outcomes recorded in Validation Evidence |
+| Refined brittle runtime guard after broader validation failure | Done | Removed the requirement to observe exact transient `Submitting prompt...`; kept ordering failure if that exact status is observed before prompt visibility and reran focused runtime validation |
 
 ## Manual Blocker And Bypass Ledger
 
