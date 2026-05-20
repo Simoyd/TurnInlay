@@ -135,6 +135,8 @@ public partial class OpenCodeControl : UserControl
     private readonly ContentPresenter _headerPresenter;
     private readonly ContentPresenter _toolbarPresenter;
     private readonly ContentPresenter _toolbarDetailPresenter;
+    private readonly Button _sessionMenuButton;
+    private readonly StackPanel _toolbarDetailMenuSection;
     private readonly Button _attachButton;
     private readonly Button _runTargetButton;
     private readonly Button _cancelButton;
@@ -264,9 +266,12 @@ public partial class OpenCodeControl : UserControl
         _headerPresenter = this.FindControl<ContentPresenter>("HeaderPresenter") ?? throw new InvalidOperationException("HeaderPresenter was not found.");
         _toolbarPresenter = this.FindControl<ContentPresenter>("ToolbarPresenter") ?? throw new InvalidOperationException("ToolbarPresenter was not found.");
         _toolbarDetailPresenter = this.FindControl<ContentPresenter>("ToolbarDetailPresenter") ?? throw new InvalidOperationException("ToolbarDetailPresenter was not found.");
+        _sessionMenuButton = this.FindControl<Button>("SessionMenuButton") ?? throw new InvalidOperationException("SessionMenuButton was not found.");
+        _toolbarDetailMenuSection = this.FindControl<StackPanel>("ToolbarDetailMenuSection") ?? throw new InvalidOperationException("ToolbarDetailMenuSection was not found.");
         _headerPresenter.IsVisible = false;
         _toolbarPresenter.IsVisible = false;
         _toolbarDetailPresenter.IsVisible = false;
+        _toolbarDetailMenuSection.IsVisible = false;
         _attachButton = this.FindControl<Button>("AttachButton") ?? throw new InvalidOperationException("AttachButton was not found.");
         _runTargetButton = this.FindControl<Button>("RunTargetButton") ?? throw new InvalidOperationException("RunTargetButton was not found.");
         _cancelButton = this.FindControl<Button>("CancelButton") ?? throw new InvalidOperationException("CancelButton was not found.");
@@ -452,8 +457,7 @@ public partial class OpenCodeControl : UserControl
         set
         {
             SetAndRaise(ToolbarDetailContentProperty, ref _toolbarDetailContent, value);
-            _toolbarDetailPresenter.Content = value;
-            _toolbarDetailPresenter.IsVisible = value is not null;
+            ApplyToolbarDetailContent(value);
         }
     }
 
@@ -465,6 +469,24 @@ public partial class OpenCodeControl : UserControl
             SetAndRaise(DiagnosticsEnabledProperty, ref _diagnosticsEnabled, value);
             QueueSyncFromSession(OpenCodeControlSyncScope.Transcript | OpenCodeControlSyncScope.Capabilities);
         }
+    }
+
+    private void ApplyToolbarDetailContent(object? value)
+    {
+        _toolbarDetailPresenter.Content = value;
+        var hasDetail = value is not null;
+        _toolbarDetailPresenter.IsVisible = hasDetail;
+        _toolbarDetailMenuSection.IsVisible = hasDetail;
+    }
+
+    private void OnSessionMenuClick(object? sender, RoutedEventArgs e)
+    {
+        FlyoutBase.ShowAttachedFlyout(_sessionMenuButton);
+    }
+
+    private void CloseSessionMenu()
+    {
+        FlyoutBase.GetAttachedFlyout(_sessionMenuButton)?.Hide();
     }
 
     public OpenCodeFeatureToggles FeatureToggles

@@ -695,6 +695,477 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task SubmittedPromptDoesNotDuplicateWhenRefreshContainsEquivalentPromptWhileRequestIsPending()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string promptText = "refresh pending prompt";
+        const string authoritativeMessageId = "msg_authoritative_refresh_prompt";
+        var maxPromptCount = 0;
+
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                maxPromptCount = Math.Max(maxPromptCount, CountUserMessagesWithText(session, promptText));
+            }
+        };
+
+        var submitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            maxPromptCount = Math.Max(maxPromptCount, CountUserMessagesWithText(session, promptText));
+            server.SetMessages(session.SessionId, [server.CreateUserMessage(authoritativeMessageId, promptText)]);
+            server.PushEvent("session.updated", new
+            {
+                sessionID = session.SessionId,
+            });
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(3));
+
+            maxPromptCount = Math.Max(maxPromptCount, CountUserMessagesWithText(session, promptText));
+            Assert.Equal(1, maxPromptCount);
+            Assert.Equal(1, CountUserMessagesWithText(session, promptText));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal));
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
+    public async Task SubmittedPromptDoesNotDuplicateWhenSseContainsEquivalentPromptWhileRequestIsPending()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string promptText = "sse pending prompt";
+        const string authoritativeMessageId = "msg_authoritative_sse_prompt";
+        var maxPromptCount = 0;
+
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                maxPromptCount = Math.Max(maxPromptCount, CountUserMessagesWithText(session, promptText));
+            }
+        };
+
+        var submitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            maxPromptCount = Math.Max(maxPromptCount, CountUserMessagesWithText(session, promptText));
+            PushUserMessageEvents(server, session.SessionId, authoritativeMessageId, promptText);
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal)
+                    && CountUserMessagesWithText(session, promptText) == 1),
+                TimeSpan.FromSeconds(3));
+
+            maxPromptCount = Math.Max(maxPromptCount, CountUserMessagesWithText(session, promptText));
+            Assert.Equal(1, maxPromptCount);
+            Assert.Equal(1, CountUserMessagesWithText(session, promptText));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal));
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
+    public async Task SubmittedPromptDoesNotDuplicateWhenSseContainsEquivalentStructuredTextFilePromptWhileRequestIsPending()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string promptText = "Review ";
+        const string fileTarget = "file:///repo/src/App.cs";
+        const string fileMimeType = "text/plain";
+        const string fileName = "App.cs";
+        const string authoritativeMessageId = "msg_authoritative_sse_structured_prompt";
+        var maxPromptCount = 0;
+
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                maxPromptCount = Math.Max(
+                    maxPromptCount,
+                    CountStructuredTextFileUserMessages(session, promptText, fileTarget, fileMimeType, fileName));
+            }
+        };
+
+        var submitTask = ((IOpenCodePromptSubmissionSession)session).SubmitAsync(new OpenCodePromptSubmission(string.Empty, Array.Empty<OpenCodePromptAttachment>())
+        {
+            Parts = new OpenCodePromptPart[]
+            {
+                new OpenCodePromptTextPart(promptText),
+                new OpenCodePromptFilePart(fileTarget, fileMimeType, fileName),
+            },
+        });
+
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var optimisticMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(optimisticMessageId));
+            maxPromptCount = Math.Max(
+                maxPromptCount,
+                CountStructuredTextFileUserMessages(session, promptText, fileTarget, fileMimeType, fileName));
+            PushStructuredTextFileUserMessageEvents(
+                server,
+                session.SessionId,
+                authoritativeMessageId,
+                promptText,
+                fileTarget,
+                fileMimeType,
+                fileName);
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal))
+                    && CountStructuredTextFileUserMessages(session, promptText, fileTarget, fileMimeType, fileName) == 1,
+                TimeSpan.FromSeconds(3));
+
+            maxPromptCount = Math.Max(
+                maxPromptCount,
+                CountStructuredTextFileUserMessages(session, promptText, fileTarget, fileMimeType, fileName));
+            Assert.Equal(1, maxPromptCount);
+            Assert.DoesNotContain(session.Messages, message => string.Equals(message.Id, optimisticMessageId, StringComparison.Ordinal));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal));
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
+    public async Task SubmittedPromptAcceptedWithDifferentIdSurvivesFailedPromptPost()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.FailNextPrompt();
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string promptText = "accepted different id before failure";
+        const string authoritativeMessageId = "msg_authoritative_failed_prompt";
+
+        var submitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var optimisticMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(optimisticMessageId));
+
+            PushUserMessageEvents(server, session.SessionId, authoritativeMessageId, promptText);
+            await WaitUntilAsync(
+                () => session.Messages.Any(message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal))
+                    && CountUserMessagesWithText(session, promptText) == 1,
+                TimeSpan.FromSeconds(3));
+
+            gate.Release();
+            await Assert.ThrowsAnyAsync<Exception>(async () => await submitTask);
+
+            Assert.Equal(1, CountUserMessagesWithText(session, promptText));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal));
+            Assert.DoesNotContain(session.Messages, message => string.Equals(message.Id, optimisticMessageId, StringComparison.Ordinal));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
+    public async Task SubmittedPromptSameTextHistoryDoesNotCoalesceWithPendingSubmit()
+    {
+        using var server = new FakeOpenCodeServer();
+        const string promptText = "repeatable pending prompt";
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg_history_same_text", promptText),
+            server.CreateAssistantMessage("msg_history_answer", "done", "msg_history_same_text"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(
+            () => CountUserMessagesWithText(session, promptText) == 1,
+            TimeSpan.FromSeconds(3));
+        var gate = server.DelayNextPromptAsyncRequest();
+        const string authoritativeMessageId = "msg_authoritative_repeat_prompt";
+        var maxPromptCount = CountUserMessagesWithText(session, promptText);
+
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                maxPromptCount = Math.Max(maxPromptCount, CountUserMessagesWithText(session, promptText));
+            }
+        };
+
+        var submitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            maxPromptCount = Math.Max(maxPromptCount, CountUserMessagesWithText(session, promptText));
+            server.SetMessages(session.SessionId,
+            [
+                server.CreateUserMessage("msg_history_same_text", promptText),
+                server.CreateAssistantMessage("msg_history_answer", "done", "msg_history_same_text"),
+                server.CreateUserMessage(authoritativeMessageId, promptText),
+            ]);
+            server.PushEvent("session.updated", new
+            {
+                sessionID = session.SessionId,
+            });
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal))
+                    && CountUserMessagesWithText(session, promptText) == 2,
+                TimeSpan.FromSeconds(3));
+
+            maxPromptCount = Math.Max(maxPromptCount, CountUserMessagesWithText(session, promptText));
+            Assert.Equal(2, maxPromptCount);
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, "msg_history_same_text", StringComparison.Ordinal));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal));
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
+    public async Task SubmittedPromptSameTextHistoryOnlyRefreshDoesNotCoalescePendingSubmit()
+    {
+        using var server = new FakeOpenCodeServer();
+        const string promptText = "repeatable stale history prompt";
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg_history_only_same_text", promptText),
+            server.CreateAssistantMessage("msg_history_only_answer", "done", "msg_history_only_same_text"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(
+            () => CountUserMessagesWithText(session, promptText) == 1,
+            TimeSpan.FromSeconds(3));
+        var gate = server.DelayNextPromptAsyncRequest();
+
+        var submitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            await WaitUntilAsync(
+                () => CountUserMessagesWithText(session, promptText) == 2,
+                TimeSpan.FromSeconds(3));
+
+            var completedRefreshesBeforeStaleRefresh = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
+            server.SetMessages(session.SessionId,
+            [
+                server.CreateUserMessage("msg_history_only_same_text", promptText),
+                server.CreateAssistantMessage("msg_history_only_answer", "done", "msg_history_only_same_text"),
+            ]);
+            server.PushEvent("session.updated", new
+            {
+                sessionID = session.SessionId,
+            });
+
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBeforeStaleRefresh,
+                TimeSpan.FromSeconds(3));
+            Assert.Equal(2, CountUserMessagesWithText(session, promptText));
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
+    public async Task SubmittedPromptSameTextHistorySseReplayDoesNotCoalescePendingSubmit()
+    {
+        using var server = new FakeOpenCodeServer();
+        const string promptText = "repeatable stale sse history prompt";
+        const string historyMessageId = "msg_history_sse_same_text";
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage(historyMessageId, promptText),
+            server.CreateAssistantMessage("msg_history_sse_answer", "done", historyMessageId),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(
+            () => CountUserMessagesWithText(session, promptText) == 1,
+            TimeSpan.FromSeconds(3));
+        var gate = server.DelayNextPromptAsyncRequest();
+
+        var submitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var optimisticMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(optimisticMessageId));
+            await WaitUntilAsync(
+                () => CountUserMessagesWithText(session, promptText) == 2,
+                TimeSpan.FromSeconds(3));
+
+            var staleCreatedAt = DateTimeOffset.UnixEpoch;
+            PushUserMessageEvents(server, session.SessionId, historyMessageId, promptText, staleCreatedAt);
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message => string.Equals(message.Id, historyMessageId, StringComparison.Ordinal)
+                    && message.CreatedAt == staleCreatedAt),
+                TimeSpan.FromSeconds(3));
+            Assert.Equal(2, CountUserMessagesWithText(session, promptText));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, optimisticMessageId, StringComparison.Ordinal));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, historyMessageId, StringComparison.Ordinal));
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
+    public async Task SubmittedPromptCancelledAdjacentSameTextSseReplayDoesNotCoalescePendingResubmit()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        const string promptText = "repeatable cancelled stale sse prompt";
+
+        var firstGate = server.DelayNextPromptAsyncRequest();
+        var firstSubmitTask = session.SubmitAsync(promptText);
+        await firstGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var firstPrompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var firstMessageId = firstPrompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(firstMessageId));
+        firstGate.Release();
+        await firstSubmitTask;
+
+        await session.CancelAsync();
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Ready,
+            TimeSpan.FromSeconds(3));
+
+        var secondGate = server.DelayNextPromptAsyncRequest();
+        var secondSubmitTask = session.SubmitAsync(promptText);
+        try
+        {
+            await secondGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotNull(server.LastPromptBodyJson);
+            using var secondPrompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+            var secondMessageId = secondPrompt.RootElement.GetProperty("messageID").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(secondMessageId));
+            await WaitUntilAsync(
+                () => CountUserMessagesWithText(session, promptText) == 2
+                    && session.Messages.LastOrDefault(message => message.Role == OpenCodeMessageRole.User)?.Id == secondMessageId,
+                TimeSpan.FromSeconds(3));
+
+            var staleCreatedAt = DateTimeOffset.UnixEpoch;
+            PushUserMessageEvents(server, session.SessionId, firstMessageId!, promptText, staleCreatedAt);
+
+            await WaitUntilAsync(
+                () => session.Messages.Any(message => string.Equals(message.Id, firstMessageId, StringComparison.Ordinal)
+                    && message.CreatedAt == staleCreatedAt),
+                TimeSpan.FromSeconds(3));
+            Assert.Equal(2, CountUserMessagesWithText(session, promptText));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, firstMessageId, StringComparison.Ordinal));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, secondMessageId, StringComparison.Ordinal));
+        }
+        finally
+        {
+            secondGate.Release();
+        }
+
+        await secondSubmitTask;
+    }
+
+    [Fact]
+    public async Task SubmittedPromptCancelMarksPromptCancelledWhenCallerTokenCancelsAfterAbortSucceeds()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        const string firstPromptText = "cancelled prompt can be replaced";
+        const string secondPromptText = "replacement prompt after cancellation";
+
+        await session.SubmitAsync(firstPromptText);
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Running
+                && CountUserMessagesWithText(session, firstPromptText) == 1,
+            TimeSpan.FromSeconds(3));
+
+        var stateLock = GetStateLock(session);
+        await stateLock.WaitAsync();
+        var stateLockHeld = true;
+        using var cancellation = new CancellationTokenSource();
+        try
+        {
+            var cancelTask = session.CancelAsync(cancellation.Token);
+            await WaitUntilAsync(
+                () => server.AbortRequestCount == 1,
+                TimeSpan.FromSeconds(3));
+
+            cancellation.Cancel();
+            await Task.Delay(100);
+            Assert.False(cancelTask.IsCompleted);
+
+            stateLock.Release();
+            stateLockHeld = false;
+            await cancelTask;
+        }
+        catch
+        {
+            if (stateLockHeld)
+            {
+                stateLock.Release();
+            }
+
+            throw;
+        }
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Ready,
+            TimeSpan.FromSeconds(3));
+
+        var secondGate = server.DelayNextPromptAsyncRequest();
+        var submitTask = session.SubmitAsync(secondPromptText);
+        try
+        {
+            await secondGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(1, CountUserMessagesWithText(session, secondPromptText));
+        }
+        finally
+        {
+            secondGate.Release();
+        }
+
+        await submitTask;
+    }
+
+    [Fact]
     public async Task CallerCancellationRollsBackUnacceptedOptimisticPrompt()
     {
         using var server = new FakeOpenCodeServer();
@@ -5457,6 +5928,120 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.True(predicate(), "Condition was not met before the timeout elapsed.");
     }
 
+    private static int CountUserMessagesWithText(OpenCodeRuntimeSession session, string text)
+    {
+        return session.Messages.Count(message => message.Role == OpenCodeMessageRole.User
+            && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => string.Equals(part.Text, text, StringComparison.Ordinal)));
+    }
+
+    private static SemaphoreSlim GetStateLock(OpenCodeRuntimeSession session)
+    {
+        var field = typeof(OpenCodeRuntimeSession).GetField(
+            "_stateLock",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        var stateLock = Assert.IsType<SemaphoreSlim>(field!.GetValue(session));
+        return stateLock;
+    }
+
+    private static int CountStructuredTextFileUserMessages(
+        OpenCodeRuntimeSession session,
+        string text,
+        string fileTarget,
+        string fileMimeType,
+        string fileName)
+    {
+        return session.Messages.Count(message => message.Role == OpenCodeMessageRole.User
+            && message.Parts.Count == 2
+            && message.Parts[0] is OpenCodeTextMessagePart textPart
+            && string.Equals(textPart.Text, text, StringComparison.Ordinal)
+            && message.Parts[1] is OpenCodeFileMessagePart filePart
+            && string.Equals(filePart.Target, fileTarget, StringComparison.Ordinal)
+            && string.Equals(filePart.MimeType, fileMimeType, StringComparison.Ordinal)
+            && string.Equals(filePart.FileName, fileName, StringComparison.Ordinal));
+    }
+
+    private static void PushUserMessageEvents(
+        FakeOpenCodeServer server,
+        string sessionId,
+        string messageId,
+        string text,
+        DateTimeOffset? createdAt = null)
+    {
+        server.PushEvent("message.updated", new
+        {
+            sessionID = sessionId,
+            info = new
+            {
+                id = messageId,
+                role = "user",
+                time = new
+                {
+                    created = (createdAt ?? DateTimeOffset.UtcNow).ToUnixTimeMilliseconds(),
+                },
+            },
+        });
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = sessionId,
+            part = new
+            {
+                id = "0",
+                messageID = messageId,
+                type = "text",
+                text,
+            },
+        });
+    }
+
+    private static void PushStructuredTextFileUserMessageEvents(
+        FakeOpenCodeServer server,
+        string sessionId,
+        string messageId,
+        string text,
+        string fileTarget,
+        string fileMimeType,
+        string fileName)
+    {
+        server.PushEvent("message.updated", new
+        {
+            sessionID = sessionId,
+            info = new
+            {
+                id = messageId,
+                role = "user",
+                time = new
+                {
+                    created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                },
+            },
+        });
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = sessionId,
+            part = new
+            {
+                id = "0",
+                messageID = messageId,
+                type = "text",
+                text,
+            },
+        });
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = sessionId,
+            part = new
+            {
+                id = "1",
+                messageID = messageId,
+                type = "file",
+                url = fileTarget,
+                mime = fileMimeType,
+                filename = fileName,
+            },
+        });
+    }
+
     private static async Task WaitUntilAfterPushingMessageUpdateAsync(
         FakeOpenCodeServer server,
         OpenCodeRuntimeSession session,
@@ -5683,6 +6268,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private Uri? _shareUri;
         private int _eventConnectionCount;
         private int _createSessionRequestCount;
+        private int _abortRequestCount;
         private int _permissionReplyCount;
         private int _questionReplyCount;
         private int _failNextPrompt;
@@ -5777,6 +6363,8 @@ public sealed class OpenCodeRuntimeSessionTests
         public string? LastCreateSessionBodyJson { get; private set; }
 
         public int CreateSessionRequestCount => Volatile.Read(ref _createSessionRequestCount);
+
+        public int AbortRequestCount => Volatile.Read(ref _abortRequestCount);
 
         public string? LastRuntimeActionPath { get; private set; }
 
@@ -7255,6 +7843,7 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/abort")
             {
+                Interlocked.Increment(ref _abortRequestCount);
                 SetStatus(SessionId, new { type = "idle" });
                 return JsonResponse(new { ok = true });
             }

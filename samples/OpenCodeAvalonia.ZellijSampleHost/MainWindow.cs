@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -122,6 +123,8 @@ layout {
     internal Func<Window, Task>? WorkspaceRenameOpenedForTesting { get; set; }
 
     internal Func<Window, ZellijSampleTab, Task<string?>>? WorkspaceFolderPickerForTesting { get; set; }
+
+    internal Func<Window, ZellijSamplePane, Task>? PaneWorkspaceDialogOpenedForTesting { get; set; }
 
     internal Func<Window, ZellijSamplePane, Task<string?>>? PaneWorkspaceFolderPickerForTesting { get; set; }
 
@@ -986,9 +989,8 @@ layout {
             .Select(item => item.Pane)
             .ToArray();
 
-        var started = 0;
+        var candidates = new List<ZellijSamplePane>();
         var skipped = 0;
-        var failedPanes = new List<string>();
         foreach (var pane in orderedSeededPanes)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -1018,24 +1020,30 @@ layout {
                 continue;
             }
 
-            var paneStarted = await StartPaneAsync(pane, cancellationToken).ConfigureAwait(true);
-            if (paneStarted)
-            {
-                started++;
-            }
-            else if (pane.StartupFailed)
-            {
-                failedPanes.Add(pane.Title);
-            }
+            candidates.Add(pane);
         }
 
-        if (failedPanes.Count > 0)
+        var results = await Task.WhenAll(candidates.Select(StartSeededPaneAsync)).ConfigureAwait(true);
+        var started = results.Count(static result => result.Started);
+        skipped += results.Count(static result => !result.Started && !result.Pane.StartupFailed);
+        var failedPanes = results
+            .Where(static result => !result.Started && result.Pane.StartupFailed)
+            .Select(static result => result.Pane.Title)
+            .ToArray();
+
+        if (failedPanes.Length > 0)
         {
-            _statusText = $"Default pane startup finished with {started} started, {failedPanes.Count} failed ({string.Join(", ", failedPanes)}), and {skipped} skipped.";
+            _statusText = $"Default pane startup finished with {started} started, {failedPanes.Length} failed ({string.Join(", ", failedPanes)}), and {skipped} skipped.";
             return;
         }
 
         _statusText = $"Default pane startup finished with {started} started and {skipped} skipped.";
+
+        async Task<(ZellijSamplePane Pane, bool Started)> StartSeededPaneAsync(ZellijSamplePane pane)
+        {
+            var paneStarted = await StartPaneAsync(pane, cancellationToken).ConfigureAwait(true);
+            return (pane, paneStarted);
+        }
     }
 
     private async Task<bool> StartPaneAsync(ZellijSamplePane pane, CancellationToken cancellationToken = default)
@@ -1222,14 +1230,18 @@ layout {
 
         var workspaceButton = new Button
         {
-            Content = "WS",
+            Content = "Change workspace...",
             IsVisible = IsWorkspaceSwitchAvailable(pane),
             IsEnabled = !removalPending && !pane.IsOperationInProgress && IsWorkspaceSwitchAvailable(pane),
         };
         workspaceButton.Classes.Add("ghost");
         workspaceButton.Classes.Add("headerAction");
         AutomationProperties.SetName(workspaceButton, $"Change workspace for {pane.Title}");
-        workspaceButton.Click += async (_, _) => await ShowWorkspaceDialogAndApplyAsync(pane).ConfigureAwait(true);
+        workspaceButton.Click += async (_, _) =>
+        {
+            DismissPaneSessionMenu(pane);
+            await ShowWorkspaceDialogAndApplyAsync(pane).ConfigureAwait(true);
+        };
         pane.CurrentWorkspaceButton = workspaceButton;
 
         var toolbarDetail = new Grid
@@ -1261,7 +1273,22 @@ layout {
 
     private async Task<string?> ShowWorkspaceDialogAsync(ZellijSamplePane pane)
     {
-        return await CreatePaneWorkspaceDialog(pane).ShowDialog<string?>(this).ConfigureAwait(true);
+        var dialog = CreatePaneWorkspaceDialog(pane);
+        if (PaneWorkspaceDialogOpenedForTesting is { } dialogOpened)
+        {
+            dialog.Opened += async (_, _) => await dialogOpened(dialog, pane).ConfigureAwait(true);
+        }
+
+        return await dialog.ShowDialog<string?>(this).ConfigureAwait(true);
+    }
+
+    private static void DismissPaneSessionMenu(ZellijSamplePane pane)
+    {
+        var sessionMenuButton = pane.Control.FindControl<Button>("SessionMenuButton");
+        if (sessionMenuButton is not null)
+        {
+            FlyoutBase.GetAttachedFlyout(sessionMenuButton)?.Hide();
+        }
     }
 
     internal Window CreatePaneWorkspaceDialogForTesting(string paneId)

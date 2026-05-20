@@ -1455,6 +1455,14 @@ var value = {index};
         }
     }
 
+    private static async Task OpenSessionMenuAsync(OpenCodeControl control, int layoutPasses = 2)
+    {
+        var sessionMenuButton = control.FindControl<Button>("SessionMenuButton");
+        Assert.NotNull(sessionMenuButton);
+        FlyoutBase.ShowAttachedFlyout(sessionMenuButton!);
+        await WaitForLayoutAsync(layoutPasses);
+    }
+
     private static async Task WaitForInitialTranscriptFollowAsync()
     {
         await WaitForLayoutAsync(4);
