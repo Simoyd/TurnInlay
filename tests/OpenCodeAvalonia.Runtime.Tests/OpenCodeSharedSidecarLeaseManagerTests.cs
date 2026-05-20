@@ -174,6 +174,24 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
         Assert.Equal(2, manager.ActiveEntryCount);
     }
 
+    [Fact]
+    public async Task StreamDiagnosticsLeaseUsesSeparateProcessAndProvenance()
+    {
+        var factory = new FakeSidecarProcessFactory();
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+
+        await using var normalLease = await manager.AcquireAsync(CreateRequest("workspace-a"), CancellationToken.None);
+        await using var diagnosticLease = await manager.AcquireAsync(CreateRequest("workspace-a", streamDiagnosticsEnabled: true), CancellationToken.None);
+
+        Assert.NotEqual(normalLease.Endpoint, diagnosticLease.Endpoint);
+        Assert.Equal(2, factory.StartCount);
+        Assert.False(factory.Launches[0].LeaseKey.StreamDiagnosticsEnabled);
+        Assert.True(factory.Launches[1].LeaseKey.StreamDiagnosticsEnabled);
+        Assert.Equal(OpenCodeRuntimeStreamDiagnostics.SchemaMarker, factory.Launches[1].LeaseKey.StreamDiagnosticsSchemaMarker);
+        Assert.False(normalLease.Provenance!.DiagnosticEnabled);
+        Assert.True(diagnosticLease.Provenance!.DiagnosticEnabled);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("0.0.0.0")]
@@ -278,13 +296,15 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
         await secondLease.DisposeAsync();
     }
 
-    private static OpenCodeSidecarLeaseRequest CreateRequest(string workspace, int port = 0, string hostname = "127.0.0.1")
+    private static OpenCodeSidecarLeaseRequest CreateRequest(string workspace, int port = 0, string hostname = "127.0.0.1", bool streamDiagnosticsEnabled = false)
     {
         return new OpenCodeSidecarLeaseRequest(
             Path.Combine(Path.GetTempPath(), workspace),
             hostname,
             port,
-            PureMode: false);
+            PureMode: false,
+            streamDiagnosticsEnabled,
+            OpenCodeRuntimeStreamDiagnostics.SchemaMarker);
     }
 
     private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)
@@ -329,11 +349,14 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
                 OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
                 OpenCodeRuntimeSidecarIdentityKind.Dev,
                 OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                StreamDiagnosticsEnabled: request.StreamDiagnosticsEnabled,
+                StreamDiagnosticsSchemaMarker: request.StreamDiagnosticsSchemaMarker,
                 "fake-launch-environment");
             var launch = new OpenCodeSidecarLaunch(
                 new ProcessStartInfo("fake-opencode"),
                 "fake sidecar",
                 key,
+                OpenCodeRuntimeDiagnosticSidecarProvenance.Unknown(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, request.StreamDiagnosticsSchemaMarker, request.StreamDiagnosticsEnabled),
                 OpenCodeSidecarConnectionCredentials.CreateForTesting("fake-user", "fake-password"));
             lock (_sync)
             {

@@ -138,6 +138,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private int _diagnosticQueuedRefreshCoalescedCount;
     private DateTimeOffset? _diagnosticLastRefreshCompletedAtUtc;
     private DateTimeOffset? _diagnosticLastSubmitStartedAtUtc;
+    private OpenCodeRuntimeDiagnosticSidecarProvenance? _diagnosticSidecarProvenance;
+    private string? _diagnosticActiveCorrelationLabel;
+    private OpenCodeStreamingProtocolProbe? _diagnosticProtocolProbe;
     private DateTimeOffset _lastOptimisticMessageCreatedAtUtc = DateTimeOffset.MinValue;
 
     [EditorBrowsable(EditorBrowsableState.Advanced)]
@@ -244,7 +247,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         int maxPayloadChars = 1000)
     {
         historyLimit = Math.Clamp(historyLimit, 0, 1000);
-        maxPayloadChars = Math.Clamp(maxPayloadChars, 0, MaxStoredRawPayloadChars);
+        maxPayloadChars = 0;
         lock (_diagnosticSync)
         {
             return new OpenCodeRuntimeDiagnosticSnapshot(
@@ -254,9 +257,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 DateTimeOffset.UtcNow,
                 _diagnosticEvents
                     .TakeLast(historyLimit)
-                    .Select(entry => includeRawPayload || entry.RawPayload is null
-                        ? entry with { RawPayload = Truncate(entry.RawPayload, maxPayloadChars) }
-                        : entry with { RawPayload = null })
+                    .Select(static entry => entry with { RawPayload = null })
                     .ToArray(),
                 _diagnosticRefreshes
                     .TakeLast(historyLimit)
@@ -291,13 +292,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             _normalizedWorkspacePath,
                             _configuration.Hostname,
                             _configuration.Port,
-                            _configuration.PureMode),
+                            _configuration.PureMode,
+                            OpenCodeRuntimeStreamDiagnostics.IsEnabled(),
+                            OpenCodeRuntimeStreamDiagnostics.SchemaMarker),
                         cancellationToken).ConfigureAwait(false);
                     var endpoint = OpenCodeSidecarConnectionSecurity.ValidateBuiltInEndpoint(
                         _serverLease.Endpoint,
                         _configuration.Hostname,
                         _configuration.Port);
                     _sidecarCredentials = _serverLease.Credentials;
+                    _diagnosticSidecarProvenance = _serverLease.Provenance;
                     _httpClient = CreateHttpClient(endpoint, _sidecarCredentials);
                 }
             }
@@ -395,6 +399,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         _httpClient?.Dispose();
         _httpClient = null;
+        _diagnosticSidecarProvenance = null;
 
         var serverLease = _serverLease;
         _serverLease = null;
@@ -485,6 +490,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var parts = BuildPromptPartPayloads(text, attachments, promptParts);
 
         var promptMessageId = CreateUpstreamMessageId();
+        _diagnosticActiveCorrelationLabel = OpenCodeRuntimeStreamDiagnostics.IsEnabled()
+            ? OpenCodeRuntimeStreamDiagnostics.CreateCorrelationLabel()
+            : null;
         StartDiagnosticTraceWindow("submit", promptMessageId);
         RecordDiagnosticTraceEvent(
             "submit",
@@ -557,9 +565,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         try
         {
+            await StartStreamingDiagnosticsProbeIfNeededAsync(cancellationToken).ConfigureAwait(false);
             RecordPromptPostTrace("start");
+            _diagnosticProtocolProbe?.MarkPromptPostStarted();
             var postStarted = Stopwatch.GetTimestamp();
             var statusCode = await SendAndReturnStatusAsync(HttpMethod.Post, $"/session/{SessionId}/prompt_async", body, cancellationToken).ConfigureAwait(false);
+            await CaptureStreamingDiagnosticsAfterPromptAsync(cancellationToken).ConfigureAwait(false);
             RecordPromptPostTrace(
                 "complete",
                 (int)statusCode,
@@ -575,6 +586,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            await CaptureStreamingDiagnosticsAfterPromptAsync(_disposeCts.Token).ConfigureAwait(false);
             RecordPromptPostTrace("cancelled");
             RequestDiagnosticTraceWindowCompletion("cancelled", "submit-cancelled");
             await RollBackOptimisticSubmittedMessageAsync(promptMessageId, _disposeCts.Token).ConfigureAwait(false);
@@ -582,6 +594,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            await CaptureStreamingDiagnosticsAfterPromptAsync(_disposeCts.Token).ConfigureAwait(false);
             RecordPromptPostTrace("failed");
             RequestDiagnosticTraceWindowCompletion("failed", "submit-failed");
             await RollBackOptimisticSubmittedMessageAsync(promptMessageId, _disposeCts.Token).ConfigureAwait(false);
@@ -1708,6 +1721,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         DetachGlobalEventHubDiagnostics();
+
+        if (_diagnosticProtocolProbe is not null)
+        {
+            try
+            {
+                await _diagnosticProtocolProbe.DisposeAsync().ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+        }
 
         try
         {
@@ -4682,6 +4706,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             catalogSubscriptionDurationMs,
             ClassifyRefreshLimiter(refreshLockWaitMs, preflightStateLockWaitMs, mergeStateLockWaitMs, maxRouteDurationMs, mergeStateLockDurationMs, notifyDurationMs, Stopwatch.GetElapsedTime(refreshStartedTimestamp, Stopwatch.GetTimestamp()).TotalMilliseconds, normalizedSource, previousGapMs));
         RecordDiagnosticRefreshSummary(summary);
+        if (pendingException is null && IsDiagnosticTraceTerminalState())
+        {
+            await CaptureStreamingDiagnosticsAfterPromptAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         if (pendingException is not null)
         {
             ExceptionDispatchInfo.Capture(pendingException).Throw();

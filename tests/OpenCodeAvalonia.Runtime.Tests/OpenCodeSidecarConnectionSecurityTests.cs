@@ -123,7 +123,10 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
                 OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
                 OpenCodeRuntimeSidecarIdentityKind.Dev,
                 OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                StreamDiagnosticsEnabled: false,
+                StreamDiagnosticsSchemaMarker: OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
                 "credential-echo-test"),
+            OpenCodeRuntimeDiagnosticSidecarProvenance.Unknown(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, OpenCodeRuntimeStreamDiagnostics.SchemaMarker, false),
             credentials);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(

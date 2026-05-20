@@ -6,7 +6,7 @@ Branch: `ai/stream-root-diagnostics-plan`
 
 Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-stream-root-diagnostics-plan`
 
-Status: upstream-plus-product max-confidence reviewed; ready for a separate implementation prompt.
+Status: parent/product diagnostics implemented in task worktree; focused fake-server/runtime and DebugHost endpoint validation passed; live current-RID sidecar proof is blocked by local Node/Vite runtime requirements until a Node 20.19+ or 22.12+ sidecar build path is available.
 
 ## Goal
 
@@ -402,6 +402,18 @@ If deltas apply but UI does not update:
 - [x] Ran upstream-plus-product max-confidence review with six read-only investigate lanes after clarified user requirement.
 - [x] Updated the plan so one implementation phase requires both upstream/custom sidecar diagnostics and OpenCodeAvalonia diagnostics.
 - [x] Commit upstream-plus-product plan refinement handoff.
+- [x] Consumed upstream diagnostics commit `9dfa2e27235b110a84411d627b1fe6b5b4e396e6` in the parent worktree gitlink state.
+- [x] Initially updated `OpenCodeRuntimeSidecarResolver.ExpectedForkCommit` to `9dfa2e27235b110a84411d627b1fe6b5b4e396e6` before the must-fix follow-up upstream commit.
+- [x] Added DebugHost/internal-only stream diagnostics enablement via `OPENCODE_AVALONIA_STREAM_DIAGNOSTICS=1` and included diagnostic enablement/schema in shared sidecar lease identity.
+- [x] Added opaque prompt/window correlation through `x-opencode-avalonia-stream-diagnostic` before prompt POST.
+- [x] Added retained-window sidecar provenance, upstream chain snapshot, protocol probe, route correlation, and event-loss-tree sections with bounded arrays and insufficient classifications for dropped required evidence.
+- [x] Added independent protocol probes for managed `/global/event`, filtered `/event?sessionID=<active>`, and unfiltered `/event` without reusing the mutating transcript event loop.
+- [x] Updated DebugHost retained-window sanitization/list/latest/export DTOs for the new diagnostic sections.
+- [x] Added focused runtime and DebugHost tests for correlation/provenance/redaction/endpoint behavior.
+- [x] Updated diagnostics/current-state docs for stream-diagnostics enablement and retained-window fields.
+- [x] Fixed must-fix diagnostics review findings: retained windows now own correlation/probe snapshots, upstream diagnostics are captured again after terminal refresh summary, `EventLossTree` uses adjacent-hop analysis over useful transcript events only, raw payload export is hard-disabled, stable text hashes are disabled, and DebugHost/upstream sanitizers are strict allowlists.
+- [x] Updated and pushed upstream diagnostics branch from `9dfa2e27235b110a84411d627b1fe6b5b4e396e6` to `222ff86a1a8ce2a96e2412eba5380f47d60bc6bc` for queue/write-time `/event` correlation and fail-closed upstream label sanitization.
+- [x] Fixed correctness re-review findings by adding payload-derived correlation to upstream `bus.publish`, `bus.global`, `global.bus`, and route-global write markers; tightened parent `EventLossTree` hop predicates to require useful/successful delta evidence; and updated the parent resolver/gitlink worktree state to upstream `8f6264705dc45a5a5449cd9b3ad99c2e2151b99c`.
 
 ## Validation Ledger
 
@@ -412,14 +424,39 @@ If deltas apply but UI does not update:
 - passed: upstream-plus-product post-review `git diff --check`.
 - passed: upstream-plus-product post-review conflict-marker scan via repository grep tool for `^(<<<<<<<|=======|>>>>>>>)` in Markdown files found no matches.
 - not applicable: product build/tests for this plan-only slice.
+- failed: `dotnet build OpenCodeAvalonia.sln`; C# projects compiled, then DebugHost/Zellij sample sidecar ensure invoked the upstream sidecar build and failed because local Node is `18.19.1` while Vite requires `20.19+` or `22.12+`; the build target also reset `upstream/opencode` to the parent `HEAD` gitlink during ensure, and the submodule was restored afterward to `9dfa2e27235b110a84411d627b1fe6b5b4e396e6`.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --no-restore --filter "FullyQualifiedName~StreamDiagnosticsSendsPromptCorrelationAndRetainsUpstreamSnapshotWithoutRawPrompt|FullyQualifiedName~StreamDiagnosticsLeaseUsesSeparateProcessAndProvenance|FullyQualifiedName~DiagnosticTraceWindowsRetainCompletedSubmitStreamAndRefreshWithoutRawText"`.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --no-restore --filter "FullyQualifiedName!~OpenCodeRuntimeSmokeTests"`.
+- passed: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --no-restore -p:OpenCodeAvaloniaEnsureDevSidecar=false --filter "FullyQualifiedName~DiagnosticWindowEndpointsReturnRetainedWindowsWithoutLiveSnapshotCapture"`.
+- passed: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --no-restore -p:OpenCodeAvaloniaEnsureDevSidecar=false`.
+- failed: `dotnet test OpenCodeAvalonia.sln --no-restore -p:OpenCodeAvaloniaEnsureDevSidecar=false --filter "Speed!=Slow"`; Core, Controls, DebugHost, and Zellij SampleHost fast tests passed, Runtime fast tests had one failure in `OpenCodeRuntimeSmokeTests.SidecarGitlinkMatchesResolverExpectedCommit` because the test reads the committed parent `HEAD:upstream/opencode` gitlink, which remains `22e515ae8b2b64d766ae2fd198aa0b68eb50c71b` until this uncommitted parent gitlink change is committed.
+- failed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --no-restore`; 280 passed and 11 `OpenCodeRuntimeSmokeTests` failed because `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` was missing and `SidecarGitlinkMatchesResolverExpectedCommit` reads the committed parent `HEAD:upstream/opencode` gitlink, which remains `22e515ae8b2b64d766ae2fd198aa0b68eb50c71b` until this uncommitted gitlink change is committed.
+- passed: final `git diff --check`.
+- passed: final conflict-marker scan for `^(<<<<<<<|=======|>>>>>>>)` in C#/Markdown/XML/project files found no matches.
+- failed: first focused runtime/debug-host diagnostics test attempt run in parallel hit shared build output file locks, so it was rerun sequentially.
+- passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~Diagnostics|FullyQualifiedName~Diagnostic|FullyQualifiedName~StreamDiagnostics"`.
+- passed: `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~Diagnostics|FullyQualifiedName~Diagnostic"`.
+- passed: `bun test test/diagnostic/stream.test.ts` in `upstream/opencode/packages/opencode`.
+- passed: upstream commit hook `bun turbo typecheck` during upstream commit `222ff86a1a8ce2a96e2412eba5380f47d60bc6bc`.
+- passed: rerun `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~Diagnostics|FullyQualifiedName~Diagnostic|FullyQualifiedName~StreamDiagnostics"` after updating resolver expected fork commit to `222ff86a1a8ce2a96e2412eba5380f47d60bc6bc`.
+- passed: must-fix follow-up `git diff --check`.
+- passed: must-fix follow-up conflict-marker scan for `^(<<<<<<<|=======|>>>>>>>)` in C#/Markdown/TypeScript files found no matches.
+- passed: correctness follow-up `bun test test/diagnostic/stream.test.ts --timeout 30000` in `upstream/opencode/packages/opencode`.
+- passed: correctness follow-up `bun run typecheck` in `upstream/opencode/packages/opencode`.
+- passed: upstream pre-push hook `bun turbo typecheck` when pushing `origin/avalonia/stream-root-diagnostics` to `8f6264705dc45a5a5449cd9b3ad99c2e2151b99c`.
+- passed: correctness follow-up `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~DiagnosticEventLossTree"`.
+- passed: correctness follow-up parent `git diff --check`.
+- passed: correctness follow-up upstream `git diff --check`.
+- failed: correctness follow-up `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~DiagnosticEventLossTree|FullyQualifiedName~SidecarGitlinkMatchesResolverExpectedCommit"`; the eight `DiagnosticEventLossTree` tests passed, but `SidecarGitlinkMatchesResolverExpectedCommit` failed because it reads committed parent `HEAD:upstream/opencode`, which remains `22e515ae8b2b64d766ae2fd198aa0b68eb50c71b` until the out-of-scope parent handoff commit records the updated gitlink.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it in this slice | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Live sidecar proof | Identifying the exact first loss point | User/operator reruns DebugHost after diagnostics implementation | This slice is plan-only and no implementation/experiment is allowed | Plan adds diagnostics so next repro selects a leaf | User requested plan before compact | Deferred | Implement diagnostics in a later task, then rerun DebugHost |
+| Live sidecar proof | Identifying the exact first loss point | User/operator reruns DebugHost after diagnostics implementation | Current task explicitly excludes live sidecar artifact proof unless a compatible route exists without broad environment mutation | Focused fake-server/runtime, DebugHost, and upstream unit/typecheck validation ran; live proof remains blocked | User scoped out live proof | Blocked | Provide compatible Node/runtime route, rebuild current-RID sidecar from `8f6264705dc45a5a5449cd9b3ad99c2e2151b99c`, and rerun DebugHost proof |
 | Upstream vs product fix choice | Deciding whether to repair sidecar global bridge or add per-session transcript stream | Evidence from `/global/event` versus `/event` comparison | Current evidence lacks direct `/event` comparison | Use three-level diagnostic tree | Not decided | Open | Decide after next retained-window proof |
-| Upstream submodule initialization and fetchability | Same-phase upstream/custom sidecar instrumentation | Write-mode submodule init, upstream branch/commit, and fetchability proof | Read-only planning cannot initialize/edit/push upstream | Plan requires upstream submodule workflow inside assigned parent worktree | Required by clarified scope | Open | Initialize and branch upstream in implementation phase |
+| Upstream submodule initialization and fetchability | Same-phase upstream/custom sidecar instrumentation | Upstream branch/commit and fetchability proof | Earlier read-only planning could not initialize/edit/push upstream | Upstream workflow ran in the assigned parent worktree | Required by clarified scope | Cleared | Upstream branch/submodule are at pushed and fetchable commit `8f6264705dc45a5a5449cd9b3ad99c2e2151b99c`; no further action for this ledger item |
 | Sidecar artifact provenance | Proving running artifact matches checked source | Current-RID instrumented sidecar provenance/artifact metadata | Plan-only slice cannot run sidecar/build/proof | Add mandatory provenance and artifact gate | Required by clarified scope | Open | Build/ensure and prove instrumented current-RID artifact in implementation phase |
 | Provider-generation timing | Separating provider service buffering from sidecar-observed provider stream | Provider-owned generation timing metadata | Even sidecar instrumentation can only prove what the sidecar observes at the provider-stream boundary | Avoid provider service timing claims unless later provider-owned metadata exists | Not requested | Deferred | Claim only sidecar-observed provider stream boundary unless provider-owned proof exists |
 | Live repro/export | Proving first observable loss point for the real scenario | User/operator reruns DebugHost and exports latest retained window | Plan-only slice cannot run the later instrumented app/provide live credentials | Plan requires retained-window proof and classifies missing proof as blocked/insufficient | Required by clarified scope | Deferred | Run DebugHost after implementation and export latest window |
+| Local sidecar build toolchain | Building/proving current-RID instrumented custom sidecar | Node `20.19+` or `22.12+` for the Vite sidecar Web UI build | Current environment reports Node `18.19.1`; Vite build fails with `crypto.hash is not a function` | Focused fake-server/runtime, DebugHost endpoint, upstream unit, and upstream typecheck validation ran; live artifact proof remains blocked | User explicitly scoped live proof out unless compatible route exists without broad environment mutation | Blocked | Provide a compatible Node runtime, rebuild/ensure sidecar from `8f6264705dc45a5a5449cd9b3ad99c2e2151b99c`, set `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`, and rerun `Risk=RuntimeSidecar`/live DebugHost proof |

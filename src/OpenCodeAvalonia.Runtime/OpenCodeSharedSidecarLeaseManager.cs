@@ -20,7 +20,9 @@ internal sealed record OpenCodeSidecarLeaseRequest(
     string NormalizedWorkspacePath,
     string Hostname,
     int Port,
-    bool PureMode);
+    bool PureMode,
+    bool StreamDiagnosticsEnabled = false,
+    string StreamDiagnosticsSchemaMarker = OpenCodeRuntimeStreamDiagnostics.SchemaMarker);
 
 internal sealed record OpenCodeSidecarLeaseKey(
     string Hostname,
@@ -30,12 +32,15 @@ internal sealed record OpenCodeSidecarLeaseKey(
     string SelectedVersion,
     OpenCodeRuntimeSidecarIdentityKind SelectedIdentityKind,
     string ExpectedForkSourceCommit,
+    bool StreamDiagnosticsEnabled,
+    string StreamDiagnosticsSchemaMarker,
     string LaunchEnvironmentFingerprint);
 
 internal sealed record OpenCodeSidecarLaunch(
     ProcessStartInfo StartInfo,
     string Description,
     OpenCodeSidecarLeaseKey LeaseKey,
+    OpenCodeRuntimeDiagnosticSidecarProvenance Provenance,
     OpenCodeSidecarConnectionCredentials? Credentials);
 
 internal sealed class OpenCodeSidecarLease : IAsyncDisposable
@@ -48,13 +53,15 @@ internal sealed class OpenCodeSidecarLease : IAsyncDisposable
         Func<ValueTask> release,
         OpenCodeGlobalEventHub? globalEventHub = null,
         OpenCodeRuntimeBootstrapCache? bootstrapCache = null,
-        OpenCodeSidecarConnectionCredentials? credentials = null)
+        OpenCodeSidecarConnectionCredentials? credentials = null,
+        OpenCodeRuntimeDiagnosticSidecarProvenance? provenance = null)
     {
         Endpoint = endpoint;
         _release = release;
         GlobalEventHub = globalEventHub;
         BootstrapCache = bootstrapCache;
         Credentials = credentials;
+        Provenance = provenance;
     }
 
     public Uri Endpoint { get; }
@@ -64,6 +71,8 @@ internal sealed class OpenCodeSidecarLease : IAsyncDisposable
     internal OpenCodeRuntimeBootstrapCache? BootstrapCache { get; }
 
     internal OpenCodeSidecarConnectionCredentials? Credentials { get; }
+
+    internal OpenCodeRuntimeDiagnosticSidecarProvenance? Provenance { get; }
 
     public async ValueTask DisposeAsync()
     {
@@ -121,7 +130,7 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             }
             else
             {
-                entry = new LeaseEntry(launch.LeaseKey, launch.Credentials);
+                entry = new LeaseEntry(launch.LeaseKey, launch.Credentials, launch.Provenance);
                 entry.StartupTask = StartAndTrackAsync(launch, entry.Cancellation.Token);
                 _entries[launch.LeaseKey] = entry;
             }
@@ -158,7 +167,8 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             () => ReleaseAsync(entry, workspaceState),
             globalEventHub,
             workspaceState.BootstrapCache,
-            entry.Credentials);
+            entry.Credentials,
+            entry.Provenance);
     }
 
     private async Task<IOpenCodeServerProcess> StartAndTrackAsync(OpenCodeSidecarLaunch launch, CancellationToken cancellationToken)
@@ -258,7 +268,7 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
     }
 
-    private sealed class LeaseEntry(OpenCodeSidecarLeaseKey key, OpenCodeSidecarConnectionCredentials? credentials)
+    private sealed class LeaseEntry(OpenCodeSidecarLeaseKey key, OpenCodeSidecarConnectionCredentials? credentials, OpenCodeRuntimeDiagnosticSidecarProvenance provenance)
     {
         private readonly Dictionary<string, WorkspaceLeaseState> _workspaces = new(
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
@@ -266,6 +276,8 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
         public OpenCodeSidecarLeaseKey Key { get; } = key;
 
         public OpenCodeSidecarConnectionCredentials? Credentials { get; } = credentials;
+
+        public OpenCodeRuntimeDiagnosticSidecarProvenance Provenance { get; } = provenance;
 
         public CancellationTokenSource Cancellation { get; } = new();
 
@@ -352,6 +364,7 @@ internal static class OpenCodeSidecarLeaseKeyFactory
         "OPENCODE_CONFIG",
         "OPENCODE_CONFIG_CONTENT",
         "OPENCODE_DISABLE_PROJECT_CONFIG",
+        OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName,
     ];
 
     public static OpenCodeSidecarLeaseKey Create(
@@ -369,6 +382,8 @@ internal static class OpenCodeSidecarLeaseKeyFactory
             selectedVersion,
             selectedIdentityKind,
             expectedForkSourceCommit,
+            request.StreamDiagnosticsEnabled,
+            request.StreamDiagnosticsSchemaMarker,
             CreateLaunchEnvironmentFingerprint());
     }
 

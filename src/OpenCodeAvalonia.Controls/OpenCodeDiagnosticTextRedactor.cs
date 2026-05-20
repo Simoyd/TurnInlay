@@ -1,6 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
-
 namespace OpenCodeAvalonia.Controls;
 
 internal static class OpenCodeDiagnosticTextRedactor
@@ -17,7 +14,7 @@ internal static class OpenCodeDiagnosticTextRedactor
             : null;
         return new OpenCodeRedactedTextDiagnosticView(
             text.Length,
-            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant()[..16],
+            "disabled",
             preview,
             preview is not null && preview.Length < text.Length);
     }

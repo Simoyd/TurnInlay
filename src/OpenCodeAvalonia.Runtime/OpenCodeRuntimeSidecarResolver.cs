@@ -12,7 +12,7 @@ internal static class OpenCodeRuntimeSidecarResolver
     private const string CustomReleaseVersion = "1.14.24-avalonia.20260427.1";
     private const string CustomDevVersion = "1.14.24-avalonia.dev";
     private const string CustomReleaseRepository = "Simoyd/opencode";
-    private const string ExpectedForkCommit = "22e515ae8b2b64d766ae2fd198aa0b68eb50c71b";
+    private const string ExpectedForkCommit = "8f6264705dc45a5a5449cd9b3ad99c2e2151b99c";
     private const string DevSidecarStampFileName = "opencode-dev-sidecar.stamp.json";
 
     private static readonly ReadOnlyCollection<OpenCodeRuntimeSidecarAsset> SupportedAssets =
@@ -43,6 +43,8 @@ internal static class OpenCodeRuntimeSidecarResolver
     public static string ExpectedCustomDevVersion => CustomDevVersion;
 
     public static string ExpectedForkSourceCommit => ExpectedForkCommit;
+
+    public static string CurrentRuntimeIdentifierLabel => TryGetCurrentRuntimeIdentifier() ?? RuntimeInformation.RuntimeIdentifier;
 
     internal static OpenCodeSelectedRuntimeSidecarIdentity SelectedSidecarIdentity => SelectedIdentity;
 
@@ -105,14 +107,16 @@ internal static class OpenCodeRuntimeSidecarResolver
                 $"Rejected OpenCode sidecar '{executablePath}' because it reported version '{version}'. This repo supports only the selected custom fork sidecar versions '{CustomReleaseVersion}' and '{CustomDevVersion}'; official sidecars and arbitrary '{CustomSidecarVersionFamilyPrefix}*' suffixes are not fallbacks.");
         }
 
-        ValidateProvenance(asset, executablePath, version, identityKind);
+        var provenance = ValidateProvenance(asset, executablePath, version, identityKind);
         return new OpenCodeResolvedRuntimeSidecar(
             asset,
             executablePath,
             $"{sourceDescription} '{executablePath}' (version {version})",
             version,
             identityKind,
-            SelectedIdentity);
+            SelectedIdentity,
+            provenance.StampSourceMatched,
+            provenance.ExecutableHashMatched);
     }
 
     internal static bool IsCustomSidecarVersion(string version)
@@ -139,7 +143,7 @@ internal static class OpenCodeRuntimeSidecarResolver
         string version,
         OpenCodeRuntimeSidecarIdentityKind identityKind)
     {
-        ValidateProvenance(asset, executablePath, version, identityKind);
+        _ = ValidateProvenance(asset, executablePath, version, identityKind);
     }
 
     private static async Task<string> ReadSidecarVersionAsync(string executablePath, CancellationToken cancellationToken)
@@ -191,7 +195,7 @@ internal static class OpenCodeRuntimeSidecarResolver
         return version.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[0];
     }
 
-    private static void ValidateProvenance(
+    private static (bool StampSourceMatched, bool ExecutableHashMatched) ValidateProvenance(
         OpenCodeRuntimeSidecarAsset asset,
         string executablePath,
         string version,
@@ -206,7 +210,7 @@ internal static class OpenCodeRuntimeSidecarResolver
                     $"Rejected custom dev sidecar '{executablePath}' because required provenance stamp '{stampPath}' is missing. The selected dev sidecar identity must be produced by the repo DebugHost sidecar workflow.");
             }
 
-            return;
+            return (StampSourceMatched: true, ExecutableHashMatched: true);
         }
 
         using var document = JsonDocument.Parse(File.ReadAllText(stampPath));
@@ -228,6 +232,8 @@ internal static class OpenCodeRuntimeSidecarResolver
             throw new InvalidOperationException(
                 $"Rejected custom sidecar '{executablePath}' because provenance stamp '{stampPath}' does not match the required fork identity, RID, version, or executable hash.");
         }
+
+        return (StampSourceMatched: true, ExecutableHashMatched: true);
     }
 
     private static string GetStampedExecutableHash(JsonElement root, string stampPath)
@@ -395,7 +401,9 @@ internal sealed record OpenCodeResolvedRuntimeSidecar(
     string Description,
     string Version,
     OpenCodeRuntimeSidecarIdentityKind IdentityKind,
-    OpenCodeSelectedRuntimeSidecarIdentity SelectedIdentity);
+    OpenCodeSelectedRuntimeSidecarIdentity SelectedIdentity,
+    bool StampSourceMatched,
+    bool ExecutableHashMatched);
 
 internal sealed record OpenCodeSelectedRuntimeSidecarIdentity(
     string VersionFamilyPrefix,

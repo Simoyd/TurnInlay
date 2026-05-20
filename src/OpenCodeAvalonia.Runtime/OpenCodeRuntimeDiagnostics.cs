@@ -38,6 +38,11 @@ internal sealed record OpenCodeRuntimeDiagnosticTraceWindow(
     OpenCodeRuntimeDiagnosticTraceClassifications Classifications,
     OpenCodeRuntimeDiagnosticTextGrowthSummary TextGrowth,
     OpenCodeRuntimeDiagnosticSseReceiveSummary SseReceive,
+    OpenCodeRuntimeDiagnosticSidecarProvenance SidecarProvenance,
+    OpenCodeRuntimeDiagnosticUpstreamChain UpstreamChain,
+    OpenCodeRuntimeDiagnosticProtocolProbe ProtocolProbe,
+    OpenCodeRuntimeDiagnosticRouteCorrelation RouteCorrelation,
+    OpenCodeRuntimeDiagnosticEventLossTree EventLossTree,
     IReadOnlyList<OpenCodeRuntimeDiagnosticRefreshSummary> RefreshSummaries,
     IReadOnlyList<OpenCodeRuntimeDiagnosticTraceEvent> Events);
 
@@ -114,6 +119,109 @@ internal sealed record OpenCodeRuntimeDiagnosticEventTypeCount(
     string EventType,
     string Action,
     int Count);
+
+internal sealed record OpenCodeRuntimeDiagnosticSidecarProvenance(
+    string ArtifactKind,
+    string CurrentRuntimeIdentifier,
+    string ExpectedForkSourceCommit,
+    bool StampSourceMatched,
+    bool ExecutableHashMatched,
+    string DiagnosticSchemaMarker,
+    bool DiagnosticEnabled,
+    bool SourceLaunchDisabled,
+    string VersionLabel,
+    string? LaunchLabel)
+{
+    public static OpenCodeRuntimeDiagnosticSidecarProvenance Unknown(string expectedForkSourceCommit, string diagnosticSchemaMarker, bool diagnosticEnabled)
+    {
+        return new OpenCodeRuntimeDiagnosticSidecarProvenance(
+            "unknown",
+            OpenCodeRuntimeSidecarResolver.CurrentRuntimeIdentifierLabel,
+            expectedForkSourceCommit,
+            StampSourceMatched: false,
+            ExecutableHashMatched: false,
+            diagnosticSchemaMarker,
+            diagnosticEnabled,
+            SourceLaunchDisabled: !OpenCodeRuntimeStreamDiagnostics.IsDevSourceLaunchEnabled(),
+            "unknown",
+            null);
+    }
+}
+
+internal sealed record OpenCodeRuntimeDiagnosticUpstreamChain(
+    string SchemaMarker,
+    bool Enabled,
+    int EventCount,
+    int DroppedEventCount,
+    bool Overflow,
+    bool CorrelationMatched,
+    IReadOnlyList<OpenCodeRuntimeDiagnosticUpstreamStageSummary> StageSummaries,
+    IReadOnlyList<OpenCodeRuntimeDiagnosticUpstreamEvent> Events);
+
+internal sealed record OpenCodeRuntimeDiagnosticUpstreamStageSummary(
+    string Stage,
+    string Action,
+    string EventType,
+    int Count,
+    bool CorrelationMatched);
+
+internal sealed record OpenCodeRuntimeDiagnosticUpstreamEvent(
+    long Sequence,
+    double RelativeMs,
+    string Stage,
+    string? Action,
+    string? EventType,
+    int? Count,
+    int? Length,
+    string? Readiness,
+    bool? Overflow,
+    string? RouteMode,
+    string? Shape,
+    bool? CorrelationMatched,
+    bool? Match);
+
+internal sealed record OpenCodeRuntimeDiagnosticProtocolProbe(
+    bool Enabled,
+    bool StartedBeforePromptPost,
+    string Readiness,
+    int DroppedEventCount,
+    IReadOnlyList<OpenCodeRuntimeDiagnosticProtocolProbeRoute> Routes);
+
+internal sealed record OpenCodeRuntimeDiagnosticProtocolProbeRoute(
+    string RouteMode,
+    string ConnectState,
+    bool ReadyBeforePromptPost,
+    int RawEventsRead,
+    int ParsedEvents,
+    int MessagePartDeltaCount,
+    int MessagePartUpdatedCount,
+    int MessageUpdatedCount,
+    int SessionStatusCount,
+    int SessionErrorCount,
+    int HeartbeatCount,
+    int MalformedCount,
+    int DroppedEventCount,
+    double? FirstEventAfterConnectMs,
+    double? FirstUsefulEventAfterPromptStartMs,
+    string EndState,
+    string EventShapeCategory);
+
+internal sealed record OpenCodeRuntimeDiagnosticRouteCorrelation(
+    bool PromptCorrelationLabelSent,
+    bool SidecarCorrelationObserved,
+    bool UpstreamRouteCorrelationMatched,
+    bool GlobalEventObservedUsefulMessageEvent,
+    bool FilteredEventObservedUsefulMessageEvent,
+    bool UnfilteredEventObservedUsefulMessageEvent,
+    bool RouteProbeReadyBeforePromptPost,
+    bool SubscriptionRaceSuspected);
+
+internal sealed record OpenCodeRuntimeDiagnosticEventLossTree(
+    string Classification,
+    string FirstMissingStage,
+    string EvidenceState,
+    bool Insufficient,
+    string Reason);
 
 internal sealed record OpenCodeRuntimeDiagnosticRefreshSummary(
     long Sequence,

@@ -15,6 +15,7 @@ namespace OpenCodeAvalonia.DebugHost;
 public partial class MainWindow : Window
 {
     private const int MaxDebugEntries = 300;
+    private const string StreamDiagnosticsEnvironmentVariable = "OPENCODE_AVALONIA_STREAM_DIAGNOSTICS";
     private const long DefaultContextBytes = 800_000;
     private const long MaximumContextBytes = 10_000_000;
 
@@ -23,6 +24,7 @@ public partial class MainWindow : Window
     private readonly bool _autoStartEnabled;
     private readonly OpenCodeModelSelection? _startupModel;
     private readonly DebugHostDiagnosticsSettings _diagnosticsSettings;
+    private readonly string? _previousStreamDiagnosticsEnvironment;
     private readonly DateTimeOffset _startedAtUtc = DateTimeOffset.UtcNow;
     private readonly TextBox _workspacePathBox;
     private readonly TextBox _storageRootBox;
@@ -55,6 +57,11 @@ public partial class MainWindow : Window
         _autoStartEnabled = settings.AutoStartEnabled;
         _startupModel = settings.PreferredModel;
         _diagnosticsSettings = settings.Diagnostics;
+        _previousStreamDiagnosticsEnvironment = Environment.GetEnvironmentVariable(StreamDiagnosticsEnvironmentVariable);
+        if (_diagnosticsSettings.HttpEnabled)
+        {
+            Environment.SetEnvironmentVariable(StreamDiagnosticsEnvironmentVariable, "1");
+        }
 
         ControlSurface = this.FindControl<OpenCodeControl>("OpenCodeSurface") ?? throw new InvalidOperationException("OpenCodeSurface was not found.");
         _workspacePathBox = this.FindControl<TextBox>("WorkspacePathBox") ?? throw new InvalidOperationException("WorkspacePathBox was not found.");
@@ -260,6 +267,7 @@ public partial class MainWindow : Window
             {
                 await _diagnosticsServer.StopAsync();
             }
+            Environment.SetEnvironmentVariable(StreamDiagnosticsEnvironmentVariable, _previousStreamDiagnosticsEnvironment);
             AppendDebugEntry("host close shutdown completed");
         }
         catch (Exception ex)

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Runtime;
@@ -15,6 +16,8 @@ public sealed partial class OpenCodeRuntimeSession
     private const int MaxDiagnosticRoutesPerRefresh = 12;
     private const int MaxDiagnosticEventTypeSummaries = 24;
     private const int MaxDiagnosticAssistantAnswerChunkSizesPerWindow = 80;
+    private const int MaxDiagnosticUpstreamEventsPerWindow = 120;
+    private const int MaxDiagnosticUpstreamStageSummaries = 48;
     private const string DiagnosticTraceSchemaVersion = "runtime-trace-window.v1";
     private static readonly TimeSpan DiagnosticTraceSettleQuietWindow = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan DiagnosticTraceSettleHardTimeout = TimeSpan.FromMilliseconds(750);
@@ -36,7 +39,7 @@ public sealed partial class OpenCodeRuntimeSession
                 MaxDiagnosticTraceWindows,
                 MaxDiagnosticTraceEventsPerWindow,
                 _diagnosticTraceDroppedWindowCount,
-                _diagnosticTraceCurrentWindow?.ToSnapshot(_diagnosticTraceDroppedWindowCount),
+                _diagnosticTraceCurrentWindow?.ToSnapshot(_diagnosticTraceDroppedWindowCount, GetDiagnosticSidecarProvenance()),
                 _diagnosticTraceCompletedWindows.ToArray());
         }
     }
@@ -66,6 +69,7 @@ public sealed partial class OpenCodeRuntimeSession
                 sequence,
                 _diagnosticRuntimeInstanceId,
                 string.IsNullOrWhiteSpace(SessionId) ? null : SessionId,
+                _diagnosticActiveCorrelationLabel,
                 trigger,
                 DateTimeOffset.UtcNow,
                 Stopwatch.GetTimestamp());
@@ -221,6 +225,7 @@ public sealed partial class OpenCodeRuntimeSession
                     sequence,
                     _diagnosticRuntimeInstanceId,
                     string.IsNullOrWhiteSpace(SessionId) ? null : SessionId,
+                    _diagnosticActiveCorrelationLabel,
                     $"event:{entry.EventType ?? entry.Kind}",
                     entry.TimestampUtc,
                     Stopwatch.GetTimestamp());
@@ -415,7 +420,7 @@ public sealed partial class OpenCodeRuntimeSession
             }
 
             var window = _diagnosticTraceCurrentWindow;
-            if (assistantDelta > 0)
+            if (assistantDelta > 0 && IsUsefulDiagnosticTranscriptMessageEvent(eventType))
             {
                 window.AppliedSnapshotSseVisibleGrowth = true;
                 window.LiveSseGrowth = true;
@@ -526,7 +531,7 @@ public sealed partial class OpenCodeRuntimeSession
     {
         var window = _diagnosticTraceCurrentWindow!;
         window.SettledAtUtc = settledAtUtc;
-        _diagnosticTraceCompletedWindows.Enqueue(window.ToSnapshot(_diagnosticTraceDroppedWindowCount));
+        _diagnosticTraceCompletedWindows.Enqueue(window.ToSnapshot(_diagnosticTraceDroppedWindowCount, GetDiagnosticSidecarProvenance()));
         _diagnosticTraceCurrentWindow = null;
         while (_diagnosticTraceCompletedWindows.Count > MaxDiagnosticTraceWindows)
         {
@@ -567,7 +572,7 @@ public sealed partial class OpenCodeRuntimeSession
             return;
         }
 
-        UpdateDiagnosticTraceCounters(window, phase, action, applied);
+        UpdateDiagnosticTraceCounters(window, phase, action, eventType, applied);
         if (window.Events.Count >= MaxDiagnosticTraceEventsPerWindow)
         {
             window.DroppedEventCount++;
@@ -608,6 +613,109 @@ public sealed partial class OpenCodeRuntimeSession
         ApplyDiagnosticTraceAggregate(window, traceEvent);
     }
 
+    private OpenCodeRuntimeDiagnosticSidecarProvenance GetDiagnosticSidecarProvenance()
+    {
+        return _diagnosticSidecarProvenance
+               ?? OpenCodeRuntimeDiagnosticSidecarProvenance.Unknown(
+                   OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                   OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
+                   OpenCodeRuntimeStreamDiagnostics.IsEnabled());
+    }
+
+    private void RecordUpstreamStreamDiagnostics(JsonElement root, string? correlationLabel)
+    {
+        var schema = GetOptionalString(root, "schema") ?? "unknown";
+        var enabled = GetOptionalBoolean(root, "enabled") == true;
+        var dropped = root.TryGetProperty("dropped", out var droppedProperty) && droppedProperty.TryGetInt32(out var droppedValue)
+            ? Math.Max(0, droppedValue)
+            : 0;
+        var overflow = GetOptionalBoolean(root, "overflow") == true || dropped > 0;
+        var events = root.TryGetProperty("events", out var eventsProperty) && eventsProperty.ValueKind == JsonValueKind.Array
+            ? eventsProperty.EnumerateArray().Select(item => ParseUpstreamDiagnosticEvent(item, correlationLabel)).Where(item => item is not null).Select(item => item!).ToArray()
+            : Array.Empty<OpenCodeRuntimeDiagnosticUpstreamEvent>();
+
+        lock (_diagnosticSync)
+        {
+            var window = _diagnosticTraceCurrentWindow;
+            if (window is null || !string.Equals(window.CorrelationLabel, correlationLabel, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            window.UpstreamSchemaMarker = NormalizeDiagnosticMetadata(schema) ?? "unknown";
+            window.UpstreamEnabled = enabled;
+            window.UpstreamDroppedEventCount = dropped;
+            window.UpstreamOverflow = overflow;
+            foreach (var entry in events)
+            {
+                if (window.UpstreamEvents.Count >= MaxDiagnosticUpstreamEventsPerWindow)
+                {
+                    window.UpstreamDroppedEventCount++;
+                    window.UpstreamOverflow = true;
+                    continue;
+                }
+
+                window.UpstreamEvents.Add(entry);
+            }
+
+            AddDiagnosticTraceEventLocked(
+                "upstream-chain",
+                enabled ? "snapshot" : "disabled",
+                eventType: null,
+                messageId: null,
+                partId: null,
+                deltaLength: null,
+                applied: null,
+                rejectReason: null,
+                refreshKind: null,
+                status: schema,
+                durationMs: null,
+                messagesBefore: null,
+                messagesAfter: null,
+                workBoundariesBefore: null,
+                workBoundariesAfter: null);
+        }
+    }
+
+    private static OpenCodeRuntimeDiagnosticUpstreamEvent? ParseUpstreamDiagnosticEvent(JsonElement item, string? correlationLabel)
+    {
+        if (item.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var stage = NormalizeDiagnosticMetadata(GetOptionalString(item, "stage"));
+        if (stage is null)
+        {
+            return null;
+        }
+
+        var correlation = GetOptionalString(item, "correlation");
+        var correlationMatched = !string.IsNullOrWhiteSpace(correlationLabel)
+            && string.Equals(correlation, correlationLabel, StringComparison.Ordinal);
+        return new OpenCodeRuntimeDiagnosticUpstreamEvent(
+            item.TryGetProperty("seq", out var seqProperty) && seqProperty.TryGetInt64(out var seq) ? seq : 0,
+            item.TryGetProperty("relativeMs", out var relativeMsProperty) && relativeMsProperty.TryGetDouble(out var relativeMs) ? Math.Max(0, relativeMs) : 0,
+            stage,
+            NormalizeDiagnosticMetadata(GetOptionalString(item, "action")),
+            NormalizeDiagnosticMetadata(GetOptionalString(item, "eventType")),
+            GetOptionalInt(item, "count"),
+            GetOptionalInt(item, "length"),
+            NormalizeDiagnosticMetadata(GetOptionalString(item, "readiness")),
+            GetOptionalBoolean(item, "overflow"),
+            NormalizeDiagnosticMetadata(GetOptionalString(item, "routeMode")),
+            NormalizeDiagnosticMetadata(GetOptionalString(item, "shape")),
+            string.IsNullOrWhiteSpace(correlation) ? null : correlationMatched,
+            GetOptionalBoolean(item, "match"));
+    }
+
+    private static int? GetOptionalInt(JsonElement element, string propertyName)
+    {
+        return element.TryGetProperty(propertyName, out var property) && property.TryGetInt32(out var value)
+            ? Math.Max(0, value)
+            : null;
+    }
+
     private static void ApplyDiagnosticTraceAggregate(RuntimeDiagnosticTraceWindowBuilder window, OpenCodeRuntimeDiagnosticTraceEvent traceEvent)
     {
         if (traceEvent.EventType is not null)
@@ -633,7 +741,7 @@ public sealed partial class OpenCodeRuntimeSession
 
         if (traceEvent.Phase == "stream-delta")
         {
-            if (traceEvent.Applied == true && traceEvent.DeltaLength.GetValueOrDefault() > 0)
+            if (traceEvent.Applied == true && IsUsefulDiagnosticTranscriptMessageEvent(traceEvent.EventType) && traceEvent.DeltaLength.GetValueOrDefault() > 0)
             {
                 window.AppliedDeltaVisibleGrowth = true;
                 window.LiveSseGrowth = true;
@@ -652,6 +760,25 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
+    private string? GetCurrentDiagnosticTraceCorrelationLabel()
+    {
+        lock (_diagnosticSync)
+        {
+            return _diagnosticTraceCurrentWindow?.CorrelationLabel;
+        }
+    }
+
+    private void UpdateDiagnosticProtocolProbeSnapshot(OpenCodeStreamingProtocolProbeSnapshot snapshot)
+    {
+        lock (_diagnosticSync)
+        {
+            if (_diagnosticTraceCurrentWindow is not null)
+            {
+                _diagnosticTraceCurrentWindow.ProtocolProbeSnapshot = snapshot;
+            }
+        }
+    }
+
     private static bool ShouldOpenDiagnosticTraceWindow(OpenCodeRuntimeDiagnosticEvent entry)
     {
         if (entry.SessionMatched == false)
@@ -660,8 +787,12 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         return entry.Kind is "sse" or "global-sse" or "global-hub" or "stream-delta"
-               && (entry.EventType?.StartsWith("message.", StringComparison.Ordinal) == true
-                   || entry.EventType?.StartsWith("session.", StringComparison.Ordinal) == true);
+               && entry.EventType?.StartsWith("message.", StringComparison.Ordinal) == true;
+    }
+
+    private static bool IsUsefulDiagnosticTranscriptMessageEvent(string? eventType)
+    {
+        return eventType is "message.part.delta" or "message.updated" or "message.part.updated";
     }
 
     private bool IsDiagnosticTraceTerminalState()
@@ -703,7 +834,7 @@ public sealed partial class OpenCodeRuntimeSession
         return normalized.Length <= maxChars ? normalized : normalized[..maxChars];
     }
 
-    private static void UpdateDiagnosticTraceCounters(RuntimeDiagnosticTraceWindowBuilder window, string phase, string action, bool? applied)
+    private static void UpdateDiagnosticTraceCounters(RuntimeDiagnosticTraceWindowBuilder window, string phase, string action, string? eventType, bool? applied)
     {
         switch (phase)
         {
@@ -730,7 +861,7 @@ public sealed partial class OpenCodeRuntimeSession
             case "global-hub" when action.StartsWith("drop", StringComparison.Ordinal):
                 window.SseEventsIgnored++;
                 break;
-            case "stream-delta" when applied == true:
+            case "stream-delta" when applied == true && IsUsefulDiagnosticTranscriptMessageEvent(eventType):
                 window.StreamingDeltasApplied++;
                 break;
             case "stream-delta" when applied == false:
@@ -765,6 +896,7 @@ public sealed partial class OpenCodeRuntimeSession
             long sequence,
             string runtimeInstanceId,
             string? sessionId,
+            string? correlationLabel,
             string trigger,
             DateTimeOffset startedAtUtc,
             long startTimestamp)
@@ -774,6 +906,7 @@ public sealed partial class OpenCodeRuntimeSession
             Sequence = sequence;
             RuntimeInstanceId = runtimeInstanceId;
             SessionId = sessionId;
+            CorrelationLabel = correlationLabel;
             Trigger = trigger;
             StartedAtUtc = startedAtUtc;
             StartTimestamp = startTimestamp;
@@ -789,6 +922,8 @@ public sealed partial class OpenCodeRuntimeSession
         public string RuntimeInstanceId { get; }
 
         public string? SessionId { get; }
+
+        public string? CorrelationLabel { get; }
 
         public string Trigger { get; }
 
@@ -880,6 +1015,18 @@ public sealed partial class OpenCodeRuntimeSession
 
         public List<OpenCodeRuntimeDiagnosticTraceEvent> Events { get; } = [];
 
+        public List<OpenCodeRuntimeDiagnosticUpstreamEvent> UpstreamEvents { get; } = [];
+
+        public string UpstreamSchemaMarker { get; set; } = OpenCodeRuntimeStreamDiagnostics.SchemaMarker;
+
+        public OpenCodeStreamingProtocolProbeSnapshot? ProtocolProbeSnapshot { get; set; }
+
+        public bool UpstreamEnabled { get; set; }
+
+        public int UpstreamDroppedEventCount { get; set; }
+
+        public bool UpstreamOverflow { get; set; }
+
         public int DroppedAssistantAnswerChunkSizeCount { get; private set; }
 
         public void AddAssistantAnswerChunkSize(int deltaLength)
@@ -897,8 +1044,13 @@ public sealed partial class OpenCodeRuntimeSession
             }
         }
 
-        public OpenCodeRuntimeDiagnosticTraceWindow ToSnapshot(int droppedWindowCount)
+        public OpenCodeRuntimeDiagnosticTraceWindow ToSnapshot(
+            int droppedWindowCount,
+            OpenCodeRuntimeDiagnosticSidecarProvenance sidecarProvenance)
         {
+            var protocolProbe = BuildProtocolProbe(ProtocolProbeSnapshot);
+            var upstreamChain = BuildUpstreamChain(CorrelationLabel);
+            var routeCorrelation = BuildRouteCorrelation(protocolProbe, upstreamChain, CorrelationLabel);
             return new OpenCodeRuntimeDiagnosticTraceWindow(
                 SchemaVersion,
                 WindowId,
@@ -988,9 +1140,250 @@ public sealed partial class OpenCodeRuntimeSession
                         .Take(MaxDiagnosticEventTypeSummaries)
                         .Select(static group => new OpenCodeRuntimeDiagnosticEventTypeCount(group.Key.EventType, group.Key.Action, group.Count()))
                         .ToArray()),
+                sidecarProvenance,
+                upstreamChain,
+                protocolProbe,
+                routeCorrelation,
+                BuildEventLossTree(sidecarProvenance, protocolProbe, upstreamChain, routeCorrelation),
                 RefreshSummaries.ToArray(),
                 Events.ToArray());
         }
+
+        private OpenCodeRuntimeDiagnosticUpstreamChain BuildUpstreamChain(string? correlationLabel)
+        {
+            var correlationMatched = !string.IsNullOrWhiteSpace(correlationLabel)
+                                     && UpstreamEvents.Any(static entry => entry.CorrelationMatched == true);
+            return new OpenCodeRuntimeDiagnosticUpstreamChain(
+                UpstreamSchemaMarker,
+                UpstreamEnabled,
+                UpstreamEvents.Count,
+                UpstreamDroppedEventCount,
+                UpstreamOverflow,
+                correlationMatched,
+                UpstreamEvents
+                    .GroupBy(static entry => (
+                        entry.Stage,
+                        Action: entry.Action ?? "unknown",
+                        EventType: entry.EventType ?? "unknown",
+                        CorrelationMatched: entry.CorrelationMatched == true))
+                    .OrderByDescending(static group => group.Count())
+                    .ThenBy(static group => group.Key.Stage, StringComparer.Ordinal)
+                    .Take(MaxDiagnosticUpstreamStageSummaries)
+                    .Select(static group => new OpenCodeRuntimeDiagnosticUpstreamStageSummary(
+                        group.Key.Stage,
+                        group.Key.Action,
+                        group.Key.EventType,
+                        group.Count(),
+                        group.Key.CorrelationMatched))
+                    .ToArray(),
+                UpstreamEvents.ToArray());
+        }
+
+        private static OpenCodeRuntimeDiagnosticProtocolProbe BuildProtocolProbe(OpenCodeStreamingProtocolProbeSnapshot? snapshot)
+        {
+            if (snapshot is null)
+            {
+                return new OpenCodeRuntimeDiagnosticProtocolProbe(
+                    Enabled: false,
+                    StartedBeforePromptPost: false,
+                    "not-started",
+                    DroppedEventCount: 0,
+                    Routes: Array.Empty<OpenCodeRuntimeDiagnosticProtocolProbeRoute>());
+            }
+
+            var routes = snapshot.Routes.Select(static route => new OpenCodeRuntimeDiagnosticProtocolProbeRoute(
+                route.RouteMode,
+                route.ConnectState,
+                route.ReadyBeforePromptPost,
+                route.RawEventsRead,
+                route.ParsedEvents,
+                route.MessagePartDeltaCount,
+                route.MessagePartUpdatedCount,
+                route.MessageUpdatedCount,
+                route.SessionStatusCount,
+                route.SessionErrorCount,
+                route.HeartbeatCount,
+                route.MalformedCount,
+                route.DroppedEventCount,
+                route.FirstEventAfterConnectMs,
+                route.FirstUsefulEventAfterPromptStartMs,
+                route.EndState,
+                route.EventShapeCategory)).ToArray();
+            return new OpenCodeRuntimeDiagnosticProtocolProbe(
+                Enabled: true,
+                snapshot.AllRoutesReadyBeforePromptPost,
+                snapshot.SubscriptionRaceSuspected ? "insufficient/subscription-race" : "ready",
+                snapshot.DroppedEventCount,
+                routes);
+        }
+
+        private static OpenCodeRuntimeDiagnosticRouteCorrelation BuildRouteCorrelation(
+            OpenCodeRuntimeDiagnosticProtocolProbe protocolProbe,
+            OpenCodeRuntimeDiagnosticUpstreamChain upstreamChain,
+            string? correlationLabel)
+        {
+            var globalUseful = protocolProbe.Routes.Any(static route => route.RouteMode == "managed-global-event" && HasUsefulRouteEvents(route));
+            var filteredUseful = protocolProbe.Routes.Any(static route => route.RouteMode == "instance-event-filtered" && HasUsefulRouteEvents(route));
+            var unfilteredUseful = protocolProbe.Routes.Any(static route => route.RouteMode == "instance-event-unfiltered" && HasUsefulRouteEvents(route));
+            return new OpenCodeRuntimeDiagnosticRouteCorrelation(
+                PromptCorrelationLabelSent: !string.IsNullOrWhiteSpace(correlationLabel),
+                SidecarCorrelationObserved: upstreamChain.Events.Any(static entry => entry.CorrelationMatched is not null),
+                UpstreamRouteCorrelationMatched: upstreamChain.CorrelationMatched,
+                GlobalEventObservedUsefulMessageEvent: globalUseful,
+                FilteredEventObservedUsefulMessageEvent: filteredUseful,
+                UnfilteredEventObservedUsefulMessageEvent: unfilteredUseful,
+                RouteProbeReadyBeforePromptPost: protocolProbe.Enabled && protocolProbe.StartedBeforePromptPost,
+                SubscriptionRaceSuspected: protocolProbe.Readiness == "insufficient/subscription-race");
+        }
+
+        private OpenCodeRuntimeDiagnosticEventLossTree BuildEventLossTree(
+            OpenCodeRuntimeDiagnosticSidecarProvenance sidecarProvenance,
+            OpenCodeRuntimeDiagnosticProtocolProbe protocolProbe,
+            OpenCodeRuntimeDiagnosticUpstreamChain upstreamChain,
+            OpenCodeRuntimeDiagnosticRouteCorrelation routeCorrelation)
+        {
+            if (sidecarProvenance.DiagnosticEnabled && (!sidecarProvenance.StampSourceMatched || !sidecarProvenance.ExecutableHashMatched || sidecarProvenance.ExpectedForkSourceCommit != OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit))
+            {
+                return new OpenCodeRuntimeDiagnosticEventLossTree("blocked/instrumented-artifact-not-proven", "sidecar.provenance", "blocked", true, "sidecar provenance does not prove the expected instrumented artifact");
+            }
+
+            if (DroppedEventCount > 0 || DroppedRefreshSummaryCount > 0 || UpstreamDroppedEventCount > 0 || protocolProbe.DroppedEventCount > 0)
+            {
+                return new OpenCodeRuntimeDiagnosticEventLossTree("insufficient/retention-overflow", "retention", "insufficient", true, "bounded diagnostics dropped required evidence");
+            }
+
+            if (protocolProbe.Readiness == "insufficient/subscription-race")
+            {
+                return new OpenCodeRuntimeDiagnosticEventLossTree("insufficient/subscription-race", "protocol-probe.readiness", "insufficient", true, "one or more protocol probes were not ready before prompt POST");
+            }
+
+            if (sidecarProvenance.DiagnosticEnabled && !upstreamChain.Enabled)
+            {
+                return new OpenCodeRuntimeDiagnosticEventLossTree("blocked/upstream-diagnostics-disabled", "upstream.debug-route", "blocked", true, "sidecar diagnostics route did not report enabled state");
+            }
+
+            if (sidecarProvenance.DiagnosticEnabled && !upstreamChain.CorrelationMatched)
+            {
+                return new OpenCodeRuntimeDiagnosticEventLossTree("insufficient/correlation-missing", "upstream.correlation", "insufficient", true, "prompt correlation label was not observed in upstream diagnostics");
+            }
+
+            var firstMissing = GetFirstMissingEventHop(routeCorrelation);
+            if (firstMissing is not null)
+            {
+                return firstMissing;
+            }
+
+            return new OpenCodeRuntimeDiagnosticEventLossTree("no-loss-detected", "none", "classified", false, "retained diagnostics observed the adjacent event path through transcript projection");
+        }
+
+        private OpenCodeRuntimeDiagnosticEventLossTree? GetFirstMissingEventHop(OpenCodeRuntimeDiagnosticRouteCorrelation routeCorrelation)
+        {
+            var hops = new[]
+            {
+                new EventHop("provider.stream", HasCorrelatedProviderDeltaEvidence(), "provider-boundary-missing", "provider stream did not emit correlated delta evidence"),
+                new EventHop("processor.delta", HasCorrelatedProcessorDeltaEvidence(), "processor-delta-missing", "processor did not observe correlated provider delta evidence"),
+                new EventHop("session.updatePartDelta", HasCorrelatedUpdatePartDeltaSuccess(), "session-updatePartDelta-missing", "session updatePartDelta did not return correlated processor delta evidence"),
+                new EventHop("bus.publish", HasCorrelatedBusPublishSuccess(), "bus-publish-missing", "Bus.publish did not publish correlated transcript delta evidence"),
+                new EventHop("global.bus", HasCorrelatedGlobalBusSuccess(), "global-bus-emit-missing", "GlobalBus did not emit correlated transcript delta evidence"),
+                new EventHop("route.event.write", HasCorrelatedUsefulRouteWrite() || routeCorrelation.FilteredEventObservedUsefulMessageEvent || routeCorrelation.UnfilteredEventObservedUsefulMessageEvent || routeCorrelation.GlobalEventObservedUsefulMessageEvent, "route-write-missing", "no event route wrote a useful transcript message event"),
+                new EventHop("runtime.receive", HasRuntimeReceivedUsefulTranscriptMessageEvent(), "runtime-receive-missing", "C# runtime did not receive a useful transcript message event"),
+                new EventHop("runtime.apply", StreamingDeltasApplied > 0 || AppliedDeltaVisibleGrowth || AppliedSnapshotSseVisibleGrowth, "runtime-apply-missing", "C# runtime received useful transcript event evidence but did not apply visible growth"),
+                new EventHop("control.projection", AssistantAnswerGrowthTotal > 0 || PostMergeGrowth || LoadedSnapshotGrowth, "projection-growth-missing", "runtime applied or refreshed transcript evidence but retained projection did not show text growth"),
+            };
+
+            foreach (var hop in hops)
+            {
+                if (!hop.Present)
+                {
+                    return new OpenCodeRuntimeDiagnosticEventLossTree(hop.Classification, hop.Stage, "classified", false, hop.Reason);
+                }
+            }
+
+            return null;
+        }
+
+        private bool HasCorrelatedProviderDeltaEvidence()
+        {
+            return UpstreamEvents.Any(static entry =>
+                IsCorrelatedUsefulUpstreamEntry(entry)
+                && entry.Stage == "provider.stream"
+                && entry.Action == "chunk"
+                && IsProviderDeltaEvent(entry.EventType)
+                && entry.Length.GetValueOrDefault() > 0);
+        }
+
+        private bool HasCorrelatedProcessorDeltaEvidence()
+        {
+            return UpstreamEvents.Any(static entry =>
+                IsCorrelatedUsefulUpstreamEntry(entry)
+                && entry.Stage == "processor.delta"
+                && entry.Action is "observed" or "updated"
+                && IsProviderDeltaEvent(entry.EventType)
+                && entry.Length.GetValueOrDefault() > 0);
+        }
+
+        private bool HasCorrelatedUpdatePartDeltaSuccess()
+        {
+            return UpstreamEvents.Any(static entry =>
+                IsCorrelatedUsefulUpstreamEntry(entry)
+                && entry.Stage == "session.updatePartDelta"
+                && entry.Action is "returned" or "success"
+                && entry.EventType == "message.part.delta");
+        }
+
+        private bool HasCorrelatedBusPublishSuccess()
+        {
+            return UpstreamEvents.Any(static entry =>
+                IsCorrelatedUsefulUpstreamEntry(entry)
+                && entry.Stage == "bus.publish"
+                && entry.Action is "published" or "success"
+                && entry.EventType == "message.part.delta");
+        }
+
+        private bool HasCorrelatedGlobalBusSuccess()
+        {
+            return UpstreamEvents.Any(static entry =>
+                IsCorrelatedUsefulUpstreamEntry(entry)
+                && entry.EventType == "message.part.delta"
+                && ((entry.Stage == "bus.global" && entry.Action is "emit-returned" or "success")
+                    || (entry.Stage == "global.bus" && entry.Action == "emit")));
+        }
+
+        private bool HasCorrelatedUsefulRouteWrite()
+        {
+            return UpstreamEvents.Any(static entry =>
+                IsCorrelatedUsefulUpstreamEntry(entry)
+                && entry.Stage is "route.event" or "route.global"
+                && entry.Action is "queue" or "write"
+                && IsUsefulTranscriptMessageEvent(entry.EventType));
+        }
+
+        private static bool IsCorrelatedUsefulUpstreamEntry(OpenCodeRuntimeDiagnosticUpstreamEvent entry)
+        {
+            return entry.CorrelationMatched == true && entry.Match != false;
+        }
+
+        private static bool IsProviderDeltaEvent(string? eventType)
+        {
+            return eventType is "text-delta" or "reasoning-delta";
+        }
+
+        private bool HasRuntimeReceivedUsefulTranscriptMessageEvent()
+        {
+            return Events.Any(static entry =>
+                IsReceivePathPhase(entry.Phase)
+                && IsUsefulTranscriptMessageEvent(entry.EventType)
+                && entry.Action is "received" or "unsupported-event" or "applied");
+        }
+
+        private static bool HasUsefulRouteEvents(OpenCodeRuntimeDiagnosticProtocolProbeRoute route)
+        {
+            return route.MessagePartDeltaCount > 0
+                   || route.MessagePartUpdatedCount > 0
+                   || route.MessageUpdatedCount > 0;
+        }
+
+        private readonly record struct EventHop(string Stage, bool Present, string Classification, string Reason);
 
         private string ClassifyOutputSource()
         {
@@ -1218,7 +1611,12 @@ public sealed partial class OpenCodeRuntimeSession
 
         private static bool IsDeltaCapableEvent(string? eventType)
         {
-            return eventType is "message.part.delta" or "message.updated" or "message.part.updated";
+            return IsUsefulTranscriptMessageEvent(eventType);
+        }
+
+        private static bool IsUsefulTranscriptMessageEvent(string? eventType)
+        {
+            return IsUsefulDiagnosticTranscriptMessageEvent(eventType);
         }
 
         private static bool IsReceivePathPhase(string? phase)

@@ -589,6 +589,13 @@ public sealed class DebugHostTests : IDisposable
         Assert.DoesNotContain("SECRET_MESSAGE_ID_CANARY", latestJson, StringComparison.Ordinal);
         Assert.DoesNotContain("SECRET_PART_ID_CANARY", latestJson, StringComparison.Ordinal);
         Assert.DoesNotContain("SECRET_TRIGGER_CANARY", latestJson, StringComparison.Ordinal);
+        Assert.Contains("bus.global", latestJson, StringComparison.Ordinal);
+        Assert.Contains("global.bus", latestJson, StringComparison.Ordinal);
+        Assert.Contains("emit-attempt", latestJson, StringComparison.Ordinal);
+        Assert.Contains("emit-returned", latestJson, StringComparison.Ordinal);
+        Assert.Contains("observed", latestJson, StringComparison.Ordinal);
+        Assert.Contains("updated", latestJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("route.SECRET_STAGE_CANARY", latestJson, StringComparison.Ordinal);
 
         var list = await SendAuthorizedAsync(client, server.Endpoint!, "debug/diagnostic-windows");
         var listJson = await list.Content.ReadAsStringAsync();
@@ -645,11 +652,37 @@ public sealed class DebugHostTests : IDisposable
         Assert.DoesNotContain("SECRET_MESSAGE_ID_CANARY", exportJson, StringComparison.Ordinal);
         Assert.DoesNotContain("SECRET_PART_ID_CANARY", exportJson, StringComparison.Ordinal);
         Assert.DoesNotContain("SECRET_TRIGGER_CANARY", exportJson, StringComparison.Ordinal);
+        Assert.Contains("bus.global", exportJson, StringComparison.Ordinal);
+        Assert.Contains("global.bus", exportJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("route.SECRET_STAGE_CANARY", exportJson, StringComparison.Ordinal);
 
         var missing = await SendAuthorizedAsync(client, server.Endpoint!, "debug/diagnostic-windows/missing");
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         Assert.Equal(0, snapshotCaptureCount);
         Assert.True(windowsCaptureCount >= 5);
+    }
+
+    [Fact]
+    public async Task DiagnosticsServerHardDisablesRawPayloadQueryOption()
+    {
+        DebugHostDiagnosticsRequest? capturedRequest = null;
+        await using var server = new DebugHostDiagnosticsServer(
+            new DebugHostDiagnosticsSettings(true, 0, "test-token"),
+            (request, _) =>
+            {
+                capturedRequest = request;
+                return Task.FromResult(CreateDiagnosticSnapshot(request));
+            },
+            _ => { });
+        await server.StartAsync();
+        using var client = new HttpClient();
+
+        var response = await SendAuthorizedAsync(client, server.Endpoint!, "debug/diagnostic-snapshot?includeRawPayload=true");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(capturedRequest);
+        Assert.False(capturedRequest!.IncludeRawPayload);
+        Assert.False(capturedRequest.ToControlOptions().IncludeRawPayload);
     }
 
     [Fact]
@@ -682,6 +715,7 @@ public sealed class DebugHostTests : IDisposable
             Assert.True(snapshot.DebugHost.WorkspacePathRedacted);
             Assert.Null(snapshot.DebugHost.StorageRoot);
             Assert.Null(snapshot.Control.Messages[0].Parts[0].Text!.Preview);
+            Assert.Equal("disabled", snapshot.Control.Messages[0].Parts[0].Text!.Hash);
             Assert.Null(snapshot.Control.Messages[0].Parts[1].FileTarget);
             Assert.Equal("tool-call", snapshot.Control.Messages[1].Parts[0].ToolCallId);
             Assert.True(snapshot.Control.Messages[1].Parts[0].HasToolInput);
@@ -1231,6 +1265,37 @@ public sealed class DebugHostTests : IDisposable
             new OpenCodeRuntimeDiagnosticTraceClassifications("delta-streaming", "applied-visible-growth", "route-response-limited"),
             new OpenCodeRuntimeDiagnosticTextGrowthSummary(true, 40, 0, 25, 25, 0, [25], 0, "sse-delta", null, sequence * 10 + 1, true, false, false, false, true),
             new OpenCodeRuntimeDiagnosticSseReceiveSummary("managed-global-event", "connected", false, true, true, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 25, 1, 1, [new OpenCodeRuntimeDiagnosticEventTypeCount("message.part.delta SECRET_EVENT_TYPE_CANARY", "applied SECRET_ACTION_CANARY", 1)]),
+            new OpenCodeRuntimeDiagnosticSidecarProvenance("dev-artifact", "linux-x64", OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, true, true, "opencode.avalonia.stream.diagnostics.v1", true, true, OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, "launch-test"),
+            new OpenCodeRuntimeDiagnosticUpstreamChain(
+                "opencode.avalonia.stream.diagnostics.v1",
+                true,
+                1,
+                0,
+                false,
+                true,
+                [
+                    new OpenCodeRuntimeDiagnosticUpstreamStageSummary("prompt.route", "returned", "unknown", 1, true),
+                    new OpenCodeRuntimeDiagnosticUpstreamStageSummary("bus.global", "emit-attempt", "message.part.delta", 1, true),
+                    new OpenCodeRuntimeDiagnosticUpstreamStageSummary("global.bus", "emit", "message.part.delta", 1, true),
+                    new OpenCodeRuntimeDiagnosticUpstreamStageSummary("route.SECRET_STAGE_CANARY", "observed", "message.part.delta", 1, true),
+                ],
+                [
+                    new OpenCodeRuntimeDiagnosticUpstreamEvent(1, 12, "prompt.route", "returned", null, null, null, null, null, "prompt-async", "unknown", true, true),
+                    new OpenCodeRuntimeDiagnosticUpstreamEvent(2, 13, "processor.delta", "observed", "message.part.delta", null, null, null, null, null, null, true, true),
+                    new OpenCodeRuntimeDiagnosticUpstreamEvent(3, 14, "session.updatePartDelta", "updated", "message.part.delta", null, null, null, null, null, null, true, true),
+                    new OpenCodeRuntimeDiagnosticUpstreamEvent(4, 15, "bus.global", "emit-attempt", "message.part.delta", null, null, null, null, "global", "global-envelope", true, true),
+                    new OpenCodeRuntimeDiagnosticUpstreamEvent(5, 16, "bus.global", "emit-returned", "message.part.delta", null, null, null, null, "global", "global-envelope", true, true),
+                    new OpenCodeRuntimeDiagnosticUpstreamEvent(6, 17, "global.bus", "emit", "message.part.delta", null, null, null, null, "global", "global-envelope", true, true),
+                    new OpenCodeRuntimeDiagnosticUpstreamEvent(7, 18, "route.SECRET_STAGE_CANARY", "observed", "message.part.delta", null, null, null, null, "global", "global-envelope", true, true),
+                ]),
+            new OpenCodeRuntimeDiagnosticProtocolProbe(
+                true,
+                true,
+                "ready",
+                0,
+                [new OpenCodeRuntimeDiagnosticProtocolProbeRoute("managed-global-event", "connected", true, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 12, 20, "active", "global-envelope")]),
+            new OpenCodeRuntimeDiagnosticRouteCorrelation(true, true, true, true, false, false, true, false),
+            new OpenCodeRuntimeDiagnosticEventLossTree("insufficient/unclassified", "unknown", "insufficient", true, "SECRET_PROMPT_TRACE_CANARY C:\\repo\\secret.txt"),
             [new OpenCodeRuntimeDiagnosticRefreshSummary(sequence, started, started.AddMilliseconds(10), completed, "sse-event", "Transcript", false, 0, "complete", 20, 0, null, 0, 0, 0, 20, 20, Array.Empty<OpenCodeRuntimeDiagnosticRouteSummary>(), 0, 25, 25, 0, 0, 0, 0, null, 1, null, "route-response-limited")],
             events,
             redaction);

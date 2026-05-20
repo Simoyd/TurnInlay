@@ -291,6 +291,42 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
                 HubPhase = SanitizeDiagnosticHubPhase(entry.HubPhase),
                 SessionIdSource = SanitizeDiagnosticSessionIdSource(entry.SessionIdSource),
             }).ToArray(),
+            UpstreamChain = window.UpstreamChain with
+            {
+                SchemaMarker = SanitizeDiagnosticSchemaMarker(window.UpstreamChain.SchemaMarker),
+                StageSummaries = window.UpstreamChain.StageSummaries.Select(summary => summary with
+                {
+                    Stage = SanitizeDiagnosticStage(summary.Stage),
+                    Action = SanitizeDiagnosticAction(summary.Action),
+                    EventType = SanitizeDiagnosticEventType(summary.EventType),
+                }).ToArray(),
+                Events = window.UpstreamChain.Events.Select(entry => entry with
+                {
+                    Stage = SanitizeDiagnosticStage(entry.Stage),
+                    Action = entry.Action is null ? null : SanitizeDiagnosticAction(entry.Action),
+                    EventType = entry.EventType is null ? null : SanitizeDiagnosticEventType(entry.EventType),
+                    Readiness = SanitizeDiagnosticReceiveState(entry.Readiness),
+                    RouteMode = SanitizeDiagnosticRouteMode(entry.RouteMode),
+                    Shape = SanitizeDiagnosticShape(entry.Shape),
+                }).ToArray(),
+            },
+            ProtocolProbe = window.ProtocolProbe with
+            {
+                Routes = window.ProtocolProbe.Routes.Select(route => route with
+                {
+                    RouteMode = SanitizeDiagnosticRouteMode(route.RouteMode) ?? "unknown",
+                    ConnectState = SanitizeDiagnosticReceiveState(route.ConnectState) ?? "unknown",
+                    EndState = SanitizeDiagnosticReceiveState(route.EndState) ?? "unknown",
+                    EventShapeCategory = SanitizeDiagnosticShape(route.EventShapeCategory) ?? "unknown",
+                }).ToArray(),
+            },
+            EventLossTree = window.EventLossTree with
+            {
+                Classification = SanitizeDiagnosticClassification(window.EventLossTree.Classification),
+                FirstMissingStage = SanitizeDiagnosticStage(window.EventLossTree.FirstMissingStage),
+                EvidenceState = SanitizeDiagnosticReceiveState(window.EventLossTree.EvidenceState) ?? "unknown",
+                Reason = SanitizeTextLikeWindowMetadata(window.EventLossTree.Reason, window.Redaction) ?? "unknown",
+            },
         };
     }
 
@@ -339,7 +375,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
     {
         return value switch
         {
-            "window" or "prompt-post" or "sse" or "global-sse" or "global-hub" or "stream-delta" or "refresh" or "notify" or "state" => value,
+            "window" or "prompt-post" or "sse" or "global-sse" or "global-hub" or "stream-delta" or "refresh" or "notify" or "state" or "route-correlation" or "upstream-chain" => value,
             _ => "unknown",
         };
     }
@@ -348,7 +384,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
     {
         return value switch
         {
-            "server.connected" or "server.heartbeat" or "session.status" or "session.idle" or "session.created" or "session.updated" or "session.deleted" or "session.diff" or "session.compacted" or "session.error" or "permission.asked" or "permission.updated" or "permission.replied" or "question.asked" or "question.replied" or "question.rejected" or "message.updated" or "message.removed" or "message.part.updated" or "message.part.delta" or "message.part.removed" or "todo.updated" or "session.prompt_async" or "event.filtered-fallback" => value,
+            "server.connected" or "server.heartbeat" or "session.status" or "session.idle" or "session.created" or "session.updated" or "session.deleted" or "session.diff" or "session.compacted" or "session.error" or "permission.asked" or "permission.updated" or "permission.replied" or "question.asked" or "question.replied" or "question.rejected" or "message.updated" or "message.removed" or "message.part.updated" or "message.part.delta" or "message.part.removed" or "todo.updated" or "session.prompt_async" or "event.filtered-fallback" or "text-delta" or "reasoning-delta" or "tool-call" or "tool-result" or "final" or "error" => value,
             null or "" => "unknown",
             _ => "redacted",
         };
@@ -358,7 +394,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
     {
         return value switch
         {
-            "start" or "complete" or "failed" or "cancelled" or "queued" or "received" or "unsupported-event" or "ignored-session-mismatch" or "ignored-sync" or "applied" or "rejected" or "parsed" or "ignored" or "connected" or "delivered" or "drop-no-subscriber" or "drop-directory-mismatch" or "retry-delay" or "authorization-failed" or "envelope-error" or "shape" or "superseded" or "new-window-started" or "refresh-complete" or "refresh-failed" or "refresh-cancelled" => value,
+            "start" or "complete" or "failed" or "cancelled" or "queued" or "received" or "unsupported-event" or "ignored-session-mismatch" or "ignored-sync" or "applied" or "rejected" or "parsed" or "ignored" or "connected" or "delivered" or "drop-no-subscriber" or "drop-directory-mismatch" or "retry-delay" or "authorization-failed" or "envelope-error" or "shape" or "superseded" or "new-window-started" or "refresh-complete" or "refresh-failed" or "refresh-cancelled" or "header-sent" or "snapshot" or "disabled" or "snapshot-failed" or "accepted" or "dispatched" or "returned" or "error" or "provider-stream-start" or "chunk" or "publish" or "emit" or "write" or "attempt" or "published" or "emit-attempt" or "emit-returned" or "observed" or "updated" or "skipped" or "end" or "connect" or "queue" or "disconnect" or "fault" or "envelope" => value,
             null or "" => "unknown",
             _ => "redacted",
         };
@@ -382,7 +418,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
         return value switch
         {
             null => null,
-            "current" or "completed" or "failed" or "cancelled" or "superseded" or "error" or "complete" or "no-active" or "unknown" => value,
+            "current" or "completed" or "failed" or "cancelled" or "superseded" or "error" or "complete" or "no-active" or "unknown" or "opencode.avalonia.stream.diagnostics.v1" => value,
             _ when int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) => value,
             _ => "redacted",
         };
@@ -393,7 +429,52 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
         return value switch
         {
             null => null,
-            "parsed" or "session-mismatch" or "directory-mismatch" or "missing-directory" or "missing-session-id" or "unsupported-event" or "no-subscriber" or "parse-or-envelope-error" or "diagnostic-only-sync" or "heartbeat" or "delivered" or "reconnect" or "fail-closed" => value,
+            "parsed" or "session-mismatch" or "directory-mismatch" or "missing-directory" or "missing-session-id" or "unsupported-event" or "no-subscriber" or "parse-or-envelope-error" or "diagnostic-only-sync" or "heartbeat" or "delivered" or "reconnect" or "fail-closed" or "ready" or "not-started" or "insufficient/subscription-race" or "connected" or "failed" or "ended" or "active" or "cancelled" or "faulted" or "blocked" or "insufficient" or "classified" or "text-delta" or "reasoning-delta" or "tool-control" or "final" or "error" or "control" => value,
+            _ => "redacted",
+        };
+    }
+
+    private static string SanitizeDiagnosticSchemaMarker(string? value)
+    {
+        return value == "opencode.avalonia.stream.diagnostics.v1" ? value : "unknown";
+    }
+
+    private static string SanitizeDiagnosticStage(string? value)
+    {
+        return value switch
+        {
+            "prompt.route" or "provider.stream" or "processor.delta" or "session.updatePartDelta" or "bus.publish" or "bus.global" or "global.bus" or "route.event" or "route.global" or "route.global-event" or "sidecar.provenance" or "upstream.debug-route" or "upstream.correlation" or "protocol-probe.readiness" or "retention" or "runtime.receive-apply" or "sidecar.event-publication" or "provider-boundary" or "route.event.write" or "runtime.receive" or "runtime.apply" or "control.projection" or "none" or "unknown" => value,
+            null or "" => "unknown",
+            _ => "redacted",
+        };
+    }
+
+    private static string? SanitizeDiagnosticRouteMode(string? value)
+    {
+        return value switch
+        {
+            null => null,
+            "managed-global-event" or "instance-event-filtered" or "instance-event-unfiltered" or "prompt-sync" or "prompt-async" or "provider-stream" or "global" => value,
+            _ => "redacted",
+        };
+    }
+
+    private static string? SanitizeDiagnosticShape(string? value)
+    {
+        return value switch
+        {
+            null => null,
+            "global-envelope" or "bus-payload" or "event-label" or "unknown" or "text-delta" or "reasoning-delta" or "tool-control" or "final" or "error" or "control" => value,
+            _ => "redacted",
+        };
+    }
+
+    private static string SanitizeDiagnosticClassification(string? value)
+    {
+        return value switch
+        {
+            "blocked/instrumented-artifact-not-proven" or "insufficient/retention-overflow" or "insufficient/subscription-race" or "blocked/upstream-diagnostics-disabled" or "insufficient/correlation-missing" or "global-bridge-or-topology-suspect" or "sidecar-provider-or-publication-suspect" or "opencodeavalonia-demux-or-apply-suspect" or "insufficient/unclassified" or "provider-boundary-missing" or "processor-delta-missing" or "session-updatePartDelta-missing" or "bus-publish-missing" or "global-bus-emit-missing" or "route-write-missing" or "runtime-receive-missing" or "runtime-apply-missing" or "projection-growth-missing" or "no-loss-detected" => value,
+            null or "" => "unknown",
             _ => "redacted",
         };
     }
@@ -475,7 +556,7 @@ internal sealed record DebugHostDiagnosticsRequest(
             IncludeToolInputs: IncludeToolInputs,
             HistoryLimit: HistoryLimit,
             IncludePaths: IncludePaths,
-            IncludeRawPayload: IncludeRawPayload,
+            IncludeRawPayload: false,
             MaxPayloadChars: 1000);
     }
 
@@ -487,7 +568,7 @@ internal sealed record DebugHostDiagnosticsRequest(
             Math.Clamp(GetInt(request, "maxTextChars", 240), 0, 4000),
             GetBool(request, "includeToolInputs", defaultValue: false),
             GetBool(request, "includePaths", defaultValue: false),
-            GetBool(request, "includeRawPayload", defaultValue: false),
+            IncludeRawPayload: false,
             Math.Clamp(GetInt(request, "historyLimit", 200), 0, 1000),
             Math.Clamp(GetInt(request, "debugLogLimit", 100), 0, 300));
     }
@@ -592,6 +673,11 @@ internal sealed record DebugHostDiagnosticWindow(
     OpenCodeRuntimeDiagnosticTraceClassifications Classifications,
     OpenCodeRuntimeDiagnosticTextGrowthSummary TextGrowth,
     OpenCodeRuntimeDiagnosticSseReceiveSummary SseReceive,
+    OpenCodeRuntimeDiagnosticSidecarProvenance SidecarProvenance,
+    OpenCodeRuntimeDiagnosticUpstreamChain UpstreamChain,
+    OpenCodeRuntimeDiagnosticProtocolProbe ProtocolProbe,
+    OpenCodeRuntimeDiagnosticRouteCorrelation RouteCorrelation,
+    OpenCodeRuntimeDiagnosticEventLossTree EventLossTree,
     IReadOnlyList<OpenCodeRuntimeDiagnosticRefreshSummary> RefreshSummaries,
     IReadOnlyList<OpenCodeRuntimeDiagnosticTraceEvent> Events,
     DebugHostDiagnosticsRedaction Redaction)
@@ -618,6 +704,11 @@ internal sealed record DebugHostDiagnosticWindow(
             window.Classifications,
             window.TextGrowth,
             window.SseReceive,
+            window.SidecarProvenance,
+            window.UpstreamChain,
+            window.ProtocolProbe,
+            window.RouteCorrelation,
+            window.EventLossTree,
             window.RefreshSummaries,
             window.Events,
             redaction);

@@ -29,6 +29,10 @@ Optional flags:
 - `--diagnostics-port <port>`: use a fixed loopback port; omitted or `0` chooses a random port.
 - `--diagnostics-token <token>`: use a known token; omitted generates a random per-process token.
 
+When DebugHost diagnostics HTTP is enabled, DebugHost also enables the internal upstream stream-diagnostics gate for sidecar launches by setting `OPENCODE_AVALONIA_STREAM_DIAGNOSTICS=1` in the DebugHost process before the control starts. Normal runtime hosts do not set that gate by default.
+
+The built-in sidecar lease identity includes the stream-diagnostics enabled state and schema marker so a diagnostics run cannot silently reuse a non-diagnostic sidecar process.
+
 The DebugHost debug log prints the endpoint, token, and an `Invoke-WebRequest` example when the listener starts. The listener is debug-only, read-only, loopback-bound, and token-gated. Exported diagnostic JSON redacts that token from copied or served debug-log entries, and known path-bearing debug-log fields are redacted from structured log metadata unless `includePaths=true` is explicitly requested.
 
 ## Endpoints
@@ -62,11 +66,20 @@ Runtime trace windows are captured automatically around prompt submit, sidecar/c
 
 Each retained window includes compact metadata-only summaries for refresh attempts, answer-text growth, SSE/global-hub receive state, and three independent classifications: output source, delta receive state, and limiter. These labels prefer `unknown` or `insufficient` when retained evidence is dropped, bounded, or ambiguous; they are local runtime diagnostics and do not claim provider generation timing.
 
+When stream diagnostics are enabled, retained windows also include:
+
+- `sidecarProvenance`: safe artifact kind, current RID, expected fork commit, stamp/source and executable-hash match booleans, diagnostic schema marker, diagnostic-enabled state, source-launch-disabled state, version label, and an opaque launch label.
+- `upstreamChain`: a bounded metadata-only snapshot from the sidecar private `/debug/stream-diagnostics` route, correlated through the opaque prompt/window label sent as `x-opencode-avalonia-stream-diagnostic`.
+- `protocolProbe`: independent bounded probes for managed `/global/event`, filtered `/event?sessionID=<active>`, and unfiltered `/event`; these probes do not feed transcript state.
+- `routeCorrelation` and `eventLossTree`: safe booleans/classifications that downgrade to `insufficient` for subscription races, retention overflow, missing correlation, or unproven instrumented artifacts.
+
 Retained window endpoints return already stored sanitized windows; they do not capture a fresh live diagnostic snapshot on read. Retention is memory-only and bounded to the current window plus the last completed windows, with drop counters in the response.
 
 Retained windows intentionally omit raw prompt/model text, tool inputs, paths/file names, raw payloads, run target/provider/model/agent identifiers, stable text hashes, auth/header/request bodies, and sidecar internals. Prompt diagnostics record request shape only, such as part/attachment counts, presence-only model/variant/agent flags, status, and duration.
 
 SSE/global-hub diagnostics use safe labels and counters only: route mode, connection/first-event state, directory header presence/match booleans, session-id field labels, bounded event type/action summaries, raw/parsed/delivered/drop counters, reconnect/fail-closed counters, and delta rejection/apply metadata. Global-hub rows are filtered or marked as hub/session/directory mismatch before they are attributed to a runtime window, so a retained window should not treat another session's delivery as its own. They do not include raw routes, headers, bodies, tokens, payloads, provider/model/agent values, or filesystem paths.
+
+Stream-diagnostics additions are metadata-only. They must not include raw prompts, model output, request/response bodies, raw SSE payloads, endpoints, query strings, executable paths, process ids, command lines, environment values, provider/model/account values, tool inputs/outputs, workspace paths, file paths, or deterministic hashes of those values.
 
 DebugHost retained-window JSON hashes local runtime/session/message/part identifiers before serving `/debug/diagnostic-windows/latest`, `/current`, `/{windowId}`, or `/export`. The hashes are local diagnostic correlation labels only and are not stable product identifiers or host contracts.
 
@@ -89,7 +102,7 @@ Useful query options:
 - `historyLimit=300`
 - `debugLogLimit=300`
 
-When text is excluded, diagnostics include length and a stable short SHA-256 hash prefix instead of content. File targets, workspace paths, storage roots, and known path-bearing debug-log fields are controlled by `includePaths`, not by `includeText`.
+When text is excluded, diagnostics include length and no stable content hash. File targets, workspace paths, storage roots, and known path-bearing debug-log fields are controlled by `includePaths`, not by `includeText`.
 
 Debug-log redaction for known DebugHost path-bearing fields is metadata-backed: workspace start/restart paths, control external-open file targets, bridge external-open file targets, and external-open display context fields carry internal redaction markers when the visible log line is created. The exported diagnostics mapper uses those markers for `includePaths=false`; `includePaths=true` is the explicit opt-in that leaves those values visible. Known workspace/storage path replacement remains as a defensive fallback for legacy/simple free-form entries and exception text, but external-open redaction does not depend on prefix/suffix parsing of raw strings.
 

@@ -51,6 +51,7 @@ public sealed partial class OpenCodeRuntimeSession
         {
             Content = body is null ? null : JsonContent.Create(body),
         };
+        AddStreamingDiagnosticCorrelationHeader(request, path);
         using var response = await _httpClient!.SendAsync(request, cancellationToken).ConfigureAwait(false);
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
     }
@@ -61,10 +62,123 @@ public sealed partial class OpenCodeRuntimeSession
         {
             Content = body is null ? null : JsonContent.Create(body),
         };
+        AddStreamingDiagnosticCorrelationHeader(request, path);
         using var response = await _httpClient!.SendAsync(request, cancellationToken).ConfigureAwait(false);
         var statusCode = response.StatusCode;
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
         return statusCode;
+    }
+
+    private void AddStreamingDiagnosticCorrelationHeader(HttpRequestMessage request, string path)
+    {
+        if (string.IsNullOrWhiteSpace(_diagnosticActiveCorrelationLabel)
+            || !path.Contains("/prompt", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        request.Headers.Remove(OpenCodeRuntimeStreamDiagnostics.CorrelationHeaderName);
+        request.Headers.Add(OpenCodeRuntimeStreamDiagnostics.CorrelationHeaderName, _diagnosticActiveCorrelationLabel);
+        RecordDiagnosticTraceEvent(
+            "route-correlation",
+            "header-sent",
+            eventType: "session.prompt_async",
+            messageId: null,
+            partId: null,
+            deltaLength: null,
+            applied: null,
+            rejectReason: null,
+            refreshKind: null,
+            status: null,
+            durationMs: null,
+            messagesBefore: null,
+            messagesAfter: null,
+            workBoundariesBefore: null,
+            workBoundariesAfter: null);
+    }
+
+    private async Task StartStreamingDiagnosticsProbeIfNeededAsync(CancellationToken cancellationToken)
+    {
+        if (!OpenCodeRuntimeStreamDiagnostics.IsEnabled()
+            || _httpClient?.BaseAddress is null
+            || string.IsNullOrWhiteSpace(SessionId))
+        {
+            return;
+        }
+
+        if (_diagnosticProtocolProbe is not null)
+        {
+            await _diagnosticProtocolProbe.DisposeAsync().ConfigureAwait(false);
+        }
+
+        _diagnosticProtocolProbe = new OpenCodeStreamingProtocolProbe(
+            _httpClient.BaseAddress,
+            SessionId,
+            _normalizedWorkspacePath,
+            _sidecarCredentials,
+            _httpClientFactory);
+        await _diagnosticProtocolProbe.StartAsync(cancellationToken).ConfigureAwait(false);
+        UpdateDiagnosticProtocolProbeSnapshot(_diagnosticProtocolProbe.CaptureSnapshot());
+    }
+
+    private async Task CaptureStreamingDiagnosticsAfterPromptAsync(CancellationToken cancellationToken)
+    {
+        if (!OpenCodeRuntimeStreamDiagnostics.IsEnabled())
+        {
+            return;
+        }
+
+        if (_diagnosticProtocolProbe is not null)
+        {
+            UpdateDiagnosticProtocolProbeSnapshot(_diagnosticProtocolProbe.CaptureSnapshot());
+        }
+
+        await CaptureUpstreamStreamDiagnosticsAsync(GetCurrentDiagnosticTraceCorrelationLabel(), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task CaptureUpstreamStreamDiagnosticsAsync(string? correlationLabel, CancellationToken cancellationToken)
+    {
+        if (_httpClient is null || string.IsNullOrWhiteSpace(correlationLabel))
+        {
+            return;
+        }
+
+        try
+        {
+            using var document = await SendAndReadOptionalDocumentAsync(
+                _httpClient,
+                HttpMethod.Get,
+                "/debug/stream-diagnostics",
+                body: null,
+                _sidecarCredentials,
+            cancellationToken).ConfigureAwait(false);
+            if (document is not null)
+            {
+                RecordUpstreamStreamDiagnostics(document.RootElement, correlationLabel);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            RecordDiagnosticTraceEvent(
+                "upstream-chain",
+                "snapshot-failed",
+                eventType: null,
+                messageId: null,
+                partId: null,
+                deltaLength: null,
+                applied: null,
+                rejectReason: ex.GetType().Name,
+                refreshKind: null,
+                status: null,
+                durationMs: null,
+                messagesBefore: null,
+                messagesAfter: null,
+                workBoundariesBefore: null,
+                workBoundariesAfter: null);
+        }
     }
 
     private async Task<bool> SendOptionalAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
@@ -259,10 +373,7 @@ public sealed partial class OpenCodeRuntimeSession
 
     private static bool ShouldStoreRawDiagnosticPayload(string kind, string? eventType, bool? sessionMatched, string action)
     {
-        return string.Equals(kind, "sse", StringComparison.Ordinal)
-            && !string.Equals(eventType, "message.part.delta", StringComparison.Ordinal)
-            && sessionMatched == true
-            && string.Equals(action, "received", StringComparison.Ordinal);
+        return false;
     }
 
     private void RecordDiagnosticRefresh(
