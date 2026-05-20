@@ -32,9 +32,19 @@ internal sealed record OpenCodeRuntimeDiagnosticTraceWindow(
     double? DurationMs,
     double? SettledAfterMs,
     int DroppedEventCount,
+    int DroppedRefreshSummaryCount,
     int DroppedWindowCountBeforeCapture,
     OpenCodeRuntimeDiagnosticTraceCounters Counters,
+    OpenCodeRuntimeDiagnosticTraceClassifications Classifications,
+    OpenCodeRuntimeDiagnosticTextGrowthSummary TextGrowth,
+    OpenCodeRuntimeDiagnosticSseReceiveSummary SseReceive,
+    IReadOnlyList<OpenCodeRuntimeDiagnosticRefreshSummary> RefreshSummaries,
     IReadOnlyList<OpenCodeRuntimeDiagnosticTraceEvent> Events);
+
+internal sealed record OpenCodeRuntimeDiagnosticTraceClassifications(
+    string OutputSource,
+    string DeltaReceiveState,
+    string Limiter);
 
 internal sealed record OpenCodeRuntimeDiagnosticTraceCounters(
     int PromptPostStarts,
@@ -51,6 +61,97 @@ internal sealed record OpenCodeRuntimeDiagnosticTraceCounters(
     int RefreshesCompleted,
     int RefreshesFailed,
     int StateChanges);
+
+internal sealed record OpenCodeRuntimeDiagnosticTextGrowthSummary(
+    bool AssistantAnswerTextGrew,
+    int FirstAssistantAnswerGrowthAfterSubmitMs,
+    int MaxNoGrowthIntervalWhileRunningMs,
+    int AssistantAnswerLength,
+    int AssistantAnswerGrowthTotal,
+    int ReasoningGrowthTotal,
+    IReadOnlyList<int> AssistantAnswerChunkSizes,
+    int DroppedAssistantAnswerChunkSizeCount,
+    string LastGrowthSource,
+    long? LastGrowthRefreshSequence,
+    long? LastGrowthSseSequence,
+    bool AppliedDeltaVisibleGrowth,
+    bool AppliedSnapshotSseVisibleGrowth,
+    bool LoadedSnapshotGrowth,
+    bool PostMergeGrowth,
+    bool LiveSseGrowth);
+
+internal sealed record OpenCodeRuntimeDiagnosticSseReceiveSummary(
+    string RouteMode,
+    string ConnectState,
+    bool EventSourceActive,
+    bool DirectoryHeaderPresent,
+    bool? DirectoryHeaderMatched,
+    int RawEventsRead,
+    int ParsedEvents,
+    int DeliveredEvents,
+    int IgnoredHeartbeats,
+    int IgnoredMissingDirectory,
+    int IgnoredMissingSessionId,
+    int IgnoredUnsupportedEvent,
+    int DirectoryMismatches,
+    int NoSubscriberDrops,
+    int ParseOrEnvelopeErrors,
+    int DiagnosticOnlySyncEvents,
+    int Reconnects,
+    int FailClosedCount,
+    int SessionIdFromUpperField,
+    int SessionIdFromLowerField,
+    int SessionIdMatches,
+    int SessionIdMismatches,
+    int ActiveSubscriptionMatches,
+    int ActiveSubscriptionMismatches,
+    double? FirstEventAfterConnectMs,
+    double? MaxDispatchDurationMs,
+    int MaxSubscriberCount,
+    IReadOnlyList<OpenCodeRuntimeDiagnosticEventTypeCount> EventTypeSummaries);
+
+internal sealed record OpenCodeRuntimeDiagnosticEventTypeCount(
+    string EventType,
+    string Action,
+    int Count);
+
+internal sealed record OpenCodeRuntimeDiagnosticRefreshSummary(
+    long Sequence,
+    DateTimeOffset QueuedAtUtc,
+    DateTimeOffset StartedAtUtc,
+    DateTimeOffset? CompletedAtUtc,
+    string Source,
+    string RequestedKind,
+    bool Direct,
+    int CoalescedRefreshCount,
+    string Status,
+    double? DurationMs,
+    double? DebounceWaitMs,
+    double? PreviousCompletionGapMs,
+    double RefreshLockWaitMs,
+    double PreflightStateLockWaitMs,
+    double PreflightStateLockDurationMs,
+    double? RouteFanOutDurationMs,
+    double? MaxRouteDurationMs,
+    IReadOnlyList<OpenCodeRuntimeDiagnosticRouteSummary> Routes,
+    int LoadedSnapshotAssistantAnswerLength,
+    int PostMergeAssistantAnswerLength,
+    int AssistantAnswerDelta,
+    int ReasoningDelta,
+    int WorkBoundaryDelta,
+    double? MergeStateLockWaitMs,
+    double? MergeStateLockDurationMs,
+    double? RecoverableSnapshotDurationMs,
+    double? NotifyDurationMs,
+    double? CatalogSubscriptionDurationMs,
+    string Limiter);
+
+internal sealed record OpenCodeRuntimeDiagnosticRouteSummary(
+    string Label,
+    string Status,
+    double DurationMs,
+    int? ItemCount,
+    long? ContentLength);
 
 internal sealed record OpenCodeRuntimeDiagnosticTraceEvent(
     long Sequence,
@@ -70,7 +171,16 @@ internal sealed record OpenCodeRuntimeDiagnosticTraceEvent(
     int? MessagesBefore,
     int? MessagesAfter,
     int? WorkBoundariesBefore,
-    int? WorkBoundariesAfter);
+    int? WorkBoundariesAfter,
+    string? ReceiveState,
+    string? HubPhase,
+    string? SessionIdSource,
+    bool? PropertiesSessionUpperFieldPresent,
+    bool? PropertiesSessionLowerFieldPresent,
+    bool? ActiveSubscriptionMatched,
+    bool? DirectoryHeaderPresent,
+    bool? DirectoryMatched,
+    int? SubscriberCount);
 
 internal sealed record OpenCodeRuntimeDiagnosticEvent(
     long Sequence,
@@ -89,7 +199,23 @@ internal sealed record OpenCodeRuntimeDiagnosticEvent(
     int? PendingStreamingCharactersBefore = null,
     int? PendingStreamingCharactersAfter = null,
     bool? TranscriptNotifyEmitted = null,
-    double? MillisecondsSincePreviousStreamingDeltaNotification = null);
+    double? MillisecondsSincePreviousStreamingDeltaNotification = null,
+    string? ReceiveState = null,
+    string? RouteMode = null,
+    string? SessionIdSource = null,
+    bool? PropertiesSessionUpperFieldPresent = null,
+    bool? PropertiesSessionLowerFieldPresent = null,
+    bool? ActiveSubscriptionMatched = null,
+    bool? DirectoryHeaderPresent = null,
+    bool? DirectoryMatched = null,
+    int? PromptPartCount = null,
+    int? PromptAttachmentCount = null,
+    bool? PromptModelPresent = null,
+    bool? PromptVariantPresent = null,
+    bool? PromptAgentPresent = null,
+    int? PromptResponseStatus = null,
+    double? PromptDurationMs = null,
+    bool? QueuedRefresh = null);
 
 internal sealed record OpenCodeRuntimeDiagnosticRefresh(
     long Sequence,

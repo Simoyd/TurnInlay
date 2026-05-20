@@ -171,7 +171,15 @@ public sealed partial class OpenCodeRuntimeSession
         string? messageId,
         string? partId,
         string? queuedRefreshKind,
-        string? rawPayload)
+        string? rawPayload,
+        string? routeMode = null,
+        string? sessionIdSource = null,
+        bool? propertiesSessionIDPresent = null,
+        bool? propertiesSessionIdPresent = null,
+        bool? activeSubscriptionMatched = null,
+        bool? directoryHeaderPresent = null,
+        bool? directoryMatched = null,
+        string? receiveState = null)
     {
         var storedRawPayload = ShouldStoreRawDiagnosticPayload(kind, eventType, sessionMatched, action)
             ? rawPayload
@@ -186,7 +194,15 @@ public sealed partial class OpenCodeRuntimeSession
             NormalizeDiagnosticMetadata(messageId),
             NormalizeDiagnosticMetadata(partId),
             NormalizeDiagnosticMetadata(queuedRefreshKind),
-            Truncate(RedactSensitiveTransportText(storedRawPayload), MaxStoredRawPayloadChars));
+            Truncate(RedactSensitiveTransportText(storedRawPayload), MaxStoredRawPayloadChars),
+            RouteMode: NormalizeDiagnosticMetadata(routeMode),
+            SessionIdSource: NormalizeDiagnosticMetadata(sessionIdSource),
+            PropertiesSessionUpperFieldPresent: propertiesSessionIDPresent,
+            PropertiesSessionLowerFieldPresent: propertiesSessionIdPresent,
+            ActiveSubscriptionMatched: activeSubscriptionMatched,
+            DirectoryHeaderPresent: directoryHeaderPresent,
+            DirectoryMatched: directoryMatched,
+            ReceiveState: NormalizeDiagnosticMetadata(receiveState));
         lock (_diagnosticSync)
         {
             _diagnosticEvents.Enqueue(entry);
