@@ -2,7 +2,7 @@
 
 Date: 2026-05-20
 
-Status: Planned; implementation intentionally not started.
+Status: Max-confidence reviewed; implementation intentionally not started.
 
 ## User-Visible Goal
 
@@ -26,6 +26,20 @@ The task tool does not expose explicit model/reasoning selectors; per `docs/arch
 | Control projection/rendering | `session-id-0923` | View-model host selection, XAML placement, transcript projection, scroll implications | `SyncInlineThinkingIndicator()` selects the last assistant-only host, so after a new user prompt is appended the indicator can remain attached to the previous assistant row and render before the new prompt. |
 | Test/proof matrix | `session-id-0922` | Existing controls/runtime tests and timing scenarios | Add control tests that simulate pending submit and both event orderings, plus a runtime notification-order guard; existing test helpers can support this with small test-only extensions. |
 
+## Max-Confidence Review Lanes
+
+The follow-up max-confidence pass ran five additional read-only `investigate` lanes against this plan.
+
+| Lane | Task/session id | Scope | Material refinement |
+| --- | --- | --- | --- |
+| Host resolver/state machine | `session-id-0921` | Indicator host selection and pre-assistant statuses | Do not special-case only exact `Submitting prompt...`; a real tail user prompt should host pre-assistant activity until a later assistant/activity row exists. Hide exact `Submitting prompt...` when no prompt row exists. |
+| Avalonia layout/UX | `session-id-0920` | Layout, geometry, scroll, accessibility | First implementation can keep XAML structure; add one geometry proof and avoid broad alignment changes. Consider dynamic automation text for the indicator while touching it. |
+| Runtime ordering | `session-id-0919` | Runtime notification order, rollback, cancellation | Keep runtime production code unchanged unless a broad guard fails; control must handle host sessions that emit state/transcript in either order. |
+| Projection edges | `session-id-0918` | Compaction, generated context, synthetic rows, file prompts | A blocks-only `IsText || IsFile` predicate is too broad; eligibility should be computed from source message semantics, including file-only prompts and excluding generated context/synthetic/compaction rows. |
+| Validation/proof | `session-id-0917` | Test sufficiency and flake risk | Promote synthetic-row and file-only prompt cases to must-add; use broad runtime guard, exact focused test filters, build, fast suite, and manual smoke for final no-frame confidence. |
+
+Synthesis: no human-needed product decision or true blocker remains. The main plan correction is to compute a narrow internal pending-prompt eligibility flag from raw message parts/projection source, not from rendered blocks alone, and to cover post-submit pre-assistant statuses beyond the exact `Submitting prompt...` string.
+
 ## Current Evidence
 
 - `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs:495-519` calls `ApplyOptimisticSubmittedMessageAsync(...)` before the first submit notification and sends a combined `Transcript | State | Capabilities` change.
@@ -33,6 +47,9 @@ The task tool does not expose explicit model/reasoning selectors; per `docs/arch
 - `src/OpenCodeAvalonia.Controls/OpenCodeControlViewModel.cs:819-832` picks `Messages.LastOrDefault(message => message.CanHostInlineThinkingIndicator)` whenever `IsThinking` is true.
 - `src/OpenCodeAvalonia.Controls/OpenCodeMessageViewItem.cs:81` currently makes only assistant rows eligible for the inline thinking indicator.
 - `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml:557-563` renders `InlineThinkingIndicatorCard` inside the selected message template after that message content. If the selected host is the previous assistant row, the card appears before the newer submitted user prompt row.
+- `src/OpenCodeAvalonia.Core/OpenCodeContracts.cs:608-619` exposes text-part metadata needed to exclude synthetic, compaction replay/continue, and generated context prompt-shaped rows.
+- `src/OpenCodeAvalonia.Controls/OpenCodeMessageRenderState.cs:208-232` renders synthetic original-prompt rows as user-role display rows, so role and rendered blocks alone are not safe eligibility proof.
+- `src/OpenCodeAvalonia.Controls/OpenCodeMessageRenderState.cs:281-287` and `:437-441` show generated context can render as normal text when small, so generated-context metadata must stay visible to the eligibility decision.
 
 ## Root-Cause Synthesis
 
@@ -58,16 +75,18 @@ Because only assistant rows can host the inline indicator, the pending `Submitti
    - Preferred selection rule:
      1. if not thinking, no host;
      2. if the resolved activity text is `Submitting prompt...` and the latest realized transcript row is not a real user prompt row, hide the inline indicator instead of attaching it to a previous assistant row;
-     3. if the latest realized transcript row is a real user prompt row, host the indicator on that row so it renders below the prompt;
-     4. otherwise host the latest assistant row as today.
+     3. if no current-turn assistant/activity row exists after the submitted prompt and the latest realized transcript row is a real user prompt row, host pre-assistant activity on that user row so it renders below the prompt; this includes `Submitting prompt...` and later pre-assistant status text such as `Starting response`;
+     4. otherwise host the latest currently eligible assistant/activity row as today.
 
 3. Define "real user prompt row" narrowly to avoid synthetic rows stealing activity.
-   - A user row is eligible only when it has real prompt content blocks such as `IsText` or `IsFile`.
-   - Exclude synthetic projection rows such as `oca-original-prompt:*`, compaction summaries, working rows, protocol notices, generated context, and display-only original prompt blocks.
-   - Do not simply make every `OpenCodeMessageRole.User` row eligible.
+   - Compute eligibility from the source/projection semantics rather than only from rendered blocks.
+   - A user row is eligible only when it represents actual prompt content: at least one non-empty, non-synthetic text part that is not compaction continue/replay and not `source=host_visible_context`, or at least one `OpenCodeFileMessagePart` for attachment-only/file prompts.
+   - Exclude synthetic projection rows such as `oca-original-prompt:*`, compaction summaries, working rows, protocol notices, generated context, raw synthetic compaction replay/continue rows, and display-only original prompt blocks.
+   - Do not simply make every `OpenCodeMessageRole.User` row eligible, and do not rely on `Blocks.Any(IsText || IsFile)` alone because small generated context can render as ordinary text.
 
 4. Keep `OpenCodeMessageViewItem` surface narrow.
-   - Either replace `CanHostInlineThinkingIndicator` with two focused internal predicates (`CanHostAssistantActivityIndicator`, `CanHostPendingPromptActivityIndicator`) or keep the broader host decision in `OpenCodeControlViewModel` using existing `Blocks`/`Role` data.
+   - Preferred shape: add/propagate a narrow internal render/view-item flag such as `CanHostPendingPromptActivityIndicator` from `OpenCodeMessageRenderState.Create(...)`, computed from the original `OpenCodeMessage` and projection identity.
+   - Keep or rename the existing assistant predicate for non-submit activity, for example `CanHostAssistantActivityIndicator`; do not widen public API.
    - Avoid widening public control contracts or adding runtime DTO flags.
 
 5. Leave XAML structure alone unless tests show alignment is wrong.
@@ -84,9 +103,12 @@ Because only assistant rows can host the inline indicator, the pending `Submitti
 
 | Test | Project/file | Purpose |
 | --- | --- | --- |
-| `SubmittingPromptStatusRendersBelowSubmittedUserPromptWhileSubmitIsPending` | `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Composer.cs` | Simulate pending submit with prior assistant + new user prompt + `Running` / `Submitting prompt...`; assert the submitted prompt row hosts the indicator, previous assistant does not, and the card's Y position is below the prompt bubble. |
-| `SubmittingPromptStatusWaitsForPromptWhenStateChangeArrivesFirst` | `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Composer.cs` | Simulate state/status before transcript for host-provided sessions; assert no frame shows `Submitting prompt...` on the previous assistant row, then assert it appears below the prompt after transcript arrives. |
-| `SubmittingPromptStatusStaysBelowPromptWhenTranscriptChangeArrivesFirst` | `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Composer.cs` | Simulate transcript before state; assert later status activation does not move the card above the prompt. |
+| `SubmittingPromptStatusRendersBelowSubmittedUserPromptWhileSubmitIsPending` | Controls transcript rendering/focused partial, or composer tests if submit UI is exercised | Simulate pending submit with prior assistant + new user prompt + `Running` / `Submitting prompt...`; assert the submitted prompt row hosts the indicator, previous assistant does not, and the card's Y position is below the prompt bubble. |
+| `SubmittingPromptStatusWaitsForPromptWhenStateChangeArrivesFirst` | Controls transcript rendering/focused partial | Simulate state/status before transcript for host-provided sessions; assert no frame shows `Submitting prompt...` on the previous assistant row, then assert it appears below the prompt after transcript arrives. |
+| `SubmittingPromptStatusStaysBelowPromptWhenTranscriptChangeArrivesFirst` | Controls transcript rendering/focused partial | Simulate transcript before state; assert later status activation does not move the card above the prompt. |
+| `SubmittingPromptStatusStaysBelowFileOnlySubmittedPrompt` | Controls transcript/composer tests | Attachment-only/file prompt submissions should count as real prompt rows and host pending-submit activity below the file row. |
+| `SubmittingPromptStatusIgnoresSyntheticOriginalPromptTail` | Controls projection/rendering tests | A display-only `oca-original-prompt:*` user-shaped row must not host `Submitting prompt...`; after a real prompt arrives, that real prompt should host it. |
+| Generated-context exclusion regression | Controls projection/rendering tests | Small `host_visible_context` generated-context text that renders as ordinary text must not become a pending-prompt activity host. |
 | `SubmittedPromptTranscriptNotificationPrecedesSubmittingStateNotification` | `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSessionTests.cs` | Guard that built-in runtime still notifies the submitted prompt no later than the submitting state, ideally in the same combined change. |
 
 ### Should Add If Cheap
@@ -94,8 +116,9 @@ Because only assistant rows can host the inline indicator, the pending `Submitti
 | Test | Project/file | Purpose |
 | --- | --- | --- |
 | `SubmittingPromptStatusStaysBelowWrappedPromptAtNarrowWidth` | Controls rendering/composer tests | Guard wrapping/narrow layout geometry for the first-frame user-visible case. |
-| Synthetic original prompt/compaction regression | Controls projection tests | Ensure display-only `oca-original-prompt:*` user-shaped rows do not become pending-submit indicator hosts. |
+| Raw compaction replay/continue fallback regression | Controls projection tests | If raw projection fallback leaves prompt-shaped synthetic compaction text visible, it must not host pending-submit activity. |
 | Long transcript bottom-follow smoke | `OpenCodeControlTests.TranscriptScroll.cs`, likely `Speed=Slow` / `Risk=TranscriptScroll` if added | Ensure the tail prompt + indicator remains bottom-followed without scroll jumps. |
+| Dynamic automation text check | Controls accessibility-adjacent test if XAML is touched | If the indicator automation name/help text is made dynamic, assert `Submitting prompt...` is discoverable without formal accessibility validation. |
 
 ### Test Helper Notes
 
@@ -118,19 +141,20 @@ Run after code changes, not during this planning-only task:
    ```bash
    OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPrompt"
    ```
-3. Controls transcript projection/rendering neighbors touched by the helper:
+3. Controls transcript projection/rendering neighbors touched by the helper. Prefer exact new test names plus known nearby test names over a file/partial-name filter; if an area trait is added, use that trait. Do not rely on `FullyQualifiedName~TranscriptRendering|FullyQualifiedName~TranscriptProjection` as a broad file selector.
+4. Build after product code/XAML changes:
    ```bash
-   dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~TranscriptRendering|FullyQualifiedName~TranscriptProjection"
+   OpenCodeAvaloniaEnsureDevSidecar=false dotnet build OpenCodeAvalonia.sln -m:1
    ```
-4. Standard fast suite:
+5. Standard fast suite:
    ```bash
    OpenCodeAvaloniaEnsureDevSidecar=false dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"
    ```
-5. If a slow scroll/bottom-follow test is added:
+6. If a slow scroll/bottom-follow test is added or XAML geometry/alignment changes:
    ```bash
    dotnet test OpenCodeAvalonia.sln --filter "Risk=TranscriptScroll"
    ```
-6. Manual smoke after implementation:
+7. Manual smoke after implementation:
    - DebugHost or Zellij SampleHost live submit.
    - Acceptance checkpoint: no observable frame where `Submitting prompt...` appears above the submitted user prompt; indicator remains below until assistant output/status transition.
 
@@ -141,6 +165,7 @@ Run after code changes, not during this planning-only task:
 - If the inline card looks visually left-biased below a right-aligned user prompt, handle that as a small XAML alignment follow-up only after the ordering fix is proven.
 - Headless geometry tests are proxies for compositor timing; manual DebugHost/Zellij smoke remains the final visual confidence step.
 - Host-provided sessions may emit state and transcript changes in either order, so the control fix should be robust even if the built-in runtime already emits the combined event safely.
+- Avoid exact-string-only fixes. `Submitting prompt...` needs a no-previous-assistant fail-safe before the prompt row exists, but later pre-assistant statuses should still stay below a real tail prompt.
 
 ## Flat Done Ledger
 
@@ -148,8 +173,9 @@ Run after code changes, not during this planning-only task:
 | --- | --- | --- |
 | Created protected-root task worktree for planning-only write | Done | `/home/operator/source/repos/worktrees/OpenCodeAvalonia-submitting-prompt-position-plan` on branch `ai/submitting-prompt-position-plan` |
 | Ran three requested read-only xhigh investigation lanes | Done | `session-id-0924`, `session-id-0923`, `session-id-0922` |
+| Ran max-confidence review lanes | Done | `session-id-0921`, `session-id-0920`, `session-id-0919`, `session-id-0918`, `session-id-0917` |
 | Inspected relevant runtime/control/test files | Done | Files and line ranges recorded in Current Evidence |
-| Created implementation plan without changing product code | Done | This file |
+| Created and max-confidence-refined implementation plan without changing product code | Done | This file |
 
 ## Manual Blocker And Bypass Ledger
 
