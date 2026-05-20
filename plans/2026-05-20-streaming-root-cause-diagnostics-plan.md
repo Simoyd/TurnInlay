@@ -6,7 +6,7 @@ Branch: `ai/stream-root-diagnostics-plan`
 
 Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-stream-root-diagnostics-plan`
 
-Status: plan-only handoff before compaction; do not implement in this slice.
+Status: max-confidence reviewed; ready for a separate implementation prompt.
 
 ## Goal
 
@@ -72,6 +72,33 @@ OpenCodeAvalonia source review found:
 - If expected `message.part.delta` events reached the session handler, current code should record/apply or explicitly reject them.
 - Current evidence points away from Avalonia rendering and away from C# delta application as the first failure point.
 
+## Max-Confidence Review Synthesis
+
+Review lanes used on 2026-05-20:
+
+| Lens | Agent session |
+| --- | --- |
+| Sidecar event topology and route selection | `session-id-0908` |
+| Runtime transport/demux/apply/control projection | `session-id-0907` |
+| Diagnostic privacy, redaction, and public surface | `session-id-0906` |
+| Validation and live-proof quality | `session-id-0905` |
+| Implementation sequencing and maintainability | `session-id-0904` |
+
+Synthesized defaults for implementation:
+
+- No human decision is needed before the diagnostics/proof implementation.
+- The first implementation pass remains diagnostics-only and opt-in through DebugHost/internal diagnostics, not broad normal runtime diagnostics.
+- The direct event probe must not reuse the existing session `/event` handling loop because that loop mutates transcript state and queues refreshes.
+- The probe must be connected, preferably through `server.connected`, before prompt POST starts; otherwise missing transient deltas must classify as `insufficient/subscription-race`, not as proof of absence.
+- Treat `/event` as two possible observations:
+  - filtered `/event?sessionID=<active>` for the active session;
+  - unfiltered `/event` only as bounded aggregate/filter-diagnosis evidence, with no exported foreign IDs or payloads.
+- If implementation omits either filtered or unfiltered instance observation, classification must preserve the missing route/filter evidence as `insufficient` rather than overclaiming.
+- Use per-window opaque correlation labels and match/mismatch booleans. Do not export raw paths, file names, full route URLs, query strings, raw process internals, provider/model names, auth material, or deterministic unsalted hashes of guessable values.
+- Sidecar provenance must be a safe allowlisted projection: artifact kind, version label, expected commit label, and opaque launch/process label where available. Do not export executable paths, resolver descriptions, endpoint URLs, auth tokens, or lease fingerprints.
+- Keep all new retained-window arrays bounded with dropped/overflow counters, and force affected classifications to `insufficient` when overflow drops evidence required to select a leaf.
+- Keep the later sidecar-bridge-repair versus internal per-session transcript-stream choice deferred until the next retained-window proof selects a leaf.
+
 ## Three-Level Diagnostic Tree
 
 The next implementation should instrument the following tree deeply enough that one repro selects a leaf or marks a leaf as unknowable without upstream/provider instrumentation.
@@ -84,14 +111,16 @@ Diagnostics to add:
 
 - A metadata-only sidecar event probe that can observe both:
   - managed `/global/event` stream;
-  - direct instance `/event` for the active session and workspace/directory context.
+  - direct filtered instance `/event?sessionID=<active>` for the active session and workspace/directory context;
+  - direct unfiltered instance `/event` as bounded aggregate evidence when needed to distinguish route filter loss from absent publication.
 - For each stream, record:
   - connect time and first event time;
   - route mode: `global`, `instance-event-filtered`, `instance-event-unfiltered`;
   - event count by safe event type/action only;
   - first `message.part.delta`, `message.part.updated`, `message.updated`, `session.status`, `session.error`, and terminal message event timing;
   - whether the stream ended, faulted, reconnected, or only heartbeated;
-  - event shape category: global envelope, top-level bus payload, sync wrapper, malformed/unknown.
+  - event shape category: global envelope, top-level bus payload, sync wrapper, malformed/unknown;
+  - probe readiness: whether the stream reached `server.connected` before prompt POST start, and whether conclusions are downgraded to `insufficient/subscription-race`.
 
 Expected interpretations:
 
@@ -108,11 +137,11 @@ Question: is global missing events because of process/workspace topology, sideca
 Diagnostics to add:
 
 - Sidecar process identity metadata for each route interaction:
-  - safe process id / launch id / sidecar version stamp / provenance stamp where available;
+  - opaque launch/process label / sidecar version label / provenance label where available;
   - runtime selected sidecar identity and expected fork commit;
   - whether the DebugHost runtime is using release artifact, dev artifact, or unknown artifact.
 - Workspace/directory/session attribution metadata:
-  - normalized workspace/directory hash or stable redacted id, not raw path;
+  - per-window opaque workspace/directory labels and match/mismatch booleans, not raw paths or deterministic unsalted hashes;
   - route-provided workspace id presence, session workspace id presence, and match/mismatch booleans;
   - active session id hashed consistently within the retained window;
   - prompt request route label and response status/duration;
@@ -149,17 +178,20 @@ Diagnostics to add:
   - directory/project/workspace match/mismatch booleans;
   - subscriber count and target runtime/session match;
   - `sessionID` uppercase present/match, lowercase present-only, missing session id, mismatched session id;
+  - `messageID`/`messageId` and `partID`/`partId` presence/match counters before apply;
   - event delivered to session handler, ignored as heartbeat, ignored unsupported, ignored malformed.
 - Session handler counters:
   - received `message.part.delta`, `message.part.updated`, `message.updated` by type;
-  - rejected reason if not applied: message not found, part not found, unsupported field, unsupported part kind, stale/full-update superseded, missing identity, session mismatch;
+  - rejected reason if not applied: no active session, disposed/session guard, message not found, part not found, unsupported field, unsupported part kind, stale/full-update superseded, missing identity, session mismatch;
+  - safe exception/fault classification by event type and phase;
   - whether rejection queued refresh.
 - Live transcript state counters:
   - part existed before delta;
   - text/reasoning length before and after apply;
   - pending live SSE state size;
+  - refresh/live merge state: refresh-start revision, current revision, pending live SSE counts before/after merge, and whether refresh preserved, caught up, or replaced live text;
   - notification throttle decision and next notification timing;
-  - control sync event received and projected view-model text length changed.
+  - control projection state: runtime assistant text/reasoning length/hash, projected row id presence, projected row text length/hash, sync queued/flushed/applied timing, and render apply no-op versus changed.
 
 Expected interpretations:
 
@@ -175,8 +207,9 @@ Do not implement during this plan-only slice. The later implementation should be
 Recommended product-side components:
 
 1. `StreamingProtocolProbe` or similarly narrow internal runtime component.
-   - Starts only when DebugHost diagnostics/retained windows are enabled or an internal diagnostic option is active.
-   - Subscribes to direct `/event` for the active session in parallel with managed `/global/event`.
+   - Starts only when DebugHost or an explicit internal diagnostic option enables protocol probing; do not broaden normal runtime diagnostics by default.
+   - Subscribes to direct filtered `/event?sessionID=<active>` and, when needed and safe, bounded aggregate unfiltered `/event` in parallel with managed `/global/event`.
+   - Starts before prompt POST whenever possible and classifies late probe startup as `insufficient/subscription-race`.
    - Records metadata only.
    - Does not mutate transcript or change product behavior in the first pass.
 
@@ -186,8 +219,8 @@ Recommended product-side components:
    - Mark classification as `insufficient` when overflow drops required evidence.
 
 3. Sidecar provenance correlation.
-   - Record selected sidecar identity, resolver result, artifact kind, expected fork commit, and safe process id/launch id if already available.
-   - Do not expose auth tokens, raw paths, provider/model/account values, request/response bodies, or raw payloads.
+   - Record a safe allowlisted projection of selected sidecar identity, artifact kind, expected fork commit, version label, and opaque launch/process label if already available.
+   - Do not expose auth tokens, raw paths, resolver descriptions, executable paths, endpoint URLs, query strings, lease fingerprints, provider/model/account values, request/response bodies, or raw payloads.
 
 4. DebugHost retained-window export.
    - Include the new diagnostic sections in latest/list/export endpoints.
@@ -206,12 +239,22 @@ Mechanics tests:
 - Fake-server test where global emits deltas with mismatched directory/session: classification identifies demux/filter loss.
 - Fake-server test where deltas are delivered but part/message is absent: classification identifies apply loss.
 - Fake-server test where deltas apply but notification is throttled: classification distinguishes apply from presentation.
+- Fake-server test where the probe starts after prompt POST: classification is `insufficient/subscription-race` rather than absent-publication proof.
+- Fake-server test where filtered `/event?sessionID=<active>` is empty but unfiltered `/event` sees active-session events: classification identifies instance route filtering/identity ambiguity.
+- Fake-server test for global-only deltas, full-update-only events, sync-wrapper events, malformed/unknown envelopes, and probe auth/connect failure.
 
 Safety/redaction tests:
 
 - Runtime retained-window JSON canary for raw path, route URL, query, auth header, bearer/basic token, request/response body, raw SSE payload, prompt text, model output, provider/model/agent id, tool input, file name, and URI-escaped/hash-shaped variants.
 - DebugHost latest/list/export canaries for the same values.
 - Overflow tests proving evidence becomes `insufficient` instead of overconfident.
+
+Repo validation route after implementation:
+
+- Run the focused runtime diagnostics/probe tests.
+- Run the focused DebugHost retained-window endpoint/redaction tests.
+- Run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
+- Run matching slow `Risk=<area>` tests when the touched runtime/sidecar path maps to a documented risk group.
 
 Live proof:
 
@@ -262,11 +305,16 @@ If deltas apply but UI does not update:
 - [x] Kept this slice plan-only; no product/source implementation changes.
 - [x] Run docs-only validation.
 - [x] Commit local task-branch handoff.
+- [x] Ran max-confidence review with five read-only investigate lanes.
+- [x] Updated the plan with synthesized review refinements and no product/source changes.
+- [x] Commit max-confidence refinement handoff.
 
 ## Validation Ledger
 
 - passed: `git diff --check`.
 - passed: conflict-marker scan via repository grep tool for `^(<<<<<<<|=======|>>>>>>>)` in Markdown files found no matches.
+- passed: post-review `git diff --check`.
+- passed: post-review conflict-marker scan via repository grep tool for `^(<<<<<<<|=======|>>>>>>>)` in Markdown files found no matches.
 - not applicable: product build/tests for this plan-only slice.
 
 ## Manual Blocker And Bypass Ledger
