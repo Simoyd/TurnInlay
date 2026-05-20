@@ -60,6 +60,7 @@
   <sys:Double x:Key="OpenCodeControlSelectorMinHeight">34</sys:Double>
   <Thickness x:Key="OpenCodeControlTextBoxPadding">12,9</Thickness>
   <Thickness x:Key="OpenCodeControlComposerTextBoxPadding">3,0,3,2</Thickness>
+  <sys:Double x:Key="OpenCodeControlComposerTextPresenterTopTrim">-1</sys:Double>
   <sys:Double x:Key="OpenCodeControlComposerTextBoxMinHeight">0</sys:Double>
   <sys:Double x:Key="OpenCodeControlComposerTextBoxLineHeight">20</sys:Double>
   <Thickness x:Key="OpenCodeControlVerticalScrollBarMargin">2,0,0,0</Thickness>

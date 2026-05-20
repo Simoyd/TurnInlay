@@ -52,6 +52,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Bottom composer controls density | `plans/2026-05-19-bottom-composer-controls-density-plan.md` |
 | Prompt composer surface height and radius | `plans/2026-05-19-prompt-composer-surface-height-plan.md` |
 | Prompt composer bottom padding | `plans/2026-05-20-prompt-composer-bottom-padding-plan.md` |
+| Prompt composer top trim | `plans/2026-05-20-prompt-composer-top-trim-plan.md` |
 | Cross-workspace shared-sidecar doc drift cleanup | `plans/2026-05-16-cross-workspace-doc-drift-plan.md` |
 | .NET sidecar ensure tool migration and warm-launch optimization | `plans/2026-05-16-dotnet-sidecar-ensure-tool-plan.md`; follow-up warm-launch plan in `plans/2026-05-17-sidecar-ensure-fast-warm-launch-plan.md` |
 | Temporary GitHub CI disablement | `plans/2026-05-01-disable-ci-plan.md` |
