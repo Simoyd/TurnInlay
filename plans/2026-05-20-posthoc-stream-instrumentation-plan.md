@@ -6,7 +6,7 @@ Branch: `ai/posthoc-stream-instrumentation-plan`
 
 Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-posthoc-stream-instrumentation-plan`
 
-Status: max-confidence reviewed; docs-only validation passed; local handoff is the task-branch commit containing the max-confidence update. No product implementation is included in this task.
+Status: first implementation slice is implemented in the assigned task worktree; post-review fixes are being applied for runtime settle/quiet retention, final notification capture, metadata caps, stronger leak canaries, and plan freshness, with no commit/push/merge per coordinator instruction.
 
 ## Goal
 
@@ -223,14 +223,11 @@ Acceptance matrix for future implementation:
 | Cancel/fault/timeout | Stored window closes with terminal status and enough milestones to explain partial evidence. |
 | Cross-session ignored events | Stored window records ignored/mismatched event counts without content and without contaminating the active session window. |
 
-## Out Of Scope For This Plan
+## Out Of Scope For This Implementation Slice
 
-- No product code implementation in this docs-only task.
+- Control `PresentationEvents`, dispatcher/render/layout timing, sidecar/provider timestamp metadata, public telemetry APIs, HTTP marker mutation, typewriter smoothing, Zellij diagnostics, dynamic sidecar negotiation, official sidecar support, and ambient sidecar acceptance remain out of scope.
 - No raw prompt/model-output logging by default.
-- No typewriter smoothing or synthetic streaming behavior.
 - No event replay protocol, persisted SSE cursor, `Last-Event-ID`, or durable stream log.
-- No dynamic sidecar negotiation, official sidecar support, or ambient sidecar acceptance.
-- No Zellij SampleHost diagnostics endpoint unless a separate task promotes that need.
 - No public telemetry/observability API commitment for host apps.
 
 ## Done Ledger
@@ -246,6 +243,19 @@ Acceptance matrix for future implementation:
 - [x] Synthesized max-confidence defaults and sharpened implementation slicing, redaction, endpoint, and acceptance guidance.
 - [x] Rerun docs-only validation after max-confidence update.
 - [x] Prepare local task-branch handoff commit for max-confidence update.
+- [x] Implement runtime metadata-only trace windows for submit, prompt POST timing, SSE/event receipt, stream deltas, notifications, refreshes, and settle/completion retention.
+- [x] Implement DebugHost retained-window GET endpoints for list, export, latest, current, and by-id reads without invoking live snapshot capture.
+- [x] Apply capture-time sanitized retained-window DTOs that omit prompt/model text, tool inputs, paths/file names, raw payloads, run target/provider/model/agent identifiers, stable text hashes, auth/header/request bodies, and sidecar internals.
+- [x] Add focused runtime tests for post-completion retrieval, retention eviction, redaction canaries, and a fake fast stream/refresh trace.
+- [x] Add focused DebugHost tests for retained-window endpoint auth/read-only behavior, no-live-capture reads, list/latest/current/by-id/export behavior, retention metadata, and redaction canaries.
+- [x] Update DebugHost diagnostics playbook for post-hoc retained-window workflow and endpoints.
+- [x] Fix post-review runtime settle behavior so terminal refresh completion leaves the window open through the final `NotifyChanged`, then retains it after a quiet settle interval or hard settle timeout.
+- [x] Add hard-timeout proof for noisy completed windows and final-notification proof inside retained completed windows.
+- [x] Normalize and cap retained runtime diagnostic string metadata from sidecar/SSE events and refresh errors.
+- [x] Strengthen runtime retained-window canaries to cover prompt and delta text, tool-input/request-body/path/file-name/auth/header-like values, sidecar internals, agent/run-target identifiers, provider/model identifiers, and stable text hashes as applicable to stored retained windows.
+- [x] Strengthen DebugHost retained-window endpoint canaries by seeding the fixture with sensitive text-like metadata and sanitizing default endpoint/export responses before serialization.
+- [x] Fix remaining review failure so a new submit first settles/retains an already terminal current trace window instead of overwriting its `completed`, `failed`, or `cancelled` status with `superseded`.
+- [x] Triaged transient full-suite autosave timeout and found no reproducible evidence that current diagnostics changes affected autosave/snapshot timing or test isolation.
 
 ## Validation Ledger
 
@@ -253,12 +263,39 @@ Acceptance matrix for future implementation:
 - passed: conflict-marker scan via repository grep tool for `^(<<<<<<<|=======|>>>>>>>)` in Markdown files found no matches.
 - passed: max-confidence update rerun `git diff --check`.
 - passed: max-confidence update rerun conflict-marker scan via repository grep tool for `^(<<<<<<<|=======|>>>>>>>)` in Markdown files found no matches.
-- not applicable: product build/tests for this task unless the plan/index docs edit changes product code, runtime behavior, build files, or public contracts.
+- passed: focused runtime trace-window tests via `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~DiagnosticTraceWindows"`.
+- passed: focused DebugHost retained-window endpoint test via `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~DiagnosticWindowEndpointsReturnRetainedWindowsWithoutLiveSnapshotCapture"`.
+- passed: implementation `git diff --check`.
+- passed: exact rerun of transient Avalonia headless failure via `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~SessionMenuConstrainsToolbarDetailContentToFlyoutWidth"`.
+- passed: fast suite via `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
+- passed: post-review focused runtime trace-window tests via `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~DiagnosticTraceWindows"`.
+- passed: post-review focused runtime diagnostics tests via `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~Diagnostics"`.
+- passed: post-review focused DebugHost retained-window endpoint test via `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~DiagnosticWindowEndpointsReturnRetainedWindowsWithoutLiveSnapshotCapture"`.
+- passed: post-review `git diff --check`.
+- passed: post-review conflict-marker scan via repository grep tool for `^(<<<<<<<|=======|>>>>>>>)` in code/docs/project/json files found no matches.
+- passed: post-review fast suite via `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
+- passed: final lifecycle tweak rerun focused runtime trace-window tests via `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~DiagnosticTraceWindows"`.
+- passed: final lifecycle tweak rerun `git diff --check`.
+- passed: final lifecycle tweak rerun fast suite via `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
+- passed: strengthened DebugHost canary rerun focused retained-window endpoint test via `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~DiagnosticWindowEndpointsReturnRetainedWindowsWithoutLiveSnapshotCapture"`.
+- passed: strengthened DebugHost canary rerun `git diff --check`.
+- passed: strengthened DebugHost canary rerun fast suite via `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
+- passed: remaining review-failure focused runtime trace-window tests via `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~DiagnosticTraceWindows"`.
+- passed: remaining review-failure focused DebugHost retained-window endpoint test via `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "FullyQualifiedName~DiagnosticWindowEndpointsReturnRetainedWindowsWithoutLiveSnapshotCapture"`.
+- passed: remaining review-failure `git diff --check`.
+- passed: autosave timeout triage exact rerun via `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.LatestAutosaveRestoresIntoFreshSessionFromStorageRoot" --logger "console;verbosity=minimal"` with 1/1 passed.
+- passed: autosave timeout triage neighboring autosave tests via `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.AutosaveDisabledMeansNoAutomaticWrites|FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.AutosaveEnabledWritesAtRecoverableBoundariesOnly|FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.LatestAutosaveRestoresIntoFreshSessionFromStorageRoot|FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.StartupCanSkipLatestAutosaveRestoreWhileKeepingPersistenceEnabled|FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.CorruptedLatestAutosaveFallsBackToOlderValidSnapshot|FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.AutosaveRetentionAppliesAcrossSessionDirectories" --logger "console;verbosity=minimal"` with 6/6 passed.
+- passed: autosave timeout triage focused diagnostics validation via `dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~Diagnostics" --logger "console;verbosity=minimal"` with matching Runtime, Controls, and DebugHost diagnostics tests passed.
+- passed: autosave timeout triage stress rerun exact failing test 10 consecutive times with `--no-build`; all 10/10 runs passed.
+- passed: autosave timeout triage runtime fast tests via `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow" --logger "console;verbosity=minimal"` with 250/250 passed.
+- passed: autosave timeout triage `git diff --check`.
+- passed: autosave timeout triage full fast-suite rerun via `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" --logger "console;verbosity=minimal"` with Core 15/15, Runtime 250/250, Controls 197/197, DebugHost 21/21, and ZellijSampleHost 60/60 passed.
+- passed: autosave timeout triage post-ledger `git diff --check`.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Post-hoc live proof | Proving real provider/sidecar/runtime/control cadence after implementation | Run DebugHost with the future retained-window instrumentation and export the last completed window after a real response | The instrumentation is only planned in this task and live Windows/provider proof requires a future run | Plan for after-the-fact retained windows now; do not claim live proof until implementation and capture happen | User explicitly requested planning first | Deferred, not a blocker for this plan | Implement instrumentation in a later task, then run DebugHost and inspect `/debug/diagnostic-windows/latest` |
+| Post-hoc live proof | Proving real provider/sidecar/runtime/control cadence after implementation | Run DebugHost with retained-window instrumentation and export the last completed window after a real response | Live Windows/provider proof requires an operator/provider run outside this implementation slice | Implemented retained windows with fake-server and endpoint proof; do not claim real provider cadence until live capture happens | User requested first implementation slice only | Deferred, not a blocker for this slice | Run DebugHost and inspect `/debug/diagnostic-windows/latest` after a real response |
 | Provider-vs-sidecar split | Separating provider generation cadence from sidecar buffering | Sidecar-emitted metadata timestamps/counters or accepted narrower claim | Runtime can only observe when events reach this process | Treat runtime receive cadence as sidecar/client cadence unless sidecar metadata is added | Not yet decided | Open design constraint | During implementation planning, decide whether sidecar metadata is needed for the desired proof level |
 | HTTP marker mutation | Attaching markers after completion without weakening the current read-only diagnostics posture | Explicit decision to add mutating diagnostic endpoints if UI-local markers are insufficient | Current DebugHost diagnostics are GET-only/read-only and tests cover non-GET rejection | Default to UI-local predefined markers or defer marker support | Not requested | Deferred, not a blocker for post-hoc capture | Do not add marker POST/PUT endpoints in the first implementation slice |

@@ -35,6 +35,23 @@ public partial class OpenCodeControl
         });
     }
 
+    internal async Task<OpenCodeRuntimeDiagnosticTraceSnapshot> ExportDiagnosticTraceWindowsAsync(CancellationToken cancellationToken = default)
+    {
+        return await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return _activeSession is OpenCodeRuntimeSession runtimeSession
+                ? runtimeSession.ExportDiagnosticTraceWindows()
+                : new OpenCodeRuntimeDiagnosticTraceSnapshot(
+                    DateTimeOffset.UtcNow,
+                    RetentionLimit: 0,
+                    EventLimitPerWindow: 0,
+                    DroppedWindowCount: 0,
+                    Current: null,
+                    Completed: Array.Empty<OpenCodeRuntimeDiagnosticTraceWindow>());
+        });
+    }
+
     private IReadOnlyList<OpenCodeControlSyncDiagnosticEvent> ExportControlSyncDiagnostics(int historyLimit)
     {
         historyLimit = Math.Clamp(historyLimit, 0, 1000);

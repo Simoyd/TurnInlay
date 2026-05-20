@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using OpenCodeAvalonia.Controls;
+using OpenCodeAvalonia.Runtime;
 
 namespace OpenCodeAvalonia.DebugHost;
 
@@ -14,9 +15,11 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
     {
         WriteIndented = true,
     };
+    private static readonly char[] TextLikeDiagnosticMetadataChars = [' ', '\\', '/', ':', '{', '}', '[', ']', '"'];
 
     private readonly DebugHostDiagnosticsSettings _settings;
     private readonly Func<DebugHostDiagnosticsRequest, CancellationToken, Task<DebugHostDiagnosticSnapshot>> _captureAsync;
+    private readonly Func<CancellationToken, Task<DebugHostDiagnosticWindowsSnapshot>> _captureWindowsAsync;
     private readonly Action<string> _log;
     private readonly CancellationTokenSource _disposeCts = new();
     private HttpListener? _listener;
@@ -25,10 +28,12 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
     public DebugHostDiagnosticsServer(
         DebugHostDiagnosticsSettings settings,
         Func<DebugHostDiagnosticsRequest, CancellationToken, Task<DebugHostDiagnosticSnapshot>> captureAsync,
-        Action<string> log)
+        Action<string> log,
+        Func<CancellationToken, Task<DebugHostDiagnosticWindowsSnapshot>>? captureWindowsAsync = null)
     {
         _settings = settings;
         _captureAsync = captureAsync;
+        _captureWindowsAsync = captureWindowsAsync ?? (_ => Task.FromResult(DebugHostDiagnosticWindowsSnapshot.Empty));
         _log = log;
         Token = string.IsNullOrWhiteSpace(settings.Token) ? GenerateToken() : settings.Token.Trim();
     }
@@ -143,8 +148,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
             }
 
             var request = DebugHostDiagnosticsRequest.From(context.Request);
-            var snapshot = await _captureAsync(request, cancellationToken).ConfigureAwait(false);
-            var payload = SelectPayload(request.Path, snapshot);
+            var payload = await SelectPayloadAsync(request, cancellationToken).ConfigureAwait(false);
             if (payload is null)
             {
                 context.Response.StatusCode = StatusCodes.NotFound;
@@ -153,6 +157,7 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
             }
 
             context.Response.StatusCode = StatusCodes.Ok;
+            context.Response.Headers["Cache-Control"] = "no-store";
             context.Response.ContentType = "application/json; charset=utf-8";
             await JsonSerializer.SerializeAsync(context.Response.OutputStream, payload, JsonOptions, cancellationToken).ConfigureAwait(false);
             context.Response.Close();
@@ -192,6 +197,97 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
             "/debug/diagnostic-snapshot" => snapshot,
             _ => null,
         };
+    }
+
+    private async Task<object?> SelectPayloadAsync(DebugHostDiagnosticsRequest request, CancellationToken cancellationToken)
+    {
+        if (IsDiagnosticWindowPath(request.Path))
+        {
+            var windows = await _captureWindowsAsync(cancellationToken).ConfigureAwait(false);
+            return SelectWindowPayload(request.Path, windows);
+        }
+
+        var snapshot = await _captureAsync(request, cancellationToken).ConfigureAwait(false);
+        return SelectPayload(request.Path, snapshot);
+    }
+
+    private static bool IsDiagnosticWindowPath(string path)
+    {
+        return string.Equals(path, "/debug/diagnostic-windows", StringComparison.Ordinal)
+               || path.StartsWith("/debug/diagnostic-windows/", StringComparison.Ordinal);
+    }
+
+    private static object? SelectWindowPayload(string path, DebugHostDiagnosticWindowsSnapshot windows)
+    {
+        if (string.Equals(path, "/debug/diagnostic-windows", StringComparison.Ordinal))
+        {
+            return new DebugHostDiagnosticWindowList(
+                windows.SchemaVersion,
+                windows.CapturedAtUtc,
+                windows.RetentionLimit,
+                windows.EventLimitPerWindow,
+                windows.DroppedWindowCount,
+                windows.Current is null ? null : DebugHostDiagnosticWindowSummary.From(windows.Current),
+                windows.Completed.Select(DebugHostDiagnosticWindowSummary.From).ToArray());
+        }
+
+        if (string.Equals(path, "/debug/diagnostic-windows/export", StringComparison.Ordinal))
+        {
+            return SanitizeWindowSnapshot(windows);
+        }
+
+        if (string.Equals(path, "/debug/diagnostic-windows/latest", StringComparison.Ordinal))
+        {
+            return windows.Completed.LastOrDefault() is { } latest ? SanitizeWindow(latest) : null;
+        }
+
+        if (string.Equals(path, "/debug/diagnostic-windows/current", StringComparison.Ordinal))
+        {
+            return windows.Current is { } current ? SanitizeWindow(current) : null;
+        }
+
+        const string prefix = "/debug/diagnostic-windows/";
+        var windowId = Uri.UnescapeDataString(path[prefix.Length..]);
+        var window = windows.Completed.Concat(windows.Current is null ? Array.Empty<DebugHostDiagnosticWindow>() : [windows.Current])
+            .FirstOrDefault(window => string.Equals(window.WindowId, windowId, StringComparison.Ordinal));
+        return window is null ? null : SanitizeWindow(window);
+    }
+
+    private static DebugHostDiagnosticWindowsSnapshot SanitizeWindowSnapshot(DebugHostDiagnosticWindowsSnapshot windows)
+    {
+        return windows with
+        {
+            Current = windows.Current is null ? null : SanitizeWindow(windows.Current),
+            Completed = windows.Completed.Select(SanitizeWindow).ToArray(),
+        };
+    }
+
+    private static DebugHostDiagnosticWindow SanitizeWindow(DebugHostDiagnosticWindow window)
+    {
+        return window with
+        {
+            Events = window.Events.Select(entry => entry with
+            {
+                RejectReason = SanitizeTextLikeWindowMetadata(entry.RejectReason, window.Redaction),
+            }).ToArray(),
+        };
+    }
+
+    private static string? SanitizeTextLikeWindowMetadata(string? value, DebugHostDiagnosticsRedaction redaction)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        if (redaction.IncludeText)
+        {
+            return value.Length <= redaction.MaxTextChars ? value : value[..redaction.MaxTextChars];
+        }
+
+        return value.IndexOfAny(TextLikeDiagnosticMetadataChars) >= 0
+            ? "[diagnostic-metadata-redacted]"
+            : value;
     }
 
     private static int GetRandomLoopbackPort()
@@ -270,6 +366,106 @@ internal sealed record DebugHostDiagnosticSnapshot(
     DebugHostDiagnosticsState DebugHost,
     OpenCodeControlDiagnosticSnapshot Control,
     DebugHostDiagnosticsRedaction Redaction);
+
+internal sealed record DebugHostDiagnosticWindowsSnapshot(
+    string SchemaVersion,
+    DateTimeOffset CapturedAtUtc,
+    int RetentionLimit,
+    int EventLimitPerWindow,
+    int DroppedWindowCount,
+    DebugHostDiagnosticWindow? Current,
+    IReadOnlyList<DebugHostDiagnosticWindow> Completed,
+    DebugHostDiagnosticsRedaction Redaction)
+{
+    public static DebugHostDiagnosticWindowsSnapshot Empty { get; } = new(
+        "debug-host-diagnostic-windows.v1",
+        DateTimeOffset.MinValue,
+        RetentionLimit: 0,
+        EventLimitPerWindow: 0,
+        DroppedWindowCount: 0,
+        Current: null,
+        Completed: Array.Empty<DebugHostDiagnosticWindow>(),
+        new DebugHostDiagnosticsRedaction(false, 0, false, false, false));
+}
+
+internal sealed record DebugHostDiagnosticWindowList(
+    string SchemaVersion,
+    DateTimeOffset CapturedAtUtc,
+    int RetentionLimit,
+    int EventLimitPerWindow,
+    int DroppedWindowCount,
+    DebugHostDiagnosticWindowSummary? Current,
+    IReadOnlyList<DebugHostDiagnosticWindowSummary> Completed);
+
+internal sealed record DebugHostDiagnosticWindowSummary(
+    string WindowId,
+    long Sequence,
+    string Status,
+    string Trigger,
+    DateTimeOffset StartedAtUtc,
+    DateTimeOffset? CompletedAtUtc,
+    DateTimeOffset? SettledAtUtc,
+    double? DurationMs,
+    int EventCount,
+    int DroppedEventCount)
+{
+    public static DebugHostDiagnosticWindowSummary From(DebugHostDiagnosticWindow window)
+    {
+        return new DebugHostDiagnosticWindowSummary(
+            window.WindowId,
+            window.Sequence,
+            window.Status,
+            window.Trigger,
+            window.StartedAtUtc,
+            window.CompletedAtUtc,
+            window.SettledAtUtc,
+            window.DurationMs,
+            window.Events.Count,
+            window.DroppedEventCount);
+    }
+}
+
+internal sealed record DebugHostDiagnosticWindow(
+    string SchemaVersion,
+    string WindowId,
+    long Sequence,
+    string RuntimeInstanceId,
+    string? SessionId,
+    string Status,
+    string Trigger,
+    DateTimeOffset StartedAtUtc,
+    DateTimeOffset? CompletedAtUtc,
+    DateTimeOffset? SettledAtUtc,
+    double? DurationMs,
+    double? SettledAfterMs,
+    int DroppedEventCount,
+    int DroppedWindowCountBeforeCapture,
+    OpenCodeRuntimeDiagnosticTraceCounters Counters,
+    IReadOnlyList<OpenCodeRuntimeDiagnosticTraceEvent> Events,
+    DebugHostDiagnosticsRedaction Redaction)
+{
+    public static DebugHostDiagnosticWindow From(OpenCodeRuntimeDiagnosticTraceWindow window, DebugHostDiagnosticsRedaction redaction)
+    {
+        return new DebugHostDiagnosticWindow(
+            window.SchemaVersion,
+            window.WindowId,
+            window.Sequence,
+            window.RuntimeInstanceId,
+            window.SessionId,
+            window.Status,
+            window.Trigger,
+            window.StartedAtUtc,
+            window.CompletedAtUtc,
+            window.SettledAtUtc,
+            window.DurationMs,
+            window.SettledAfterMs,
+            window.DroppedEventCount,
+            window.DroppedWindowCountBeforeCapture,
+            window.Counters,
+            window.Events,
+            redaction);
+    }
+}
 
 internal sealed record DebugHostDiagnosticsHealth(
     string Service,

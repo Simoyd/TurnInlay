@@ -42,6 +42,11 @@ The DebugHost debug log prints the endpoint, token, and an `Invoke-WebRequest` e
 - `GET /debug/projection`
 - `GET /debug/events`
 - `GET /debug/diagnostic-snapshot`
+- `GET /debug/diagnostic-windows`
+- `GET /debug/diagnostic-windows/export`
+- `GET /debug/diagnostic-windows/latest`
+- `GET /debug/diagnostic-windows/current`
+- `GET /debug/diagnostic-windows/{windowId}`
 
 Example:
 
@@ -50,6 +55,14 @@ Invoke-WebRequest -Headers @{Authorization='Bearer <token>'} 'http://127.0.0.1:<
 ```
 
 If local HTTP is not reachable from the agent harness, use DebugHost's `Copy JSON` button and paste the resulting JSON.
+
+## Post-Hoc Windows
+
+Runtime trace windows are captured automatically around prompt submit, sidecar/client event receipt, streaming delta application, transcript notifications, refreshes, and settle/completion. Fetch `/debug/diagnostic-windows/latest` after a short response completes when a live snapshot could not be captured during the stream.
+
+Retained window endpoints return already stored sanitized windows; they do not capture a fresh live diagnostic snapshot on read. Retention is memory-only and bounded to the current window plus the last completed windows, with drop counters in the response.
+
+Retained windows intentionally omit raw prompt/model text, tool inputs, paths/file names, raw payloads, run target/provider/model/agent identifiers, stable text hashes, auth/header/request bodies, and sidecar internals. They report local runtime receive/apply/refresh cadence only and do not claim provider-generation timing.
 
 ## Redaction
 
