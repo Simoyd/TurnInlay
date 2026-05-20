@@ -6,11 +6,11 @@ Branch: `ai/refresh-stream-followup-plan`
 
 Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-refresh-stream-followup-plan`
 
-Status: reviewed by three read-only investigate/xhigh lanes; revised plan is ready for the next implementation prompt after integrating current `origin/dev` as needed.
+Status: max-confidence reviewed for diagnostics-only steps 1-3; smoothing/typewriter/presentation workarounds are explicitly rejected.
 
 ## Goal
 
-Use the retained-window evidence to choose the next safe implementation slice for making assistant output feel responsive without overclaiming provider timing, leaking sensitive text, or masking runtime-side bottlenecks.
+Identify the real OpenCodeAvalonia streaming/parity gap versus the OpenCode CLI by adding metadata-only diagnostics for the runtime/SSE/refresh path. The goal is root-cause evidence, not a presentation workaround.
 
 ## Live Evidence Captured
 
@@ -29,8 +29,8 @@ Window summary:
 
 Cadence summary:
 
-- SSE events received: `1`, only `server.connected`.
-- Streaming deltas: `0`.
+- SSE events received by the session diagnostics: `1`, only `server.connected`.
+- Streaming deltas applied: `0`.
 - Refresh starts/completes: `18` / `18`.
 - Runtime notifications: `19`.
 - State changes: `19`.
@@ -40,111 +40,116 @@ Cadence summary:
 
 Evidence conclusion:
 
-- The observed user-visible cadence was not true SSE delta streaming.
+- The observed user-visible cadence was not true applied-delta streaming.
 - The UI was updated from repeated transcript refreshes about every `1.4s` to `1.7s`.
-- The bottleneck is before the control/UI presentation path for this capture: either the selected sidecar did not expose usable delta events, or the runtime relied on refresh polling because no deltas arrived.
+- The retained window does not prove the sidecar emitted only one raw event. It proves only that one event reached the current session diagnostics.
 - Provider generation timing is still not distinguishable from sidecar buffering without sidecar-side metadata.
 
-## Xhigh Review Round
+## User Decision
 
-Requested review lanes: three read-only investigate/xhigh agents.
+Hard no on smoothing/typewriter/presentation workaround. OpenCode CLI streams correctly, so the product direction is to find and fix the real OpenCodeAvalonia runtime/sidecar/SSE gap. Do not ask about smoothing again unless the user explicitly reopens it.
+
+## Max-Confidence Review Round For Steps 1-3
+
+Requested review lanes: four read-only investigate/xhigh agents under `max-confidence`.
 
 Lanes:
 
-- Product/user outcome and UX scope: task `session-id-0948`.
-- Runtime architecture, sidecar/SSE/refresh flow, concurrency, and feasibility: task `session-id-0947`.
-- Validation, diagnostics proof quality, security/privacy/redaction, and handoff durability: task `session-id-0946`.
+- Runtime architecture and implementation seams: task `session-id-0945`.
+- SSE/OpenCode CLI parity and event receive path: task `session-id-0944`.
+- Validation, proof quality, and redaction: task `session-id-0943`.
+- Product scope and sequencing after hard-no smoothing: task `session-id-0942`.
 
 Synthesis:
 
-- Direction is correct: diagnose runtime/sidecar receive and refresh critical path before Avalonia render/layout work or presentation smoothing.
-- The plan must not conflate how output arrived with what limited its cadence. Use separate classification fields for output source and limiter.
-- Route-level timing alone is not enough unless it captures the whole refresh critical path: queueing, debounce/poll source, lock waits, route fan-out, merge/apply, synchronous notification, and text-growth facts.
-- Add UX-facing metadata: time to first assistant text growth, max no-growth interval while running, and refresh chunk-size distribution. These connect the engineering timing to perceived responsiveness without logging text.
-- Per-route details should be bounded within each refresh summary or compact aggregate, not emitted as unbounded start/end events that can evict the evidence window.
-- Live DebugHost retained-window proof is required before claiming the actual scenario root cause or improvement. Fake-server tests prove mechanics only.
-- Smoothing stays deferred. It is only a possible UX compromise after route timing proves authoritative assistant text arrives in coarse refresh chunks, no usable deltas exist, and runtime-side improvements are unavailable or insufficient.
+- Steps 1-3 are the right next slice before choosing the real streaming fix.
+- The slice must be diagnostics-only: internal runtime retained-window DTOs plus DebugHost proof JSON, no public telemetry/host contract widening, no sidecar protocol change, and no behavior workaround.
+- SSE receive-path diagnostics are mandatory, not optional. Without global-hub/pre-filter diagnostics, `server.connected` as the only session-level event cannot distinguish “sidecar emitted no deltas” from “OpenCodeAvalonia filtered/dropped them before the session handler.”
+- The plan needs three independent labels: output source, cadence limiter, and delta receive state.
+- Per-refresh diagnostics should be compact summaries with overflow counters, not high-volume route start/end events that can evict the retained evidence.
+- Text-growth metadata must distinguish assistant answer text from reasoning/activity/tool/work-boundary changes.
+- Live DebugHost retained-window proof is required before claiming the actual scenario root cause or CLI parity status. Fake-server tests prove mechanics only.
 
 Human-needed decisions from review:
 
-- None for the next route-level diagnostics slice.
-- Later smoothing acceptance remains a human/product decision because it intentionally changes perceived transcript presentation even when final transcript truth is preserved.
+- None for the diagnostics implementation slice.
 
 ## Revised Direction
 
-The next implementation should build refresh critical-path diagnostics, not smoothing.
+The next implementation should answer:
 
-The useful question is no longer simply “which route is slow?” It is:
-
-> For each authoritative assistant text-growth update, did the cadence come from missing deltas, refresh queue/poll/debounce, refresh lock, route response wait, state merge, notification dispatch, or something still unknown inside sidecar/provider behavior?
+> Did OpenCodeAvalonia fail to receive/apply streaming events, or did it receive only refresh-backed authoritative text growth; and if refresh-backed, where did the cadence go: queue/debounce/poll, locks, route response, merge/apply, notification dispatch, or unknown sidecar/provider behavior?
 
 Do not chase control render/layout until this evidence points there. Do not claim provider generation cadence from runtime-only evidence.
 
-## Next Implementation Slice: Refresh Critical-Path Diagnostics
+## Scope: Steps 1-3 Only
 
-Extend runtime retained trace windows with compact per-refresh summaries that answer where each refresh spends time and whether it produced user-visible assistant growth.
+### Step 1: Per-Refresh Correlation And Critical-Path Timing
 
-### Per-Refresh Correlation
+Add compact per-refresh summaries to runtime retained trace windows. Each refresh attempt needs a correlation id/sequence and enough timing to reconstruct the critical path:
 
-Add a refresh correlation id/sequence so these facts belong to one refresh attempt:
-
-- queued-at time, started-at time, completed-at time, and wall duration;
-- refresh source: submit, poll tick, queued refresh, SSE event, state transition, manual refresh, or reconciliation;
+- queued-at time, started-at time, completed-at time, failed/cancelled state, and wall duration;
+- refresh source: submit, poll tick, queued refresh, SSE event, state transition, manual refresh, reconciliation, or unknown;
 - direct poll versus queued refresh;
 - coalesced refresh count and debounce wait;
 - previous refresh completion gap;
-- trace overflow/drop counters that remain interpretable when retained windows are full.
-
-### Lock, Route, Merge, And Notification Timing
-
-Capture the refresh critical path using fixed labels and durations only:
-
 - `_refreshLock` wait duration;
 - initial `_stateLock` preflight wait/duration;
 - route fan-out duration and max route duration;
 - per-route summaries with canonical route labels only, for example `session.info`, `session.messages`, `session.status`, `permission`, `question`, `todo`, `children`, and `work-boundary`;
-- route outcome/status, item counts, and safe response metadata such as existing `Content-Length` when available;
-- no raw URLs, path/query values, headers, request bodies, response bodies, payloads, prompt/model text, provider/model/agent identifiers, file names, or filesystem paths;
+- route outcome/status, item counts, and safe bounded numeric response metadata such as existing `Content-Length` when available;
+- loaded-snapshot text-growth facts before merge and post-merge text-growth facts after merge;
 - merge/apply `_stateLock` wait/duration;
+- recoverable snapshot/autosave duration if it sits on the refresh critical path;
 - synchronous `NotifyChanged` duration and notification count;
-- global event-hub dispatch duration or a minimal event-dispatch timing seam if receive-path evidence is needed.
+- post-notify catalog subscription duration if it sits on the observed completion path;
+- trace overflow/drop counters that remain interpretable when retained windows are full.
 
 Avoid recording route start/end as separate high-volume trace events by default. Store bounded per-refresh route summaries and aggregate overflow counts so one retained window can still explain a short scenario.
 
-### Text-Growth And User-Perceived Metrics
+Route diagnostics must use fixed labels and metadata only. Do not record raw URLs, path/query values, headers, auth values, request bodies, response bodies, raw payloads, prompt/model output text, provider/model/agent identifiers, file names, filesystem paths, or sidecar internals.
 
-Record only metadata needed to connect refreshes to perceived output cadence:
+### Step 2: Text-Growth And User-Perceived Metadata
 
-- whether assistant text length increased during the refresh;
-- text-growth length delta and total length after merge, without content;
-- first assistant text-growth time after submit;
+Record only metadata needed to connect refreshes/events to perceived output cadence:
+
+- whether assistant answer text length increased during a refresh;
+- assistant answer text length delta and total length after merge, without content;
+- reasoning text growth separately from assistant answer text;
+- first assistant answer text-growth time after submit;
 - max no-growth interval while the session is running;
-- chunk-size distribution for authoritative assistant text growth;
-- source refresh sequence for each growth fact;
-- whether a real applied `message.part.delta` occurred before, during, or after refresh-backed growth.
+- authoritative assistant answer chunk-size distribution;
+- source refresh or SSE sequence for each growth fact;
+- whether a real applied `message.part.delta`, `message.updated`, or `message.part.updated` contributed to visible text growth;
+- whether growth came from the loaded route snapshot, survived merge, or was already present from SSE live state.
 
-Treat work-boundary-only or activity-only changes separately. Do not call them text streaming.
+Treat work-boundary-only, approval/question/todo-only, user/tool-only, reasoning-only, shrink/rewrite, and activity-only changes separately. Do not call them answer text streaming.
 
-### Delta Apply Timing
+### Step 3: Classification Model
 
-Keep delta handling distinct from refresh fallback:
+Use three independent classification fields so the same window can say “refresh-backed text growth” and “route-response-limited” without conflating source and limiter.
 
-- count only applied `message.part.delta` events as delta streaming;
-- rejected, ignored, session-mismatched, dropped, or raw-payload-suppressed deltas must not qualify;
-- if touching diagnostics in this area, capture minimal `_stateLock` wait/apply duration for `TryApplyPartDeltaAsync` so future “deltas exist but feel slow” cases do not get misattributed to UI rendering.
+#### Output Source
 
-## Classification Model
-
-Use two separate classification fields.
-
-### Output Source
-
-- `delta-streaming`: one or more applied `message.part.delta` events produced authoritative visible assistant text growth.
-- `refresh-backed-text-growth`: no applied deltas for the growth window, but repeated refreshes produced monotonic assistant text length growth while the session was running.
-- `activity-only`: refreshes changed state, work-boundary, approvals, questions, todos, or other activity metadata without assistant text growth.
+- `delta-streaming`: one or more applied `message.part.delta` events produced authoritative visible assistant answer text growth.
+- `sse-snapshot-text-growth`: direct non-delta SSE such as `message.updated` or `message.part.updated` produced authoritative assistant answer text growth.
+- `refresh-backed-text-growth`: no applied SSE text-growth event for the growth window, but repeated refreshes produced monotonic assistant answer text growth while the session was running.
+- `activity-only`: refreshes/events changed state, reasoning-only data, work-boundary, approvals, questions, todos, tools, or other activity metadata without assistant answer text growth.
 - `insufficient`: retained evidence is incomplete or lacks enough metadata to classify.
 
-### Limiter
+#### Delta Receive State
+
+- `connected-only`: only connection/heartbeat-style events reached the relevant diagnostics.
+- `raw-events-no-delta`: raw events were observed but no delta-capable event types/actions were observed.
+- `hub-filtered`: events were read by the global hub but filtered before session delivery.
+- `session-mismatch`: event session id metadata did not match the active runtime session.
+- `apply-rejected`: a delta or text-growth event reached the session handler but was rejected.
+- `applied-no-visible-growth`: a delta or text-growth event applied but did not increase assistant answer text.
+- `applied-visible-growth`: a delta or text-growth event applied and increased assistant answer text.
+- `no-subscription`: the expected event subscription was not active.
+- `unknown`: insufficient receive-path evidence.
+
+#### Limiter
 
 - `route-response-limited`: refresh wall time is dominated by one or more route response durations.
 - `poll/idle-limited`: route and merge work are short, and start/completion gaps match configured poll/debounce/idle cadence.
@@ -154,45 +159,74 @@ Use two separate classification fields.
 - `sse-dispatch-limited`: SSE event receive or global event-hub dispatch dominates for delta-capable paths.
 - `unknown`: no single limiter can be selected safely.
 
-Implementation should define explicit thresholds and precedence before writing assertions. The retained `~1.6s` completion gap cannot be assumed to be poll cadence because the current poll loop performs `RefreshAllAsync` and then waits `PollDelay`; route duration plus poll delay can produce regular completion gaps.
+Implementation should define explicit thresholds and precedence before writing assertions. Prefer `unknown` over false certainty. Incomplete/overflow evidence takes precedence over confident labels. The retained `~1.6s` completion gap cannot be assumed to be poll cadence because the current poll loop performs `RefreshAllAsync` and then waits `PollDelay`; route duration plus poll delay can produce regular completion gaps.
 
-## Deferred Slice: Optional Presentation Smoother
+## Required SSE Receive-Path Diagnostics
 
-Do not implement smoothing in the route-level diagnostics slice.
+Add enough metadata to distinguish “sidecar emitted no useful event” from “OpenCodeAvalonia filtered/dropped/rejected it.”
 
-Only consider it after a live retained-window proof shows:
+Capture safe labels/counters only:
 
-1. no usable applied deltas;
-2. authoritative assistant text arrives only through monotonic coarse refresh chunks;
-3. runtime-side cadence issues such as optional slow routes, lock contention, merge work, and notification dispatch are not the primary fix;
-4. the user/product owner accepts a local presentation compromise.
+- event route mode: `managed-global-event`, `session-event-filtered`, `session-event-unfiltered`, or `unknown`;
+- connect status, first-event time, reconnect/fail-closed state, and event source active/inactive state;
+- whether the request directory header was present/matched, without logging header value or directory path;
+- global event hub raw events read, parsed, delivered, ignored heartbeat, ignored missing directory, ignored missing session id, ignored unsupported event type/action, directory mismatch, no subscriber, parse/envelope error, diagnostic-only sync, dispatch duration, and subscriber count;
+- session id extraction metadata: which safe field supplied the session id, whether `properties.sessionID` was present, whether `properties.sessionId` was present, whether it matched the active session, and whether the active subscription session id matched the runtime session id at delivery time;
+- bounded event type/action summaries without payloads;
+- prompt request-shape metadata for parity diagnosis: route label `session.prompt_async`, prompt message id correlation, part count, attachment count, presence-only `model`/`variant`/`agent`, response status, and duration;
+- received `message.part.delta` count, rejected reason, `_stateLock` wait/apply duration, and whether rejection queued refresh.
 
-If later promoted, the smoother must remain control-local and reversible by default:
+Do not record raw sidecar payloads or raw CLI traces. If raw payloads, raw CLI logs, provider/model/agent values, or sidecar source changes become necessary, that is a separate explicitly authorized task.
 
-- Runtime session and `IOpenCodeSession.Messages` remain source of truth.
-- Smoothing affects only display of monotonic assistant text growth for the active running message/part.
-- It never invents final transcript content, reorders messages, alters persisted snapshots, widens host contracts, or creates a public compatibility promise by default.
-- It flushes immediately on final message state, cancellation, fault, session switch, non-monotonic text change, tool boundary change, compaction/archive boundary, copy/export actions that require authoritative text, real delta availability, or any mismatch.
-- Diagnostics record only smoothing active/inactive, queued character count, reveal rate, flush reason, and source refresh sequence.
+## Acceptance Criteria For Choosing The Next Fix
+
+After implementation, the next fix can be chosen only when a retained DebugHost window for the real scenario reports:
+
+- output source is not `insufficient`;
+- delta receive state is not `unknown`;
+- limiter is not `unknown`, or the retained evidence clearly explains why it must remain unknown;
+- first assistant answer text-growth time, max no-growth interval, chunk-size distribution, per-refresh summaries, and SSE receive-path counters survived retained-window bounds;
+- redaction canaries passed.
+
+Expected interpretation examples:
+
+- If `hub-filtered` or `session-mismatch`, fix global hub/session id extraction/filtering.
+- If `apply-rejected`, fix delta/text-growth application logic.
+- If `connected-only` with no raw useful events, investigate sidecar route/subscription/protocol parity next.
+- If `refresh-backed-text-growth` and `route-response-limited`, fix refresh route critical path before other work.
+- If `poll/idle-limited`, adjust refresh scheduling only if no better SSE path is available.
+- If `unknown` or only provider/sidecar ambiguity remains, move to sidecar/protocol parity investigation, not UI work.
 
 ## Validation Plan For Next Implementation
 
-Route/critical-path mechanics:
+Refresh and classification mechanics:
 
+- Fake-server test for unique refresh sequence, source, direct-vs-queued, coalesced count, debounce wait, previous completion gap, and paired start/complete/fail/cancel summaries.
 - Fake-server test where one refresh route is delayed: retained summary classifies `route-response-limited` and records fixed route label/duration without raw URL or payload.
 - Fake-server test where routes are fast and poll/debounce dominates: retained summary classifies `poll/idle-limited`.
-- Fake-server test where refreshes produce monotonic assistant length growth without applied deltas: output source is `refresh-backed-text-growth`.
-- Fake-server test where only work-boundary/activity metadata changes: output source is `activity-only`, not refresh-backed text growth.
+- Fake-server test where refreshes produce monotonic assistant answer length growth without applied SSE text-growth events: output source is `refresh-backed-text-growth`.
+- Fake-server test where only reasoning/work-boundary/activity metadata changes: output source is `activity-only`, not answer text growth.
 - Fake-server test with applied `message.part.delta`: output source is `delta-streaming`; rejected/ignored/mismatched deltas do not qualify.
-- Trace cap/overflow test proving route summaries do not evict the retained-window evidence needed to classify a short scenario.
-- Lock/merge/notify classification tests where feasible without adding artificial product seams.
+- Fake-server test with direct `message.updated` or `message.part.updated` text growth: output source is `sse-snapshot-text-growth`.
+- Tests for non-assistant/user/tool growth and non-monotonic rewrite/shrink cases.
+- Classifier tests for source/limiter/delta-receive-state independence, threshold precedence, tie-to-`unknown`, and missing/dropped evidence-to-`insufficient`.
+- Deterministic tests for each emitted limiter label. If a limiter cannot be induced safely, emit timings but classify `unknown`.
+- Trace cap/overflow test proving summaries survive high refresh volume or classification becomes `insufficient` with drop counters instead of overclaiming.
+
+SSE receive-path mechanics:
+
+- Fake-server/global-hub tests for events dropped before session delivery: missing `properties.sessionID`, `sessionId` casing variant, wrong directory, no subscriber, unknown message event type/action, and parse/envelope error.
+- Tests for `session-mismatch`, `apply-rejected`, `applied-no-visible-growth`, `applied-visible-growth`, and `no-subscription` states.
+- Test that rejected delta diagnostics include reason and refresh-queued state without raw payload.
+- Test prompt request-shape metadata records counts/presence/status/duration only.
 
 Redaction and safety:
 
-- Runtime trace JSON canary test for canonical route labels, status/outcome, durations, counts, and safe content-length metadata only.
-- DebugHost retained-window endpoint JSON canary test covering the same fields.
-- Explicit negative assertions for raw route paths such as `/session/{id}`, query strings, headers, bearer tokens, request/response bodies, raw payloads, prompt/model text, provider/model/agent identifiers, file names, and filesystem paths.
+- Runtime trace JSON canary test serializing the full retained window.
+- DebugHost retained-window `latest` and `export` JSON canary tests for the same fields.
+- Explicit negative assertions for raw route paths such as `/session/{id}`, query strings, session ids in path/query, headers, bearer/basic tokens, request bodies, response bodies, raw payloads, prompt/model output, provider/model/agent identifiers, tool inputs, file names, filesystem paths, hashes, and URI-escaped variants.
 - Confirm `message.part.delta` raw payload suppression remains intact.
+- Treat `Content-Length` only as bounded numeric metadata; do not infer token counts, provider generation, or model behavior from it.
 
 Regression validation:
 
@@ -203,26 +237,20 @@ Regression validation:
 
 Live proof boundary:
 
-- Run a live DebugHost retained-window scenario before claiming the actual scenario root cause, provider/sidecar behavior, or perceived responsiveness improvement.
+- Run a live DebugHost retained-window scenario before claiming the actual scenario root cause, provider/sidecar behavior, or CLI parity status.
 - If live proof is not run, final wording must say mechanics were validated but actual-scenario proof is not run.
+- Acceptable live-proof wording shape: “In this retained DebugHost window, OpenCodeAvalonia received `[N]` applied deltas; authoritative assistant answer text growth came from `[source]`; delta receive state was `[state]`; the limiter classified as `[limiter]` because `[timing facts]`. This identifies the next OpenCodeAvalonia-side bottleneck, not provider generation timing or provider-vs-sidecar buffering.”
 
-Smoother validation, if later promoted:
+## Out Of Scope
 
-- Control tests for monotonic assistant text growth displayed progressively while final `Messages` truth remains unchanged.
-- Control tests that smoothing flushes on final ready state, cancellation, fault, session switch, non-monotonic text, tool boundary, copy/export authoritative actions, and real delta availability.
-- Accessibility/UX smoke to verify the smoother does not trap focus, hide status, or block final transcript/copy behavior.
-- Live DebugHost retained-window proof after implementation should show whether perceived cadence improves and whether route-level diagnosis matches the observed behavior.
-
-## Out Of Scope For The Next Implementation Slice
-
+- No smoothing, typewriter, or presentation workaround.
 - No provider-generation timing claim without sidecar/provider metadata.
 - No sidecar protocol changes by default.
 - No raw prompt/model output logging.
-- No typewriter/smoother behavior in the diagnostics slice.
-- No public telemetry API, host contract widening, or feature-toggle promise by default.
+- No raw sidecar payload logging or raw CLI trace capture by default.
+- No public telemetry API, host contract widening, or feature-toggle promise.
 - No Zellij SampleHost diagnostics endpoint by default.
-- No control render/layout instrumentation unless critical-path evidence points at the UI path.
-- No smoothing implementation until after route-level live evidence and explicit acceptance.
+- No control render/layout instrumentation unless critical-path evidence later points at the UI path.
 
 ## Implementation Handoff Notes
 
@@ -230,6 +258,7 @@ Smoother validation, if later promoted:
 - Keep new diagnostics internal to runtime retained windows and DebugHost proof endpoints unless explicitly promoted.
 - Prefer compact DTOs and narrow helper methods near the existing runtime diagnostics code; do not add generic telemetry infrastructure.
 - Record thresholds and classification precedence in code/tests before relying on classification labels in final claims.
+- If the live diagnostics still cannot distinguish provider/sidecar buffering after OpenCodeAvalonia receive/filter/apply paths are explained, make sidecar/protocol parity investigation the next work item.
 
 ## Done Ledger
 
@@ -237,25 +266,28 @@ Smoother validation, if later promoted:
 - [x] Loaded `max-confidence` for the requested high-reasoning review round.
 - [x] Created exclusive WSL task worktree from fetched `origin/dev`.
 - [x] Recorded live retained-window evidence from the user-run DebugHost scenario.
-- [x] Planned route-level refresh timing and optional presentation smoothing follow-up.
-- [x] Ran three read-only investigate/xhigh review lanes.
-- [x] Synthesized review findings into this revised plan.
-- [x] Run docs-only validation.
-- [x] Prepare local task-branch handoff commit.
+- [x] Ran initial three read-only investigate/xhigh review lanes.
+- [x] Synthesized initial review findings into the prior revised plan.
+- [x] Recorded user hard-no decision on smoothing.
+- [x] Ran four read-only investigate/xhigh max-confidence review lanes for steps 1-3 only.
+- [x] Synthesized max-confidence findings into this no-smoothing diagnostics plan.
+- [x] Run docs-only validation after this update.
+- [x] Prepare local task-branch handoff commit after this update.
 
 ## Validation Ledger
 
 - passed: `git diff --check` before the first local handoff commit.
 - passed: conflict-marker scan via repository grep tool for `^(<<<<<<<|=======|>>>>>>>)` in Markdown files before the first local handoff commit.
-- passed: `git diff --check` after this review update.
-- passed: conflict-marker scan via repository grep tool for `^(<<<<<<<|=======|>>>>>>>)` in Markdown files after this review update found no matches.
+- passed: `git diff --check` after the initial three-lane review update.
+- passed: conflict-marker scan via repository grep tool for `^(<<<<<<<|=======|>>>>>>>)` in Markdown files after the initial three-lane review update found no matches.
+- passed: `git diff --check` after this max-confidence/no-smoothing update.
+- passed: conflict-marker scan via repository grep tool for `^(<<<<<<<|=======|>>>>>>>)` in Markdown files after this max-confidence/no-smoothing update found no matches.
 - not applicable: product build/tests for this docs-only planning task.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Provider-vs-sidecar split | Determining whether provider generation or sidecar buffering causes coarse chunks | Sidecar/provider metadata or explicit acceptance of sidecar/client receive cadence as the proof boundary | Runtime retained windows only observe this process receiving sidecar events | Default next slice measures runtime refresh critical path and avoids provider-generation claims | Not requested | Deferred | Implement refresh critical-path timing first |
-| Presentation smoothing acceptance | Deciding whether local smoothing is acceptable UX when no true deltas exist | User/product decision after route timing and live retained-window evidence prove refresh-backed text growth and no better runtime-side fix | Smoothing changes presentation feel even if transcript truth is preserved | Keep smoothing out of the next diagnostics slice | Not yet requested | Open follow-up | Ask only after route-level live evidence supports it |
-| Live post-fix proof | Verifying next implementation improves the actual scenario | User runs DebugHost scenario and exports retained window after changes | Requires Windows/provider/operator scenario | Use fake-server tests for mechanics, then run live DebugHost proof before actual-scenario claims | User can run scenarios | Deferred | Re-run retained-window capture after critical-path diagnostics implementation |
+| Provider-vs-sidecar split | Determining whether provider generation or sidecar buffering causes missing/coarse chunks | Sidecar/provider metadata or sidecar/protocol parity investigation after OpenCodeAvalonia receive/filter/apply paths are explained | Runtime retained windows only observe this process receiving/applying sidecar events | Default next slice measures OpenCodeAvalonia receive/filter/apply/refresh critical path and avoids provider-generation claims | Not requested | Deferred | Implement diagnostics steps 1-3 first |
+| Live post-fix proof | Verifying the actual DebugHost scenario and CLI-parity hypothesis | User runs DebugHost scenario and exports retained window after changes | Requires Windows/provider/operator scenario | Use fake-server tests for mechanics, then run live DebugHost proof before actual-scenario claims | User can run scenarios | Deferred | Re-run retained-window capture after diagnostics implementation |
 | Branch freshness | Implementing from current integration truth | Integrate current `origin/dev` or start a fresh task worktree before implementation | The plan branch was created earlier and may not include later `origin/dev` commits | Record handoff note; implementation agent reconciles before coding | Not needed for docs-only review | Deferred to implementation | Verify/fetch/integrate in write mode before code changes |
