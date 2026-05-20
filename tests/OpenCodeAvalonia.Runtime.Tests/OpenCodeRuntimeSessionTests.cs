@@ -4992,6 +4992,104 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task FullRefreshPreservesTokenDiagnosticsAfterLiveMessageUpdate()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var createdAt = DateTimeOffset.UtcNow;
+
+        server.PushEvent("message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = "msg-token-refresh",
+                sessionID = session.SessionId,
+                role = "assistant",
+                parentID = "msg-user",
+                finish = "stop",
+                agent = "assistant",
+                time = new
+                {
+                    created = createdAt.ToUnixTimeMilliseconds(),
+                },
+                model = new
+                {
+                    providerID = "opencode",
+                    modelID = "gpt-5-nano",
+                },
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Id == "msg-token-refresh" && message.Diagnostics.Count == 1),
+            TimeSpan.FromSeconds(3));
+
+        server.SetMessages(session.SessionId,
+        [
+            new
+            {
+                info = new
+                {
+                    id = "msg-token-refresh",
+                    role = "assistant",
+                    parentID = "msg-user",
+                    finish = "stop",
+                    agent = "assistant",
+                    time = new
+                    {
+                        created = createdAt.ToUnixTimeMilliseconds(),
+                    },
+                    model = new
+                    {
+                        providerID = "opencode",
+                        modelID = "gpt-5-nano",
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        id = "part-text",
+                        type = "text",
+                        text = "done",
+                    },
+                    new
+                    {
+                        id = "part-step-finish",
+                        type = "step-finish",
+                        tokens = new
+                        {
+                            input = 49152,
+                        },
+                    },
+                },
+            },
+        ]);
+        server.PushEvent("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-step-finish",
+                sessionID = session.SessionId,
+                messageID = "msg-token-refresh",
+                type = "step-finish",
+                tokens = new
+                {
+                    input = 49152,
+                },
+            },
+        });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message =>
+                message.Id == "msg-token-refresh"
+                && message.Diagnostics.Any(diagnostic => diagnostic.Key == "input" && diagnostic.Value == "49152")),
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
     public async Task MessagePartDeltasPopulateAssistantTextBeforeFullMessageRefresh()
     {
         using var server = new FakeOpenCodeServer();

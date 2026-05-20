@@ -1018,7 +1018,8 @@ public sealed partial class OpenCodeControlTests
             var originalPromptBounds = GetBoundsRelativeTo(originalPromptBlock, control);
             var originalPromptCopyBounds = GetBoundsRelativeTo(originalPromptCopy, control);
             Assert.InRange(originalPromptCopyBounds.Left - originalPromptBounds.Right, 0, 8);
-            Assert.InRange(Math.Abs(originalPromptCopyBounds.Bottom - originalPromptBounds.Bottom), 0, 2.5);
+            Assert.True(originalPromptCopyBounds.Top <= originalPromptBounds.Top + 1.5, "The copy action should remain visually attached to the compact fallback prompt bubble.");
+            Assert.True(originalPromptCopyBounds.Bottom >= originalPromptBounds.Bottom - 1.5, "The compact fallback prompt bubble should not extend below its copy action.");
             Assert.True(ReadBoolProperty(nestedOriginalPromptMessage, "HasDiagnostics"));
             var fallbackDiagnostics = ReadProperty<IEnumerable<object>>(nestedOriginalPromptMessage, "DiagnosticItems").ToArray();
             Assert.Contains(fallbackDiagnostics, item => string.Equals(ReadStringProperty(item, "Label"), "Projection", StringComparison.Ordinal));

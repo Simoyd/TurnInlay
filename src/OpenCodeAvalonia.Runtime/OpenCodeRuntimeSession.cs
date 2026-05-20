@@ -5240,7 +5240,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 Role = liveMessage.Role,
                 CreatedAt = liveMessage.CreatedAt,
                 Metadata = liveMessage.Metadata,
-                Diagnostics = liveMessage.Diagnostics,
+                Diagnostics = MergeRefreshedDiagnostics(refreshedMessage.Diagnostics, liveMessage.Diagnostics),
                 AvailableActions = liveMessage.AvailableActions,
             }
             : refreshedMessage;
@@ -5349,8 +5349,39 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return refreshedMessage.Role == liveMessage.Role
             && refreshedMessage.CreatedAt == liveMessage.CreatedAt
             && Equals(refreshedMessage.Metadata, liveMessage.Metadata)
-            && refreshedMessage.Diagnostics.SequenceEqual(liveMessage.Diagnostics)
+            && HasCaughtUpDiagnostics(refreshedMessage.Diagnostics, liveMessage.Diagnostics)
             && refreshedMessage.AvailableActions == liveMessage.AvailableActions;
+    }
+
+    private static bool HasCaughtUpDiagnostics(
+        IReadOnlyList<OpenCodeDiagnosticItem> refreshedDiagnostics,
+        IReadOnlyList<OpenCodeDiagnosticItem> liveDiagnostics)
+    {
+        if (liveDiagnostics.Count == 0)
+        {
+            return true;
+        }
+
+        return liveDiagnostics.All(liveDiagnostic => refreshedDiagnostics.Contains(liveDiagnostic));
+    }
+
+    private static IReadOnlyList<OpenCodeDiagnosticItem> MergeRefreshedDiagnostics(
+        IReadOnlyList<OpenCodeDiagnosticItem> refreshedDiagnostics,
+        IReadOnlyList<OpenCodeDiagnosticItem> liveDiagnostics)
+    {
+        if (liveDiagnostics.Count == 0)
+        {
+            return refreshedDiagnostics;
+        }
+
+        if (refreshedDiagnostics.Count == 0)
+        {
+            return liveDiagnostics;
+        }
+
+        return refreshedDiagnostics
+            .Concat(liveDiagnostics.Where(liveDiagnostic => !refreshedDiagnostics.Contains(liveDiagnostic)))
+            .ToArray();
     }
 
     private static bool IsPartCaughtUp(OpenCodeMessagePart refreshedPart, OpenCodeMessagePart livePart)
