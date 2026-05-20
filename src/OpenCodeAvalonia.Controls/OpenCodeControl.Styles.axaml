@@ -212,9 +212,15 @@
     <Setter Property="Height" Value="{DynamicResource OpenCodeControlComposerTextBoxLineHeight}" />
     <Setter Property="LineHeight" Value="{DynamicResource OpenCodeControlComposerTextBoxLineHeight}" />
     <Setter Property="MaxHeight" Value="{DynamicResource OpenCodeControlComposerTextBoxLineHeight}" />
+    <Setter Property="RenderTransform">
+      <TranslateTransform Y="{DynamicResource OpenCodeControlComposerTextPresenterTopTrim}" />
+    </Setter>
   </Style>
   <Style Selector="TextBox#ComposerTextBox /template/ TextPresenter#PART_TextPresenter">
     <Setter Property="LineHeight" Value="{DynamicResource OpenCodeControlComposerTextBoxLineHeight}" />
+    <Setter Property="RenderTransform">
+      <TranslateTransform Y="{DynamicResource OpenCodeControlComposerTextPresenterTopTrim}" />
+    </Setter>
   </Style>
   <Style Selector="ScrollBar:vertical">
     <Setter Property="Width" Value="{DynamicResource ScrollBarSize}" />
@@ -226,6 +232,12 @@
   </Style>
   <Style Selector="ScrollViewer#TranscriptScrollViewer">
     <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="StackPanel.transcriptMessageRoot">
+    <Setter Property="Margin" Value="{DynamicResource OpenCodeControlTranscriptGroupMargin}" />
+  </Style>
+  <Style Selector="StackPanel.transcriptMessageRoot.tightTrailing">
+    <Setter Property="Margin" Value="{DynamicResource OpenCodeControlTranscriptTightTrailingGroupMargin}" />
   </Style>
   <Style Selector="ItemsRepeater#TranscriptItems">
     <Setter Property="HorizontalAlignment" Value="Stretch" />
