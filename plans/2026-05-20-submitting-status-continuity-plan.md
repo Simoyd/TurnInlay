@@ -2,7 +2,7 @@
 
 Date: 2026-05-20
 
-Status: Max-confidence planned; implementation intentionally not started.
+Status: Second must-fix review follow-up implemented; focused validation passed; changes left unstaged per user instruction.
 
 ## User-Visible Goal
 
@@ -10,7 +10,7 @@ After the submitted prompt appears, the inline activity card must not disappear 
 
 ## Scope
 
-- Product runtime/control planning only; no implementation in this work unit.
+- Product runtime/control implementation has been applied in this task worktree; remaining plan cleanup is limited to status, scope, ledger, and manual-proof accuracy.
 - Preserve the landed submitted-prompt de-duplication and ordering fixes.
 - Preserve rollback, cancellation, prompt failure, synthetic/generated context exclusions, compaction/working projection behavior, and public contracts.
 - Do not add a sample-host-only workaround.
@@ -121,7 +121,7 @@ The previous fix was correct for ordering, but too stateless for continuity. A r
 
 ## Validation Plan For Implementation
 
-Run after code changes, not during this planning-only task:
+Original planned validation route; executed validation results are recorded in the Flat Done Ledger:
 
 1. Focused new runtime regression:
    ```bash
@@ -167,13 +167,43 @@ None. Conservative default: implement continuous inline activity with phase-safe
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Live visual no-disappearance proof | Proving no user-visible card disappearance in the real app/provider timing | Manual DebugHost/Zellij smoke after implementation | Source/headless tests cannot prove every compositor frame or provider/sidecar timing | Use deterministic runtime/control tests first; do not claim live visual proof until manual smoke is run | Not yet requested for this planning-only task | Open for implementation phase | Implement and validate automated tests, then run or request manual smoke |
+| Live visual no-disappearance proof | Proving no user-visible card disappearance in the real app/provider timing | Manual DebugHost/Zellij smoke after implementation | Source/headless tests cannot prove every compositor frame or provider/sidecar timing | Use deterministic runtime/control tests first; do not claim live visual proof until manual smoke is run | Not yet requested after implementation | Open after implementation | Run or request manual smoke before claiming live no-frame proof |
 
 ## Flat Done Ledger
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| Created protected-root task worktree for planning-only write | Done | `/home/operator/source/repos/worktrees/OpenCodeAvalonia-submitting-status-continuity-plan` on branch `ai/submitting-status-continuity-plan` |
+| Created protected-root task worktree and branch for this work unit | Done | `/home/operator/source/repos/worktrees/OpenCodeAvalonia-submitting-status-continuity-plan` on branch `ai/submitting-status-continuity-plan` |
 | Ran prior three xhigh root-cause lanes | Done | `session-id-0916`, `session-id-0915`, `session-id-0914` |
 | Ran max-confidence review lanes | Done | `session-id-0913`, `session-id-0912`, `session-id-0911`, `session-id-0910`, `session-id-0909` |
 | Created implementation plan without changing product code | Done | This file |
+| Implemented runtime pending-submit continuity | Done | `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs`: prompt POST handoff completion at line 572; pending-submit handoff guard at lines 4800 and 4982; assistant transcript activity state publication at lines 2698, 2851, 3013, and 3677; file-only/real prompt detection at line 5146. |
+| Implemented control submitted-prompt host pinning | Done | `src/OpenCodeAvalonia.Controls/OpenCodeControlViewModel.cs`: id pin field at line 72; transcript-aware host resolution at line 822; pinned host validation/takeover at lines 833 and 895. |
+| Added runtime continuity regression tests | Done | `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSessionTests.cs`: `SubmittedPromptSubmittingStatusSurvivesQueuedRefreshWhilePromptPostIsPending` at line 1078; `SubmittedPromptAssistantTailPublishesWorkingStateBeforeRefresh` at line 1111; `SubmittedPromptFileOnlyPromptStaysSubmittingWhilePromptPostIsPending` at line 1158; existing `RuntimeShowsStartingResponseBeforeAssistantActivity` retained. |
+| Added control continuity regression tests | Done | `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.TranscriptRendering.cs`: `SubmittingPromptStatusSurvivesTranscriptOnlyAssistantTail` at line 267; `SubmittingPromptStatusDoesNotAttachToOldPromptWhenStateArrivesFirst` at line 303; `SubmittingPromptStatusClearsWhenPinnedPromptIsRemovedOrIneligible` at line 332. |
+| Ran focused runtime validation | Done | `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPrompt|FullyQualifiedName~RuntimeShowsStartingResponseBeforeAssistantActivity"` passed: 35 passed, 0 failed. |
+| Ran focused control validation | Done | `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~SubmittingPromptStatus"` passed: 9 passed, 0 failed. |
+| Ran diff whitespace validation | Done | `git diff --check` passed. |
+| Left manual visual no-disappearance proof open | Done | Manual smoke remains open in the Manual Blocker And Bypass Ledger; this lane does not claim GUI/no-frame proof. |
+| Reviewed must-fix finding 1 | Done | Same-ID accepted prompt plus POST failure/caller cancellation could leave `SubmitPending` true because rollback returned after authoritative adoption removed the rollback id. |
+| Fixed must-fix finding 1 | Done | Rollback now clears the active submitted-prompt submit handoff even without rollback removal, recomputes `Submitting prompt...` state, preserves accepted same-ID prompts, and covers caller cancellation. |
+| Reviewed must-fix finding 2 | Done | Assistant activity state publication could overwrite higher-priority states such as approval/tool/cancelling/faulted. |
+| Fixed must-fix finding 2 | Done | Assistant activity state publication is limited to `Running` submit/early-assistant statuses and no longer demotes `WaitingForApproval` or peer higher-priority states. |
+| Reviewed must-fix finding 3 | Done | Control pinning captured idle transcript prompts and exact `Submitting prompt...` could reuse an old/latest prompt without a valid submit pin. |
+| Fixed must-fix finding 3 | Done | Control pinning now only captures during thinking plus exact submitting transcript sync, and exact `Submitting prompt...` requires the validated pin. |
+| Strengthened queued-refresh tests | Done | Pending-submit queued-refresh tests now wait for a completed refresh summary after pushed `session.idle`, not only the SSE diagnostic event. |
+| Added must-fix runtime regressions | Done | Added same-ID failure/cancellation submit-handoff clearing coverage and approval-state non-demotion coverage in `OpenCodeRuntimeSessionTests.cs`. |
+| Updated must-fix control regressions | Done | Updated transcript-first and old-latest prompt control tests to require a submit-time transcript pin before exact `Submitting prompt...` attaches. |
+| Reran must-fix focused runtime validation | Done | `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPrompt|FullyQualifiedName~RuntimeShowsStartingResponseBeforeAssistantActivity"` passed: 35 passed, 0 failed. |
+| Reran must-fix focused control validation | Done | `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~SubmittingPromptStatus"` passed: 9 passed, 0 failed. |
+| Reran must-fix diff whitespace validation | Done | `git diff --check` passed. |
+| Reviewed second-review must-fix 1 | Done | Different-ID accepted prompt coalescence clears the active turn before caller cancellation rollback, so rollback missed submit-handoff state recovery while preserving the authoritative prompt. |
+| Fixed second-review must-fix 1 | Done | Rollback now recomputes the stale `Submitting prompt...` handoff state even when the optimistic rollback id has already been consumed by accepted different-ID coalescence. |
+| Reviewed second-review must-fix 2 | Done | Non-thinking syncs that also carried transcript did not clear `_submittedPromptInlineHostMessageId`, so later state-only exact `Submitting prompt...` could reuse a prior-turn pin. |
+| Fixed second-review must-fix 2 | Done | Control host resolution now clears the submitted-prompt inline pin on every non-thinking state, including state+transcript syncs. |
+| Added second-review focused regressions | Done | Added `SubmittedPromptDifferentIdAcceptedCallerCancellationClearsSubmittingHandoff` and `SubmittingPromptStatusClearsPriorPinAfterReadyTranscriptSync`. |
+| Ran new focused runtime regression | Done | `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Runtime.Tests.OpenCodeRuntimeSessionTests.SubmittedPromptDifferentIdAcceptedCallerCancellationClearsSubmittingHandoff"` passed: 1 passed, 0 failed. |
+| Ran new focused control regression | Done | `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName=OpenCodeAvalonia.Controls.Tests.OpenCodeControlTests.SubmittingPromptStatusClearsPriorPinAfterReadyTranscriptSync"` passed: 1 passed, 0 failed. |
+| Reran second-review runtime submitted-prompt validation | Done | `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SubmittedPrompt|FullyQualifiedName~RuntimeShowsStartingResponseBeforeAssistantActivity"` passed: 36 passed, 0 failed. |
+| Reran second-review control submitting-status validation | Done | `OpenCodeAvaloniaEnsureDevSidecar=false dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~SubmittingPromptStatus"` passed: 10 passed, 0 failed. |
+| Reran second-review diff whitespace validation | Done | `git diff --check` passed. |
