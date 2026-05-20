@@ -1097,6 +1097,53 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ContextHeaderUpdatesFromInputTokenDiagnosticOnTranscriptChange()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var currentModel = new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast", "balanced");
+            fakeSession.Messages = Array.Empty<OpenCodeMessage>();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+            var contextSize = control.FindControl<TextBlock>("ContextSizeTextBlock");
+            Assert.Equal("--", contextSize?.Text);
+
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-input-tokens",
+                    OpenCodeMessageRole.Assistant,
+                    DateTimeOffset.UtcNow,
+                    [new OpenCodeTextMessagePart("Done")],
+                    new OpenCodeMessageMetadata(currentModel, "build"),
+                    [new OpenCodeDiagnosticItem("input", "49152")],
+                    OpenCodeMessageActionAvailability.Copy),
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+
+            await WaitUntilAsync(() => !string.Equals(contextSize?.Text, "--", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+            Assert.Equal("49K (12%)", contextSize!.Text);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PromptSubmittedEventRaisedFromBackgroundCallerRunsOnUiThread()
     {
         await _session.Dispatch(async () =>
