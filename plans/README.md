@@ -51,6 +51,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Post-hoc stream instrumentation redesign | `plans/2026-05-20-posthoc-stream-instrumentation-plan.md` |
 | Refresh-backed streaming follow-up | `plans/2026-05-20-refresh-backed-streaming-followup-plan.md` |
 | Streaming root-cause diagnostics | `plans/2026-05-20-streaming-root-cause-diagnostics-plan.md` |
+| Streaming cadence research brief | `plans/2026-05-20-streaming-cadence-research-brief.md` |
 | Composer empty pre-prompt space | `plans/2026-05-17-collapse-empty-composer-preprompt-space-plan.md` |
 | Prompt composer responsive action layout | `plans/2026-05-18-prompt-actions-responsive-layout-plan.md` |
 | Composer Send/Stop button density | `plans/2026-05-19-composer-send-stop-button-density-plan.md` |
