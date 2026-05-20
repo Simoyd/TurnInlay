@@ -162,6 +162,7 @@ Material refinements from review:
 - [x] Hardened bootstrap caching so successful facts with any `Unknown` provider/agent/command route state are not retained indefinitely and later startup can retry coherent discovery.
 - [x] Added focused runtime coverage for cancellation after lease acquisition while bootstrap is blocked, proving another concurrent startup still completes with coherent capabilities and the shared global event setup.
 - [x] Added focused cache coverage proving `Unknown` bootstrap facts are retried while coherent facts remain cached.
+- [x] Integrated latest `origin/dev` into the task branch for push closeout and resolved the `docs/architecture/current-state.md` conflict by preserving both the parallel seeded-startup truth and newer session-header/workspace-menu truth.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -184,6 +185,7 @@ Material refinements from review:
 - [x] Conflict-marker scan passed.
 - [x] Unresolved-conflict scan passed.
 - [x] Validation note: DebugHost sidecar staging initialized/built `upstream/opencode`; this lane intentionally did not clean it up.
+- [x] Post-`origin/dev` integration validation passed: focused Controls concurrency tests (2), focused Runtime concurrency/bootstrap tests (5), focused Zellij parallel startup tests (4), fast suite `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`, DebugHost sidecar staging build, live current-RID `Risk=RuntimeSidecar` (Runtime 17), `git diff --check`, and unresolved-conflict scan.
 
 ## Future Validation Guidance
 
