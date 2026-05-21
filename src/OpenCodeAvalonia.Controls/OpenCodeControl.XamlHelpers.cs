@@ -366,8 +366,23 @@ internal sealed class ComposerPromptLayoutPanel : Panel
 
     private void ArrangeSecondaryRow(ComposerSlots slots, double y, double width)
     {
-        var secondaryControls = VisibleControls(slots.Agent, slots.RunTarget).ToArray();
-        ArrangeSplitAwareRow(slots.Attach, secondaryControls, y, width);
+        var firstRowControls = VisibleControls(slots.Attach, slots.Agent).ToArray();
+        var runTargetControls = VisibleControls(slots.RunTarget).ToArray();
+        if (firstRowControls.Length > 0)
+        {
+            ArrangeHorizontalWrapped(firstRowControls, y, width, alignRight: false);
+            y += GetWrappedControlsHeight(firstRowControls, width);
+        }
+
+        if (runTargetControls.Length > 0)
+        {
+            if (firstRowControls.Length > 0)
+            {
+                y += RowSpacing;
+            }
+
+            ArrangeHorizontalWrapped(runTargetControls, y, width, alignRight: false);
+        }
     }
 
     private void ArrangeSplitAwareRow(Control? leftControl, IReadOnlyList<Control> rightControls, double y, double width)
@@ -410,8 +425,12 @@ internal sealed class ComposerPromptLayoutPanel : Panel
 
     private double GetSecondaryRowHeight(ComposerSlots slots, double width)
     {
-        var secondaryControls = VisibleControls(slots.Agent, slots.RunTarget).ToArray();
-        return GetSplitAwareRowHeight(slots.Attach, secondaryControls, width);
+        var firstRowControls = VisibleControls(slots.Attach, slots.Agent).ToArray();
+        var runTargetControls = VisibleControls(slots.RunTarget).ToArray();
+        var firstRowHeight = GetWrappedControlsHeight(firstRowControls, width);
+        var runTargetHeight = GetWrappedControlsHeight(runTargetControls, width);
+
+        return firstRowHeight + (firstRowHeight > 0 && runTargetHeight > 0 ? RowSpacing : 0) + runTargetHeight;
     }
 
     private double GetSplitAwareRowHeight(Control? leftControl, IReadOnlyList<Control> rightControls, double width)
@@ -471,6 +490,11 @@ internal sealed class ComposerPromptLayoutPanel : Panel
 
     private void ArrangeHorizontalWrapped(IReadOnlyList<Control> controls, double y, double width)
     {
+        ArrangeHorizontalWrapped(controls, y, width, alignRight: true);
+    }
+
+    private void ArrangeHorizontalWrapped(IReadOnlyList<Control> controls, double y, double width, bool alignRight)
+    {
         var rowControls = new List<Control>();
         var rowWidth = 0d;
         var rowHeight = 0d;
@@ -480,7 +504,7 @@ internal sealed class ComposerPromptLayoutPanel : Panel
             var spacing = rowControls.Count > 0 ? ColumnSpacing : 0;
             if (rowControls.Count > 0 && rowWidth + spacing + control.DesiredSize.Width > width)
             {
-                ArrangeWrappedRow(rowControls, rowWidth, y, width, rowHeight);
+                ArrangeWrappedRow(rowControls, rowWidth, y, width, rowHeight, alignRight);
                 y += rowHeight + RowSpacing;
                 rowControls.Clear();
                 rowWidth = 0;
@@ -495,13 +519,13 @@ internal sealed class ComposerPromptLayoutPanel : Panel
 
         if (rowControls.Count > 0)
         {
-            ArrangeWrappedRow(rowControls, rowWidth, y, width, rowHeight);
+            ArrangeWrappedRow(rowControls, rowWidth, y, width, rowHeight, alignRight);
         }
     }
 
-    private void ArrangeWrappedRow(IReadOnlyList<Control> controls, double rowWidth, double y, double width, double rowHeight)
+    private void ArrangeWrappedRow(IReadOnlyList<Control> controls, double rowWidth, double y, double width, double rowHeight, bool alignRight)
     {
-        var x = Math.Max(0, width - rowWidth);
+        var x = alignRight ? Math.Max(0, width - rowWidth) : 0;
         foreach (var control in controls)
         {
             var controlWidth = double.IsInfinity(width)

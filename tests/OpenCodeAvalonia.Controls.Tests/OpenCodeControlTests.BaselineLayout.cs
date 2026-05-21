@@ -105,7 +105,7 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(transcript);
             Assert.NotNull(contextSize);
             Assert.True(runTargetButton!.IsVisible);
-            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI/GPT 5.4 Mini Fast/balanced");
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI · GPT 5.4 Mini Fast · balanced");
             Assert.Equal("4.1K (1%)", contextSize!.Text);
             var richMessage = ((IEnumerable<object>)transcript!.ItemsSource!).Single();
             Assert.True(ReadBoolProperty(richMessage, "HasReasoning"));
@@ -1073,6 +1073,22 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public void ModelDisplayFormatterUsesMiddleDotDisplayGrammar()
+    {
+        Assert.Equal(
+            "OpenAI · GPT-5.5 · low",
+            OpenCodeModelDisplayFormatter.FormatConnectorModelVariant("openai", "gpt-5.5", " low ", " OpenAI ", " GPT-5.5 "));
+        Assert.Equal(
+            "OpenAI · GPT-5.5",
+            OpenCodeModelDisplayFormatter.FormatConnectorModelVariant("openai", "gpt-5.5", null, "OpenAI", "GPT-5.5"));
+        Assert.Equal(
+            "openai · gpt-5.5",
+            OpenCodeModelDisplayFormatter.FormatConnectorModelVariant(new OpenCodeModelSelection(" openai ", " gpt-5.5 ", " ")));
+        Assert.Null(OpenCodeModelDisplayFormatter.FormatConnectorModelVariant(null, "gpt-5.5", "low", null, null));
+        Assert.Null(OpenCodeModelDisplayFormatter.FormatConnectorModelVariant("openai", " ", "low", null, null));
+    }
+
+    [Fact]
     public async Task ModelSelectorPreservesCurrentLowVariantWhenTargetModelSupportsIt()
     {
         await _session.Dispatch(async () =>
@@ -1126,7 +1142,7 @@ public sealed partial class OpenCodeControlTests
                 () => fakeSession.LastSelectedModel == new OpenCodeModelSelection("openai", "gpt-5.5-mini", "low"),
                 TimeSpan.FromSeconds(2));
 
-            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI/GPT-5.5 Mini/low");
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI · GPT-5.5 Mini · low");
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -1174,7 +1190,7 @@ public sealed partial class OpenCodeControlTests
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
             Assert.NotNull(runTargetButton);
-            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI/GPT-5.5/low");
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI · GPT-5.5 · low");
 
             FlyoutBase.ShowAttachedFlyout(runTargetButton!);
             await WaitForLayoutAsync(2);
@@ -1197,7 +1213,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(0, fakeSession.SetVariantAsyncCallCount);
             Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5", "low"), fakeSession.Capabilities.CurrentModel);
             Assert.Equal("low", fakeSession.Capabilities.CurrentVariant);
-            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI/GPT-5.5/low");
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI · GPT-5.5 · low");
 
             window.Close();
             await fakeSession.DisposeAsync();

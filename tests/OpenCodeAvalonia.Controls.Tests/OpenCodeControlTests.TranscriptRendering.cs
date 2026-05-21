@@ -709,8 +709,8 @@ public sealed partial class OpenCodeControlTests
 
             var message = Assert.Single(ReadViewModelMessages(control));
             Assert.True(ReadBoolProperty(message, "HasTurnFooter"));
-            Assert.Equal("build - openai/gpt-5.5/low", ReadProperty<string>(message, "TurnFooterText"));
-            var footer = Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(), block => IsEffectivelyVisible(block) && block.Name == "TurnFooterTextBlock" && block.Text == "build - openai/gpt-5.5/low");
+            Assert.Equal("build - openai · gpt-5.5 · low", ReadProperty<string>(message, "TurnFooterText"));
+            var footer = Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(), block => IsEffectivelyVisible(block) && block.Name == "TurnFooterTextBlock" && block.Text == "build - openai · gpt-5.5 · low");
             var group = Assert.Single(window.GetVisualDescendants().OfType<Grid>(), grid => grid.Name == "TranscriptMessageGroup" && ReferenceEquals(grid.DataContext, message));
             var rail = Assert.Single(window.GetVisualDescendants().OfType<Border>(), border => border.Name == "TranscriptMessageRail" && ReferenceEquals(border.DataContext, message));
             Assert.DoesNotContain(group.GetVisualDescendants().OfType<TextBlock>(), block => ReferenceEquals(block, footer));
@@ -725,7 +725,7 @@ public sealed partial class OpenCodeControlTests
             ];
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
             await WaitUntilAsync(
-                () => string.Equals(ReadProperty<string>(Assert.Single(ReadViewModelMessages(control)), "TurnFooterText"), "build - openai/gpt-5.5/high", StringComparison.Ordinal),
+                () => string.Equals(ReadProperty<string>(Assert.Single(ReadViewModelMessages(control)), "TurnFooterText"), "build - openai · gpt-5.5 · high", StringComparison.Ordinal),
                 TimeSpan.FromSeconds(2));
 
             window.Close();
@@ -789,7 +789,7 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(transcript);
             var firstBubble = FindTranscriptTextBubble(window, "First prompt");
             var secondBubble = FindTranscriptTextBubble(window, "Second answer");
-            var footer = Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(), block => IsEffectivelyVisible(block) && block.Name == "TurnFooterTextBlock" && block.Text == "build - openai/gpt-5.5/low");
+            var footer = Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(), block => IsEffectivelyVisible(block) && block.Name == "TurnFooterTextBlock" && block.Text == "build - openai · gpt-5.5 · low");
             var nextBubble = FindTranscriptTextBubble(window, "Next prompt");
 
             var transcriptBounds = GetBoundsRelativeTo(transcript!, control);
@@ -1019,7 +1019,7 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
-            Assert.Equal("openai/gpt-5.5/low", ReadProperty<string>(messages[0], "TurnFooterText"));
+            Assert.Equal("openai · gpt-5.5 · low", ReadProperty<string>(messages[0], "TurnFooterText"));
             Assert.Equal("plan", ReadProperty<string>(messages[1], "TurnFooterText"));
             Assert.False(ReadBoolProperty(messages[2], "HasTurnFooter"));
             Assert.False(ReadBoolProperty(messages[3], "HasTurnFooter"));
@@ -1031,7 +1031,7 @@ public sealed partial class OpenCodeControlTests
                 .Where(block => IsEffectivelyVisible(block) && block.Name == "TurnFooterTextBlock")
                 .Select(block => block.Text)
                 .ToArray();
-            Assert.Equal(["openai/gpt-5.5/low", "plan"], footerTexts);
+            Assert.Equal(["openai · gpt-5.5 · low", "plan"], footerTexts);
 
             window.Close();
             await control.ResetAsync();

@@ -124,6 +124,11 @@ public sealed partial class OpenCodeControlTests
             Assert.Contains("composerSelector", runTargetButton!.Classes);
             Assert.DoesNotContain("inlineSelector", agentPicker.Classes);
             Assert.DoesNotContain("inlineSelector", runTargetButton.Classes);
+            Assert.Equal("Attach prompt file", AutomationProperties.GetName(attachButton));
+            Assert.Equal("Attach prompt file", ToolTip.GetTip(attachButton));
+            Assert.NotEqual("Attach", attachButton.Content);
+            var attachIconHost = Assert.IsType<Viewbox>(attachButton.Content);
+            Assert.IsType<ShapePath>(attachIconHost.Child);
 
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSecondaryActionPadding"), attachButton.Padding);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSecondaryActionMinHeight"), attachButton.MinHeight);
@@ -142,6 +147,8 @@ public sealed partial class OpenCodeControlTests
             var runTargetContent = Assert.IsType<Grid>(runTargetButton.Content);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerRunTargetContentGap"), runTargetContent.ColumnSpacing);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerRunTargetMaxWidth"), runTargetContent.MaxWidth);
+            Assert.DoesNotContain(runTargetContent.Children.OfType<TextBlock>(), block => string.Equals(block.Text, "v", StringComparison.Ordinal));
+            Assert.IsType<ShapePath>(runTargetContent.Children[1]);
 
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerPrimaryActionPadding"), cancelButton!.Padding);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerPrimaryActionPadding"), submitButton!.Padding);
@@ -677,6 +684,12 @@ public sealed partial class OpenCodeControlTests
             await WaitUntilAsync(() => submitButton.IsFocused, TimeSpan.FromSeconds(2));
             window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
             await WaitUntilAsync(() => cancelButton.IsFocused, TimeSpan.FromSeconds(2));
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            await WaitUntilAsync(() => control.FindControl<Button>("AttachButton")!.IsFocused, TimeSpan.FromSeconds(2));
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            await WaitUntilAsync(() => control.FindControl<ComboBox>("AgentPicker")!.IsFocused, TimeSpan.FromSeconds(2));
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            await WaitUntilAsync(() => control.FindControl<Button>("RunTargetButton")!.IsFocused, TimeSpan.FromSeconds(2));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -868,11 +881,56 @@ public sealed partial class OpenCodeControlTests
             var agentBounds = GetBoundsRelativeTo(agentPicker, control);
             var runTargetBounds = GetBoundsRelativeTo(runTargetButton, control);
 
-            Assert.True(attachBounds.Bottom <= agentBounds.Top + tolerance, "Compact secondary selectors should wrap below Attach instead of overlapping it.");
-            Assert.True(agentBounds.Right <= runTargetBounds.Left + tolerance || agentBounds.Bottom <= runTargetBounds.Top + tolerance, "Agent and run-target selectors should remain ordered without overlap.");
+            Assert.InRange(Math.Abs((attachBounds.Top + attachBounds.Height / 2) - (agentBounds.Top + agentBounds.Height / 2)), 0, tolerance);
+            Assert.True(attachBounds.Right <= agentBounds.Left + tolerance, "Compact Attach should precede the primary agent selector on the first secondary row.");
+            Assert.True(agentBounds.Bottom <= runTargetBounds.Top + tolerance, "Compact run target should start below the Attach/agent secondary row.");
             AssertHorizontallyContainedInControl(attachBounds, control, "Compact Attach button");
             AssertHorizontallyContainedInControl(agentBounds, control, "Compact agent selector");
             AssertHorizontallyContainedInControl(runTargetBounds, control, "Compact run-target selector");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerCompactSecondaryActionsPreserveOrderWhenAttachAndAgentCannotFit()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const double tolerance = 1.5;
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 150,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var attachButton = control.FindControl<Button>("AttachButton");
+            var agentPicker = control.FindControl<ComboBox>("AgentPicker");
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            Assert.NotNull(attachButton);
+            Assert.NotNull(agentPicker);
+            Assert.NotNull(runTargetButton);
+
+            var attachBounds = GetBoundsRelativeTo(attachButton!, control);
+            var agentBounds = GetBoundsRelativeTo(agentPicker!, control);
+            var runTargetBounds = GetBoundsRelativeTo(runTargetButton!, control);
+
+            Assert.True(attachBounds.Right <= agentBounds.Left + tolerance || attachBounds.Bottom <= agentBounds.Top + tolerance, "Attach and agent should remain ordered without overlap when they cannot share a row.");
+            Assert.True(agentBounds.Right <= runTargetBounds.Left + tolerance || agentBounds.Bottom <= runTargetBounds.Top + tolerance, "Agent and run target should remain ordered without overlap after compact fallback wrapping.");
+            AssertHorizontallyContainedInControl(attachBounds, control, "Fallback compact Attach button");
+            AssertHorizontallyContainedInControl(agentBounds, control, "Fallback compact agent selector");
+            AssertHorizontallyContainedInControl(runTargetBounds, control, "Fallback compact run-target selector");
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -2642,7 +2700,9 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(submitButton);
             Assert.NotNull(attachments);
             Assert.Contains("paste files/images", composer!.PlaceholderText, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal("Attach", attachButton!.Content);
+            Assert.NotEqual("Attach", attachButton!.Content);
+            Assert.Equal("Attach prompt file", AutomationProperties.GetName(attachButton));
+            Assert.Equal("Attach prompt file", ToolTip.GetTip(attachButton));
             Assert.Equal("Send", submitButton!.Content);
             Assert.False(attachments!.IsVisible);
             return true;

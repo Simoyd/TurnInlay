@@ -168,7 +168,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal("msg-final", ReadProperty<string>(messages[2], "Id"));
             Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
             Assert.False(ReadBoolProperty(messages[1], "HasTurnFooter"));
-            Assert.Equal("build - openai/gpt-5.5/low", ReadProperty<string>(messages[2], "TurnFooterText"));
+            Assert.Equal("build - openai · gpt-5.5 · low", ReadProperty<string>(messages[2], "TurnFooterText"));
             var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[1])), "Working");
             var diagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions(IncludeText: true));
             Assert.Equal(["msg-start", "msg-tool", "msg-final"], diagnostics.Projection.RawMessageIds);
@@ -1142,7 +1142,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Contains(topLevelIds, id => id.StartsWith("oca-original-prompt:", StringComparison.Ordinal));
             Assert.False(ReadBoolProperty(messages[0], "HasTurnFooter"));
             Assert.False(ReadBoolProperty(messages[1], "HasTurnFooter"));
-            Assert.Equal("build - openai/gpt-5.5/low", ReadProperty<string>(messages[4], "TurnFooterText"));
+            Assert.Equal("build - openai · gpt-5.5 · low", ReadProperty<string>(messages[4], "TurnFooterText"));
 
             var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
             Assert.Equal("Compacted - Overflow summary", ReadProperty<string>(compacted, "DisplayText"));
@@ -1161,7 +1161,7 @@ public sealed partial class OpenCodeControlTests
             await Task.Delay(100);
             var compactedMessages = ReadProperty<IEnumerable<object>>(compacted, "Messages").ToArray();
             var archivedFinal = Assert.Single(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-prior-final", StringComparison.Ordinal));
-            Assert.Equal("plan - anthropic/claude-opus/thinking", ReadProperty<string>(archivedFinal, "TurnFooterText"));
+            Assert.Equal("plan - anthropic · claude-opus · thinking", ReadProperty<string>(archivedFinal, "TurnFooterText"));
             Assert.DoesNotContain(compactedMessages, message => string.Equals(ReadProperty<string>(message, "Id"), "msg-summary", StringComparison.Ordinal));
             Assert.DoesNotContain(compactedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-original-prompt:", StringComparison.Ordinal));
             var nestedOriginalPromptMessage = messages[2];

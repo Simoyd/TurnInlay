@@ -2,7 +2,7 @@
 
 Date: 2026-05-21
 
-Status: Max-confidence reviewed; ready for separate implementation prompt. Implementation intentionally not started.
+Status: Implemented in task worktree; awaiting separate review/handoff commit per user scope.
 
 ## User Request
 
@@ -105,8 +105,17 @@ Plan, but do not implement, these composer footer changes from the screenshot:
 | Inspected current composer UI implementation. | `OpenCodeControl.axaml`, `OpenCodeControl.Styles.axaml`, `OpenCodeControl.XamlHelpers.cs`, `OpenCodeModelDisplayFormatter.cs`, and existing controls tests inspected. |
 | Captured requested implementation scope without editing product code. | This plan records the four requested UI changes and validation expectations. |
 | Ran max-confidence read-only review. | Four `investigate` lanes reviewed UX/accessibility, layout feasibility, formatter/test compatibility, and validation/repo-boundary coverage; synthesized findings are recorded above. |
+| Implemented icon-only Attach and chevron run-target affordances. | `OpenCodeControl.axaml` now uses local stroked `Path` icons, keeps `Attach prompt file` automation naming, and adds an Attach tooltip. |
+| Implemented compact prompt-visible secondary layout order. | `ComposerPromptLayoutPanel` now measures/arranges Attach+Agent before RunTarget with ordered wrapping fallbacks. |
+| Implemented shared middle-dot model display grammar. | `OpenCodeModelDisplayFormatter` now renders `provider · model · variant`; run-target and completed-turn footer expectations were updated. |
+| Updated contract docs for display grammar. | `docs/reference/control-contract.md` now documents middle-dot run-target/completed-footer display text while preserving provider/model/variant identity wording elsewhere. |
+| Updated focused controls tests. | Composer affordance/layout/tab-order tests, run-target/model formatter tests, and transcript footer tests now cover the implemented behavior. |
+| Ran targeted controls validation. | `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ComposerBottomControlsUseComposerLocalDensityResources|FullyQualifiedName~ComposerMovesPrimaryActionsToRightRailWhenNarrow|FullyQualifiedName~ComposerCompactSecondaryActionsWrapWithoutOverlapWhenNarrow|FullyQualifiedName~ComposerCompactSecondaryActionsPreserveOrderWhenAttachAndAgentCannotFit|FullyQualifiedName~ModelDisplayFormatterUsesMiddleDotDisplayGrammar|FullyQualifiedName~ModelSelectorPreservesCurrentLowVariantWhenTargetModelSupportsIt|FullyQualifiedName~RunTargetFlyoutUsesCommittedTargetAndNoOpsOnOpenClose|FullyQualifiedName~CompletedAssistantTurnShowsAgentAndConnectorModelFooter|FullyQualifiedName~CompletedAssistantTurnFooterHandlesMissingFieldsAndExclusions|FullyQualifiedName~TranscriptCollapsesCompletedRuntimeWorkBoundaryToWorkingRow|FullyQualifiedName~TranscriptProjectsOverflowReplayCompactionBoundaryAsArchiveRow"` passed after removing unsupported `StrokeLineJoin` XAML properties. |
+| Ran fast suite validation. | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed. |
+| Ran risk-targeted validation. | `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` failed once in `UserPromptSideActionsStayBesideContentEdge` with Avalonia headless dispatcher ownership during solution-level execution; exact rerun passed, and `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "Risk=ControlRichSurface"` passed. |
+| Preserved manual UI boundary. | No DebugHost, Zellij, sample, GUI, or app launch command was run. |
 
-## Current Non-Implementation State
+## Current Implementation State
 
-- No product code, tests, or runtime behavior has been changed by this plan.
-- The next implementation agent should start from this plan, then edit only the relevant control/test files and validate as above.
+- Product code, controls tests, contract docs, and this active plan were changed in `/home/operator/source/repos/worktrees/OpenCodeAvalonia-input-bar-plan` on branch `ai/input-bar-plan`.
+- Work is intentionally uncommitted because the implementation prompt explicitly reserved commit/review/validation handoff for a separate lane.
