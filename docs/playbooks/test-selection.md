@@ -91,6 +91,8 @@ Docs-only changes normally do not require product build or test commands. Use `d
 
 Run product build/tests only when a docs change affects product code, public contracts, build/test files, runtime behavior, or sidecar expectations. Workflow-policy or validation-guidance docs changes need the appropriate review gate, agreement scans, and script parser checks when scripts change; if product tests are not run for a docs/script-policy change, report them as `not applicable` with that reason rather than implying they passed.
 
+Interactive app/UI launches are not routine automated validation. Agents must not run `dotnet run` for DebugHost/Zellij SampleHost, `run-windows.cmd`, `debug-windows.cmd`, or equivalent GUI/app launch commands unless the user explicitly authorizes that exact launch for the current task. UI validation is manual/operator-owned unless explicitly delegated; report it as `not run` or `blocked on manual UI validation` when no explicit launch authorization exists.
+
 ## Timeout Budget Rules
 
 - Do not use the default shell/tool timeout for slow suites or broad risk groups; in this environment that default has been too small for meaningful slow validation.

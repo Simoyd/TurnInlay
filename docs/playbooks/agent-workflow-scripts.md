@@ -75,14 +75,16 @@ For docs-only changes that do not alter code/build/test/runtime/public contracts
 
 `run-windows.cmd` and `debug-windows.cmd` are side-effecting Windows smoke launchers for this WSL checkout. They map the WSL UNC checkout through `pushd`, run Windows `dotnet`, pre-run `tools/OpenCodeAvalonia.SidecarEnsure` with visible failures, route .NET artifacts under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\...`, and preserve the underlying exit code. For WSL UNC checkouts, sidecar ensure runs repo/submodule Git checks through WSL `git` and prepares the Windows-local Bun build workspace through WSL tar so Windows Git/UNC symlink behavior is not treated as authoritative source dirtiness.
 
-Run them from Windows PowerShell when validating the GUI paths:
+These launchers are manual/operator UI validation routes by default. Agents must not run them, `dotnet run` for DebugHost/Zellij SampleHost, or equivalent GUI/app launch commands unless the user explicitly authorizes that exact app launch for the current task. Background or parallel agents should report UI validation as `not run` or `blocked on manual UI validation` instead of opening desktop windows.
+
+When explicitly authorized for manual/operator GUI validation, run them from Windows PowerShell:
 
 ```powershell
 & "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\run-windows.cmd" --workspace "<path-to-workspace>"
 & "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\debug-windows.cmd" --workspace "<path-to-workspace>"
 ```
 
-These launchers can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar through the .NET ensure tool, and copy app-local runtime assets. On warm outputs the ensure tool validates the app-local provenance stamp first and can return before submodule/Bun work; stale app-local outputs can copy from the repo-local stamped cache before a rebuild is attempted. Do not run the launchers in read-only mode. Do not claim Windows GUI proof passed unless the launch was actually observed or accepted through an explicit manual QA checkpoint.
+These launchers can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar through the .NET ensure tool, copy app-local runtime assets, and open windows on the operator's desktop. On warm outputs the ensure tool validates the app-local provenance stamp first and can return before submodule/Bun work; stale app-local outputs can copy from the repo-local stamped cache before a rebuild is attempted. Do not run the launchers in read-only mode. Do not run them as routine automated validation. Do not claim Windows GUI proof passed unless the launch was actually observed or accepted through an explicit manual QA checkpoint.
 
 ## Blocked Output
 

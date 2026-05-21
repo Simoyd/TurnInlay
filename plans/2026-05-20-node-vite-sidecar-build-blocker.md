@@ -2,6 +2,8 @@
 
 Status: superseded by 2026-05-21 retry evidence; the Node/Vite blocker is cleared for the WSL validation path.
 
+Validation policy note added 2026-05-21: the DebugHost launch during this retry should not be treated as a precedent for routine agent-run UI validation. Current policy in `AGENTS.md`, `docs/playbooks/agent-workflow-scripts.md`, `docs/playbooks/debug-host-live-diagnostics.md`, and `docs/playbooks/test-selection.md` requires interactive app/UI launches to be manual/operator-owned unless the user explicitly authorizes that exact launch for the current task.
+
 Date: 2026-05-20
 
 Branch: `ai/refresh-route-routing`

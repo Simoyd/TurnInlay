@@ -31,7 +31,7 @@ The supported product boundary is the reusable control/runtime/contracts foundat
 | Task branch naming | short `ai/<slug>` |
 | Normal handoff | local task-branch commit after validation |
 | Bare `push it` after this agent created a task commit | merge/fast-forward task branch to `origin/dev`; do not push `ai/...` |
-| Windows app smoke from WSL checkout | `run-windows.cmd` and `debug-windows.cmd` from Windows |
+| Windows app smoke from WSL checkout | Manual/operator route only; do not agent-run app/UI launch commands unless explicitly authorized for that exact launch |
 
 When generic workflow procedure is needed, use the `worktree-flow` skill instead of copying rules into this file. Keep repo docs focused on OpenCodeAvalonia-specific facts, validation commands, product boundaries, helper-script caveats, and current implementation truth.
 
@@ -61,7 +61,7 @@ When generic workflow procedure is needed, use the `worktree-flow` skill instead
 | Verify task worktree | `git rev-parse --show-toplevel`; `git branch --show-current`; `git status --short` | Run inside the assigned task worktree. |
 | Commit task work | Native `git add`/`git commit` after status/diff/secret/conflict/validation review, or a validated repo helper when available for the current environment | Do not commit unrelated changes, secrets, generated noise, unresolved conflicts, or out-of-scope files. |
 | Upstream submodule work | Use the assigned parent task worktree and initialize/update `upstream/opencode` only there | Source proof is not sidecar artifact proof. |
-| Windows app smoke | From Windows, run `run-windows.cmd` or `debug-windows.cmd` against the WSL checkout | Side-effecting; may ensure/build/copy the current-RID dev sidecar. |
+| Windows app smoke | Manual/operator route only. Do not run `run-windows.cmd`, `debug-windows.cmd`, `dotnet run` for DebugHost/Zellij SampleHost, or other GUI/app launch commands from an agent unless the user explicitly authorizes that exact UI launch. | Side-effecting; may open desktop windows and interfere with the operator. UI validation is manual unless explicitly delegated. |
 | Fast test suite | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` | Write-mode validation only; use timeout guidance from `docs/playbooks/test-selection.md`. |
 | Risk-targeted tests | `dotnet test OpenCodeAvalonia.sln --filter "Risk=<area>"` | Run the matching risk group or exact slow test when touched code can affect it. |
 | Docs-only validation | `git diff --check`, conflict-marker scan, targeted stale-wording scans | Use `docs/playbooks/docs-maintenance.md`; product tests are not required when product/build/runtime/contracts are untouched. |
@@ -74,6 +74,7 @@ Detailed script side effects live in `docs/playbooks/agent-workflow-scripts.md`;
 - Docs-only writes use `docs/playbooks/docs-maintenance.md`. Semantic workflow-policy docs also need the foundational review gate and agreement checks. Product tests are `not applicable` only when product code/contracts/build/test/runtime behavior are untouched.
 - Normal code writes build when appropriate, run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`, rerun failed tests by exact name after fixing, and run every matching `Risk=<area>` slow group or exact slow test.
 - Runtime route/event/sidecar claims require live proof against the repo-selected current-RID custom sidecar path, or explicit capability-gated/fail-closed behavior. Fake servers and source tests are supplemental only.
+- Agents must not launch interactive app/UI validation by default. Do not run `run-windows.cmd`, `debug-windows.cmd`, `dotnet run` for `DebugHost`/`ZellijSampleHost`, or equivalent GUI/app launch commands unless the user explicitly authorizes that exact launch for the current task. UI validation for this app is manual/operator-owned unless explicitly delegated; report it as `not run` or `blocked on manual UI validation` rather than opening windows from background/parallel agents.
 - Report validation exactly as `passed`, `failed`, `timed out`, `not run`, `blocked`, or `not applicable`. Do not imply skipped validation passed.
 
 ## Boundary Quick Reference
