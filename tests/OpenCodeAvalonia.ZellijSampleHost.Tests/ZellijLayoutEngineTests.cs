@@ -178,6 +178,24 @@ swap_tiled_layout name="fallback" {
         Assert.Null(stackedTwoPanes);
     }
 
+    [Fact]
+    public void Vertical4FivePaneVariantStacksFourthAndFifthPanesInFourthColumn()
+    {
+        var document = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
+
+        var arranged = ZellijLayoutEngine.ArrangeSpecificLayout(document, "vertical4", CreatePanes(5));
+
+        Assert.NotNull(arranged);
+        Assert.Empty(arranged.HiddenPanes);
+        Assert.Equal(5, arranged.VisiblePanes.Count);
+        Assert.Equal(ZellijSplitDirection.Vertical, arranged.Root.SplitDirection);
+        Assert.Equal(4, arranged.Root.Children.Count);
+
+        var stackedColumn = arranged.Root.Children[3];
+        Assert.Equal(ZellijSplitDirection.Horizontal, stackedColumn.SplitDirection);
+        Assert.Equal(new[] { "pane-4", "pane-5" }, stackedColumn.Children.Select(child => child.Assignment?.Pane.Id));
+    }
+
     private static ZellijPaneDescriptor[] CreatePanes(int count)
     {
         return Enumerable.Range(1, count)

@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready-for-implementation
+- Phase: implementation changes independently validated for local handoff
 - Last updated: 2026-05-21
 - Current confidence: high after four read-only max-confidence review lanes
-- Next action: implement in a separate prompt by changing only the sample-local `vertical4` five-user-pane variant and adding focused tests.
+- Next action: stage only the three expected task files and create the local task-branch handoff commit if final git checks remain safe.
 
 ## Goal
 
@@ -122,12 +122,14 @@ For this plan-only task:
 | Investigated target source/tests | Done | Read `ZellijSampleLayouts.cs`, parser/engine/render code, and existing Zellij tests. |
 | Ran max-confidence review lanes | Done | Four read-only `investigate` lanes listed above. |
 | Synthesized plan | Done | This artifact records defaults, evidence, acceptance criteria, validation, and handoff. |
-| Implemented source/test fix | Not started | Explicitly out of scope for this user request. |
+| Implemented source/test fix | Done | Changed only the `vertical4` five-user-pane sample layout group and added focused engine regression coverage. |
+| Recorded implementation-lane self-checks | Done | Implementation lane reported focused Zellij regression, `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`, and `git diff --check` passed. |
+| Recorded independent validation lane | Done | Validation lane reported focused regression passed, fast suite passed, `git diff --check` passed, conflict-marker scan passed, and only the three expected task files modified. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Bypass/Decision | Notes |
 | --- | --- | --- | --- |
-| Manual visual UI smoke | Not run | Bypass accepted for planning; later implementation can rely on deterministic tests unless user requests manual smoke. | Agents must not launch GUI/sample hosts without explicit authorization. |
-| Product/source implementation | Not started | Blocked by user instruction `do not implement`. | Requires a separate implementation prompt. |
+| Manual visual UI smoke | Not run | User explicitly forbade GUI/sample-host launch in this lane. | Deterministic layout-engine coverage is the implementation proof. |
+| Local task-branch commit | Pending in handoff lane | Final commit hash is reported in the handoff response after staging only the three expected task files. | No push, merge, rebase, amend, cleanup, or worktree deletion is authorized. |
 | Provider credentials/sidecar/runtime proof | Not applicable | No bypass needed. | Sample-local layout data/test plan only. |
