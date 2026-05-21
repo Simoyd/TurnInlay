@@ -167,7 +167,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ComposerPromptSurfaceUsesHeaderLikeTextboxChrome()
+    public async Task ComposerPromptSurfaceUsesHeaderLikeCornerRadii()
     {
         await _session.Dispatch(async () =>
         {
@@ -197,21 +197,31 @@ public sealed partial class OpenCodeControlTests
             var statusChipRadius = ReadResource<CornerRadius>(control, "OpenCodeControlStatusChipCornerRadius");
 
             Assert.Equal(surfaceRadius, inputSurface!.CornerRadius);
+            AssertBrushColor(inputSurface.Background, "#1A1F28", "Composer input surface background");
+            AssertBrushColor(inputSurface.BorderBrush, "#26303D", "Composer input surface border");
             Assert.Equal(toolbarRadius, surfaceRadius);
             Assert.True(surfaceRadius.TopLeft <= 6, "Composer surface should use the tighter header radius, not the former 16px pill shape.");
             Assert.Equal(promptRadius, composer!.CornerRadius);
             Assert.Equal(statusChipRadius, promptRadius);
-            Assert.True(composer.CornerRadius.TopLeft < surfaceRadius.TopLeft, "The transparent prompt box should not inherit the broad base TextBox radius.");
-            AssertSolidBrush(inputSurface.Background, "#1A1F28");
-            AssertSolidBrush(inputSurface.BorderBrush, "#26303D");
-            Assert.Equal(Brushes.Transparent, composer.Background);
-            Assert.Equal(Brushes.Transparent, composer.BorderBrush);
-            Assert.Equal(new Thickness(0), composer.BorderThickness);
+            Assert.True(composer.CornerRadius.TopLeft < surfaceRadius.TopLeft, "The prompt box should not inherit the broad base TextBox radius.");
+            AssertBrushColor(composer.Background, "#171C25", "Composer text box inactive background");
+            AssertBrushColor(composer.BorderBrush, "#303846", "Composer text box inactive border");
+            Assert.Equal(new Thickness(1), composer.BorderThickness);
+
+            var templateBorder = Assert.Single(composer.GetVisualDescendants()
+                .OfType<Border>()
+                .Where(border => border.Name == "PART_BorderElement"));
+            AssertBrushColor(templateBorder.Background, "#171C25", "Composer text box template inactive background");
+            AssertBrushColor(templateBorder.BorderBrush, "#303846", "Composer text box template inactive border");
+            Assert.Equal(new Thickness(1), templateBorder.BorderThickness);
 
             composer.Focus();
             await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
-            AssertSolidBrush(inputSurface.Background, "#202631");
-            AssertSolidBrush(inputSurface.BorderBrush, "#7AA2F7");
+            await WaitForLayoutAsync(2);
+            AssertBrushColor(composer.Background, "#1A2333", "Composer text box focused background");
+            AssertBrushColor(composer.BorderBrush, "#7AA2F7", "Composer text box focused border");
+            AssertBrushColor(templateBorder.Background, "#1A2333", "Composer text box template focused background");
+            AssertBrushColor(templateBorder.BorderBrush, "#7AA2F7", "Composer text box template focused border");
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -262,9 +272,12 @@ public sealed partial class OpenCodeControlTests
             var promptRowSpacing = ReadResource<double>(control, "OpenCodeControlComposerPromptRowSpacing");
             var composerLineHeight = ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight");
             var composerPadding = ReadResource<Thickness>(control, "OpenCodeControlComposerTextBoxPadding");
+            var composerBorderThickness = composer!.BorderThickness;
             var expectedTwoLinePromptHeight = composerLineHeight * ReadResource<int>(control, "OpenCodeControlComposerTextBoxMinLines")
                 + composerPadding.Top
-                + composerPadding.Bottom;
+                + composerPadding.Bottom
+                + composerBorderThickness.Top
+                + composerBorderThickness.Bottom;
             var actionRowHeight = new[]
             {
                 attachButton!.Bounds.Height,
@@ -275,7 +288,7 @@ public sealed partial class OpenCodeControlTests
             }.Max();
             var expectedSurfaceHeight = inputSurface!.BorderThickness.Top
                 + surfacePadding.Top
-                + composer!.Bounds.Height
+                + composer.Bounds.Height
                 + promptRowSpacing
                 + actionRowHeight
                 + surfacePadding.Bottom
@@ -394,6 +407,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerTextBoxPadding"), composer.Padding);
             Assert.Equal(0, composer.Padding.Top);
             Assert.Equal(2, composer.Padding.Bottom);
+            Assert.Equal(new Thickness(1), composer.BorderThickness);
             var presenterTopTrim = ReadResource<double>(control, "OpenCodeControlComposerTextPresenterTopTrim");
             Assert.Equal(-1, presenterTopTrim);
             var placeholder = Assert.Single(composer.GetVisualDescendants()
@@ -402,7 +416,11 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight"), placeholder.Height);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight"), placeholder.MaxHeight);
             AssertComposerTextTopTrim(presenterTopTrim, placeholder.RenderTransform);
-            var expectedTwoLineHeight = (lineHeight * minLines) + composer.Padding.Top + composer.Padding.Bottom;
+            var expectedTwoLineHeight = (lineHeight * minLines)
+                + composer.Padding.Top
+                + composer.Padding.Bottom
+                + composer.BorderThickness.Top
+                + composer.BorderThickness.Bottom;
             Assert.InRange(Math.Abs(composer.Bounds.Height - expectedTwoLineHeight), 0, tolerance);
             var emptyPromptHeight = composer.Bounds.Height;
 
@@ -603,11 +621,12 @@ public sealed partial class OpenCodeControlTests
             Assert.True(composer!.IsVisible);
             var lineHeight = ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight");
             var padding = ReadResource<Thickness>(control, "OpenCodeControlComposerTextBoxPadding");
+            var borderThickness = composer!.BorderThickness;
             var minLines = ReadResource<int>(control, "OpenCodeControlComposerTextBoxMinLines");
             var maxLines = ReadResource<int>(control, "OpenCodeControlComposerTextBoxMaxLines");
             var twoLineHeight = composer.Bounds.Height;
-            var expectedTwoLineHeight = (lineHeight * minLines) + padding.Top + padding.Bottom;
-            var expectedSevenLineHeight = (lineHeight * maxLines) + padding.Top + padding.Bottom;
+            var expectedTwoLineHeight = (lineHeight * minLines) + padding.Top + padding.Bottom + borderThickness.Top + borderThickness.Bottom;
+            var expectedSevenLineHeight = (lineHeight * maxLines) + padding.Top + padding.Bottom + borderThickness.Top + borderThickness.Bottom;
             Assert.InRange(Math.Abs(twoLineHeight - expectedTwoLineHeight), 0, tolerance);
 
             var composerBounds = GetBoundsRelativeTo(composer, control);

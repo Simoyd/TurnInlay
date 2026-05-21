@@ -1592,6 +1592,14 @@ var value = {index};
         return Assert.IsType<T>(value);
     }
 
+    private static void AssertBrushColor(IBrush? brush, string expectedColor, string label)
+    {
+        var solidBrush = Assert.IsAssignableFrom<ISolidColorBrush>(brush);
+        Assert.True(
+            Color.Parse(expectedColor) == solidBrush.Color,
+            $"{label} should be {expectedColor} but was {solidBrush.Color}.");
+    }
+
     private static Rect GetBoundsRelativeTo(Control child, Visual ancestor)
     {
         var point = child.TranslatePoint(new Point(0, 0), ancestor);
@@ -1668,12 +1676,6 @@ var value = {index};
         var expected = ExpectedRailRoleColor(role);
         var actual = Assert.IsAssignableFrom<ISolidColorBrush>(rail.Background);
         Assert.Equal(expected, actual.Color);
-    }
-
-    private static void AssertSolidBrush(IBrush? brush, string expectedColor)
-    {
-        var actual = Assert.IsAssignableFrom<ISolidColorBrush>(brush);
-        Assert.Equal(Color.Parse(expectedColor), actual.Color);
     }
 
     private static Color ExpectedRailRoleColor(string role)
