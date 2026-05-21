@@ -815,7 +815,6 @@
                   <TextBox x:Name="ComposerTextBox"
                            AcceptsReturn="True"
                            IsVisible="{Binding HasNoPendingInteraction}"
-                           MaxHeight="180"
                            MinHeight="{DynamicResource OpenCodeControlComposerTextBoxMinHeight}"
                            TextWrapping="Wrap"
                            PlaceholderText="Ask about your code, paste files/images, or attach context"

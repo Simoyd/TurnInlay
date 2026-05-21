@@ -4,15 +4,17 @@ Date: 2026-05-21
 
 ## Status
 
-- Phase: max-confidence plan review complete; implementation is intentionally not started in this task.
+- Phase: implementation, review-fix, validation, and handoff-scope review are complete; ready for the local task-branch handoff commit.
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-prompt-input-height-plan`
 - Branch: `ai/prompt-input-height-plan`
-- Current confidence: High on target seams and validation shape after four read-only investigate/xhigh review lanes; medium on exact numeric constants until a headless layout measurement confirms Avalonia 12 `TextBox` line metrics on this environment.
-- Next action if implementation is authorized later: adjust only the reusable control composer sizing resources/XAML and update the existing headless composer layout tests listed below.
+- Current confidence: High after implementation used Avalonia `TextBox.MinLines=2` and `TextBox.MaxLines=7`, preserved the existing line height/padding/top-trim resources, and passed focused headless composer layout proof.
+- Next action: create the local task-branch handoff commit if final scope, conflict, secret, and generated-noise checks remain clean.
 
 ## User Request
 
 Make the prompt input default to two visible lines high while keeping the same pixel-perfect vertical feel shown in the screenshot: one pixel of perceived space at the top and one pixel at the bottom. Also reduce the prompt input maximum so it starts scrolling after seven lines instead of the current taller limit. The user explicitly requested a Markdown plan and said not to implement.
+
+Later implementation authorization on 2026-05-21 requested implementing this existing plan in the assigned worktree only, with no protected-root edits, no sample/runtime/public API changes, no app/UI launch, and no commit/push/merge/cleanup from this implementation lane.
 
 ## Scope
 
@@ -23,24 +25,32 @@ Make the prompt input default to two visible lines high while keeping the same p
 
 ## Non-Goals
 
-- No implementation in this task.
 - No app/UI launch, manual smoke, screenshot capture, or Windows GUI validation from this agent lane.
 - No public API, runtime/session, sidecar, provider/account, sample-host, or host-shell behavior changes.
 - No broad `TextBox` restyle; all changes should remain local to `TextBox#ComposerTextBox`.
 - No rewrite of `ComposerPromptLayoutPanel` unless implementation-time proof shows the panel, not the `TextBox`, is forcing the wrong measured height.
+- No commit, push, merge, or cleanup from the implementation lane; a separate handoff lane owns commit closeout.
 
-## Current Evidence
+## Implementation Evidence
 
-- Prompt editor location: `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml`, `TextBox x:Name="ComposerTextBox"` at the composer action row.
-- Current prompt cap: `ComposerTextBox MaxHeight="180"`, which is roughly nine `20px` text lines and is why scrolling starts later than the requested seven-line cap.
-- Current prompt minimum: `MinHeight="{DynamicResource OpenCodeControlComposerTextBoxMinHeight}"`, with `OpenCodeControlComposerTextBoxMinHeight=0`, so the empty editor currently collapses to the one-line Avalonia template/content height.
-- Current text metrics:
+- Implemented the primary Avalonia line-count seam: `TextBox#ComposerTextBox` now gets resource-backed `MinLines=2` and `MaxLines=7` from `OpenCodeControlComposerTextBoxMinLines` and `OpenCodeControlComposerTextBoxMaxLines`.
+- Removed the old inline `MaxHeight=180` cap from the composer prompt and kept `OpenCodeControlComposerTextBoxMinHeight=0` so line-count sizing remains the primary sizing authority.
+- Preserved `OpenCodeControlComposerTextBoxLineHeight=20`, `OpenCodeControlComposerTextBoxPadding=3,0,3,2`, and `OpenCodeControlComposerTextPresenterTopTrim=-1`.
+- Headless layout proof measured the empty/two-line default at `42px`, derived from two `20px` lines plus `2px` bottom padding.
+- Headless layout proof verifies seven controlled short lines reach the derived seven-line cap and eight controlled short lines keep the same height while the internal `TextBox` `ScrollViewer` has extent greater than viewport.
+
+## Pre-Implementation Evidence
+
+- Before implementation, the prompt editor lived in `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml` as `TextBox x:Name="ComposerTextBox"` at the composer action row.
+- Before implementation, the prompt used `ComposerTextBox MaxHeight="180"`, which was roughly nine `20px` text lines and made scrolling start later than the requested seven-line cap.
+- Before implementation, the prompt minimum used `MinHeight="{DynamicResource OpenCodeControlComposerTextBoxMinHeight}"`, with `OpenCodeControlComposerTextBoxMinHeight=0`, so the empty editor collapsed to the one-line Avalonia template/content height.
+- Text metrics preserved by the implementation:
   - `OpenCodeControlComposerTextBoxLineHeight=20`
   - `OpenCodeControlComposerTextBoxPadding=3,0,3,2`
   - `OpenCodeControlComposerTextPresenterTopTrim=-1`
   - `TextBox#ComposerTextBox` font size `15`
-- Current pixel-trim tests already assert the composer-specific line height, padding, placeholder cap, and `-1` presenter/placeholder transform in `ComposerOneLinePromptDoesNotConsumeTwoRows`.
-- Current multiline expansion test `ComposerPromptDefaultsToOneLineAndExpandsInWideLayout` asserts the old one-line baseline and `MaxHeight <= 180 + 1`; this is the main test that should be updated for the new two-line/seven-line behavior.
+- Before implementation, pixel-trim coverage lived in `ComposerOneLinePromptDoesNotConsumeTwoRows`; implementation renamed and updated it to `ComposerPromptDefaultsToTwoLinesAndPreservesTextTrim`.
+- Before implementation, multiline expansion coverage lived in `ComposerPromptDefaultsToOneLineAndExpandsInWideLayout`; implementation renamed and updated it to `ComposerPromptDefaultsToTwoLinesAndCapsAtSevenLinesInWideLayout`.
 
 ## Max-Confidence Review Findings
 
@@ -50,7 +60,7 @@ Make the prompt input default to two visible lines high while keeping the same p
   - Regression and coupling scope: `session-id-0891`.
   - Validation strategy and handoff durability: `session-id-0890`.
 - Human-needed decisions: none.
-- True blockers: none for planning. Implementation remains blocked only by the user's explicit plan-only scope until a later implementation request.
+- True blockers: none for planning. The original plan-only implementation block was resolved by the later implementation request recorded above.
 - Defaults and decisions made:
   - Prefer Avalonia's semantic `TextBox.MinLines=2` and `TextBox.MaxLines=7` as the first implementation attempt if Avalonia 12 exposes them and headless proof shows they preserve the current trim. If this path works, keep `OpenCodeControlComposerTextBoxMinHeight=0` so there is one sizing authority.
   - If line-count properties do not preserve the current pixel trim, fall back to resource-backed explicit min/max heights derived from measured one-line outer height plus `OpenCodeControlComposerTextBoxLineHeight`; do not hard-code the estimated `42px`/`142px` values without measurement.
@@ -136,13 +146,24 @@ Make the prompt input default to two visible lines high while keeping the same p
 | Link plan from plan index | Complete | `plans/README.md` routes prompt input two-line default and seven-line cap work to this plan. |
 | Run max-confidence review lanes | Complete | Four read-only investigate lanes reviewed Avalonia sizing, pixel-proof quality, regression scope, and validation/handoff. |
 | Synthesize max-confidence findings | Complete | Plan now records no human-needed decisions, no true blockers, semantic line-count default, explicit-height fallback, scroll-proof requirements, compact-layout caveat, and expanded focused validation. |
-| Implement prompt input height change | Not started | Explicitly forbidden by the user's plan-only request. |
+| Implement prompt input height change | Complete | `OpenCodeControl.Resources.axaml`, `OpenCodeControl.Styles.axaml`, and `OpenCodeControl.axaml` now use resource-backed `MinLines=2`/`MaxLines=7` and remove the old `MaxHeight=180` prompt cap. |
+| Update composer layout tests | Complete | `OpenCodeControlTests.Composer.cs` now proves two-line default height/trim, one-line and two-line typed text trim, seven-line fit, eight-line internal scroll extent, adjusted ready-surface density bounds, and existing compact/wide action placement. |
+| Run focused implementation validation | Complete | passed: `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ComposerPromptDefaultsToTwoLinesAndPreservesTextTrim|FullyQualifiedName~ComposerPromptDefaultsToTwoLinesAndCapsAtSevenLinesInWideLayout|FullyQualifiedName~ComposerReadySurface|FullyQualifiedName~ComposerDensityReducesWideFootprint|FullyQualifiedName~ComposerMovesPrimaryActions|FullyQualifiedName~ComposerCompactRail|FullyQualifiedName~ComposerPrimaryActionsReturn|FullyQualifiedName~ComposerTransientRows|FullyQualifiedName~ComposerVisibleSuggestions" -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`9` passed). |
+| Run build validation | Complete | passed: `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false`. |
+| Run risk validation | Complete | passed: `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface" -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`7` matching controls tests passed; other test assemblies reported no matching tests). |
+| Run non-slow validation | Complete | passed on rerun: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`631` passed total). First run had one `DebugHost.Tests` headless dispose `NullReferenceException`; exact failed test rerun passed before the full rerun also passed. |
+| Run hygiene validation | Complete | passed: `git diff --check`; passed: conflict-marker scan over edited `*.axaml`, `*.cs`, and plan `*.md` files. |
+| Fix stale active-plan wording | Complete | Relabeled old `MaxHeight=180` and old test-name facts as pre-implementation evidence, recorded the renamed tests, and passed docs-only stale-current-wording checks. |
+| Dedicated validation lane | Complete | passed: focused composer tests (`9` passed), `Risk=ControlRichSurface` (`7` matching controls tests passed), `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false`, `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`631` passed), `git diff --check`, and conflict-marker scan over edited `*.cs`, `*.axaml`, and `*.md`; not run: manual GUI/app validation by constraint. |
+| Handoff scope review | Complete | Assigned worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-prompt-input-height-plan` is on branch `ai/prompt-input-height-plan`; changed files are limited to this plan, three reusable control XAML files, and composer control tests; unresolved-conflict path list is empty; no unrelated files, secrets, generated noise, or build artifacts were identified in the final diff review. |
 | Commit plan-only handoff | Complete | Included in the first local task-branch handoff commit for this plan-only work. |
 | Commit max-confidence handoff | Complete | Included in the local task-branch handoff commit created for this max-confidence synthesis update. |
+| Commit implementation handoff | Pending | Handoff lane is responsible for staging only current-task files and creating the local task-branch handoff commit after this final scope review. |
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Implementation authorization | Actual UI behavior change | User approval to implement after reviewing this plan | The user explicitly said “do not implement” | Stop at plan-only artifact and local commit | User requested plan only | Clear for this task; implementation blocked until later authorization | Await a separate implementation request. |
+| Implementation authorization | Actual UI behavior change | User approval to implement after reviewing this plan | The user explicitly said “do not implement” in the original plan-only task | Implement only after a separate request | User later requested implementation in the assigned worktree | Resolved | Implementation lane applied the scoped reusable-control/test change. |
 | Exact subjective screenshot match | Final pixel-feel acceptance against supplied screenshot | Optional manual/screenshot review after implementation | Headless tests prove geometry but cannot fully prove subjective pixel preference | Use resource-backed measured line heights and preserve current trim/padding; request/operator-run manual visual check if needed | Screenshot supplied as directional target | Non-blocking for plan; future implementation should record manual result if performed | During implementation, prove geometry headlessly and report manual visual validation as not run unless explicitly delegated. |
+| Implementation handoff commit | Durable task-branch handoff | Separate coordinator/handoff lane commit | User explicitly forbade the implementation lane from committing | Handoff lane performs final scope review and commits only current-task files | User requested separate handoff lane | Resolved for handoff; commit pending in this lane | Create the local task-branch handoff commit if final checks remain clean. |

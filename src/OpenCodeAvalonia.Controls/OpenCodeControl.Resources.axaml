@@ -63,6 +63,8 @@
   <sys:Double x:Key="OpenCodeControlComposerTextPresenterTopTrim">-1</sys:Double>
   <sys:Double x:Key="OpenCodeControlComposerTextBoxMinHeight">0</sys:Double>
   <sys:Double x:Key="OpenCodeControlComposerTextBoxLineHeight">20</sys:Double>
+  <sys:Int32 x:Key="OpenCodeControlComposerTextBoxMinLines">2</sys:Int32>
+  <sys:Int32 x:Key="OpenCodeControlComposerTextBoxMaxLines">7</sys:Int32>
   <Thickness x:Key="OpenCodeControlVerticalScrollBarMargin">2,0,0,0</Thickness>
   <Thickness x:Key="OpenCodeControlHorizontalScrollBarMargin">0,2,0,0</Thickness>
   <Thickness x:Key="OpenCodeControlChromePadding">12</Thickness>
