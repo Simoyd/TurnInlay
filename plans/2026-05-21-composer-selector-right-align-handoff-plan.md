@@ -2,7 +2,7 @@
 
 Date: 2026-05-21
 
-Status: Plan-only handoff after xhigh read-only investigation; implementation intentionally not started.
+Status: Max-confidence reviewed; ready for separate implementation prompt. Implementation intentionally not started.
 
 ## User Request
 
@@ -21,6 +21,25 @@ The user expectation is: once the secondary composer line exists, the Agent + Mo
 - Relevant current code:
   - `src/OpenCodeAvalonia.Controls/OpenCodeControl.XamlHelpers.cs`, `ComposerPromptLayoutPanel.ArrangeSecondaryRow(...)` and `GetSecondaryRowHeight(...)`.
   - `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Composer.cs`, compact composer layout tests.
+
+## Max-Confidence Review Record
+
+Review date: 2026-05-21
+
+Read-only `investigate` review lanes used:
+
+| Lane | Task/session | Lens | Material conclusion |
+| --- | --- | --- | --- |
+| 1 | `session-id-0868` | Product/user outcome, visual intent, UX/accessibility, scope | No human decision needed; keep scope in reusable control; Attach should be distinct from the right-aligned selector group; preserve accessibility semantics. |
+| 2 | `session-id-0867` | Avalonia layout algorithm, measure/arrange consistency, hidden coupling | Use one private compact-state decision shared by `GetSecondaryRowHeight(...)` and `ArrangeSecondaryRow(...)`; do not use `ColumnSpacing` alone as the clean gutter. |
+| 3 | `session-id-0866` | Testability, acceptance criteria, validation proof quality | Make the visual intent numeric in headless geometry tests; add a regression width where Attach moves to its own row while Agent + RunTarget remain together/right-aligned. |
+| 4 | `session-id-0865` | Repo workflow, product boundary, docs/handoff durability | No product-boundary blocker; current gutter wording could be a no-op because current code already uses `ColumnSpacing`. |
+
+Synthesized outcome:
+
+- No human-needed decisions or true blockers were found.
+- The previous gutter guidance was too weak. `ColumnSpacing` is already part of the current failing same-row gate and must not be the default clean-gutter threshold by itself.
+- The next implementation should use deterministic layout states and tests, with manual screenshot review treated as optional supplemental proof unless explicitly authorized.
 
 ## Root-Cause Hypothesis
 
@@ -45,26 +64,39 @@ The Attach icon should remain ordered before the selector group and never overla
    - whether Agent + RunTarget fit together on a selector row;
    - whether Attach can share a row with the right-aligned selector group with enough visual separation;
    - whether Agent + RunTarget must wrap separately.
-2. Preserve the right edge of the selector group whenever Agent + RunTarget share a row. The RunTarget button's right edge should align to the composer/action row's right edge within test tolerance.
-3. Add a small local helper or local calculation for the minimum Attach-to-selector gutter if needed. Default to existing `ColumnSpacing` unless implementation evidence shows that the screenshot state needs a larger threshold; do not introduce public API or styled properties for this unless a real theming need appears.
-4. Keep wide layout and prompt-hidden pending-interaction layout unchanged.
-5. Keep the panel internal; do not add sample-host-specific behavior.
+2. Put the state decision in one private helper/local calculation that both `GetSecondaryRowHeight(...)` and `ArrangeSecondaryRow(...)` use, so measure and arrange cannot drift.
+3. Preserve the right edge of the selector group whenever Agent + RunTarget share a row. The RunTarget button's right edge should align to the composer/action row's right edge within test tolerance.
+4. Use a private minimum Attach-to-selector visual gutter materially larger than the current `ColumnSpacing`-only gate. Default to a small internal 16 DIP threshold unless implementation evidence finds a better existing local spacing value; do not introduce public API or styled properties for this unless a real theming need appears.
+5. Keep Agent + RunTarget fit independent from Attach fit. Attach failing the share-row visual-gutter rule should move Attach to its own left-aligned row, not force Agent + RunTarget to split while they still fit together.
+6. Keep wide layout and prompt-hidden pending-interaction layout unchanged.
+7. Keep the panel internal; do not add sample-host-specific behavior.
+
+## Acceptance Criteria
+
+- At wide widths, the existing single-row composer action layout remains unchanged.
+- At the compact intermediate width that currently reproduces the screenshot concern, Attach is left-aligned on its own row if it cannot share a row with a clean gutter, and Agent + RunTarget remain together on the next row with RunTarget's right edge aligned to the composer prompt/action row right edge.
+- When Attach and the selector pair share a compact secondary row, the Attach-to-Agent gap is at least the private clean-gutter threshold and the controls do not overlap.
+- When Agent + RunTarget no longer fit together, they wrap in order onto separate rows and their right edges match within test tolerance.
+- Prompt-hidden pending-interaction layout, child order, automation names, and tab/focus order are not intentionally changed.
 
 ## Recommended Test Changes
 
 - Strengthen `ComposerCompactSecondaryActionsKeepAgentAndRunTargetTogetherWhenTheyFit` or add a new regression-width test matching the screenshot state.
+- Add a distinct intermediate-width regression where Agent + RunTarget fit together but Attach cannot share the row cleanly; this should assert Attach's row is vertically before the selector row.
 - Assert that when Agent + RunTarget are together:
   - their vertical centers match;
   - Agent precedes RunTarget with normal `ColumnSpacing` ordering;
   - RunTarget's right edge aligns with `ComposerPromptLayout` or `ComposerActionRow` right edge within tolerance;
   - Attach does not overlap the selector group;
-  - if Attach shares the selector row, the Attach-to-Agent gap is intentional and not merely a near-overlap fit.
+  - if Attach shares the selector row, the Attach-to-Agent gap is at least the private clean-gutter threshold, not merely the existing 4 DIP `ColumnSpacing`.
 - Keep the existing narrow fallback test and strengthen it so split Agent/RunTarget rows have matching right edges.
+- Add a contained-height assertion for the lowest arranged compact secondary control so measure/arrange mismatches fail in tests.
 - Keep focused tests in `OpenCodeControlTests.Composer`; no sample-host tests are expected for this reusable control layout fix.
 
 ## Validation Plan For Implementation
 
 - Focused controls tests for compact composer layout.
+- `dotnet build OpenCodeAvalonia.sln` or explicitly record why `dotnet test` build coverage is accepted for the implementation change.
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
 - `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"`.
 - Manual UI screenshot validation is recommended for the exact compact width from the user screenshot, but agents must not launch GUI/sample apps unless explicitly authorized.
@@ -81,5 +113,7 @@ The Attach icon should remain ordered before the selector group and never overla
 | --- | --- |
 | Captured user screenshot concern. | This plan records the intermediate-width right-alignment issue and desired two-stage/split behavior. |
 | Ran read-only xhigh investigation. | Task `session-id-0869` inspected layout code/tests and reported root cause plus next steps. |
+| Ran max-confidence review. | Four read-only `investigate` lanes reviewed UX, layout algorithm, tests, and repo boundary; no human decision or blocker was found. |
+| Tightened gutter and acceptance guidance. | Plan now rejects `ColumnSpacing`-only as the clean-gutter default and adds deterministic geometry acceptance criteria. |
 | Preserved plan-only boundary. | No product code, tests, or runtime behavior changed in this handoff plan. |
 | Created compaction-safe repo Markdown handoff. | This file is the durable next-step plan for post-compaction max-confidence or implementation. |
