@@ -195,6 +195,48 @@ Ask before expanding into any of these:
 - Snapshot artifacts can expose sensitive UI text. Synthetic fixture data and ignored artifact paths are mandatory.
 - Headless captures are not Windows compositor proof. Manual Windows UI validation remains operator-owned unless explicitly authorized.
 
+## Prerequisite Findings
+
+A read-only xhigh prerequisite lane, `session-id-0840`, investigated whether implementation/running this mechanism requires work outside the repo. It found no required external install blocker on the current WSL machine.
+
+Likely already satisfied in the current environment:
+
+- WSL/Linux `.NET 10 SDK` is installed and matches the repo's `net10.0` target posture.
+- Ubuntu WSL2 x64/glibc runtime is present.
+- Existing repo test projects already use `Avalonia.Headless 12.0.1`.
+- `Avalonia.Skia`, SkiaSharp native Linux assets, HarfBuzz native assets, and related packages are present in the local NuGet cache.
+- Cached `libSkiaSharp.so` native dependencies resolved with no missing `ldd` entries in the prereq review.
+- `fontconfig` and basic fonts are present; `sans-serif` resolves to a usable font.
+- `.ui-snapshots/` is already gitignored.
+
+Required only on fresh or minimal machines:
+
+- `.NET 10 SDK`.
+- NuGet connectivity or a pre-populated NuGet cache for Avalonia/Skia packages.
+- Linux runtime/font packages that provide `fontconfig`, `freetype`, PNG/zlib/brotli/expat/glibc-related libraries, and basic fonts.
+
+Optional only:
+
+- Browser or image viewer for inspecting `.ui-snapshots/<run-id>/index.html` and PNGs.
+- Windows-side setup only if explicitly doing Windows compositor/manual parity proof.
+- External AI vision services are not required and remain out of first-pass scope unless explicitly approved.
+
+Prerequisite checks that can be run read-only before implementation, if needed:
+
+- `dotnet --info`
+- `cmd.exe /c dotnet --info` for optional Windows SDK inspection
+- `uname -a`
+- `ldd --version`
+- `fc-match -V` and `fc-match sans-serif`
+- `ldd ~/.nuget/packages/skiasharp.nativeassets.linux/<version>/runtimes/linux-x64/native/libSkiaSharp.so`
+
+Work that should stay inside the repo/package graph rather than becoming user-installed prerequisites:
+
+- Add the snapshot runner/tool project.
+- Add `Avalonia.Headless`, `Avalonia.Skia`, and theme/font package references as needed.
+- Let NuGet provide SkiaSharp and native asset packages.
+- Keep product assemblies free of the runner/headless dependencies.
+
 ## Acceptance Criteria
 
 - A developer/agent can list available visual targets without launching an interactive app.
@@ -256,3 +298,5 @@ Do not fix the model selector styling as part of implementing the mechanism unle
 - [x] status: done | owner: @build | scope: synthesis | deliverable: plan-only Markdown artifact | verification: this file | blocker: none
 - [x] status: done | owner: investigate technology-fit lane | scope: mechanism comparison | deliverable: confirmed Avalonia.Headless + Skia capture/gallery as best first-pass mechanism and ranked alternatives | verification: `session-id-0841` report | blocker: none
 - [x] status: done | owner: @build | scope: plan update | deliverable: Skia recommendation incorporated without implementation | verification: this file | blocker: none
+- [x] status: done | owner: investigate prerequisite lane | scope: outside-repo prerequisites | deliverable: confirmed no required current-machine install blocker and recorded fresh-machine prerequisites | verification: `session-id-0840` report | blocker: none
+- [x] status: done | owner: @build | scope: compact handoff | deliverable: prerequisite and resumption context incorporated before compaction | verification: this file | blocker: none
