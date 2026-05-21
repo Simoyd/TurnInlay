@@ -1592,6 +1592,14 @@ var value = {index};
         return Assert.IsType<T>(value);
     }
 
+    private static void AssertBrushColor(IBrush? brush, string expectedColor, string label)
+    {
+        var solidBrush = Assert.IsAssignableFrom<ISolidColorBrush>(brush);
+        Assert.True(
+            Color.Parse(expectedColor) == solidBrush.Color,
+            $"{label} should be {expectedColor} but was {solidBrush.Color}.");
+    }
+
     private static Rect GetBoundsRelativeTo(Control child, Visual ancestor)
     {
         var point = child.TranslatePoint(new Point(0, 0), ancestor);

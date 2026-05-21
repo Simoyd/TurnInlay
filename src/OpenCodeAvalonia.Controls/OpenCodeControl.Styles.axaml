@@ -199,9 +199,9 @@
     <Setter Property="SelectionBrush" Value="#3B5F9C" />
   </Style>
   <Style Selector="TextBox#ComposerTextBox">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Background" Value="{DynamicResource OpenCodeControlComposerPromptBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlComposerPromptBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="{DynamicResource OpenCodeControlComposerPromptCornerRadius}" />
     <Setter Property="FontSize" Value="15" />
     <Setter Property="LineHeight" Value="{DynamicResource OpenCodeControlComposerTextBoxLineHeight}" />
@@ -209,6 +209,28 @@
     <Setter Property="MaxLines" Value="{DynamicResource OpenCodeControlComposerTextBoxMaxLines}" />
     <Setter Property="MinHeight" Value="{DynamicResource OpenCodeControlComposerTextBoxMinHeight}" />
     <Setter Property="Padding" Value="{DynamicResource OpenCodeControlComposerTextBoxPadding}" />
+  </Style>
+  <Style Selector="TextBox#ComposerTextBox:pointerover">
+    <Setter Property="Background" Value="{DynamicResource OpenCodeControlComposerPromptPointerOverBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlComposerPromptPointerOverBorderBrush}" />
+  </Style>
+  <Style Selector="TextBox#ComposerTextBox:focus">
+    <Setter Property="Background" Value="{DynamicResource OpenCodeControlComposerPromptFocusedBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlComposerPromptFocusedBorderBrush}" />
+  </Style>
+  <Style Selector="TextBox#ComposerTextBox /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{DynamicResource OpenCodeControlComposerPromptBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlComposerPromptBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource OpenCodeControlComposerPromptCornerRadius}" />
+  </Style>
+  <Style Selector="TextBox#ComposerTextBox:pointerover /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{DynamicResource OpenCodeControlComposerPromptPointerOverBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlComposerPromptPointerOverBorderBrush}" />
+  </Style>
+  <Style Selector="TextBox#ComposerTextBox:focus /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{DynamicResource OpenCodeControlComposerPromptFocusedBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlComposerPromptFocusedBorderBrush}" />
   </Style>
   <Style Selector="TextBox#ComposerTextBox /template/ TextBlock#PART_Placeholder">
     <Setter Property="Height" Value="{DynamicResource OpenCodeControlComposerTextBoxLineHeight}" />
