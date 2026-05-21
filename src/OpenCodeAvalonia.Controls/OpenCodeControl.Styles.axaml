@@ -198,18 +198,6 @@
     <Setter Property="Padding" Value="{DynamicResource OpenCodeControlTextBoxPadding}" />
     <Setter Property="SelectionBrush" Value="#3B5F9C" />
   </Style>
-  <Style Selector="Border#ComposerInputSurface">
-    <Setter Property="Background" Value="{DynamicResource OpenCodeControlComposerInputBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlStrokeSoftBrush}" />
-  </Style>
-  <Style Selector="Border#ComposerInputSurface:pointerover">
-    <Setter Property="Background" Value="{DynamicResource OpenCodeControlComposerInputHoverBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlComposerInputHoverStrokeBrush}" />
-  </Style>
-  <Style Selector="Border#ComposerInputSurface:focus-within">
-    <Setter Property="Background" Value="{DynamicResource OpenCodeControlComposerInputFocusedBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlComposerInputFocusedStrokeBrush}" />
-  </Style>
   <Style Selector="TextBox#ComposerTextBox">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
@@ -223,7 +211,6 @@
     <Setter Property="Padding" Value="{DynamicResource OpenCodeControlComposerTextBoxPadding}" />
   </Style>
   <Style Selector="TextBox#ComposerTextBox /template/ TextBlock#PART_Placeholder">
-    <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextMutedBrush}" />
     <Setter Property="Height" Value="{DynamicResource OpenCodeControlComposerTextBoxLineHeight}" />
     <Setter Property="LineHeight" Value="{DynamicResource OpenCodeControlComposerTextBoxLineHeight}" />
     <Setter Property="MaxHeight" Value="{DynamicResource OpenCodeControlComposerTextBoxLineHeight}" />
