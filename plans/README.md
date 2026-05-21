@@ -54,6 +54,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Streaming root-cause diagnostics | `plans/2026-05-20-streaming-root-cause-diagnostics-plan.md` |
 | Streaming cadence research brief | `plans/2026-05-20-streaming-cadence-research-brief.md` |
 | Refresh route performance and streaming fast path | `plans/2026-05-20-refresh-route-performance-plan.md` |
+| Node/Vite sidecar build blocker | `plans/2026-05-20-node-vite-sidecar-build-blocker.md` |
 | Composer empty pre-prompt space | `plans/2026-05-17-collapse-empty-composer-preprompt-space-plan.md` |
 | Prompt composer responsive action layout | `plans/2026-05-18-prompt-actions-responsive-layout-plan.md` |
 | Composer Send/Stop button density | `plans/2026-05-19-composer-send-stop-button-density-plan.md` |
