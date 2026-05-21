@@ -4,7 +4,7 @@
 
 - Phase: ready-for-implementation
 - Last updated: 2026-05-21
-- Current confidence: high for a sample-local implementation path; medium for final subjective Zellij-like feel until a manual visual pass is authorized and accepted.
+- Current confidence: very high for sample-local implementation shape after max-confidence review; medium for final subjective Zellij-like feel until a manual visual pass is authorized and accepted.
 - Next action: implement this plan in a separate implementation pass; do not treat this planning record as implementation evidence.
 
 ## Goal
@@ -64,6 +64,15 @@ Make the Zellij SampleHost `stacked` layout render stacked panes as a pane-local
 | Tab styling reuse | `session-id-0875` | Avalonia tab chrome/resource reuse | Reuse top workspace tab classes/style vocabulary or a small shared builder; do not introduce full workspace controls or a built-in `TabControl` rewrite. |
 | UX and validation | `session-id-0874` | Zellij-like behavior, acceptance criteria, edge cases, proof route | One active pane visible per stack, pane-selection-only sub-tabs, no workspace controls, headless proof first, manual visual acceptance later. |
 
+## Max-Confidence Review Lanes
+
+| Lane | Task/session | Scope | Material result |
+| --- | --- | --- | --- |
+| Data model review | `session-id-0873` | Parser/model/resolver correctness and hidden coupling | Add explicit stable stack identity, store selected pane IDs, parse boolean `stacked` values deliberately, and distinguish assigned panes from mounted controls. |
+| Interaction lifecycle review | `session-id-0872` | Control parenting, close/add/startup/re-render safety | Add reparenting proof, close/add sequencing, operation-state coverage, startup coverage, and stale-selection pruning after render-affecting mutations. |
+| Test strategy review | `session-id-0871` | Test coverage and false-confidence traps | Replace obsolete split-row test, avoid `VisibleControls` as mounted proof, add scoped absence assertions, high-pane stacked variants, and exact validation order. |
+| UX scope review | `session-id-0870` | UX/accessibility/style reuse guardrails | Do not reuse `BuildWorkspaceHeaderItem` directly; keep sub-tabs single-row/bounded; expose selected/current state to automation metadata. |
+
 ## Synthesis
 
 - Human-needed decisions: none before implementation.
@@ -73,6 +82,9 @@ Make the Zellij SampleHost `stacked` layout render stacked panes as a pane-local
 - Default stacked semantics: `pane stacked=true { children; }` means all child/placeholder panes are assigned and live, but the UI mounts one selected child pane at a time inside the stack tile.
 - Default controls: stacked sub-tabs are selection-only pane tabs. They have no `+ Pane`, `+ Workspace`, workspace close/hold-close, context menu, placement toggle, layout selector, or corner controls.
 - Default close behavior: use each active pane's existing `OpenCodeControl` toolbar close path. Do not add close buttons to stacked sub-tab headers in this polish slice.
+- Max-confidence finding: make assignment-vs-mounting terminology explicit. `CurrentArrangement.VisiblePanes` and `VisibleControls` should continue to represent assigned panes for compatibility/status, while headless tests should use visual-tree assertions for actually mounted controls.
+- Max-confidence finding: selection state should store selected pane IDs keyed by layout name plus deterministic stack group id, not child indexes.
+- Max-confidence finding: parse `stacked=true` and `stacked=false` deliberately; invalid boolean values should get a targeted diagnostic rather than being silently treated as enabled.
 
 ## Implementation Plan
 
@@ -84,40 +96,49 @@ Make the Zellij SampleHost `stacked` layout render stacked panes as a pane-local
 
 2. **Carry stacked shape through layout resolution.**
    - Add stacked metadata to `ZellijResolvedNode` or an equivalent resolved stack-node shape.
+   - Carry a stable stack group identity on resolved stacked nodes, preferably derived from layout name plus source slot path.
    - Keep existing slot assignment behavior so stacked children still consume panes and `CurrentArrangement.VisiblePanes` includes every assigned pane.
-   - Make stack group identity deterministic from the existing slot path so selection state can be keyed per workspace and per stack slot.
+   - Make stack group identity deterministic so selection state can be keyed per workspace, layout, and stack slot without colliding across layouts.
    - Preserve count/variant selection semantics; stacked groups should not hide panes when they can assign them through `children`.
 
 3. **Add pane-local stacked selection state.**
-   - Add sample-local selected stacked pane state to `ZellijSampleTab`, keyed by stack group id.
+   - Add sample-local selected stacked pane state to `ZellijSampleTab`, keyed by layout plus stack group id.
+   - Store selected pane IDs, not child indexes or slot positions.
    - Default missing or stale selection to the first remaining child pane.
-   - When the active stacked pane closes, select the next sibling if available, otherwise the previous sibling.
+   - Prune stale selection after any render-affecting mutation that can move panes into or out of stacks.
+   - When the active stacked pane closes successfully, select the next sibling if available, otherwise the previous sibling; preserve the old selection if shutdown fails and the pane remains.
    - When only one child remains in a stack, render the pane directly or suppress dead sub-tab chrome.
-   - When `+ Pane` adds a pane into the active stack, prefer making the new pane active so the action is visible.
+   - When workspace-level `+ Pane` adds a pane, re-arrange first; if the new pane is assigned inside any stack, prefer making it active in that stack so the action is visible.
 
 4. **Render stacked nodes before ordinary split rendering.**
    - In `MainWindow.BuildResolvedNode(...)`, detect a resolved stacked node before row/column grid creation.
    - Build a pane-local stacked host with a compact sub-tab strip and one content host.
    - Mount only the selected child pane's `OpenCodeControl`; keep inactive assigned panes in tab/sample state without treating them as hidden/overflow.
    - Avoid reparenting bugs by continuing to detach existing pane controls before each render and by only adding the selected control to the current visual tree.
+   - Keep `VisibleControls` assignment-derived for compatibility; use visual-tree checks or a dedicated helper in tests to prove mounted controls.
 
 5. **Reuse top tab chrome without workspace behavior.**
    - Reuse `zellijChromeButton`, `zellijWorkspaceSelect`, `zellijWorkspaceTabBubble`, and `zellijChromeActive` style vocabulary where it fits.
    - If needed, add narrow nested-stack modifier classes such as `zellijStackedPaneTabs`/`zellijStackedPaneTabBubble` for spacing and width only.
    - Prefer extracting a small sample-local helper for shared tab-bubble/header item creation if it avoids duplicating non-trivial style/class wiring.
+   - Do not reuse `BuildWorkspaceHeaderItem` directly because it brings workspace context menus and hold-close behavior.
    - Do not call or embed `BuildWorkspaceControls()`, `_workspaceHeaderContent`, `_addPaneButton`, `_layoutSelector`, `CreateAddWorkspaceButton()`, workspace context menus, or `HoldToCloseButton` in the stacked sub-tab strip.
 
 6. **Preserve accessibility and interaction basics.**
    - Use real `Button` controls for stacked pane selection, not inert `Border` click handlers.
    - Set automation names/tooltips such as `Select stacked pane <title>`.
+   - Expose selected/current state in automation metadata or help text for the active stacked sub-tab.
    - Ensure active state is visible through fill/border/accent, not only font weight.
    - Keep keyboard activation through normal button focus plus Space/Enter; do not add global shortcuts in this slice.
-   - Bound long titles with trimming/max width and keep full title in tooltip/automation metadata.
+   - Keep the sub-tab strip single-row and bounded; bound long titles with trimming/max width and keep full title in tooltip/automation metadata.
 
 7. **Update tests and stale assertions.**
    - Replace or rename `MainWindowRendersStackedLayoutAsSixtyFortyRowsWithoutRealSidecar` because it currently proves the old split behavior.
    - Add parser/model/resolver tests for stacked metadata and assignment counts.
-   - Add headless UI tests for nested stacked host structure, active-tab styling/content switch, absence of workspace controls inside the stack host, close fallback selection, and selection persistence across harmless re-render.
+   - Add parser tests that remove/reverse the existing expectation that imported layouts report a `stacked` diagnostic.
+   - Add layout-engine tests for both the imported `stacked` layout and high-pane `vertical3`/`vertical4` variants that use `stacked=true`.
+   - Add headless UI tests for nested stacked host structure, active-tab styling/content switch, absence of workspace controls inside the stack host, close fallback selection, add-pane selection, startup/operation-state preservation, reparenting, and selection persistence across harmless re-render.
+   - Scope absence checks to the stacked host so top-level workspace controls can still exist.
 
 ## Acceptance Criteria
 
@@ -127,6 +148,7 @@ Make the Zellij SampleHost `stacked` layout render stacked panes as a pane-local
 - The sub-tab strip visually belongs to the same chrome family as the top workspace tabs.
 - The sub-tab strip contains only pane-selection affordances and excludes workspace-level add/close/context/corner controls.
 - Valid stacked layouts keep `CurrentArrangement.HiddenPanes` empty when all panes can be assigned.
+- `CurrentArrangement.VisiblePanes`/`VisibleControls` may include inactive assigned stack panes, but only the selected stack child is mounted in the visual tree.
 - Switching stacked sub-tabs preserves each pane's sample/runtime state and does not reset sessions, drafts, or pending-operation state.
 - Closing the active stacked pane uses the existing graceful pane close path and selects a sensible remaining sibling.
 - Empty and one-pane stacks do not crash and do not show useless tab chrome.
@@ -136,8 +158,10 @@ Make the Zellij SampleHost `stacked` layout render stacked panes as a pane-local
 
 - Focused parser/model tests for `stacked=true` metadata and diagnostics.
 - Focused layout-engine tests proving stacked groups assign all intended panes and do not mark valid panes hidden.
-- Focused headless SampleHost tests for stacked host structure and selection interaction.
-- Focused close/re-render tests for active stacked selection fallback and persistence.
+- Focused layout-engine tests for `vertical3`/`vertical4` high-pane stacked variants so the implementation is not only proven for the imported `stacked` layout.
+- Focused headless SampleHost tests for stacked host structure, selection interaction, style classes, scoped absence of forbidden workspace controls, and mounted-control visual-tree state.
+- Focused close/add/re-render tests for active stacked selection fallback, new-pane selection, stale-selection pruning, and persistence.
+- Focused startup/operation-state tests proving inactive stacked panes still participate in sample startup/state and that selection does not reset pane state.
 - Then run the full Zellij SampleHost test project.
 - Then run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` for normal code-write validation.
 - Do not run GUI/app launch commands such as `dotnet run`, `run-windows.cmd`, or `debug-windows.cmd` unless a later user prompt explicitly authorizes that exact launch; report manual visual smoke as `not run` or `blocked on manual UI validation`.
@@ -158,6 +182,8 @@ Make the Zellij SampleHost `stacked` layout render stacked panes as a pane-local
 - 2026-05-21: Created task worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-stacked-tabs-plan` on branch `ai/stacked-tabs-plan` from `origin/dev`.
 - 2026-05-21: Ran three read-only investigate/xhigh lanes: layout architecture (`session-id-0876`), tab styling reuse (`session-id-0875`), and UX/validation (`session-id-0874`).
 - 2026-05-21: Synthesized the lanes into this plan without implementing product/source/test changes.
+- 2026-05-21: Ran an additional max-confidence review round with four read-only investigate/xhigh lanes: data model (`session-id-0873`), interaction lifecycle (`session-id-0872`), test strategy (`session-id-0871`), and UX scope (`session-id-0870`).
+- 2026-05-21: Updated this plan with max-confidence findings around stack identity, pane-ID selection, assigned-versus-mounted semantics, add/close sequencing, style reuse guardrails, and validation proof quality.
 
 ## Implementation Handoff
 
