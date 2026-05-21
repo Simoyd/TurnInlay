@@ -25,11 +25,26 @@
   <Style Selector="Button.zellijWorkspaceSelect">
     <Setter Property="HorizontalContentAlignment" Value="Left" />
     <Setter Property="Padding" Value="9,2" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
   </Style>
   <Style Selector="Button.zellijWorkspaceSelect.zellijChromeActive">
     <Setter Property="Foreground" Value="#F3F7FC" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTabBubble">
+    <Setter Property="Background" Value="#0E1622" />
+    <Setter Property="BorderBrush" Value="#202C3B" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="7" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTabBubble.zellijChromeActive">
     <Setter Property="Background" Value="#16233A" />
     <Setter Property="BorderBrush" Value="#3B5F9C" />
+  </Style>
+  <Style Selector="Border.zellijWorkspaceTabBubble.zellijWorkspaceHorizontalSeparated">
+    <Setter Property="BorderBrush" Value="#2B384A" />
   </Style>
   <Style Selector="Button.zellijWorkspaceAction">
     <Setter Property="Foreground" Value="#9AA6B4" />
@@ -49,8 +64,8 @@
   </Style>
   <Style Selector="Button.zellijWorkspaceHoldClose:pointerover">
     <Setter Property="Foreground" Value="#FCA5A5" />
-    <Setter Property="Background" Value="#2A2028" />
-    <Setter Property="BorderBrush" Value="#694153" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
   </Style>
   <Style Selector="Button.zellijWorkspaceHoldClose:focus">
     <Setter Property="BorderBrush" Value="#7AA2F7" />
