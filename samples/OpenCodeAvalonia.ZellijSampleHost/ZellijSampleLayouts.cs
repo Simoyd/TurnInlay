@@ -20,7 +20,7 @@ layout {
     tab min_panes=1 {
       pane split_direction="horizontal" {
         pane name="Lead" size="60%";
-        pane { children; }
+        pane split_direction="vertical" { children; }
       }
     }
   }

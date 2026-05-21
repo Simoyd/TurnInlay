@@ -110,6 +110,25 @@ swap_tiled_layout name="test2" {
     }
 
     [Fact]
+    public void Test2SplitsRemainingPanesAcrossTheBottom()
+    {
+        var document = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
+
+        var arranged = ZellijLayoutEngine.ArrangeSpecificLayout(document, "test2", CreatePanes(5));
+
+        Assert.NotNull(arranged);
+        Assert.Empty(arranged.HiddenPanes);
+        Assert.Equal(ZellijSplitDirection.Horizontal, arranged.Root.SplitDirection);
+        Assert.Equal(2, arranged.Root.Children.Count);
+        Assert.Equal("pane-1", arranged.Root.Children[0].Assignment?.Pane.Id);
+        Assert.Equal(60, arranged.Root.Children[0].SizePercent);
+
+        var bottomRow = arranged.Root.Children[1];
+        Assert.Equal(ZellijSplitDirection.Vertical, bottomRow.SplitDirection);
+        Assert.Equal(new[] { "pane-2", "pane-3", "pane-4", "pane-5" }, bottomRow.Children.Select(child => child.Assignment?.Pane.Id));
+    }
+
+    [Fact]
     public void EngineReservesLaterFixedSlotsBeforeEarlyChildrenPlaceholders()
     {
         var document = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
