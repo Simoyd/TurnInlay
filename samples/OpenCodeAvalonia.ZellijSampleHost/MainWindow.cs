@@ -25,6 +25,7 @@ public sealed class MainWindow : Window
     private const double WorkspaceAddPaneLeftWidth = 62;
     private const double WorkspaceLeftSelectMaxWidth = 144;
     private const double WorkspaceLeftTitleMaxWidth = 126;
+    private const double StackedPaneTabMaxWidth = 156;
 
     private readonly ZellijLayoutDocument _layoutDocument;
     private readonly IReadOnlyList<ZellijLayoutCatalogEntry> _layoutCatalog;
@@ -245,6 +246,11 @@ public sealed class MainWindow : Window
         WirePaneControl(pane);
         tab.Panes.Add(pane);
         RenderActiveTab();
+        if (TrySelectPaneInAnyStack(tab, pane.Id, CurrentArrangement.Root))
+        {
+            RenderActiveTab();
+        }
+
         _statusText = $"Added {pane.Title} to {tab.Title}; starting runtime session...";
         _ = StartAddedPaneAsync(tab, pane, _defaultStartupCts.Token);
         return pane;
@@ -811,6 +817,7 @@ public sealed class MainWindow : Window
                 ActiveTab.SelectedLayoutName = CurrentArrangement.LayoutName;
             }
 
+            PruneStackSelections(ActiveTab, CurrentArrangement.Root);
             SetLayoutSelectorSelection(ActiveTab.SelectedLayoutName);
 
             DetachPaneControls();
@@ -973,6 +980,12 @@ public sealed class MainWindow : Window
             return;
         }
 
+        if (node.IsStacked)
+        {
+            BuildStackedResolvedNode(node, parent);
+            return;
+        }
+
         if (parent is Grid grid)
         {
             if (node.SplitDirection == ZellijSplitDirection.Horizontal)
@@ -1003,6 +1016,283 @@ public sealed class MainWindow : Window
                     BuildResolvedNode(node.Children[i], childPanel);
                 }
             }
+        }
+    }
+
+    private void BuildStackedResolvedNode(ZellijResolvedNode node, Panel parent)
+    {
+        var keyedChildren = node.Children
+            .Select(child => new { Node = child, Assignment = FindFirstAssignment(child) })
+            .Where(child => child.Assignment is not null)
+            .ToArray();
+        if (keyedChildren.Length == 0)
+        {
+            return;
+        }
+
+        if (keyedChildren.Length == 1)
+        {
+            BuildResolvedNode(keyedChildren[0].Node, parent);
+            return;
+        }
+
+        var tab = ActiveTab;
+        var stackGroupId = node.StackGroupId!;
+        var selectedPaneId = ResolveSelectedStackPaneId(tab, stackGroupId, keyedChildren.Select(child => child.Assignment!).ToArray());
+        var selectedChild = keyedChildren.FirstOrDefault(child => string.Equals(child.Assignment!.Pane.Id, selectedPaneId, StringComparison.Ordinal)) ?? keyedChildren[0];
+
+        var tabStrip = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = WorkspaceChromeGap,
+            Focusable = false,
+            ClipToBounds = true,
+        };
+        tabStrip.Classes.Add("zellijStackedPaneTabs");
+        AutomationProperties.SetName(tabStrip, $"Stacked pane tabs {stackGroupId}");
+
+        foreach (var child in keyedChildren)
+        {
+            tabStrip.Children.Add(BuildStackedPaneTab(stackGroupId, child.Assignment!, string.Equals(child.Assignment!.Pane.Id, selectedPaneId, StringComparison.Ordinal)));
+        }
+
+        var contentHost = CreateChildGrid();
+        AutomationProperties.SetName(contentHost, $"Stacked pane content {stackGroupId}");
+        BuildResolvedNode(selectedChild.Node, contentHost);
+
+        var hostGrid = new Grid
+        {
+            RowDefinitions = new RowDefinitions("Auto,*"),
+            RowSpacing = ThinPaneGap,
+            Focusable = false,
+            ClipToBounds = true,
+        };
+        hostGrid.Children.Add(tabStrip);
+        Grid.SetRow(contentHost, 1);
+        hostGrid.Children.Add(contentHost);
+
+        var host = new Border
+        {
+            Child = hostGrid,
+            Focusable = false,
+            ClipToBounds = true,
+        };
+        host.Classes.Add("zellijStackedPaneHost");
+        AutomationProperties.SetName(host, $"Stacked pane group {stackGroupId}");
+        parent.Children.Add(host);
+    }
+
+    private Control BuildStackedPaneTab(string stackGroupId, ZellijPaneAssignment assignment, bool isSelected)
+    {
+        var title = assignment.Pane.Title;
+        var titleText = new TextBlock
+        {
+            Text = title,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = StackedPaneTabMaxWidth,
+            MaxLines = 1,
+        };
+
+        var selectButton = new Button
+        {
+            Content = titleText,
+            FontWeight = isSelected ? FontWeight.SemiBold : FontWeight.Normal,
+            MinWidth = 0,
+            MinHeight = WorkspaceChromeRowHeight,
+            MaxWidth = StackedPaneTabMaxWidth + 24,
+        };
+        selectButton.Classes.Add("zellijChromeButton");
+        selectButton.Classes.Add("zellijWorkspaceSelect");
+        selectButton.Classes.Add("zellijStackedPaneSelect");
+        if (isSelected)
+        {
+            selectButton.Classes.Add("zellijChromeActive");
+        }
+
+        selectButton.Click += (_, _) =>
+        {
+            ActiveTab.SelectedStackedPaneIds[stackGroupId] = assignment.Pane.Id;
+            RenderActiveTab();
+        };
+        AutomationProperties.SetName(selectButton, $"Select stacked pane {title}");
+        AutomationProperties.SetHelpText(selectButton, isSelected ? "Current stacked pane" : "Inactive stacked pane");
+        ToolTip.SetTip(selectButton, $"Select stacked pane {title}");
+
+        var item = new Border
+        {
+            MinHeight = WorkspaceChromeRowHeight,
+            Focusable = false,
+            Child = selectButton,
+        };
+        item.Classes.Add("zellijWorkspaceTabBubble");
+        item.Classes.Add("zellijStackedPaneTabBubble");
+        if (isSelected)
+        {
+            item.Classes.Add("zellijChromeActive");
+        }
+
+        AutomationProperties.SetName(item, $"Stacked pane tab {title}");
+        ToolTip.SetTip(item, title);
+        return item;
+    }
+
+    private static ZellijPaneAssignment? FindFirstAssignment(ZellijResolvedNode node)
+    {
+        if (node.Assignment is not null)
+        {
+            return node.Assignment;
+        }
+
+        foreach (var child in node.Children)
+        {
+            var assignment = FindFirstAssignment(child);
+            if (assignment is not null)
+            {
+                return assignment;
+            }
+        }
+
+        return null;
+    }
+
+    private static string ResolveSelectedStackPaneId(ZellijSampleTab tab, string stackGroupId, IReadOnlyList<ZellijPaneAssignment> assignments)
+    {
+        if (assignments.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        if (tab.SelectedStackedPaneIds.TryGetValue(stackGroupId, out var selectedPaneId)
+            && assignments.Any(assignment => string.Equals(assignment.Pane.Id, selectedPaneId, StringComparison.Ordinal)))
+        {
+            return selectedPaneId;
+        }
+
+        var fallbackPaneId = assignments[0].Pane.Id;
+        tab.SelectedStackedPaneIds[stackGroupId] = fallbackPaneId;
+        return fallbackPaneId;
+    }
+
+    private static void PruneStackSelections(ZellijSampleTab tab, ZellijResolvedNode root)
+    {
+        var validSelections = new HashSet<string>(StringComparer.Ordinal);
+        PruneStackSelections(tab, root, validSelections);
+
+        foreach (var staleKey in tab.SelectedStackedPaneIds.Keys.Where(key => !validSelections.Contains(key)).ToArray())
+        {
+            tab.SelectedStackedPaneIds.Remove(staleKey);
+        }
+    }
+
+    private static void PruneStackSelections(ZellijSampleTab tab, ZellijResolvedNode node, HashSet<string> validSelections)
+    {
+        if (node.IsStacked)
+        {
+            var assignments = node.Children
+                .Select(FindFirstAssignment)
+                .Where(assignment => assignment is not null)
+                .Select(assignment => assignment!)
+                .ToArray();
+            if (assignments.Length > 1)
+            {
+                var stackGroupId = node.StackGroupId!;
+                validSelections.Add(stackGroupId);
+                _ = ResolveSelectedStackPaneId(tab, stackGroupId, assignments);
+            }
+        }
+
+        foreach (var child in node.Children)
+        {
+            PruneStackSelections(tab, child, validSelections);
+        }
+    }
+
+    private static bool TrySelectPaneInAnyStack(ZellijSampleTab tab, string paneId, ZellijResolvedNode root)
+    {
+        if (!TryFindStackContainingPane(root, paneId, out var stackGroupId))
+        {
+            return false;
+        }
+
+        tab.SelectedStackedPaneIds[stackGroupId] = paneId;
+        return true;
+    }
+
+    private static bool TryFindStackContainingPane(ZellijResolvedNode node, string paneId, out string stackGroupId)
+    {
+        if (node.IsStacked && node.Children.Count > 1)
+        {
+            foreach (var child in node.Children)
+            {
+                if (string.Equals(FindFirstAssignment(child)?.Pane.Id, paneId, StringComparison.Ordinal))
+                {
+                    stackGroupId = node.StackGroupId!;
+                    return true;
+                }
+            }
+        }
+
+        foreach (var child in node.Children)
+        {
+            if (TryFindStackContainingPane(child, paneId, out stackGroupId))
+            {
+                return true;
+            }
+        }
+
+        stackGroupId = string.Empty;
+        return false;
+    }
+
+    private (string StackGroupId, string PaneId)? FindStackSelectionAfterRemoval(ZellijSampleTab tab, string paneId)
+    {
+        return CurrentArrangement is null ? null : FindStackSelectionAfterRemoval(tab, CurrentArrangement.Root, paneId);
+    }
+
+    private static (string StackGroupId, string PaneId)? FindStackSelectionAfterRemoval(ZellijSampleTab tab, ZellijResolvedNode node, string paneId)
+    {
+        if (node.IsStacked && node.Children.Count > 1)
+        {
+            var assignments = node.Children
+                .Select(FindFirstAssignment)
+                .Where(assignment => assignment is not null)
+                .Select(assignment => assignment!)
+                .ToArray();
+            var removedIndex = Array.FindIndex(assignments, assignment => string.Equals(assignment.Pane.Id, paneId, StringComparison.Ordinal));
+            if (removedIndex >= 0)
+            {
+                var stackGroupId = node.StackGroupId!;
+                if (tab.SelectedStackedPaneIds.TryGetValue(stackGroupId, out var selectedPaneId)
+                    && string.Equals(selectedPaneId, paneId, StringComparison.Ordinal))
+                {
+                    var fallbackIndex = removedIndex + 1 < assignments.Length ? removedIndex + 1 : removedIndex - 1;
+                    if (fallbackIndex >= 0)
+                    {
+                        return (stackGroupId, assignments[fallbackIndex].Pane.Id);
+                    }
+                }
+
+                return null;
+            }
+        }
+
+        foreach (var child in node.Children)
+        {
+            var selection = FindStackSelectionAfterRemoval(tab, child, paneId);
+            if (selection is not null)
+            {
+                return selection;
+            }
+        }
+
+        return null;
+    }
+
+    private static void ApplyStackSelection(ZellijSampleTab tab, (string StackGroupId, string PaneId)? selection)
+    {
+        if (selection is not null)
+        {
+            tab.SelectedStackedPaneIds[selection.Value.StackGroupId] = selection.Value.PaneId;
         }
     }
 
@@ -1264,9 +1554,11 @@ public sealed class MainWindow : Window
         }
 
         var tab = FindPaneOwner(pane);
+        var fallbackStackSelection = FindStackSelectionAfterRemoval(tab, pane.Id);
         if (!pane.IsStarted)
         {
             tab.Panes.Remove(pane);
+            ApplyStackSelection(tab, fallbackStackSelection);
             RenderActiveTab();
             _statusText = $"Closed not-started sample pane {pane.Title}. No runtime shutdown, archive, or delete was performed.";
             return;
@@ -1281,6 +1573,7 @@ public sealed class MainWindow : Window
             pane.IsStarted = false;
             pane.IsOperationInProgress = false;
             tab.Panes.Remove(pane);
+            ApplyStackSelection(tab, fallbackStackSelection);
             RenderActiveTab();
             _statusText = $"Closed {pane.Title} after successful control shutdown. No archive, delete, or runtime kill was performed.";
         }

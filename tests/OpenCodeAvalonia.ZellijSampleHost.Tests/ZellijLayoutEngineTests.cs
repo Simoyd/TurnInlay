@@ -175,7 +175,27 @@ swap_tiled_layout name="fallback" {
         Assert.Equal(4, vertical3FourPanes.VisiblePanes.Count);
         Assert.NotNull(stackedThreePanes);
         Assert.Empty(stackedThreePanes.HiddenPanes);
+        Assert.Equal(3, stackedThreePanes.VisiblePanes.Count);
+        Assert.True(stackedThreePanes.Root.Children[1].IsStacked);
+        Assert.Equal("stacked:slot.2", stackedThreePanes.Root.Children[1].StackGroupId);
         Assert.Null(stackedTwoPanes);
+    }
+
+    [Fact]
+    public void ImportedStackedLayoutAssignsAllChildrenInsideStableStackGroup()
+    {
+        var document = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
+
+        var arranged = ZellijLayoutEngine.ArrangeSpecificLayout(document, "stacked", CreatePanes(5));
+
+        Assert.NotNull(arranged);
+        Assert.Empty(arranged.HiddenPanes);
+        Assert.Equal(5, arranged.VisiblePanes.Count);
+        Assert.Equal(ZellijSplitDirection.Vertical, arranged.Root.SplitDirection);
+        var stacked = arranged.Root.Children[1];
+        Assert.True(stacked.IsStacked);
+        Assert.Equal("stacked:slot.2", stacked.StackGroupId);
+        Assert.Equal(new[] { "pane-2", "pane-3", "pane-4", "pane-5" }, stacked.Children.Select(child => child.Assignment?.Pane.Id));
     }
 
     [Fact]
@@ -215,6 +235,38 @@ swap_tiled_layout name="fallback" {
         Assert.Equal(ZellijSplitDirection.Horizontal, secondGroupedColumn.SplitDirection);
         Assert.Equal(new[] { "pane-2", "pane-3" }, firstGroupedColumn.Children.Select(child => child.Assignment?.Pane.Id));
         Assert.Equal(new[] { "pane-4", "pane-5" }, secondGroupedColumn.Children.Select(child => child.Assignment?.Pane.Id));
+    }
+
+    [Fact]
+    public void Vertical3HighPaneVariantUsesStackedFirstColumnWithoutHidingPanes()
+    {
+        var document = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
+
+        var arranged = ZellijLayoutEngine.ArrangeSpecificLayout(document, "vertical3", CreatePanes(10));
+
+        Assert.NotNull(arranged);
+        Assert.Empty(arranged.HiddenPanes);
+        Assert.Equal(10, arranged.VisiblePanes.Count);
+        var stackedColumn = arranged.Root.Children[0];
+        Assert.True(stackedColumn.IsStacked);
+        Assert.Equal("vertical3:slot.1", stackedColumn.StackGroupId);
+        Assert.Equal(new[] { "pane-1", "pane-2", "pane-3", "pane-4" }, stackedColumn.Children.Select(child => child.Assignment?.Pane.Id));
+    }
+
+    [Fact]
+    public void Vertical4HighPaneVariantUsesStackedFirstColumnWithoutHidingPanes()
+    {
+        var document = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
+
+        var arranged = ZellijLayoutEngine.ArrangeSpecificLayout(document, "vertical4", CreatePanes(13));
+
+        Assert.NotNull(arranged);
+        Assert.Empty(arranged.HiddenPanes);
+        Assert.Equal(13, arranged.VisiblePanes.Count);
+        var stackedColumn = arranged.Root.Children[0];
+        Assert.True(stackedColumn.IsStacked);
+        Assert.Equal("vertical4:slot.1", stackedColumn.StackGroupId);
+        Assert.Equal(new[] { "pane-1", "pane-2", "pane-3", "pane-4" }, stackedColumn.Children.Select(child => child.Assignment?.Pane.Id));
     }
 
     [Fact]

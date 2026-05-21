@@ -48,7 +48,8 @@ layout {
         Assert.Equal(new[] { "staggered", "enlarged", "spread" }, document.FloatingLayouts);
         Assert.Contains(document.SwapLayouts.Single(layout => layout.Name == "vertical3").Variants, variant => variant.ExactPanes == 4);
         Assert.Contains(document.SwapLayouts.Single(layout => layout.Name == "vertical3").Variants, variant => variant.MinPanes == 10);
-        Assert.Contains(document.Diagnostics, diagnostic => diagnostic.Contains("stacked", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(document.Diagnostics, diagnostic => diagnostic.Contains("unsupported pane property 'stacked'", StringComparison.OrdinalIgnoreCase));
+        Assert.True(document.SwapLayouts.Single(layout => layout.Name == "stacked").Variants.Single().Root.Children[1].IsStacked);
     }
 
     [Fact]
@@ -92,6 +93,31 @@ layout {
         Assert.Null(anonymousGroup.SplitDirection);
         Assert.Equal(2, anonymousGroup.Children.Count);
         Assert.All(anonymousGroup.Children, child => Assert.Null(child.SplitDirection));
+    }
+
+    [Fact]
+    public void ParserReadsStackedBooleanDeliberatelyAndReportsInvalidValues()
+    {
+        const string text = """
+swap_tiled_layout name="custom" {
+  tab exact_panes=3 {
+    pane split_direction="vertical" {
+      pane stacked=true { children; }
+      pane stacked=false { pane; pane; }
+      pane stacked=maybe { pane; pane; }
+    }
+  }
+}
+""";
+
+        var document = ZellijLayoutParser.Parse(text);
+        var children = document.SwapLayouts.Single().Variants.Single().Root.Children;
+
+        Assert.True(children[0].IsStacked);
+        Assert.False(children[1].IsStacked);
+        Assert.False(children[2].IsStacked);
+        Assert.Contains(document.Diagnostics, diagnostic => diagnostic.Contains("invalid boolean value 'maybe' for 'stacked'", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(document.Diagnostics, diagnostic => diagnostic.Contains("unsupported pane property 'stacked'", StringComparison.OrdinalIgnoreCase));
     }
 
     private static ZellijPaneDescriptor[] CreatePanes(int count)

@@ -26,7 +26,8 @@ public sealed record ZellijPaneNode(
     int? SizePercent,
     string? Name,
     IReadOnlyList<ZellijPaneNode> Children,
-    bool HasChildrenPlaceholder);
+    bool HasChildrenPlaceholder,
+    bool IsStacked = false);
 
 public sealed record ZellijPaneDescriptor(
     string Id,
@@ -43,9 +44,12 @@ public sealed record ZellijResolvedNode(
     ZellijSplitDirection? SplitDirection,
     IReadOnlyList<ZellijResolvedNode> Children,
     ZellijPaneAssignment? Assignment,
-    int? SizePercent)
+    int? SizePercent,
+    string? StackGroupId = null)
 {
     public bool IsLeaf => Assignment is not null;
+
+    public bool IsStacked => StackGroupId is not null;
 }
 
 public sealed record ZellijArrangedLayout(

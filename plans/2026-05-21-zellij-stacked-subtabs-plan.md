@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready-for-implementation
+- Phase: implemented in implementation lane; pending coordinator review and handoff/commit
 - Last updated: 2026-05-21
 - Current confidence: very high for sample-local implementation shape after max-confidence review; medium for final subjective Zellij-like feel until a manual visual pass is authorized and accepted.
-- Next action: implement this plan in a separate implementation pass; do not treat this planning record as implementation evidence.
+- Next action: coordinator review, optional additional validation, and separate handoff/commit lane per user instruction.
 
 ## Goal
 
@@ -43,7 +43,9 @@ Make the Zellij SampleHost `stacked` layout render stacked panes as a pane-local
 - `docs/decisions/2026-04-23-sample-host-zellij-swap-layout-subset.md`: `stacked` was optional follow-up metadata in the sample-owned Zellij subset.
 - `plans/README.md`: dated plans need a flat done ledger and `Manual Blocker And Bypass Ledger`.
 
-## Current Evidence
+## Pre-Implementation Evidence
+
+The following evidence was captured before the implementation lane changed the sample-local parser/model/resolver/UI behavior. It is retained as historical rationale for the implementation route, not as current source-state truth.
 
 - `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleLayouts.cs:221-226` defines the imported `stacked` layout as `pane stacked=true { children; }` after a leading pane.
 - `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleLayouts.cs:87-90` and `:169-172` also use `stacked=true` in high-pane `vertical3` and `vertical4` variants.
@@ -154,6 +156,41 @@ Make the Zellij SampleHost `stacked` layout render stacked panes as a pane-local
 - Empty and one-pane stacks do not crash and do not show useless tab chrome.
 - Long or many pane titles remain bounded and readable enough for headless structural proof, with subjective visual feel left to manual acceptance.
 
+## Implementation Summary
+
+- Added sample-local `stacked` parsing/model/resolved metadata with deterministic stack ids shaped as `<layout>:<slot>`.
+- Added `ZellijSampleTab` selected stacked pane state keyed per workspace/tab by resolved stack group id and storing pane ids.
+- Rendered stacked resolved nodes in `MainWindow` as a pane-local sub-tab strip plus one mounted active child pane while preserving `CurrentArrangement.VisiblePanes`/`VisibleControls` as assigned panes.
+- Added add/close/re-render guardrails: added panes select themselves when assigned into a stack, stale selections prune on render, selected close falls forward/back only after removal succeeds, and one-child stacks suppress sub-tab chrome.
+- Reused existing workspace chrome style classes for nested sub-tabs and added only narrow sample-local stacked modifier classes.
+- Added stacked-specific headless proof that switching pane-local sub-tabs preserves started sessions, drafts, and a pending pane operation flag without remounting inactive pane controls.
+
+## Follow-Up Implementation Evidence
+
+- `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs`: `StackedSubTabSelectionPreservesStartedSessionDraftAndOperationState` proves started pane sessions, draft text, and `IsOperationInProgress` survive switching stacked sub-tabs while only the selected stacked child is mounted.
+
+## Changed Files
+
+- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijLayoutModel.cs`
+- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijLayoutParser.cs`
+- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijLayoutEngine.cs`
+- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleTab.cs`
+- `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`
+- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleChrome.Styles.axaml`
+- `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijLayoutParserTests.cs`
+- `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijLayoutEngineTests.cs`
+- `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs`
+
+## Implementation Validation
+
+- failed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj` failed before test execution with a transient MSBuild file lock on `src/OpenCodeAvalonia.Core/bin/Debug/net10.0/OpenCodeAvalonia.Core.deps.json`.
+- passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --no-restore -m:1` passed 81/81 tests.
+- passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed all fast test projects: Core 15/15, Runtime 317/317, Controls 219/219, DebugHost 22/22, ZellijSampleHost 81/81.
+- failed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~StackedSubTabSelectionPreservesStartedSessionDraftAndOperationState"` initially failed because the draft test also asserted a selected pane toolbar button was present in the visual tree; that was broader than the review gap and was removed.
+- passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~StackedSubTabSelectionPreservesStartedSessionDraftAndOperationState"` passed 1/1 after narrowing the assertion to startup/session/draft/operation-state preservation.
+- passed: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~Stacked"` passed 9/9 focused stacked tests.
+- not run: GUI/app launch or manual visual smoke; not authorized for this implementation lane.
+
 ## Validation Strategy
 
 - Focused parser/model tests for `stacked=true` metadata and diagnostics.
@@ -173,7 +210,7 @@ Make the Zellij SampleHost `stacked` layout render stacked panes as a pane-local
 | Manual UI visual acceptance | Not required for plan creation; later implementation cannot claim subjective visual parity without it | User did not authorize app launch in this planning task. |
 | GUI/app launch | Blocked unless explicitly authorized later | Repo policy forbids routine agent-run UI launches. |
 | External credentials/accounts/sidecar artifacts | Not applicable | Planned scope is sample-local layout/chrome with headless tests. |
-| Bypasses used | None | No implementation or validation bypass was used in this planning pass. |
+| Bypasses used | None | Implementation used headless tests only; no GUI launch was authorized or attempted. |
 
 ## Flat Done Ledger
 
@@ -184,6 +221,11 @@ Make the Zellij SampleHost `stacked` layout render stacked panes as a pane-local
 - 2026-05-21: Synthesized the lanes into this plan without implementing product/source/test changes.
 - 2026-05-21: Ran an additional max-confidence review round with four read-only investigate/xhigh lanes: data model (`session-id-0873`), interaction lifecycle (`session-id-0872`), test strategy (`session-id-0871`), and UX scope (`session-id-0870`).
 - 2026-05-21: Updated this plan with max-confidence findings around stack identity, pane-ID selection, assigned-versus-mounted semantics, add/close sequencing, style reuse guardrails, and validation proof quality.
+- 2026-05-21: Implemented sample-local stacked parser/model/resolver metadata, pane-local sub-tab rendering, selected pane-id lifecycle state, add/close/re-render guardrails, and focused parser/layout/headless UI tests.
+- 2026-05-21: Ran focused Zellij SampleHost tests; initial run failed on transient MSBuild file lock before execution, serial rerun passed 81/81 tests.
+- 2026-05-21: Ran `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`; all fast test projects passed.
+- 2026-05-21: Review follow-up for `session-id-0864` renamed the stale current-evidence section as pre-implementation evidence and added a stacked-specific startup/session/draft/operation-state preservation test.
+- 2026-05-21: Ran focused review-fix validation; the new stacked preservation test passed 1/1 and the stacked-only project filter passed 9/9 after removing one over-broad toolbar visual-tree assertion from the new test.
 
 ## Implementation Handoff
 

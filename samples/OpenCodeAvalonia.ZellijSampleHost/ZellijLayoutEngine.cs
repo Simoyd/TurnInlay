@@ -166,7 +166,8 @@ public static class ZellijLayoutEngine
         IReadOnlyList<ZellijPaneDescriptor> panes,
         List<ZellijPaneAssignment> assigned,
         string slotPrefix,
-        int maxAssignments)
+        int maxAssignments,
+        string layoutName)
     {
         if (node.Children.Count == 0 && !node.HasChildrenPlaceholder)
         {
@@ -178,7 +179,7 @@ public static class ZellijLayoutEngine
         {
             var laterReservedSlots = CountRequiredLeafSlots(node.Children.Skip(i + 1));
             var childMaxAssignments = Math.Max(assigned.Count, maxAssignments - laterReservedSlots);
-            var child = ResolveNode(node.Children[i], panes, assigned, $"{slotPrefix}.{i + 1}", childMaxAssignments);
+            var child = ResolveNode(node.Children[i], panes, assigned, $"{slotPrefix}.{i + 1}", childMaxAssignments, layoutName);
             if (child.Assignment is not null || child.Children.Count > 0)
             {
                 children.Add(child);
@@ -194,7 +195,8 @@ public static class ZellijLayoutEngine
             }
         }
 
-        return new ZellijResolvedNode(node.SplitDirection ?? ZellijSplitDirection.Horizontal, children, null, node.SizePercent);
+        var stackGroupId = node.IsStacked ? $"{layoutName}:{slotPrefix}" : null;
+        return new ZellijResolvedNode(node.SplitDirection ?? ZellijSplitDirection.Horizontal, children, null, node.SizePercent, stackGroupId);
     }
 
     private static ZellijResolvedNode ResolveLeaf(
@@ -226,7 +228,7 @@ public static class ZellijLayoutEngine
         IReadOnlyList<string> diagnostics)
     {
         var assigned = new List<ZellijPaneAssignment>();
-        var resolvedRoot = ResolveNode(variant.Root, panes, assigned, "slot", panes.Count);
+        var resolvedRoot = ResolveNode(variant.Root, panes, assigned, "slot", panes.Count, layoutName);
         var hidden = panes.Skip(assigned.Count).ToArray();
         return new ZellijArrangedLayout(layoutName, resolvedRoot, assigned, hidden, diagnostics);
     }
