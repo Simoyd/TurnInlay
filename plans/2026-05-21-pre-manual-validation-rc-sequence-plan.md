@@ -262,7 +262,7 @@ Each unit should use its own active dated plan or addendum if the scope is too l
 | Synthesize plan | Complete | This artifact captures the three-unit sequence, defaults, blockers, validation, and manual-validation entry criteria. |
 | Update routing docs | Complete | `plans/README.md` and `docs/architecture/current-state.md` route to this plan. |
 | Validate docs-only changes | Complete | `git diff --check` passed; Markdown conflict-marker scan returned no matches; targeted completion-claim wording review was run and the one false-positive route sentence was narrowed. |
-| Commit task-branch handoff | Ready | Commit this plan/routing update locally after final diff review; final response records the exact hash. |
+| Commit task-branch handoff | Complete | Local task-branch commit captures this plan/routing update; final response records the exact tip hash. |
 
 ## Manual Blocker And Bypass Ledger
 
