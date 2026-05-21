@@ -43,13 +43,6 @@
     <Setter Property="Background" Value="#16233A" />
     <Setter Property="BorderBrush" Value="#3B5F9C" />
   </Style>
-  <Style Selector="Border.zellijStackedPaneHost">
-    <Setter Property="Background" Value="#0B111A" />
-    <Setter Property="BorderBrush" Value="#202C3B" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="7" />
-    <Setter Property="Padding" Value="1" />
-  </Style>
   <Style Selector="StackPanel.zellijStackedPaneTabs">
     <Setter Property="Margin" Value="2,2,2,1" />
   </Style>

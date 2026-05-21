@@ -1067,19 +1067,11 @@ public sealed class MainWindow : Window
             Focusable = false,
             ClipToBounds = true,
         };
+        AutomationProperties.SetName(hostGrid, $"Stacked pane group {stackGroupId}");
         hostGrid.Children.Add(tabStrip);
         Grid.SetRow(contentHost, 1);
         hostGrid.Children.Add(contentHost);
-
-        var host = new Border
-        {
-            Child = hostGrid,
-            Focusable = false,
-            ClipToBounds = true,
-        };
-        host.Classes.Add("zellijStackedPaneHost");
-        AutomationProperties.SetName(host, $"Stacked pane group {stackGroupId}");
-        parent.Children.Add(host);
+        parent.Children.Add(hostGrid);
     }
 
     private Control BuildStackedPaneTab(string stackGroupId, ZellijPaneAssignment assignment, bool isSelected)
