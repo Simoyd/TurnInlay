@@ -160,7 +160,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ComposerPromptSurfaceUsesHeaderLikeCornerRadii()
+    public async Task ComposerPromptSurfaceUsesHeaderLikeTextboxChrome()
     {
         await _session.Dispatch(async () =>
         {
@@ -195,9 +195,16 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(promptRadius, composer!.CornerRadius);
             Assert.Equal(statusChipRadius, promptRadius);
             Assert.True(composer.CornerRadius.TopLeft < surfaceRadius.TopLeft, "The transparent prompt box should not inherit the broad base TextBox radius.");
+            AssertSolidBrush(inputSurface.Background, "#1A1F28");
+            AssertSolidBrush(inputSurface.BorderBrush, "#26303D");
             Assert.Equal(Brushes.Transparent, composer.Background);
             Assert.Equal(Brushes.Transparent, composer.BorderBrush);
             Assert.Equal(new Thickness(0), composer.BorderThickness);
+
+            composer.Focus();
+            await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
+            AssertSolidBrush(inputSurface.Background, "#202631");
+            AssertSolidBrush(inputSurface.BorderBrush, "#7AA2F7");
 
             window.Close();
             await fakeSession.DisposeAsync();
