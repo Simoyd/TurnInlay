@@ -17,6 +17,10 @@
   <media:SolidColorBrush x:Key="OpenCodeControlAccentPressedBrush" Color="#6087D8" />
   <media:SolidColorBrush x:Key="OpenCodeControlComposerBrush" Color="#20252E" />
   <media:SolidColorBrush x:Key="OpenCodeControlComposerInputBrush" Color="#1A1F28" />
+  <media:SolidColorBrush x:Key="OpenCodeControlComposerInputHoverBrush" Color="#1D2531" />
+  <media:SolidColorBrush x:Key="OpenCodeControlComposerInputHoverStrokeBrush" Color="#334256" />
+  <media:SolidColorBrush x:Key="OpenCodeControlComposerInputFocusedBrush" Color="#202631" />
+  <media:SolidColorBrush x:Key="OpenCodeControlComposerInputFocusedStrokeBrush" Color="#7AA2F7" />
   <media:SolidColorBrush x:Key="OpenCodeControlAttachmentBackgroundBrush" Color="#27313F" />
   <media:SolidColorBrush x:Key="OpenCodeControlToolBackgroundBrush" Color="#202B39" />
   <media:SolidColorBrush x:Key="OpenCodeControlApprovalBackgroundBrush" Color="#2D2417" />
