@@ -194,7 +194,7 @@ public static class ZellijLayoutEngine
             }
         }
 
-        return new ZellijResolvedNode(node.SplitDirection ?? ZellijSplitDirection.Vertical, children, null, node.SizePercent);
+        return new ZellijResolvedNode(node.SplitDirection ?? ZellijSplitDirection.Horizontal, children, null, node.SizePercent);
     }
 
     private static ZellijResolvedNode ResolveLeaf(

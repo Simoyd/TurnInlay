@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: ready-for-implementation
+- Phase: implementation validated; local handoff authorized
 - Last updated: 2026-05-21
 - Current confidence: high after four read-only max-confidence review lanes
-- Next action: implement in a separate prompt by restoring embedded imported layout text fidelity and fixing sample-local omitted split-direction semantics.
+- Next action: coordinator review/closeout after local task-branch commit; this handoff is not authorized to push, merge, rebase, amend, reset, clean, or delete worktrees/branches.
 
 ## Goal
 
@@ -27,11 +27,11 @@ Make the Zellij SampleHost consistent with the imported local Zellij layout sour
 ## Authority Inputs
 
 - User concern: after the pushed `vertical4` fix, `vertical4` works but `vertical3` does not; the user needs consistency and asked whether config was changed instead of code.
-- Current source evidence:
-  - Embedded `vertical4` now differs from the original local layout: `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleLayouts.cs:110` has `pane split_direction="horizontal" { pane; pane; }`, while `/home/operator/.config/zellij/layouts/default.swap.kdl:82` has `pane { pane; pane; }`.
+- Pre-implementation source evidence:
+  - Embedded `vertical4` differed from the original local layout: `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleLayouts.cs:110` had `pane split_direction="horizontal" { pane; pane; }`, while `/home/operator/.config/zellij/layouts/default.swap.kdl:82` had `pane { pane; pane; }`.
   - `vertical3` still contains anonymous nested groups such as `pane { pane; pane; }` in `ZellijSampleLayouts.cs:49`, `:55`, and `:56`.
   - `ZellijLayoutParser.cs:417-422` preserves omitted `split_direction` as `null`.
-  - `ZellijLayoutEngine.cs:197` currently resolves omitted group split direction to `ZellijSplitDirection.Vertical`.
+  - `ZellijLayoutEngine.cs:197` resolved omitted group split direction to `ZellijSplitDirection.Vertical` before this implementation.
   - `MainWindow.cs:978-1004` renders `Horizontal` as rows/top-bottom and `Vertical` as columns/side-by-side.
 - Existing repo decision: `docs/decisions/2026-04-23-sample-host-zellij-swap-layout-subset.md:72` preserves Zellij orientation meanings: vertical = columns, horizontal = rows.
 - Local layout import plan: `plans/2026-05-21-zellij-local-layouts-plan.md:88-89` says to add imported local layout text while preserving names/pane structures and not read `/home/operator/.config/zellij` at runtime.
@@ -118,7 +118,7 @@ For this plan-only task:
 - Start implementation from this plan in a normal write task worktree.
 - Do not broaden into full Zellij profile loading or `stacked=true` behavior unless the user explicitly promotes that scope.
 - Preserve exact imported layout text where feasible, and put behavior fixes in sample-local semantics/tests.
-- Commit implementation changes on a task branch after validation per `worktree-flow`.
+- Current handoff prompt authorizes only the durable local task-branch commit after validation and scope checks; push, merge, rebase, amend, reset, cleanup, and worktree/branch deletion remain out of scope.
 
 ## Done Ledger
 
@@ -129,7 +129,10 @@ For this plan-only task:
 | Compared original local layout source | Done | Read `/home/operator/.config/zellij/layouts/default.swap.kdl` to confirm embedded `vertical4` drift and `vertical3` anonymous groups. |
 | Ran max-confidence review lanes | Done | Four read-only `investigate` lanes listed above. |
 | Synthesized plan | Done | This artifact records defaults, evidence, acceptance criteria, validation, and handoff. |
-| Implemented consistency fix | Not started | Explicitly out of scope for this planning turn. |
+| Implemented consistency fix | Done | Restored embedded `vertical4` anonymous five-pane group in `ZellijSampleLayouts.cs`; changed omitted logical group resolution to `Horizontal` in `ZellijLayoutEngine.cs`. |
+| Added focused parser/engine regression coverage | Done | Added source-fidelity/model proof plus `vertical3`, `vertical4`, and generic omitted-split resolver engine tests under `tests/OpenCodeAvalonia.ZellijSampleHost.Tests`. |
+| Ran implementation validation | Done | Validation lane verdict: validated. `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj -m:1` passed with 74 passed, 0 failed, 0 skipped; `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` passed with 647 total passed, 0 failed; `git diff --check` passed; conflict-marker scan over the five changed text files passed with no matches/output. |
+| Completed handoff preflight | Done | Review lane verdict: approved. Handoff preflight found only the expected five modified files, no staged changes, no unresolved conflict files, and no conflict markers in changed `*.cs`/`*.md` files. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -138,4 +141,5 @@ For this plan-only task:
 | Manual visual UI smoke | Not run | Bypass accepted for planning; deterministic parser/engine tests are the default proof. | Agents must not launch GUI/sample hosts without explicit authorization. |
 | Runtime profile loading from `/home/operator/.config/zellij` | Not requested | Keep deterministic embedded sample source. | A dynamic local-profile loader requires explicit promotion. |
 | Full `stacked=true` support | Not requested | Keep out of scope. | This plan addresses omitted split-direction consistency, not complete Zellij stack parity. |
-| Product/source implementation | Not started | Requires a separate implementation prompt. | Current task is max-confidence planning only. |
+| Local task-branch commit | Authorized for this handoff | Previous implementation prompt forbade commit; current handoff prompt explicitly authorizes a local task-branch commit only. | Commit hash is reported in the final handoff response after commit creation. |
+| Product/source implementation | Done | Implementation prompt authorized sample-local data/code/test changes only. | No `src/`, runtime, sidecar, profile-loading, or reusable control contract changes were made. |

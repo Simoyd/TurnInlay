@@ -196,6 +196,47 @@ swap_tiled_layout name="fallback" {
         Assert.Equal(new[] { "pane-4", "pane-5" }, stackedColumn.Children.Select(child => child.Assignment?.Pane.Id));
     }
 
+    [Fact]
+    public void Vertical3FivePaneVariantStacksGroupedColumnsWithoutHidingPanes()
+    {
+        var document = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
+
+        var arranged = ZellijLayoutEngine.ArrangeSpecificLayout(document, "vertical3", CreatePanes(5));
+
+        Assert.NotNull(arranged);
+        Assert.Empty(arranged.HiddenPanes);
+        Assert.Equal(5, arranged.VisiblePanes.Count);
+        Assert.Equal(ZellijSplitDirection.Vertical, arranged.Root.SplitDirection);
+        Assert.Equal(3, arranged.Root.Children.Count);
+
+        var firstGroupedColumn = arranged.Root.Children[1];
+        var secondGroupedColumn = arranged.Root.Children[2];
+        Assert.Equal(ZellijSplitDirection.Horizontal, firstGroupedColumn.SplitDirection);
+        Assert.Equal(ZellijSplitDirection.Horizontal, secondGroupedColumn.SplitDirection);
+        Assert.Equal(new[] { "pane-2", "pane-3" }, firstGroupedColumn.Children.Select(child => child.Assignment?.Pane.Id));
+        Assert.Equal(new[] { "pane-4", "pane-5" }, secondGroupedColumn.Children.Select(child => child.Assignment?.Pane.Id));
+    }
+
+    [Fact]
+    public void OmittedSplitDirectionResolvesToHorizontalWithoutLayoutNameSpecialCase()
+    {
+        const string text = """
+swap_tiled_layout name="custom" {
+  tab exact_panes=2 {
+    pane { pane; pane; }
+  }
+}
+""";
+        var document = ZellijLayoutParser.Parse(text);
+
+        var arranged = ZellijLayoutEngine.ArrangeSpecificLayout(document, "custom", CreatePanes(2));
+
+        Assert.NotNull(arranged);
+        Assert.Empty(arranged.HiddenPanes);
+        Assert.Equal(ZellijSplitDirection.Horizontal, arranged.Root.SplitDirection);
+        Assert.Equal(new[] { "pane-1", "pane-2" }, arranged.Root.Children.Select(child => child.Assignment?.Pane.Id));
+    }
+
     private static ZellijPaneDescriptor[] CreatePanes(int count)
     {
         return Enumerable.Range(1, count)
