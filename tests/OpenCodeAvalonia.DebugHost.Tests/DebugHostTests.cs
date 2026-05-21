@@ -1300,7 +1300,7 @@ public sealed class DebugHostTests : IDisposable
                 [new OpenCodeRuntimeDiagnosticProtocolProbeRoute("managed-global-event", "connected", true, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 12, 20, "active", "global-envelope")]),
             new OpenCodeRuntimeDiagnosticRouteCorrelation(true, true, true, true, false, false, true, false),
             new OpenCodeRuntimeDiagnosticEventLossTree("insufficient/unclassified", "unknown", "insufficient", true, "SECRET_PROMPT_TRACE_CANARY C:\\repo\\secret.txt"),
-            [new OpenCodeRuntimeDiagnosticRefreshSummary(sequence, started, started.AddMilliseconds(10), completed, "sse-event", "Transcript", false, 0, "complete", 20, 0, null, 0, 0, 0, 20, 20, Array.Empty<OpenCodeRuntimeDiagnosticRouteSummary>(), 0, 25, 25, 0, 0, 0, 0, null, 1, null, "route-response-limited")],
+            [new OpenCodeRuntimeDiagnosticRefreshSummary(sequence, started, started.AddMilliseconds(10), completed, "sse-event", "Transcript", "FinalReconcile", "session.messages,session.status,work-boundary", "permission,question,todo,children", false, 0, "complete", 20, 0, null, 0, 0, 0, 20, 20, 1, 1, 2, Array.Empty<OpenCodeRuntimeDiagnosticRouteSummary>(), 0, 25, 25, 0, 0, 0, 0, null, 1, null, "route-response-limited")],
             events,
             redaction);
     }

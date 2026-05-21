@@ -53,6 +53,7 @@ internal sealed class OpenCodeSidecarLease : IAsyncDisposable
         Func<ValueTask> release,
         OpenCodeGlobalEventHub? globalEventHub = null,
         OpenCodeRuntimeBootstrapCache? bootstrapCache = null,
+        OpenCodeSlowLaneLimiter? slowLaneLimiter = null,
         OpenCodeSidecarConnectionCredentials? credentials = null,
         OpenCodeRuntimeDiagnosticSidecarProvenance? provenance = null)
     {
@@ -60,6 +61,7 @@ internal sealed class OpenCodeSidecarLease : IAsyncDisposable
         _release = release;
         GlobalEventHub = globalEventHub;
         BootstrapCache = bootstrapCache;
+        SlowLaneLimiter = slowLaneLimiter ?? new OpenCodeSlowLaneLimiter();
         Credentials = credentials;
         Provenance = provenance;
     }
@@ -69,6 +71,8 @@ internal sealed class OpenCodeSidecarLease : IAsyncDisposable
     internal OpenCodeGlobalEventHub? GlobalEventHub { get; }
 
     internal OpenCodeRuntimeBootstrapCache? BootstrapCache { get; }
+
+    internal OpenCodeSlowLaneLimiter SlowLaneLimiter { get; }
 
     internal OpenCodeSidecarConnectionCredentials? Credentials { get; }
 
@@ -167,6 +171,7 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             () => ReleaseAsync(entry, workspaceState),
             globalEventHub,
             workspaceState.BootstrapCache,
+            entry.SlowLaneLimiter,
             entry.Credentials,
             entry.Provenance);
     }
@@ -286,6 +291,8 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
         public int RefCount { get; set; }
 
         public OpenCodeGlobalEventHub? GlobalEventHub { get; set; }
+
+        public OpenCodeSlowLaneLimiter SlowLaneLimiter { get; } = new();
 
         public OpenCodeGlobalEventHub GetOrCreateGlobalEventHub(Uri endpoint)
         {

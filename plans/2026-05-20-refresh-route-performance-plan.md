@@ -2,11 +2,11 @@
 
 Date: 2026-05-20
 
-Branch: `ai/stream-root-diagnostics-plan`
+Branch: `ai/refresh-route-routing`
 
-Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-stream-root-diagnostics-plan`
+Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-refresh-route-routing`
 
-Status: planning handoff; do not implement in this slice.
+Status: sidecar-level slow-lane limiter implemented and fast-suite validated; live sidecar proof remains blocked; not pushed or merged.
 
 ## Goal
 
@@ -221,17 +221,71 @@ Current diagnostic code should remain for now, but it must stay gated and review
 - [x] Preserved prior streaming cadence research in `plans/2026-05-20-streaming-cadence-research-brief.md`.
 - [x] Created this route-performance implementation plan.
 - [x] Added diagnostic-code risk and keep/remove strategy.
-- [ ] Implement route-plan refresh split.
-- [ ] Replace active broad polling with event-loss watchdog.
-- [ ] Defer/coalesce slow ancillary routes during streaming.
-- [ ] Tune live notification max-flush policy.
-- [ ] Validate with focused tests, fast suite, risk tests, and live DebugHost proof.
+- [x] Implemented first-pass internal route-plan refresh split with route masks, queued union coalescing, and metadata-only route-plan diagnostics.
+- [x] Replaced active broad polling with a delayed transcript-repair watchdog for running sessions.
+- [x] Deferred children/catalog/session-info away from fast transcript repair; failed live delta repair uses `session.messages` plus status, while snapshot-style message fallback, submitted-prompt repair for sessions with known/imported authoritative boundaries, and idle/terminal/compaction-sensitive reconciliation update `/turns` for boundary correctness.
+- [x] Added a real delayed live-delta flush timer so small real deltas flush within the bounded interval without synthetic text.
+- [x] Added focused fake-server tests for live-delta no-fanout, failed-delta fast repair, busy status no-todo fast repair, permission/question targeted routing, todo targeted routing, and coalesced targeted route masks.
+- [x] Fixed review blockers for reconnect/watchdog operator-safety repair, watchdog keepalive during state-transition races, runtime-action route plans, delayed live-delta flush timer identity, DebugHost diagnostic fixtures, route-plan diagnostic tests, and stale current-state wording.
+- [x] Fixed second-review blockers for watchdog restart-on-completion keepalive, session-info-only runtime action capability recomputation, and pending streaming flush drain before session disposal.
+- [x] Added a sidecar/endpoint-scoped slow-lane limiter for `session.info`, `todo`, `children`, and `work-boundary` routes, with metadata-only diagnostics and focused multi-session proof that operator-safety routes bypass the limiter.
+- [x] Fixed final review blockers for same-session operator visibility during in-flight slow refreshes and recoverable snapshot capture after completed transcript/status repair.
+- [x] Fixed stale non-null operator-state overwrite by requiring approval/question refresh results to match the operator revision captured at refresh start.
+- [x] Fixed successful local approval/question reply and question rejection to advance operator-state revision, clear matching live pending state, and preserve queued targeted repair.
+- [x] Validate with full fast suite and matching focused tests; live DebugHost/current-RID proof remains blocked by environment prerequisites.
+
+## 2026-05-20 Implementation Validation Notes
+
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "SuccessfulLiveDeltaDoesNotTriggerBroadRefreshFanout|FailedLiveDeltaTriggersFastTranscriptRepairOnly|PermissionEventsUseOperatorSafetyRoutesWithoutTranscriptFanout|TodoEventsUseTaskProgressRouteOnlyWhenPayloadNeedsFallback"`: passed.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "RuntimeRecoversAuthoritativeTurnsAfterTransientInvalidFacts|RuntimeClearsPriorWorkBoundariesWhenTurnsRouteBecomesUnsupported|SuccessfulLiveDeltaDoesNotTriggerBroadRefreshFanout|FailedLiveDeltaTriggersFastTranscriptRepairOnly"`: passed after restoring boundary repair for message snapshot refreshes.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "RefreshDefersRouteCapabilityChangesUntilSerializedApply|TodoEventsUseTaskProgressRouteOnlyWhenPayloadNeedsFallback|BusyStatusFastRepairDoesNotFetchTodo|FailedLiveDeltaTriggersFastTranscriptRepairOnly|CoalescedTargetedRoutesDoNotEscalateToAllRoutes"`: passed after moving the serialized route-capability test from busy status to a slow route that intentionally includes `/todo`, keeping busy status as fast transcript repair.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "SubmittedPromptInvalidCurrentTurnDoesNotDropPriorCompletedBoundaries|SuccessfulLiveDeltaDoesNotTriggerBroadRefreshFanout|FailedLiveDeltaTriggersFastTranscriptRepairOnly|BusyStatusFastRepairDoesNotFetchTodo"`: passed after preserving submitted-prompt boundary repair without adding `/todo` to fast repair.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "AutosaveEnabledWritesAtRecoverableBoundariesOnly|AutosaveRetentionAppliesAcrossSessionDirectories|RefreshDefersRouteCapabilityChangesUntilSerializedApply"`: passed after gating autosave snapshots to meaningful recoverable routes.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"`: passed, `301` passed.
+- `dotnet build OpenCodeAvalonia.sln`: failed/blocked after runtime compilation when sample projects invoked sidecar ensure and upstream Web UI build failed under Node.js `18.19.1`; Vite requires Node.js `20.19+` or `22.12+`, producing `crypto.hash is not a function`.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "OperatorReplyKeepsWatchdogAliveUntilBusyStateIsVisible|ReconnectRepairIncludesOperatorSafetyRoutesWithoutSlowFanout|RuntimeActionRefreshUsesActionSpecificCapabilityRoutes|StreamingDeltaFlushDoesNotStrandSubThresholdCharacters|DiagnosticRefreshSummariesIncludeSafeRoutePlanMetadata|RefreshDefersRouteCapabilityChangesUntilSerializedApply|BusyStatusFastRepairDoesNotFetchTodo|FailedLiveDeltaTriggersFastTranscriptRepairOnly|CoalescedTargetedRoutesDoNotEscalateToAllRoutes"`: passed, `9` passed.
+- `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "DiagnosticWindowEndpointsReturnRetainedWindowsWithoutLiveSnapshotCapture"`: passed, `1` passed.
+- First rerun of `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"` failed in `AutosaveRetentionAppliesAcrossSessionDirectories`; root cause was reconnect/operator-safety repair autosaving an empty snapshot before initial full refresh. The fix narrowed static autosave capture for coalesced transcript reconnect repair while preserving dynamic capture when an operator request is actually discovered.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "AutosaveRetentionAppliesAcrossSessionDirectories|ReconnectRepairIncludesOperatorSafetyRoutesWithoutSlowFanout|OperatorReplyKeepsWatchdogAliveUntilBusyStateIsVisible|DiagnosticRefreshSummariesIncludeSafeRoutePlanMetadata"`: passed, `4` passed.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"`: passed, `306` passed.
+- First run of `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: failed in `OpenCodeAvalonia.Controls.Tests.OpenCodeControlTests.SubmitPromptAsyncRejectsBlockedSessionStates(state: Faulted)` with an Avalonia headless `HeadlessUnitTestSession.Dispose()` null reference; exact rerun passed.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "SubmitPromptAsyncRejectsBlockedSessionStates"`: passed, `8` passed.
+- Second run of `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed across Core, Runtime, Controls, DebugHost, and Zellij SampleHost fast tests.
+- `git diff --check`: passed.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "WatchdogKeepAliveRestartsWhenPriorPollingTaskCompletesDuringRequest|OperatorReplyKeepsWatchdogAliveUntilBusyStateIsVisible|ReconnectRepairIncludesOperatorSafetyRoutesWithoutSlowFanout|ShareAndUnshareSessionInfoRefreshRecomputesRuntimeActionOptions|DisposeDrainsPendingStreamingDeltaFlushBeforeStateLockDisposal|StreamingDeltaFlushDoesNotStrandSubThresholdCharacters|RuntimeActionRefreshUsesActionSpecificCapabilityRoutes"`: passed, `7` passed.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "WatchdogKeepAliveRestartsWhenPriorPollingTaskCompletesDuringRequest|ShareAndUnshareSessionInfoRefreshRecomputesRuntimeActionOptions|DisposeDrainsPendingStreamingDeltaFlushBeforeStateLockDisposal"`: passed, `3` passed after making the intentional dropped scheduled-flush cancellation explicit.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"`: passed, `309` passed.
+- `dotnet test tests/OpenCodeAvalonia.DebugHost.Tests/OpenCodeAvalonia.DebugHost.Tests.csproj --filter "DiagnosticWindowEndpointsReturnRetainedWindowsWithoutLiveSnapshotCapture"`: passed, `1` passed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed across Core, Runtime, Controls, DebugHost, and Zellij SampleHost fast tests.
+- `git diff --check`: passed.
+- First run of `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SharedSlowLaneLimitsAncillaryRouteConcurrencyAcrossManagedSessions|FullyQualifiedName~OperatorSafetyRefreshBypassesSharedSlowLaneWhenAncillaryRoutesAreSaturated"`: failed because the new fake-server concurrency tracker incorrectly classified `/session/status` as a per-session slow route. Product code already kept `session.status` outside the slow lane; the test harness was narrowed to only `session.info`, `todo`, `children`, and `work-boundary`.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SharedSlowLaneLimitsAncillaryRouteConcurrencyAcrossManagedSessions|FullyQualifiedName~OperatorSafetyRefreshBypassesSharedSlowLaneWhenAncillaryRoutesAreSaturated"`: passed, `2` passed.
+- First rerun of `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"`: failed after submit/message snapshot fallbacks were made too narrow; boundary and autosave tests proved `/turns` is still required for snapshot-style message fallback and submitted-prompt repair when prior/imported boundaries exist.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "SubmittedPromptInvalidCurrentTurnDoesNotDropPriorCompletedBoundaries|DiagnosticRefreshSummariesIncludeSafeRoutePlanMetadata"`: passed, `2` passed after making submitted-prompt repair conditional on existing/imported boundary facts.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FailedLiveDeltaTriggersFastTranscriptRepairOnly|RuntimeRecoversAuthoritativeTurnsAfterTransientInvalidFacts|RuntimeClearsPriorWorkBoundariesWhenTurnsRouteBecomesUnsupported|SubmittedPromptInvalidCurrentTurnDoesNotDropPriorCompletedBoundaries"`: passed, `4` passed after keeping failed live deltas fast while preserving snapshot-style fallback boundary repair.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"`: passed, `311` passed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed across Core, Runtime, Controls, DebugHost, and Zellij SampleHost fast tests.
+- `git diff --check`: passed.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SameSessionOperatorEventBecomesVisibleBeforeSlowRefreshCompletes|FullyQualifiedName~WatchdogTranscriptStatusRepairCapturesRecoverableAutosaveBoundary"`: passed, `2` passed.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"`: passed, `313` passed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed across Core, Runtime, Controls, DebugHost, and Zellij SampleHost fast tests.
+- `git diff --check`: passed.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SameSessionStaleSlowRefreshDoesNotRestoreOlderOperatorState|FullyQualifiedName~SameSessionOperatorEventBecomesVisibleBeforeSlowRefreshCompletes|FullyQualifiedName~OperatorSafetyRefreshBypassesSharedSlowLaneWhenAncillaryRoutesAreSaturated|FullyQualifiedName~PermissionEventsUseOperatorSafetyRoutesWithoutTranscriptFanout|FullyQualifiedName~ReconnectRepairIncludesOperatorSafetyRoutesWithoutSlowFanout|FullyQualifiedName~OperatorReplyKeepsWatchdogAliveUntilBusyStateIsVisible"`: passed, `6` passed.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"`: passed, `314` passed.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed across Core, Runtime, Controls, DebugHost, and Zellij SampleHost fast tests.
+- `git diff --check`: passed.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~ApprovalReplyPreventsStaleSlowRefreshFromRestoringResolvedApproval|FullyQualifiedName~QuestionReplyPreventsStaleSlowRefreshFromRestoringResolvedQuestion|FullyQualifiedName~QuestionRejectPreventsStaleSlowRefreshFromRestoringResolvedQuestion|FullyQualifiedName~SameSessionStaleSlowRefreshDoesNotRestoreOlderOperatorState|FullyQualifiedName~SameSessionOperatorEventBecomesVisibleBeforeSlowRefreshCompletes|FullyQualifiedName~OperatorSafetyRefreshBypassesSharedSlowLaneWhenAncillaryRoutesAreSaturated|FullyQualifiedName~PermissionEventsUseOperatorSafetyRoutesWithoutTranscriptFanout|FullyQualifiedName~ReconnectRepairIncludesOperatorSafetyRoutesWithoutSlowFanout|FullyQualifiedName~OperatorReplyKeepsWatchdogAliveUntilBusyStateIsVisible"`: passed, `9` passed.
+- `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow"`: passed, `317` passed after the local reply/reject stale-state regressions were added.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`: passed across Core, Runtime, Controls, DebugHost, and Zellij SampleHost fast tests after the local reply/reject stale-state regressions were added.
+- `git diff --check`: passed after the local reply/reject stale-state regressions were added.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it in this slice | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Behavior-change approval | Moving from broad refresh to route-planned refresh | User/product acceptance of route split and watchdog behavior | This slice is plan-only | Plan preserves repair/final reconcile safety gates | User requested plan | Planned | Implement in next task when authorized |
+| Behavior-change approval | Moving from broad refresh to route-planned refresh | User/product acceptance of route split and watchdog behavior | Implementation is in this branch but not pushed, merged, or live-sidecar proved | Route split preserves repair/final reconcile safety gates and is covered by focused fake-server tests plus fast suites | User requested implementation in this branch | Closed for local implementation scope | Keep live DebugHost/current-RID proof blocked until environment prerequisite is available |
 | Desktop parity proof | Desktop used as 80% reference | Source comparison and later live validation | Desktop was researched source-only, not run | Use source-derived architecture plus OpenCodeAvalonia-specific tests | Accepted as general reference | Partial | Validate behavior with DebugHost/live diagnostics |
 | Diagnostic cleanup | Avoid shipping too much temporary instrumentation | Post-fix decision: keep/reduce/remove | Cleanup depends on proof after behavior fix | Runtime gating now; cleanup pass later | Not yet decided | Open | Classify diagnostics after streaming fix lands |
-| Multi-agent scalability | Avoid N x fanout CPU/API blowup | Multi-session tests and sidecar-level limits | Requires implementation | Add concurrency/coalescing tests | User raised risk | Planned | Include in behavior implementation |
+| Multi-agent scalability | Avoid N x fanout CPU/API blowup | Live multi-agent/current-RID proof | This branch now implements a shared slow-lane limiter for compatible managed sessions and endpoint-keyed direct sessions, but current-RID live multi-agent proof is still blocked by the sidecar build/runtime prerequisite | Focused fake-server multi-session limiter and fast-route bypass tests; no fake live proof claimed | User raised risk and requested this closure | Locally implemented; live proof blocked | Re-run current-RID live multi-agent proof after Node/current-RID sidecar prerequisite is available |
+| Full fast-suite closure | Existing route-capability expectations vs new fast route mask | Decide whether status-driven busy repair may include todo or tests should move to todo/final triggers | Follow-up implementation moved the stale test trigger to a todo-bearing route and kept busy status cheap | No broad active fanout or `/todo` in busy status fast repair | Resolved in this lane | Closed | Keep focused route tests with handoff review |
+| Solution build / live sidecar proof | Build, `Risk=RuntimeSidecar`, and DebugHost live proof | Node.js 20.19+ or 22.12+ for upstream Web UI sidecar build, plus current-RID artifact proof resource | Current environment has Node.js 18.19.1; build fails in sidecar ensure before sample validation | No fake live proof used | Not yet decided | Blocked | Re-run build/live proof after Node/current-RID sidecar prerequisite is available |

@@ -347,6 +347,333 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task SharedSlowLaneLimitsAncillaryRouteConcurrencyAcrossManagedSessions()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-slow-lane");
+        var sessions = Enumerable.Range(0, 4)
+            .Select(_ => CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = workspace,
+                CreateSessionOnStart = true,
+            }))
+            .ToArray();
+
+        try
+        {
+            await Task.WhenAll(sessions.Select(session => session.InitializeAsync()));
+            await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+            var sharedLimiter = GetSlowLaneLimiter(sessions[0]);
+            Assert.All(sessions, session => Assert.Same(sharedLimiter, GetSlowLaneLimiter(session)));
+
+            server.DelaySlowRoutes(TimeSpan.FromMilliseconds(100));
+
+            await Task.WhenAll(sessions.Select(session =>
+                InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.All, "reconciliation", direct: false))).WaitAsync(TimeSpan.FromSeconds(8));
+
+            Assert.True(server.SlowRouteRequestCount >= sessions.Length * 4);
+            Assert.InRange(server.MaxConcurrentSlowRouteRequests, 1, OpenCodeSlowLaneLimiter.DefaultLimit);
+        }
+        finally
+        {
+            foreach (var session in sessions)
+            {
+                await session.DisposeAsync();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task OperatorSafetyRefreshBypassesSharedSlowLaneWhenAncillaryRoutesAreSaturated()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-fast-lane");
+        var sessions = Enumerable.Range(0, 3)
+            .Select(_ => CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = workspace,
+                CreateSessionOnStart = true,
+            }))
+            .ToArray();
+
+        try
+        {
+            await Task.WhenAll(sessions.Select(session => session.InitializeAsync()));
+            await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+            var sharedLimiter = GetSlowLaneLimiter(sessions[0]);
+            Assert.All(sessions, session => Assert.Same(sharedLimiter, GetSlowLaneLimiter(session)));
+
+            var slowRoutesEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseSlowRoutes = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            server.GateSlowRoutes(OpenCodeSlowLaneLimiter.DefaultLimit, slowRoutesEntered, releaseSlowRoutes);
+
+            var slowRefreshes = Task.WhenAll(sessions.Take(2).Select(session =>
+                InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.All, "reconciliation", direct: false)));
+            await slowRoutesEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+            server.SetPermissions(sessions[2].SessionId, [server.CreateApproval(sessions[2].SessionId, "perm-fast-lane", "edit")]);
+
+            await InvokeRefreshAllAsync(
+                sessions[2],
+                OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.Question,
+                "sse-event",
+                direct: false).WaitAsync(TimeSpan.FromSeconds(1));
+
+            Assert.Equal("perm-fast-lane", sessions[2].PendingApproval?.RequestId);
+            Assert.Equal(OpenCodeSlowLaneLimiter.DefaultLimit, server.ActiveSlowRouteRequestCount);
+
+            releaseSlowRoutes.SetResult();
+            await slowRefreshes.WaitAsync(TimeSpan.FromSeconds(8));
+        }
+        finally
+        {
+            foreach (var session in sessions)
+            {
+                await session.DisposeAsync();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task SameSessionOperatorEventBecomesVisibleBeforeSlowRefreshCompletes()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-same-session-fast-lane");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        var slowRoutesEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSlowRoutes = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.GateSlowRoutes(OpenCodeSlowLaneLimiter.DefaultLimit, slowRoutesEntered, releaseSlowRoutes);
+
+        var slowRefresh = InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.All, "reconciliation", direct: false);
+        try
+        {
+            await slowRoutesEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            server.SetPermissions(session.SessionId, [server.CreateApproval(session.SessionId, "perm-same-session", "edit")]);
+            server.SetQuestions(session.SessionId, [server.CreateQuestion(session.SessionId, "question-same-session")]);
+            server.PushGlobalEvent(workspace, "permission.asked", new { sessionID = session.SessionId });
+            server.PushGlobalEvent(workspace, "question.asked", new { sessionID = session.SessionId });
+
+            await WaitUntilAsync(
+                () => session.PendingApproval?.RequestId == "perm-same-session"
+                    && session.PendingQuestion?.RequestId == "question-same-session"
+                    && session.State == OpenCodeSessionState.WaitingForApproval,
+                TimeSpan.FromSeconds(3));
+            Assert.Equal(OpenCodeSlowLaneLimiter.DefaultLimit, server.ActiveSlowRouteRequestCount);
+        }
+        finally
+        {
+            releaseSlowRoutes.SetResult();
+        }
+
+        await slowRefresh.WaitAsync(TimeSpan.FromSeconds(8));
+        Assert.Equal("perm-same-session", session.PendingApproval?.RequestId);
+        Assert.Equal("question-same-session", session.PendingQuestion?.RequestId);
+    }
+
+    [Fact]
+    public async Task SameSessionStaleSlowRefreshDoesNotRestoreOlderOperatorState()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-stale-operator-state");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.SetPermissions(session.SessionId, [server.CreateApproval(session.SessionId, "perm-old", "edit")]);
+        server.SetQuestions(session.SessionId, [server.CreateQuestion(session.SessionId, "question-old")]);
+        var permissionRequests = server.PermissionRequestCount;
+        var questionRequests = server.QuestionRequestCount;
+        var slowRoutesEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSlowRoutes = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.GateSlowRoutes(OpenCodeSlowLaneLimiter.DefaultLimit, slowRoutesEntered, releaseSlowRoutes);
+
+        var slowRefresh = InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.All, "reconciliation", direct: false);
+        try
+        {
+            await slowRoutesEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await WaitUntilAsync(
+                () => server.PermissionRequestCount > permissionRequests && server.QuestionRequestCount > questionRequests,
+                TimeSpan.FromSeconds(3));
+
+            server.SetPermissions(session.SessionId, [server.CreateApproval(session.SessionId, "perm-new", "edit")]);
+            server.SetQuestions(session.SessionId, [server.CreateQuestion(session.SessionId, "question-new")]);
+            server.PushGlobalEvent(workspace, "permission.updated", new { sessionID = session.SessionId });
+            server.PushGlobalEvent(workspace, "question.asked", new { sessionID = session.SessionId });
+
+            await WaitUntilAsync(
+                () => session.PendingApproval?.RequestId == "perm-new"
+                    && session.PendingQuestion?.RequestId == "question-new",
+                TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            releaseSlowRoutes.SetResult();
+        }
+
+        await slowRefresh.WaitAsync(TimeSpan.FromSeconds(8));
+        Assert.Equal("perm-new", session.PendingApproval?.RequestId);
+        Assert.Equal("question-new", session.PendingQuestion?.RequestId);
+    }
+
+    [Fact]
+    public async Task ApprovalReplyPreventsStaleSlowRefreshFromRestoringResolvedApproval()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-stale-approval-reply");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        server.SetPermissions(session.SessionId, [server.CreateApproval(session.SessionId, "perm-replied", "edit")]);
+        server.PushGlobalEvent(workspace, "permission.asked", new { sessionID = session.SessionId });
+        await WaitUntilAsync(() => session.PendingApproval?.RequestId == "perm-replied", TimeSpan.FromSeconds(3));
+
+        var permissionRequests = server.PermissionRequestCount;
+        var slowRoutesEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSlowRoutes = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var queuedRepairEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseQueuedRepair = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.GateSlowRoutes(OpenCodeSlowLaneLimiter.DefaultLimit, slowRoutesEntered, releaseSlowRoutes);
+
+        var slowRefresh = InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.All, "reconciliation", direct: false);
+        try
+        {
+            await slowRoutesEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await WaitUntilAsync(() => server.PermissionRequestCount > permissionRequests, TimeSpan.FromSeconds(3));
+            server.GatePermissionRoute(queuedRepairEntered, releaseQueuedRepair);
+
+            await session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-replied", OpenCodeApprovalReply.Once));
+            server.SetPermissions(session.SessionId, []);
+            await WaitUntilAsync(() => session.PendingApproval is null, TimeSpan.FromSeconds(3));
+
+            releaseSlowRoutes.SetResult();
+            await slowRefresh.WaitAsync(TimeSpan.FromSeconds(8));
+            Assert.Null(session.PendingApproval);
+        }
+        finally
+        {
+            releaseSlowRoutes.TrySetResult();
+            releaseQueuedRepair.TrySetResult(true);
+        }
+    }
+
+    [Fact]
+    public async Task QuestionReplyPreventsStaleSlowRefreshFromRestoringResolvedQuestion()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-stale-question-reply");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        server.SetQuestions(session.SessionId, [server.CreateQuestion(session.SessionId, "question-replied")]);
+        server.PushGlobalEvent(workspace, "question.asked", new { sessionID = session.SessionId });
+        await WaitUntilAsync(() => session.PendingQuestion?.RequestId == "question-replied", TimeSpan.FromSeconds(3));
+
+        var questionRequests = server.QuestionRequestCount;
+        var slowRoutesEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSlowRoutes = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var queuedRepairEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseQueuedRepair = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.GateSlowRoutes(OpenCodeSlowLaneLimiter.DefaultLimit, slowRoutesEntered, releaseSlowRoutes);
+
+        var slowRefresh = InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.All, "reconciliation", direct: false);
+        try
+        {
+            await slowRoutesEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await WaitUntilAsync(() => server.QuestionRequestCount > questionRequests, TimeSpan.FromSeconds(3));
+            server.GateQuestionRoute(queuedRepairEntered, releaseQueuedRepair);
+
+            await session.RespondToQuestionAsync(new OpenCodeQuestionResponse("question-replied", [["continue"]]));
+            server.SetQuestions(session.SessionId, []);
+            await WaitUntilAsync(() => session.PendingQuestion is null, TimeSpan.FromSeconds(3));
+
+            releaseSlowRoutes.SetResult();
+            await slowRefresh.WaitAsync(TimeSpan.FromSeconds(8));
+            Assert.Null(session.PendingQuestion);
+        }
+        finally
+        {
+            releaseSlowRoutes.TrySetResult();
+            releaseQueuedRepair.TrySetResult(true);
+        }
+    }
+
+    [Fact]
+    public async Task QuestionRejectPreventsStaleSlowRefreshFromRestoringResolvedQuestion()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencode-avalonia-stale-question-reject");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        server.SetQuestions(session.SessionId, [server.CreateQuestion(session.SessionId, "question-rejected")]);
+        server.PushGlobalEvent(workspace, "question.asked", new { sessionID = session.SessionId });
+        await WaitUntilAsync(() => session.PendingQuestion?.RequestId == "question-rejected", TimeSpan.FromSeconds(3));
+
+        var questionRequests = server.QuestionRequestCount;
+        var slowRoutesEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSlowRoutes = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var queuedRepairEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseQueuedRepair = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.GateSlowRoutes(OpenCodeSlowLaneLimiter.DefaultLimit, slowRoutesEntered, releaseSlowRoutes);
+
+        var slowRefresh = InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.All, "reconciliation", direct: false);
+        try
+        {
+            await slowRoutesEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await WaitUntilAsync(() => server.QuestionRequestCount > questionRequests, TimeSpan.FromSeconds(3));
+            server.GateQuestionRoute(queuedRepairEntered, releaseQueuedRepair);
+
+            await session.RejectQuestionAsync("question-rejected");
+            server.SetQuestions(session.SessionId, []);
+            await WaitUntilAsync(() => session.PendingQuestion is null, TimeSpan.FromSeconds(3));
+
+            releaseSlowRoutes.SetResult();
+            await slowRefresh.WaitAsync(TimeSpan.FromSeconds(8));
+            Assert.Null(session.PendingQuestion);
+        }
+        finally
+        {
+            releaseSlowRoutes.TrySetResult();
+            releaseQueuedRepair.TrySetResult(true);
+        }
+    }
+
+    [Fact]
     public async Task CancelledStartupAfterLeaseDuringBootstrapDoesNotPoisonRemainingSharedStartup()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -1366,6 +1693,25 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             httpClientFactory: server.CreateClient);
     }
 
+    private static Task InvokeRefreshAllAsync(OpenCodeRuntimeSession session, OpenCodeSessionChangeKind kind, string source, bool direct)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "RefreshAllAsync",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        return (Task)method!.Invoke(session, [kind, CancellationToken.None, source, direct, 0L, null, 0, null, null])!;
+    }
+
+    private static OpenCodeSlowLaneLimiter GetSlowLaneLimiter(OpenCodeRuntimeSession session)
+    {
+        var field = typeof(OpenCodeRuntimeSession).GetField(
+            "_serverLease",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        var lease = Assert.IsType<OpenCodeSidecarLease>(field!.GetValue(session));
+        return lease.SlowLaneLimiter;
+    }
+
     private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)
     {
         var deadline = DateTimeOffset.UtcNow + timeout;
@@ -1397,6 +1743,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         private int _activeLeaseCount;
         private readonly object _sync = new();
         private readonly Dictionary<string, OpenCodeRuntimeBootstrapCache> _bootstrapCaches = new(StringComparer.OrdinalIgnoreCase);
+        private readonly OpenCodeSlowLaneLimiter _slowLaneLimiter = new();
         private OpenCodeGlobalEventHub? _globalEventHub;
 
         public bool ThrowOnAcquire { get; init; }
@@ -1454,7 +1801,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
                     await hub.DisposeAsync().ConfigureAwait(false);
                 }
-            }, hub, bootstrapCache, Credentials));
+            }, hub, bootstrapCache, _slowLaneLimiter, Credentials));
         }
     }
 
@@ -1491,6 +1838,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         private int _commandRequestCount;
         private int _createSessionRequestCount;
         private int _unauthorizedRequestCount;
+        private int _permissionRequestCount;
+        private int _questionRequestCount;
+        private int _activeSlowRouteRequestCount;
+        private int _maxConcurrentSlowRouteRequests;
+        private int _slowRouteRequestCount;
+        private TimeSpan _slowRouteDelay;
 
         public MultiSessionOpenCodeServer(Uri? endpoint = null)
         {
@@ -1513,6 +1866,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         private RouteGate? ProviderRouteGate { get; set; }
 
+        private RouteGate? PermissionRouteGate { get; set; }
+
+        private RouteGate? QuestionRouteGate { get; set; }
+
+        private SlowRouteGate? SlowRouteGateState { get; set; }
+
         public int LastEventIdRequestCount => Volatile.Read(ref _lastEventIdRequestCount);
 
         public int ProviderRequestCount => Volatile.Read(ref _providerRequestCount);
@@ -1524,6 +1883,16 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         public int CreateSessionRequestCount => Volatile.Read(ref _createSessionRequestCount);
 
         public int UnauthorizedRequestCount => Volatile.Read(ref _unauthorizedRequestCount);
+
+        public int PermissionRequestCount => Volatile.Read(ref _permissionRequestCount);
+
+        public int QuestionRequestCount => Volatile.Read(ref _questionRequestCount);
+
+        public int ActiveSlowRouteRequestCount => Volatile.Read(ref _activeSlowRouteRequestCount);
+
+        public int MaxConcurrentSlowRouteRequests => Volatile.Read(ref _maxConcurrentSlowRouteRequests);
+
+        public int SlowRouteRequestCount => Volatile.Read(ref _slowRouteRequestCount);
 
         public IReadOnlyList<string?> AuthorizationHeaders
         {
@@ -1649,6 +2018,38 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             lock (_sync)
             {
                 ProviderRouteGate = new RouteGate(requestEntered, releaseRequest);
+            }
+        }
+
+        public void DelaySlowRoutes(TimeSpan delay)
+        {
+            lock (_sync)
+            {
+                _slowRouteDelay = delay;
+            }
+        }
+
+        public void GateSlowRoutes(int targetActiveCount, TaskCompletionSource requestEntered, TaskCompletionSource releaseRequest)
+        {
+            lock (_sync)
+            {
+                SlowRouteGateState = new SlowRouteGate(targetActiveCount, requestEntered, releaseRequest);
+            }
+        }
+
+        public void GatePermissionRoute(TaskCompletionSource<bool> requestEntered, TaskCompletionSource<bool> releaseRequest)
+        {
+            lock (_sync)
+            {
+                PermissionRouteGate = new RouteGate(requestEntered, releaseRequest);
+            }
+        }
+
+        public void GateQuestionRoute(TaskCompletionSource<bool> requestEntered, TaskCompletionSource<bool> releaseRequest)
+        {
+            lock (_sync)
+            {
+                QuestionRouteGate = new RouteGate(requestEntered, releaseRequest);
             }
         }
 
@@ -1869,7 +2270,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             CloseGlobalEventStreams();
         }
 
-        private HttpResponseMessage Handle(HttpRequestMessage request)
+        private async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
             var authorization = request.Headers.Authorization?.ToString();
@@ -1892,6 +2293,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     Content = new StringContent(UnauthorizedBody),
                 };
             }
+
+            await WaitForSlowRouteDelayAsync(request, cancellationToken).ConfigureAwait(false);
 
             if (request.Method == HttpMethod.Get && path == "/global/health")
             {
@@ -2103,6 +2506,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
             if (request.Method == HttpMethod.Get && path == "/permission")
             {
+                Interlocked.Increment(ref _permissionRequestCount);
                 lock (_sync)
                 {
                     return JsonResponse(_permissionsBySession.Values
@@ -2113,6 +2517,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
             if (request.Method == HttpMethod.Get && path == "/question")
             {
+                Interlocked.Increment(ref _questionRequestCount);
                 lock (_sync)
                 {
                     return JsonResponse(_questionsBySession.Values
@@ -2165,15 +2570,16 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         private async Task WaitForRouteGateAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
-            if (!string.Equals(path, "/provider", StringComparison.Ordinal))
-            {
-                return;
-            }
-
             RouteGate? gate;
             lock (_sync)
             {
-                gate = ProviderRouteGate;
+                gate = path switch
+                {
+                    "/provider" => ProviderRouteGate,
+                    "/permission" => PermissionRouteGate,
+                    "/question" => QuestionRouteGate,
+                    _ => null,
+                };
             }
 
             if (gate is null)
@@ -2183,6 +2589,79 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
             gate.RequestEntered.TrySetResult(true);
             await gate.ReleaseRequest.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        private async Task WaitForSlowRouteDelayAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (!IsSlowRouteRequest(request))
+            {
+                return;
+            }
+
+            SlowRouteGate? gate;
+            TimeSpan delay;
+            lock (_sync)
+            {
+                gate = SlowRouteGateState;
+                delay = _slowRouteDelay;
+            }
+
+            if (gate is null && delay <= TimeSpan.Zero)
+            {
+                return;
+            }
+
+            var active = Interlocked.Increment(ref _activeSlowRouteRequestCount);
+            Interlocked.Increment(ref _slowRouteRequestCount);
+            UpdateMaxConcurrentSlowRouteRequests(active);
+            if (gate is not null && active >= gate.TargetActiveCount)
+            {
+                gate.RequestEntered.TrySetResult();
+            }
+
+            try
+            {
+                if (gate is not null)
+                {
+                    await gate.ReleaseRequest.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _activeSlowRouteRequestCount);
+            }
+        }
+
+        private void UpdateMaxConcurrentSlowRouteRequests(int active)
+        {
+            while (true)
+            {
+                var current = Volatile.Read(ref _maxConcurrentSlowRouteRequests);
+                if (active <= current || Interlocked.CompareExchange(ref _maxConcurrentSlowRouteRequests, active, current) == current)
+                {
+                    return;
+                }
+            }
+        }
+
+        private static bool IsSlowRouteRequest(HttpRequestMessage request)
+        {
+            if (request.Method != HttpMethod.Get)
+            {
+                return false;
+            }
+
+            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            return !string.Equals(path, "/session/status", StringComparison.Ordinal)
+                && TryGetSessionPath(path, out _, out var suffix)
+                && (string.IsNullOrEmpty(suffix)
+                    || string.Equals(suffix, "/todo", StringComparison.Ordinal)
+                    || string.Equals(suffix, "/children", StringComparison.Ordinal)
+                    || string.Equals(suffix, "/turns", StringComparison.Ordinal));
         }
 
         private static string GetRequestDirectory(HttpRequestMessage request)
@@ -2255,11 +2734,13 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
                 await server.WaitForRouteGateAsync(request, cancellationToken).ConfigureAwait(false);
-                return server.Handle(request);
+                return await server.HandleAsync(request, cancellationToken).ConfigureAwait(false);
             }
         }
 
         private sealed record RouteGate(TaskCompletionSource<bool> RequestEntered, TaskCompletionSource<bool> ReleaseRequest);
+
+        private sealed record SlowRouteGate(int TargetActiveCount, TaskCompletionSource RequestEntered, TaskCompletionSource ReleaseRequest);
     }
 
     private sealed class SseStream : Stream

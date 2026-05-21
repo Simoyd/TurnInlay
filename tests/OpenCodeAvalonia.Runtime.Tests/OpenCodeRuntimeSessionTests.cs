@@ -78,6 +78,454 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task SuccessfulLiveDeltaDoesNotTriggerBroadRefreshFanout()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "stream"),
+            server.CreateAssistantMessage("msg-stream", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => server.CountRequests("/session/status") >= 2, TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-stream"), TimeSpan.FromSeconds(3));
+
+        var messageRequests = server.CountRequests($"/session/{session.SessionId}/message");
+        var statusRequests = server.CountRequests("/session/status");
+        var turnsRequests = server.CountRequests($"/session/{session.SessionId}/turns");
+        var childrenRequests = server.CountRequests($"/session/{session.SessionId}/children");
+        var sessionInfoRequests = server.CountRequests($"/session/{session.SessionId}");
+        var todoRequests = server.CountRequests($"/session/{session.SessionId}/todo");
+
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg-stream",
+            partID = "0",
+            field = "text",
+            delta = "hello streaming",
+        });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Id == "msg-stream"
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "hello streaming")),
+            TimeSpan.FromSeconds(3));
+        await Task.Delay(250);
+
+        Assert.Equal(messageRequests, server.CountRequests($"/session/{session.SessionId}/message"));
+        Assert.Equal(statusRequests, server.CountRequests("/session/status"));
+        Assert.Equal(todoRequests, server.CountRequests($"/session/{session.SessionId}/todo"));
+        Assert.Equal(turnsRequests, server.CountRequests($"/session/{session.SessionId}/turns"));
+        Assert.Equal(childrenRequests, server.CountRequests($"/session/{session.SessionId}/children"));
+        Assert.Equal(sessionInfoRequests, server.CountRequests($"/session/{session.SessionId}"));
+    }
+
+    [Fact]
+    public async Task FailedLiveDeltaTriggersFastTranscriptRepairOnly()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "stream"),
+            server.CreateAssistantMessage("msg-stream", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => server.CountRequests("/session/status") >= 2, TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-stream"), TimeSpan.FromSeconds(3));
+
+        var messageRequests = server.CountRequests($"/session/{session.SessionId}/message");
+        var statusRequests = server.CountRequests("/session/status");
+        var turnsRequests = server.CountRequests($"/session/{session.SessionId}/turns");
+        var childrenRequests = server.CountRequests($"/session/{session.SessionId}/children");
+        var sessionInfoRequests = server.CountRequests($"/session/{session.SessionId}");
+        var todoRequests = server.CountRequests($"/session/{session.SessionId}/todo");
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "stream"),
+            server.CreateAssistantMessage("msg-stream", "repaired", "msg-user"),
+        ]);
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg-stream",
+            partID = "missing-part",
+            field = "text",
+            delta = "raw repair trigger",
+        });
+
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Id == "msg-stream"
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "repaired")),
+            TimeSpan.FromSeconds(3));
+
+        Assert.True(server.CountRequests($"/session/{session.SessionId}/message") > messageRequests);
+        Assert.True(server.CountRequests("/session/status") > statusRequests);
+        Assert.Equal(todoRequests, server.CountRequests($"/session/{session.SessionId}/todo"));
+        Assert.Equal(turnsRequests, server.CountRequests($"/session/{session.SessionId}/turns"));
+        Assert.Equal(childrenRequests, server.CountRequests($"/session/{session.SessionId}/children"));
+        Assert.Equal(sessionInfoRequests, server.CountRequests($"/session/{session.SessionId}"));
+    }
+
+    [Fact]
+    public async Task BusyStatusFastRepairDoesNotFetchTodo()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-user", "work")]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => server.CountRequests("/session/status") >= 2, TimeSpan.FromSeconds(3));
+
+        var todoRequests = server.CountRequests($"/session/{session.SessionId}/todo");
+        var messageRequests = server.CountRequests($"/session/{session.SessionId}/message");
+        server.PushEvent("session.status", new { sessionID = session.SessionId, status = new { type = "busy" } });
+
+        await WaitUntilAsync(
+            () => server.CountRequests($"/session/{session.SessionId}/message") > messageRequests,
+            TimeSpan.FromSeconds(3));
+
+        Assert.Equal(todoRequests, server.CountRequests($"/session/{session.SessionId}/todo"));
+    }
+
+    [Fact]
+    public async Task OperatorReplyKeepsWatchdogAliveUntilBusyStateIsVisible()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.SetPermissions(session.SessionId, [server.CreateApproval("perm-watchdog", "edit", "call-1", "msg-1")]);
+        server.PushEvent("permission.asked", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.WaitingForApproval && session.PendingApproval is not null,
+            TimeSpan.FromSeconds(3));
+
+        var messageRequests = server.CountRequests($"/session/{session.SessionId}/message");
+        server.SetStatus(session.SessionId, new { type = "busy" });
+        server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg-after-approval", "after approval")]);
+
+        await session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-watchdog", OpenCodeApprovalReply.Once));
+
+        await WaitUntilAsync(
+            () => server.CountRequests($"/session/{session.SessionId}/message") > messageRequests
+                && session.Messages.Any(message => message.Id == "msg-after-approval"),
+            TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task WatchdogKeepAliveRestartsWhenPriorPollingTaskCompletesDuringRequest()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var priorPollingTask = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        SetPrivateField(session, "_pollingTask", priorPollingTask.Task);
+
+        InvokeEnsurePollingLoop(session);
+        Assert.Same(priorPollingTask.Task, GetPrivateField<Task>(session, "_pollingTask"));
+
+        priorPollingTask.SetResult();
+
+        await WaitUntilAsync(
+            () => GetPrivateField<Task>(session, "_pollingTask") is { } task
+                && !ReferenceEquals(task, priorPollingTask.Task)
+                && !task.IsCompleted,
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task WatchdogTranscriptStatusRepairCapturesRecoverableAutosaveBoundary()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            await using var session = await server.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: CreateEnabledPersistenceOptions(4));
+            var snapshotCount = GetSnapshotFiles(storageRoot).Length;
+
+            server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg-watchdog-ready", "WATCHDOG READY")]);
+            server.SetStatus(session.SessionId, new { type = "idle" });
+
+            await InvokeRefreshAllAsync(
+                session,
+                OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State,
+                CancellationToken.None,
+                "watchdog",
+                direct: true);
+
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.Ready
+                    && session.Messages.Any(message => message.Id == "msg-watchdog-ready")
+                    && GetSnapshotFiles(storageRoot).Length > snapshotCount,
+                TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ReconnectRepairIncludesOperatorSafetyRoutesWithoutSlowFanout()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => server.CountRequests("/session/status") >= 2, TimeSpan.FromSeconds(3));
+
+        var permissionRequests = server.CountRequests("/permission");
+        var questionRequests = server.CountRequests("/question");
+        var todoRequests = server.CountRequests($"/session/{session.SessionId}/todo");
+        var turnsRequests = server.CountRequests($"/session/{session.SessionId}/turns");
+        var childrenRequests = server.CountRequests($"/session/{session.SessionId}/children");
+        var sessionInfoRequests = server.CountRequests($"/session/{session.SessionId}");
+        server.SetPermissions(session.SessionId, [server.CreateApproval("perm-reconnect", "edit")]);
+
+        server.CloseEventStreams();
+
+        await WaitUntilAsync(
+            () => session.PendingApproval?.RequestId == "perm-reconnect"
+                && server.CountRequests("/permission") > permissionRequests
+                && server.CountRequests("/question") > questionRequests,
+            TimeSpan.FromSeconds(5));
+
+        Assert.Equal(todoRequests, server.CountRequests($"/session/{session.SessionId}/todo"));
+        Assert.Equal(turnsRequests, server.CountRequests($"/session/{session.SessionId}/turns"));
+        Assert.Equal(childrenRequests, server.CountRequests($"/session/{session.SessionId}/children"));
+        Assert.Equal(sessionInfoRequests, server.CountRequests($"/session/{session.SessionId}"));
+    }
+
+    [Fact]
+    public async Task PermissionEventsUseOperatorSafetyRoutesWithoutTranscriptFanout()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => server.CountRequests("/session/status") >= 2, TimeSpan.FromSeconds(3));
+        var messageRequests = server.CountRequests($"/session/{session.SessionId}/message");
+        var turnsRequests = server.CountRequests($"/session/{session.SessionId}/turns");
+        var permissionRequests = server.CountRequests("/permission");
+        var questionRequests = server.CountRequests("/question");
+        var statusRequests = server.CountRequests("/session/status");
+
+        server.SetPermissions(session.SessionId, [server.CreateApproval("perm-1", "edit")]);
+        server.PushEvent("permission.asked", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(() => session.PendingApproval?.RequestId == "perm-1", TimeSpan.FromSeconds(3));
+
+        Assert.True(server.CountRequests("/permission") > permissionRequests);
+        Assert.True(server.CountRequests("/question") > questionRequests);
+        Assert.True(server.CountRequests("/session/status") > statusRequests);
+        Assert.Equal(messageRequests, server.CountRequests($"/session/{session.SessionId}/message"));
+        Assert.Equal(turnsRequests, server.CountRequests($"/session/{session.SessionId}/turns"));
+    }
+
+    [Fact]
+    public async Task TodoEventsUseTaskProgressRouteOnlyWhenPayloadNeedsFallback()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => server.CountRequests("/session/status") >= 2, TimeSpan.FromSeconds(3));
+        var messageRequests = server.CountRequests($"/session/{session.SessionId}/message");
+        var turnsRequests = server.CountRequests($"/session/{session.SessionId}/turns");
+        var todoRequests = server.CountRequests($"/session/{session.SessionId}/todo");
+        var statusRequests = server.CountRequests("/session/status");
+
+        server.DisableTodoRoute();
+        server.PushEvent("todo.updated", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => session.Capabilities.TaskProgressRouteState == OpenCodeRuntimeRouteSupport.Unsupported,
+            TimeSpan.FromSeconds(3));
+
+        Assert.True(server.CountRequests($"/session/{session.SessionId}/todo") > todoRequests);
+        Assert.False(session.Capabilities.SupportsTaskProgress);
+        Assert.Empty(session.TodoItems);
+        Assert.Equal(messageRequests, server.CountRequests($"/session/{session.SessionId}/message"));
+        Assert.Equal(turnsRequests, server.CountRequests($"/session/{session.SessionId}/turns"));
+        Assert.Equal(statusRequests, server.CountRequests("/session/status"));
+    }
+
+    [Fact]
+    public async Task CoalescedTargetedRoutesDoNotEscalateToAllRoutes()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => server.CountRequests("/session/status") >= 2, TimeSpan.FromSeconds(3));
+
+        var messageRequests = server.CountRequests($"/session/{session.SessionId}/message");
+        var turnsRequests = server.CountRequests($"/session/{session.SessionId}/turns");
+        var childrenRequests = server.CountRequests($"/session/{session.SessionId}/children");
+        var sessionInfoRequests = server.CountRequests($"/session/{session.SessionId}");
+        var todoRequests = server.CountRequests($"/session/{session.SessionId}/todo");
+        var permissionRequests = server.CountRequests("/permission");
+
+        server.SetPermissions(session.SessionId, [server.CreateApproval("perm-coalesced", "edit")]);
+        server.PushEvent("todo.updated", new { sessionID = session.SessionId });
+        server.PushEvent("permission.asked", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => server.CountRequests($"/session/{session.SessionId}/todo") > todoRequests
+                && server.CountRequests("/permission") > permissionRequests,
+            TimeSpan.FromSeconds(3));
+
+        Assert.Equal(messageRequests, server.CountRequests($"/session/{session.SessionId}/message"));
+        Assert.Equal(turnsRequests, server.CountRequests($"/session/{session.SessionId}/turns"));
+        Assert.Equal(childrenRequests, server.CountRequests($"/session/{session.SessionId}/children"));
+        Assert.Equal(sessionInfoRequests, server.CountRequests($"/session/{session.SessionId}"));
+    }
+
+    [Fact]
+    public async Task RuntimeActionRefreshUsesActionSpecificCapabilityRoutes()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-user", "please fork")]);
+        await using var session = await server.CreateSessionAsync();
+
+        var sessionInfoRequests = server.CountRequests($"/session/{session.SessionId}");
+        var childrenRequests = server.CountRequests($"/session/{session.SessionId}/children");
+        var todoRequests = server.CountRequests($"/session/{session.SessionId}/todo");
+        var turnsRequests = server.CountRequests($"/session/{session.SessionId}/turns");
+
+        var result = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Fork);
+
+        Assert.Equal("ses-fork", result.SessionReference?.SessionId);
+        await WaitUntilAsync(
+            () => server.CountRequests($"/session/{session.SessionId}") > sessionInfoRequests
+                && server.CountRequests($"/session/{session.SessionId}/children") > childrenRequests,
+            TimeSpan.FromSeconds(3));
+        Assert.Equal(todoRequests, server.CountRequests($"/session/{session.SessionId}/todo"));
+        Assert.Equal(turnsRequests, server.CountRequests($"/session/{session.SessionId}/turns"));
+    }
+
+    [Fact]
+    public async Task ShareAndUnshareSessionInfoRefreshRecomputesRuntimeActionOptions()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Unshare && action.IsDisabled);
+
+        var messageRequests = server.CountRequests($"/session/{session.SessionId}/message");
+        var turnsRequests = server.CountRequests($"/session/{session.SessionId}/turns");
+        var sessionInfoRequests = server.CountRequests($"/session/{session.SessionId}");
+        var shareResult = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Share);
+
+        await WaitUntilAsync(
+            () => session.Capabilities.RuntimeActions.Any(action => action.Kind == OpenCodeRuntimeActionKind.Share && action.ShareUri == shareResult.ShareUri)
+                && session.Capabilities.RuntimeActions.Any(action => action.Kind == OpenCodeRuntimeActionKind.Unshare && !action.IsDisabled && action.ShareUri == shareResult.ShareUri),
+            TimeSpan.FromSeconds(3));
+        Assert.True(server.CountRequests($"/session/{session.SessionId}") > sessionInfoRequests);
+        Assert.Equal(messageRequests, server.CountRequests($"/session/{session.SessionId}/message"));
+        Assert.Equal(turnsRequests, server.CountRequests($"/session/{session.SessionId}/turns"));
+
+        await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Unshare);
+
+        await WaitUntilAsync(
+            () => session.Capabilities.RuntimeActions.Any(action => action.Kind == OpenCodeRuntimeActionKind.Share && action.ShareUri is null)
+                && session.Capabilities.RuntimeActions.Any(action => action.Kind == OpenCodeRuntimeActionKind.Unshare && action.IsDisabled && action.ShareUri is null),
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task StreamingDeltaFlushDoesNotStrandSubThresholdCharacters()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "stream"),
+            server.CreateAssistantMessage("msg-stream", string.Empty, "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-stream"), TimeSpan.FromSeconds(3));
+
+        var transcriptNotifications = 0;
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                Interlocked.Increment(ref transcriptNotifications);
+            }
+        };
+        var notificationsBefore = Volatile.Read(ref transcriptNotifications);
+
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg-stream",
+            partID = "0",
+            field = "text",
+            delta = "a",
+        });
+
+        await Task.Delay(45);
+
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg-stream",
+            partID = "0",
+            field = "text",
+            delta = "b",
+        });
+
+        await WaitUntilAsync(
+            () => Volatile.Read(ref transcriptNotifications) > notificationsBefore
+                && session.Messages.Any(message => message.Id == "msg-stream"
+                    && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "ab")),
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task DisposeDrainsPendingStreamingDeltaFlushBeforeStateLockDisposal()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "stream"),
+            server.CreateAssistantMessage("msg-stream", string.Empty, "msg-user"),
+        ]);
+        var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Any(message => message.Id == "msg-stream"), TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg-stream",
+            partID = "0",
+            field = "text",
+            delta = "a",
+        });
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Id == "msg-stream"
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "a")),
+            TimeSpan.FromSeconds(3));
+
+        await session.DisposeAsync();
+        Assert.Equal(OpenCodeSessionState.Disposed, session.State);
+    }
+
+    [Fact]
+    public async Task DiagnosticRefreshSummariesIncludeSafeRoutePlanMetadata()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await session.SubmitAsync("diagnostic route metadata");
+
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticTraceWindows().Current?.RefreshSummaries.Any(summary => summary.Source == "submit") == true,
+            TimeSpan.FromSeconds(3));
+
+        var summary = session.ExportDiagnosticTraceWindows().Current!.RefreshSummaries.Last(item => item.Source == "submit");
+        Assert.Equal("FastTranscriptRepair", summary.RoutePlan);
+        Assert.Contains("session.messages", summary.SelectedRoutes, StringComparison.Ordinal);
+        Assert.Contains("session.status", summary.SelectedRoutes, StringComparison.Ordinal);
+        Assert.Contains("work-boundary", summary.SkippedRoutes, StringComparison.Ordinal);
+        Assert.Contains("permission", summary.SkippedRoutes, StringComparison.Ordinal);
+        Assert.DoesNotContain(session.SessionId, summary.RoutePlan, StringComparison.Ordinal);
+        Assert.DoesNotContain(session.SessionId, summary.SelectedRoutes, StringComparison.Ordinal);
+        Assert.DoesNotContain(session.SessionId, summary.SkippedRoutes, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task EventStreamConnectsWithActiveSessionFilterAndKeepsLocalSessionFiltering()
     {
         using var server = new FakeOpenCodeServer();
@@ -3778,20 +4226,16 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.True(session.Capabilities.SupportsTaskProgress);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.TaskProgressRouteState);
 
-        var messageGate = server.DelayNextMessageRefreshRequest();
+        var sessionInfoGate = server.DelayNextSessionInfoRequest();
         var todoGate = server.DelayNextTodoRequest();
-        server.PushEvent("session.status", new
+        server.PushEvent("session.created", new
         {
             sessionID = session.SessionId,
-            status = new
-            {
-                type = "busy",
-            },
         });
 
         try
         {
-            await messageGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            await sessionInfoGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
             await todoGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
             var completedRefreshesBeforeRelease = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
             server.DisableTodoRoute();
@@ -3800,7 +4244,7 @@ public sealed class OpenCodeRuntimeSessionTests
             Assert.True(session.Capabilities.SupportsTaskProgress);
             Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.TaskProgressRouteState);
 
-            messageGate.Release();
+            sessionInfoGate.Release();
             await WaitUntilAsync(
                 () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBeforeRelease,
                 TimeSpan.FromSeconds(3));
@@ -3810,7 +4254,7 @@ public sealed class OpenCodeRuntimeSessionTests
         finally
         {
             todoGate.Release();
-            messageGate.Release();
+            sessionInfoGate.Release();
         }
     }
 
@@ -8870,11 +9314,48 @@ public sealed class OpenCodeRuntimeSessionTests
 
     private static Task InvokeRefreshAllAsync(OpenCodeRuntimeSession session, OpenCodeSessionChangeKind kind, CancellationToken cancellationToken)
     {
+        return InvokeRefreshAllAsync(session, kind, cancellationToken, "manual-refresh", direct: true);
+    }
+
+    private static Task InvokeRefreshAllAsync(
+        OpenCodeRuntimeSession session,
+        OpenCodeSessionChangeKind kind,
+        CancellationToken cancellationToken,
+        string source,
+        bool direct)
+    {
         var method = typeof(OpenCodeRuntimeSession).GetMethod(
             "RefreshAllAsync",
             BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
-        return Assert.IsAssignableFrom<Task>(method!.Invoke(session, new object?[] { kind, cancellationToken, "manual-refresh", true, 0L, null, 0, null }));
+        return Assert.IsAssignableFrom<Task>(method!.Invoke(session, new object?[] { kind, cancellationToken, source, direct, 0L, null, 0, null, null }));
+    }
+
+    private static void InvokeEnsurePollingLoop(OpenCodeRuntimeSession session)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "EnsurePollingLoop",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        method!.Invoke(session, Array.Empty<object?>());
+    }
+
+    private static T? GetPrivateField<T>(OpenCodeRuntimeSession session, string fieldName)
+    {
+        var field = typeof(OpenCodeRuntimeSession).GetField(
+            fieldName,
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        return (T?)field!.GetValue(session);
+    }
+
+    private static void SetPrivateField(OpenCodeRuntimeSession session, string fieldName, object? value)
+    {
+        var field = typeof(OpenCodeRuntimeSession).GetField(
+            fieldName,
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        field!.SetValue(session, value);
     }
 
     private static void AssertMetadataCappedAndNormalized(string? value)
@@ -8928,6 +9409,8 @@ public sealed class OpenCodeRuntimeSessionTests
         private readonly Dictionary<string, JsonElement> _todosBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonElement> _turnsBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _rawTurnsBySession = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> _requestCountsByPath = new(StringComparer.Ordinal);
+        private readonly List<string> _requestPaths = [];
         private readonly List<SseStream> _eventStreams = [];
         private readonly List<string> _eventRequestPaths = [];
         private readonly FakeOpenCodeHttpHandler _handler;
@@ -8969,6 +9452,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private int _failNextCommandRoute;
         private DelayedResponseGate? _nextPromptGate;
         private DelayedResponseGate? _nextMessageRefreshGate;
+        private DelayedResponseGate? _nextSessionInfoGate;
         private DelayedResponseGate? _nextTodoGate;
         private string _sessionId = $"ses_{Guid.NewGuid():N}";
         private string? _nextSessionId;
@@ -9045,6 +9529,25 @@ public sealed class OpenCodeRuntimeSessionTests
 
         public int AbortRequestCount => Volatile.Read(ref _abortRequestCount);
 
+        public int CountRequests(string path)
+        {
+            lock (_sync)
+            {
+                return _requestCountsByPath.TryGetValue(path, out var count) ? count : 0;
+            }
+        }
+
+        public IReadOnlyList<string> RequestPaths
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _requestPaths.ToArray();
+                }
+            }
+        }
+
         public string? LastRuntimeActionPath { get; private set; }
 
         public string? LastRuntimeActionMethod { get; private set; }
@@ -9091,6 +9594,17 @@ public sealed class OpenCodeRuntimeSessionTests
             lock (_sync)
             {
                 _nextMessageRefreshGate = gate;
+            }
+
+            return gate;
+        }
+
+        public DelayedResponseGate DelayNextSessionInfoRequest()
+        {
+            var gate = new DelayedResponseGate();
+            lock (_sync)
+            {
+                _nextSessionInfoGate = gate;
             }
 
             return gate;
@@ -9975,6 +10489,12 @@ public sealed class OpenCodeRuntimeSessionTests
         private async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            lock (_sync)
+            {
+                _requestPaths.Add(path);
+                _requestCountsByPath[path] = _requestCountsByPath.TryGetValue(path, out var count) ? count + 1 : 1;
+            }
+
             if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/prompt_async")
             {
                 return await HandlePromptAsync(request, cancellationToken).ConfigureAwait(false);
@@ -9992,6 +10512,24 @@ public sealed class OpenCodeRuntimeSessionTests
                 if (gate is not null)
                 {
                     var response = JsonResponse(GetMessages(SessionId));
+                    gate.MarkStarted();
+                    await gate.WaitForReleaseAsync(cancellationToken).ConfigureAwait(false);
+                    return response;
+                }
+            }
+
+            if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}")
+            {
+                DelayedResponseGate? gate;
+                lock (_sync)
+                {
+                    gate = _nextSessionInfoGate;
+                    _nextSessionInfoGate = null;
+                }
+
+                if (gate is not null)
+                {
+                    var response = JsonResponse(GetSessionInfo());
                     gate.MarkStarted();
                     await gate.WaitForReleaseAsync(cancellationToken).ConfigureAwait(false);
                     return response;
@@ -10632,6 +11170,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 LastRuntimeActionPath = path;
                 LastRuntimeActionMethod = request.Method.Method;
                 LastRuntimeActionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                SetShareUri(new Uri("https://example.com/share/ses"));
                 return JsonResponse(new { status = "shared", url = "https://example.com/share/ses" });
             }
 
@@ -10648,6 +11187,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 LastRuntimeActionPath = path;
                 LastRuntimeActionMethod = request.Method.Method;
                 LastRuntimeActionBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                SetShareUri(null);
                 return JsonResponse(new { status = "unshared" });
             }
 

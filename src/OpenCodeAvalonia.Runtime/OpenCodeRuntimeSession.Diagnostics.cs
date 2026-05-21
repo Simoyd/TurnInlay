@@ -2218,16 +2218,16 @@ public sealed partial class OpenCodeRuntimeSession
                 return "merge/notify-limited";
             }
 
-            if (latest.Source == "poll-tick"
+            if (latest.Source == "watchdog"
                 && latest.PreviousCompletionGapMs is { } previousGapMs
-                && previousGapMs >= PollDelay.TotalMilliseconds - 50
-                && previousGapMs <= PollDelay.TotalMilliseconds + Math.Max(100, wall)
+                && previousGapMs >= TranscriptRepairWatchdogDelay.TotalMilliseconds - 50
+                && previousGapMs <= TranscriptRepairWatchdogMaxDelay.TotalMilliseconds + Math.Max(100, wall)
                 && latest.MaxRouteDurationMs.GetValueOrDefault() < 100
                 && latest.RefreshLockWaitMs < 50
                 && latest.PreflightStateLockWaitMs < 50
                 && latest.MergeStateLockWaitMs.GetValueOrDefault() < 50)
             {
-                return "poll/idle-limited";
+                return "watchdog/idle-limited";
             }
 
             return "unknown";
