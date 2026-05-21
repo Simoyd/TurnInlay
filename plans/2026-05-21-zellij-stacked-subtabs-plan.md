@@ -1,0 +1,167 @@
+# Zellij Stacked Pane Sub-Tabs Plan
+
+## Status
+
+- Phase: ready-for-implementation
+- Last updated: 2026-05-21
+- Current confidence: high for a sample-local implementation path; medium for final subjective Zellij-like feel until a manual visual pass is authorized and accepted.
+- Next action: implement this plan in a separate implementation pass; do not treat this planning record as implementation evidence.
+
+## Goal
+
+Make the Zellij SampleHost `stacked` layout render stacked panes as a pane-local sub-tab selector with one active pane visible at a time, instead of vertically splitting every stacked session. The nested stacked selector should reuse the current top workspace tab visual language so the chrome styles consistently, while excluding workspace-level corner controls, add controls, close controls, and context menus.
+
+## User Request
+
+- Investigate the best implementation route with three xhigh agents.
+- Create a Markdown plan in the repo.
+- Do not implement.
+- Specific UX direction: the stacked view should be like a sub-"tab control" inside a pane, closer to Zellij stacked panes, not a vertical split.
+- Specific styling direction: reuse the top tab-control somehow for consistent styling, but no corner controls or extra workspace-level controls inside the sub-tabs.
+
+## Scope
+
+- Sample-local Zellij SampleHost layout and chrome under `samples/OpenCodeAvalonia.ZellijSampleHost`.
+- Matching tests under `tests/OpenCodeAvalonia.ZellijSampleHost.Tests`.
+- Parser/model/layout-engine metadata needed for the sample-owned `pane stacked=true` subset.
+- Headless UI structure/interaction proof for stacked selection.
+
+## Out Of Scope
+
+- No reusable product/control/runtime API changes under `src/` unless implementation uncovers a real reusable gap.
+- No `samples/OpenCodeAvalonia.SampleOrchestration` or equivalent shared sample orchestration layer.
+- No archive/reopen, destructive delete/kill/retention, persistence/recovery, provider/account UI, host tool mediation, fork/select-turn parity, WU11 validation, or final Zellij parity claim.
+- No app/UI launch or manual visual smoke by agents unless a later user prompt explicitly authorizes that exact launch.
+- No Avalonia `TabControl` rewrite unless implementation discovers a stronger reason; the current top workspace tabs are hand-built chrome, not an actual `TabControl`.
+
+## Authority Inputs
+
+- `AGENTS.md`: Zellij SampleHost polish may stay sample-local; reusable gaps belong under `src/`; no GUI launch by default.
+- `worktree-flow` skill: planning write uses task worktree and local task-branch commit.
+- `max-confidence` skill: three read-only investigate/xhigh lanes are review evidence; parent owns the plan artifact.
+- `avalonia` skill: keep UI code narrow, sample-local, data-first, and style reuse through resources/classes where practical.
+- `docs/decisions/2026-04-23-sample-host-zellij-swap-layout-subset.md`: `stacked` was optional follow-up metadata in the sample-owned Zellij subset.
+- `plans/README.md`: dated plans need a flat done ledger and `Manual Blocker And Bypass Ledger`.
+
+## Current Evidence
+
+- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleLayouts.cs:221-226` defines the imported `stacked` layout as `pane stacked=true { children; }` after a leading pane.
+- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleLayouts.cs:87-90` and `:169-172` also use `stacked=true` in high-pane `vertical3` and `vertical4` variants.
+- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijLayoutParser.cs:310-345` parses pane properties but currently supports only `split_direction`, `size`, and `name`; unsupported properties are diagnosed at `:368-375`, so `stacked=true` is not preserved.
+- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijLayoutModel.cs:24-29` and `:42-46` have no stacked metadata in source or resolved nodes.
+- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijLayoutEngine.cs:164-198` resolves non-leaf nodes into normal split children, so stacked children are indistinguishable from ordinary splits.
+- `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs:963-1007` renders every resolved non-leaf node as grid rows or columns, causing the current vertical split behavior when `stacked=true` is ignored.
+- `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs:647-690` and `:832-960` show top workspace chrome is separate controls plus hand-built workspace header items, not a built-in `TabControl`.
+- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleChrome.Styles.axaml:2-92` contains the current sample-local chrome/tab style vocabulary to reuse.
+- `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs:744-749` already expects the imported `stacked` layout to be selectable for the three-pane workspace.
+- `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs:1295-1316` currently proves older split-row behavior and should be renamed or replaced when this plan is implemented.
+
+## Three Xhigh Investigation Lanes
+
+| Lane | Task/session | Scope | Key output |
+| --- | --- | --- | --- |
+| Layout architecture | `session-id-0876` | Current stacked/parallel pane composition, parser/model/resolver route | Preserve `stacked=true` through parser and resolved model; render stacked nodes before normal grid split; keep sample-local. |
+| Tab styling reuse | `session-id-0875` | Avalonia tab chrome/resource reuse | Reuse top workspace tab classes/style vocabulary or a small shared builder; do not introduce full workspace controls or a built-in `TabControl` rewrite. |
+| UX and validation | `session-id-0874` | Zellij-like behavior, acceptance criteria, edge cases, proof route | One active pane visible per stack, pane-selection-only sub-tabs, no workspace controls, headless proof first, manual visual acceptance later. |
+
+## Synthesis
+
+- Human-needed decisions: none before implementation.
+- True blockers: none found.
+- Default implementation boundary: sample-local only, with no `src/` changes unless a real reusable gap appears during implementation.
+- Default interpretation of "reuse the top tab-control": reuse the current top workspace tab chrome style/classes and optionally a small shared header-item builder. Do not force Avalonia `TabControl`, because the top UI is a hand-built `StackPanel`/`Border`/`Button` strip.
+- Default stacked semantics: `pane stacked=true { children; }` means all child/placeholder panes are assigned and live, but the UI mounts one selected child pane at a time inside the stack tile.
+- Default controls: stacked sub-tabs are selection-only pane tabs. They have no `+ Pane`, `+ Workspace`, workspace close/hold-close, context menu, placement toggle, layout selector, or corner controls.
+- Default close behavior: use each active pane's existing `OpenCodeControl` toolbar close path. Do not add close buttons to stacked sub-tab headers in this polish slice.
+
+## Implementation Plan
+
+1. **Preserve stacked metadata.**
+   - Add a narrow `IsStacked` or equivalent boolean to `ZellijPaneNode`.
+   - Parse `pane stacked=true` as supported metadata in `ZellijLayoutParser`.
+   - Keep unsupported diagnostics for other unknown pane properties.
+   - Add parser/model tests proving `stacked=true` no longer appears as an unsupported-property diagnostic.
+
+2. **Carry stacked shape through layout resolution.**
+   - Add stacked metadata to `ZellijResolvedNode` or an equivalent resolved stack-node shape.
+   - Keep existing slot assignment behavior so stacked children still consume panes and `CurrentArrangement.VisiblePanes` includes every assigned pane.
+   - Make stack group identity deterministic from the existing slot path so selection state can be keyed per workspace and per stack slot.
+   - Preserve count/variant selection semantics; stacked groups should not hide panes when they can assign them through `children`.
+
+3. **Add pane-local stacked selection state.**
+   - Add sample-local selected stacked pane state to `ZellijSampleTab`, keyed by stack group id.
+   - Default missing or stale selection to the first remaining child pane.
+   - When the active stacked pane closes, select the next sibling if available, otherwise the previous sibling.
+   - When only one child remains in a stack, render the pane directly or suppress dead sub-tab chrome.
+   - When `+ Pane` adds a pane into the active stack, prefer making the new pane active so the action is visible.
+
+4. **Render stacked nodes before ordinary split rendering.**
+   - In `MainWindow.BuildResolvedNode(...)`, detect a resolved stacked node before row/column grid creation.
+   - Build a pane-local stacked host with a compact sub-tab strip and one content host.
+   - Mount only the selected child pane's `OpenCodeControl`; keep inactive assigned panes in tab/sample state without treating them as hidden/overflow.
+   - Avoid reparenting bugs by continuing to detach existing pane controls before each render and by only adding the selected control to the current visual tree.
+
+5. **Reuse top tab chrome without workspace behavior.**
+   - Reuse `zellijChromeButton`, `zellijWorkspaceSelect`, `zellijWorkspaceTabBubble`, and `zellijChromeActive` style vocabulary where it fits.
+   - If needed, add narrow nested-stack modifier classes such as `zellijStackedPaneTabs`/`zellijStackedPaneTabBubble` for spacing and width only.
+   - Prefer extracting a small sample-local helper for shared tab-bubble/header item creation if it avoids duplicating non-trivial style/class wiring.
+   - Do not call or embed `BuildWorkspaceControls()`, `_workspaceHeaderContent`, `_addPaneButton`, `_layoutSelector`, `CreateAddWorkspaceButton()`, workspace context menus, or `HoldToCloseButton` in the stacked sub-tab strip.
+
+6. **Preserve accessibility and interaction basics.**
+   - Use real `Button` controls for stacked pane selection, not inert `Border` click handlers.
+   - Set automation names/tooltips such as `Select stacked pane <title>`.
+   - Ensure active state is visible through fill/border/accent, not only font weight.
+   - Keep keyboard activation through normal button focus plus Space/Enter; do not add global shortcuts in this slice.
+   - Bound long titles with trimming/max width and keep full title in tooltip/automation metadata.
+
+7. **Update tests and stale assertions.**
+   - Replace or rename `MainWindowRendersStackedLayoutAsSixtyFortyRowsWithoutRealSidecar` because it currently proves the old split behavior.
+   - Add parser/model/resolver tests for stacked metadata and assignment counts.
+   - Add headless UI tests for nested stacked host structure, active-tab styling/content switch, absence of workspace controls inside the stack host, close fallback selection, and selection persistence across harmless re-render.
+
+## Acceptance Criteria
+
+- Selecting the imported `stacked` layout for a workspace with enough panes renders one normal leading pane plus one stacked tile.
+- The stacked tile shows pane-selection sub-tabs and exactly one active stacked pane content area at a time.
+- The UI no longer vertically splits every stacked session for `pane stacked=true { children; }`.
+- The sub-tab strip visually belongs to the same chrome family as the top workspace tabs.
+- The sub-tab strip contains only pane-selection affordances and excludes workspace-level add/close/context/corner controls.
+- Valid stacked layouts keep `CurrentArrangement.HiddenPanes` empty when all panes can be assigned.
+- Switching stacked sub-tabs preserves each pane's sample/runtime state and does not reset sessions, drafts, or pending-operation state.
+- Closing the active stacked pane uses the existing graceful pane close path and selects a sensible remaining sibling.
+- Empty and one-pane stacks do not crash and do not show useless tab chrome.
+- Long or many pane titles remain bounded and readable enough for headless structural proof, with subjective visual feel left to manual acceptance.
+
+## Validation Strategy
+
+- Focused parser/model tests for `stacked=true` metadata and diagnostics.
+- Focused layout-engine tests proving stacked groups assign all intended panes and do not mark valid panes hidden.
+- Focused headless SampleHost tests for stacked host structure and selection interaction.
+- Focused close/re-render tests for active stacked selection fallback and persistence.
+- Then run the full Zellij SampleHost test project.
+- Then run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` for normal code-write validation.
+- Do not run GUI/app launch commands such as `dotnet run`, `run-windows.cmd`, or `debug-windows.cmd` unless a later user prompt explicitly authorizes that exact launch; report manual visual smoke as `not run` or `blocked on manual UI validation`.
+
+## Manual Blocker And Bypass Ledger
+
+| Item | Status | Notes |
+| --- | --- | --- |
+| Manual UI visual acceptance | Not required for plan creation; later implementation cannot claim subjective visual parity without it | User did not authorize app launch in this planning task. |
+| GUI/app launch | Blocked unless explicitly authorized later | Repo policy forbids routine agent-run UI launches. |
+| External credentials/accounts/sidecar artifacts | Not applicable | Planned scope is sample-local layout/chrome with headless tests. |
+| Bypasses used | None | No implementation or validation bypass was used in this planning pass. |
+
+## Flat Done Ledger
+
+- 2026-05-21: Read repo instructions from `AGENTS.md` in the active context.
+- 2026-05-21: Loaded `worktree-flow`, `max-confidence`, and `avalonia` skills.
+- 2026-05-21: Created task worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-stacked-tabs-plan` on branch `ai/stacked-tabs-plan` from `origin/dev`.
+- 2026-05-21: Ran three read-only investigate/xhigh lanes: layout architecture (`session-id-0876`), tab styling reuse (`session-id-0875`), and UX/validation (`session-id-0874`).
+- 2026-05-21: Synthesized the lanes into this plan without implementing product/source/test changes.
+
+## Implementation Handoff
+
+- Start in the existing task worktree and branch if this plan is implemented in the same thread; otherwise create a new task worktree per `worktree-flow`.
+- Keep the initial implementation sample-local.
+- Treat this plan as the current routing plan for stacked sub-tab behavior, but re-check source state before editing because adjacent Zellij SampleHost polish may move quickly.
+- If implementation discovers that reusable `src/` support is genuinely required, pause and update the plan/docs before widening scope.
