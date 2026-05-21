@@ -4,6 +4,8 @@ Date: 2026-05-21
 
 Status: Implemented in task worktree; awaiting separate review/handoff commit per user scope.
 
+Supersession Note: The follow-up plan `plans/2026-05-21-composer-two-stage-selector-layout-plan.md` narrows the compact selector split behavior after implementation. Agent and model/run-target selectors now stay on one compact secondary row while they fit, and split into right-aligned rows only when the selector group no longer fits.
+
 ## User Request
 
 Plan, but do not implement, these composer footer changes from the screenshot:

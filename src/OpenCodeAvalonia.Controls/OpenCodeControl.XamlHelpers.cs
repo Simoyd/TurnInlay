@@ -366,22 +366,34 @@ internal sealed class ComposerPromptLayoutPanel : Panel
 
     private void ArrangeSecondaryRow(ComposerSlots slots, double y, double width)
     {
-        var firstRowControls = VisibleControls(slots.Attach, slots.Agent).ToArray();
-        var runTargetControls = VisibleControls(slots.RunTarget).ToArray();
-        if (firstRowControls.Length > 0)
-        {
-            ArrangeHorizontalWrapped(firstRowControls, y, width, alignRight: false);
-            y += GetWrappedControlsHeight(firstRowControls, width);
-        }
+        var rightControls = VisibleControls(slots.Agent, slots.RunTarget).ToArray();
+        var attachVisible = IsVisibleLayoutChild(slots.Attach);
+        var rightWidth = SumHorizontal(rightControls);
+        var attachWidth = GetVisibleWidth(slots.Attach);
+        var attachSpacing = attachVisible && rightWidth > 0 ? ColumnSpacing : 0;
 
-        if (runTargetControls.Length > 0)
+        if (attachVisible && attachWidth + attachSpacing + rightWidth <= Math.Max(0, width))
         {
-            if (firstRowControls.Length > 0)
+            var rowHeight = Math.Max(slots.Attach!.DesiredSize.Height, GetMaxHeight(rightControls));
+            ArrangeCentered(slots.Attach, 0, y, attachWidth, rowHeight);
+
+            if (rightControls.Length > 0)
             {
-                y += RowSpacing;
+                ArrangeHorizontal(rightControls, Math.Max(0, width - rightWidth), y, rowHeight);
             }
 
-            ArrangeHorizontalWrapped(runTargetControls, y, width, alignRight: false);
+            return;
+        }
+
+        if (attachVisible)
+        {
+            slots.Attach!.Arrange(new Rect(0, y, attachWidth, slots.Attach.DesiredSize.Height));
+            y += slots.Attach.DesiredSize.Height + (rightControls.Length > 0 ? RowSpacing : 0);
+        }
+
+        if (rightControls.Length > 0)
+        {
+            ArrangeHorizontalWrapped(rightControls, y, width, alignRight: true);
         }
     }
 
@@ -425,12 +437,19 @@ internal sealed class ComposerPromptLayoutPanel : Panel
 
     private double GetSecondaryRowHeight(ComposerSlots slots, double width)
     {
-        var firstRowControls = VisibleControls(slots.Attach, slots.Agent).ToArray();
-        var runTargetControls = VisibleControls(slots.RunTarget).ToArray();
-        var firstRowHeight = GetWrappedControlsHeight(firstRowControls, width);
-        var runTargetHeight = GetWrappedControlsHeight(runTargetControls, width);
+        var rightControls = VisibleControls(slots.Agent, slots.RunTarget).ToArray();
+        var attachHeight = GetVisibleHeight(slots.Attach);
+        var rightHeight = GetWrappedControlsHeight(rightControls, width);
+        var attachWidth = GetVisibleWidth(slots.Attach);
+        var rightWidth = SumHorizontal(rightControls);
+        var attachSpacing = attachHeight > 0 && rightWidth > 0 ? ColumnSpacing : 0;
 
-        return firstRowHeight + (firstRowHeight > 0 && runTargetHeight > 0 ? RowSpacing : 0) + runTargetHeight;
+        if (attachHeight > 0 && attachWidth + attachSpacing + rightWidth <= Math.Max(0, width))
+        {
+            return Math.Max(attachHeight, GetMaxHeight(rightControls));
+        }
+
+        return attachHeight + (attachHeight > 0 && rightHeight > 0 ? RowSpacing : 0) + rightHeight;
     }
 
     private double GetSplitAwareRowHeight(Control? leftControl, IReadOnlyList<Control> rightControls, double width)

@@ -873,7 +873,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ComposerCompactSecondaryActionsWrapWithoutOverlapWhenNarrow()
+    public async Task ComposerCompactSecondaryActionsKeepAgentAndRunTargetTogetherWhenTheyFit()
     {
         await _session.Dispatch(async () =>
         {
@@ -885,7 +885,7 @@ public sealed partial class OpenCodeControlTests
             };
             var window = new Window
             {
-                Width = 240,
+                Width = 360,
                 Height = 700,
                 Content = control,
             };
@@ -907,9 +907,9 @@ public sealed partial class OpenCodeControlTests
             var agentBounds = GetBoundsRelativeTo(agentPicker, control);
             var runTargetBounds = GetBoundsRelativeTo(runTargetButton, control);
 
-            Assert.InRange(Math.Abs((attachBounds.Top + attachBounds.Height / 2) - (agentBounds.Top + agentBounds.Height / 2)), 0, tolerance);
-            Assert.True(attachBounds.Right <= agentBounds.Left + tolerance, "Compact Attach should precede the primary agent selector on the first secondary row.");
-            Assert.True(agentBounds.Bottom <= runTargetBounds.Top + tolerance, "Compact run target should start below the Attach/agent secondary row.");
+            Assert.True(attachBounds.Bottom <= agentBounds.Top + tolerance || attachBounds.Right <= agentBounds.Left + tolerance, "Compact Attach should remain ordered before the selector group without overlapping it.");
+            Assert.InRange(Math.Abs((agentBounds.Top + agentBounds.Height / 2) - (runTargetBounds.Top + runTargetBounds.Height / 2)), 0, tolerance);
+            Assert.True(agentBounds.Right <= runTargetBounds.Left + tolerance, "Primary agent and run target should stay on one compact row while they fit together.");
             AssertHorizontallyContainedInControl(attachBounds, control, "Compact Attach button");
             AssertHorizontallyContainedInControl(agentBounds, control, "Compact agent selector");
             AssertHorizontallyContainedInControl(runTargetBounds, control, "Compact run-target selector");
@@ -954,6 +954,11 @@ public sealed partial class OpenCodeControlTests
 
             Assert.True(attachBounds.Right <= agentBounds.Left + tolerance || attachBounds.Bottom <= agentBounds.Top + tolerance, "Attach and agent should remain ordered without overlap when they cannot share a row.");
             Assert.True(agentBounds.Right <= runTargetBounds.Left + tolerance || agentBounds.Bottom <= runTargetBounds.Top + tolerance, "Agent and run target should remain ordered without overlap after compact fallback wrapping.");
+            if (agentBounds.Bottom <= runTargetBounds.Top + tolerance)
+            {
+                Assert.InRange(Math.Abs(agentBounds.Right - runTargetBounds.Right), 0, tolerance);
+            }
+
             AssertHorizontallyContainedInControl(attachBounds, control, "Fallback compact Attach button");
             AssertHorizontallyContainedInControl(agentBounds, control, "Fallback compact agent selector");
             AssertHorizontallyContainedInControl(runTargetBounds, control, "Fallback compact run-target selector");
