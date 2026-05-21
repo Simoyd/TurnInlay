@@ -246,6 +246,11 @@ public sealed partial class OpenCodeControlTests
 
             var surfacePadding = ReadResource<Thickness>(control, "OpenCodeControlComposerSurfacePadding");
             var promptRowSpacing = ReadResource<double>(control, "OpenCodeControlComposerPromptRowSpacing");
+            var composerLineHeight = ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight");
+            var composerPadding = ReadResource<Thickness>(control, "OpenCodeControlComposerTextBoxPadding");
+            var expectedTwoLinePromptHeight = composerLineHeight * ReadResource<int>(control, "OpenCodeControlComposerTextBoxMinLines")
+                + composerPadding.Top
+                + composerPadding.Bottom;
             var actionRowHeight = new[]
             {
                 attachButton!.Bounds.Height,
@@ -265,8 +270,8 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(surfacePadding, inputSurface.Padding);
             Assert.Equal(promptRowSpacing, composerPromptLayout!.RowSpacing);
             Assert.True(promptRowSpacing < ReadResource<double>(control, "OpenCodeControlComposerInnerRowSpacing"));
-            Assert.InRange(composer.Bounds.Height, 18, 26.5);
-            Assert.InRange(inputSurface.Bounds.Height, 48, 58.5);
+            Assert.InRange(Math.Abs(composer.Bounds.Height - expectedTwoLinePromptHeight), 0, tolerance);
+            Assert.InRange(inputSurface.Bounds.Height, 68, 78.5);
             Assert.InRange(Math.Abs(inputSurface.Bounds.Height - expectedSurfaceHeight), 0, tolerance);
             Assert.True(GetBoundsRelativeTo(cancelButton, control).Top > GetBoundsRelativeTo(composer, control).Bottom);
             Assert.True(GetBoundsRelativeTo(submitButton, control).Top > GetBoundsRelativeTo(composer, control).Bottom);
@@ -327,7 +332,7 @@ public sealed partial class OpenCodeControlTests
             var inputBounds = GetBoundsRelativeTo(inputSurface, control);
             var actionBounds = GetBoundsRelativeTo(actionRow!, control);
             var contextBounds = GetBoundsRelativeTo(contextSize, control);
-            Assert.True(inputBounds.Height <= 58.5, "The ready composer input surface should stay within the compact two-row target.");
+            Assert.True(inputBounds.Height <= 78.5, "The ready composer input surface should stay within the compact two-row plus two-line prompt target.");
             Assert.True(actionBounds.Top >= inputBounds.Top);
             Assert.True(contextBounds.Bottom <= inputBounds.Top + tolerance, "The context size readout should stay in the compact header, not below the composer.");
             Assert.True(contextSize.IsVisible);
@@ -339,7 +344,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ComposerOneLinePromptDoesNotConsumeTwoRows()
+    public async Task ComposerPromptDefaultsToTwoLinesAndPreservesTextTrim()
     {
         await _session.Dispatch(async () =>
         {
@@ -363,7 +368,14 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(composer);
             Assert.True(composer!.IsVisible);
             Assert.Equal(15, composer.FontSize);
-            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight"), composer.LineHeight);
+            var lineHeight = ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight");
+            var minLines = ReadResource<int>(control, "OpenCodeControlComposerTextBoxMinLines");
+            var maxLines = ReadResource<int>(control, "OpenCodeControlComposerTextBoxMaxLines");
+            Assert.Equal(lineHeight, composer.LineHeight);
+            Assert.Equal(2, minLines);
+            Assert.Equal(7, maxLines);
+            Assert.Equal(minLines, composer.MinLines);
+            Assert.Equal(maxLines, composer.MaxLines);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerTextBoxMinHeight"), composer.MinHeight);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerTextBoxPadding"), composer.Padding);
             Assert.Equal(0, composer.Padding.Top);
@@ -376,8 +388,8 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight"), placeholder.Height);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight"), placeholder.MaxHeight);
             AssertComposerTextTopTrim(presenterTopTrim, placeholder.RenderTransform);
-            Assert.InRange(composer.Bounds.Height, 18, 26.5);
-            Assert.True(composer.Bounds.Height < ReadResource<double>(control, "OpenCodeControlComposerPrimaryActionMinHeight") + 3);
+            var expectedTwoLineHeight = (lineHeight * minLines) + composer.Padding.Top + composer.Padding.Bottom;
+            Assert.InRange(Math.Abs(composer.Bounds.Height - expectedTwoLineHeight), 0, tolerance);
             var emptyPromptHeight = composer.Bounds.Height;
 
             composer.Text = "Summarize this change";
@@ -389,12 +401,23 @@ public sealed partial class OpenCodeControlTests
             Assert.True(textPresenter.IsVisible);
             AssertComposerTextTopTrim(presenterTopTrim, textPresenter.RenderTransform);
             Assert.True(textPresenter.Bounds.Height > 0, "A non-empty one-line prompt should arrange the live text presenter.");
-            Assert.InRange(composer.Bounds.Height, 18, 26.5);
-            Assert.True(composer.Bounds.Height <= emptyPromptHeight + tolerance, "A short non-empty one-line prompt should not expand beyond the compact empty baseline.");
-            Assert.True(composer.Bounds.Height < ReadResource<double>(control, "OpenCodeControlComposerPrimaryActionMinHeight") + 3);
+            Assert.InRange(Math.Abs(composer.Bounds.Height - expectedTwoLineHeight), 0, tolerance);
+            Assert.True(composer.Bounds.Height <= emptyPromptHeight + tolerance, "A short non-empty one-line prompt should keep the two-line baseline.");
             Assert.True(textPresenterBounds.Top >= presenterTopTrim - tolerance, "The one-line text presenter should only use the intentional top trim.");
             Assert.True(textPresenterBounds.Top <= presenterTopTrim + tolerance, "The one-line text presenter should trim the top by one pixel.");
             Assert.True(textPresenterBounds.Bottom <= composer.Bounds.Height - composer.Padding.Bottom + tolerance, "The one-line text presenter should preserve the prompt bottom inset.");
+
+            composer.Text = "First line" + Environment.NewLine + "Second line";
+            composer.CaretIndex = composer.Text.Length;
+            await WaitForLayoutAsync(4);
+
+            textPresenter = Assert.Single(composer.GetVisualDescendants().OfType<TextPresenter>());
+            textPresenterBounds = GetBoundsRelativeTo(textPresenter, composer);
+            AssertComposerTextTopTrim(presenterTopTrim, textPresenter.RenderTransform);
+            Assert.InRange(Math.Abs(composer.Bounds.Height - expectedTwoLineHeight), 0, tolerance);
+            Assert.True(textPresenterBounds.Top >= presenterTopTrim - tolerance, "The two-line text presenter should only use the intentional top trim.");
+            Assert.True(textPresenterBounds.Top <= presenterTopTrim + tolerance, "The two-line text presenter should trim the top by one pixel.");
+            Assert.True(textPresenterBounds.Bottom <= composer.Bounds.Height - composer.Padding.Bottom + tolerance, "The two-line text presenter should preserve the prompt bottom inset.");
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -536,10 +559,11 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ComposerPromptDefaultsToOneLineAndExpandsInWideLayout()
+    public async Task ComposerPromptDefaultsToTwoLinesAndCapsAtSevenLinesInWideLayout()
     {
         await _session.Dispatch(async () =>
         {
+            const double tolerance = 1.5;
             var fakeSession = FakeSession.CreateRich();
             var control = new OpenCodeControl
             {
@@ -563,8 +587,14 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(cancelButton);
             Assert.NotNull(submitButton);
             Assert.True(composer!.IsVisible);
-            var oneLineHeight = composer.Bounds.Height;
-            Assert.InRange(oneLineHeight, 18, 26.5);
+            var lineHeight = ReadResource<double>(control, "OpenCodeControlComposerTextBoxLineHeight");
+            var padding = ReadResource<Thickness>(control, "OpenCodeControlComposerTextBoxPadding");
+            var minLines = ReadResource<int>(control, "OpenCodeControlComposerTextBoxMinLines");
+            var maxLines = ReadResource<int>(control, "OpenCodeControlComposerTextBoxMaxLines");
+            var twoLineHeight = composer.Bounds.Height;
+            var expectedTwoLineHeight = (lineHeight * minLines) + padding.Top + padding.Bottom;
+            var expectedSevenLineHeight = (lineHeight * maxLines) + padding.Top + padding.Bottom;
+            Assert.InRange(Math.Abs(twoLineHeight - expectedTwoLineHeight), 0, tolerance);
 
             var composerBounds = GetBoundsRelativeTo(composer, control);
             var cancelBounds = GetBoundsRelativeTo(cancelButton!, control);
@@ -573,12 +603,22 @@ public sealed partial class OpenCodeControlTests
             Assert.True(submitBounds.Top > composerBounds.Bottom, "Wide Send should stay in the lower action row.");
             Assert.True(cancelBounds.Left < submitBounds.Left, "Wide primary actions should keep Stop before Send.");
 
-            composer.Text = CreateMultilineText("expanded prompt", 8);
+            composer.Text = CreateMultilineText("line", maxLines);
             composer.CaretIndex = composer.Text.Length;
             await WaitForLayoutAsync(4);
 
-            Assert.True(composer.Bounds.Height > oneLineHeight + 20, "Multiline prompt text should expand the composer from the one-line baseline.");
-            Assert.True(composer.Bounds.Height <= 180 + 1, "Composer expansion should remain bounded by the existing max-height intent.");
+            var sevenLineHeight = composer.Bounds.Height;
+            Assert.True(sevenLineHeight > twoLineHeight + (lineHeight * 4), "Seven prompt lines should expand the composer from the two-line baseline.");
+            Assert.InRange(Math.Abs(sevenLineHeight - expectedSevenLineHeight), 0, tolerance);
+
+            composer.Text = CreateMultilineText("line", maxLines + 1);
+            composer.CaretIndex = composer.Text.Length;
+            await WaitForLayoutAsync(4);
+
+            Assert.InRange(Math.Abs(composer.Bounds.Height - sevenLineHeight), 0, tolerance);
+            var scrollViewer = Assert.Single(composer.GetVisualDescendants().OfType<ScrollViewer>());
+            Assert.True(scrollViewer.Extent.Height > scrollViewer.Viewport.Height + tolerance, "Eight prompt lines should overflow the capped TextBox viewport so the internal TextBox scrolls instead of growing.");
+            Assert.True(scrollViewer.Viewport.Height <= expectedSevenLineHeight + tolerance, "The internal TextBox viewport should stay bounded by the seven-line cap.");
 
             window.Close();
             await fakeSession.DisposeAsync();

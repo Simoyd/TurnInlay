@@ -65,21 +65,34 @@ internal sealed class HoldToCloseButton : Button
         KeepCapturedHoldAfterPointerExit();
     }
 
+    internal bool IsHoldingForTesting => _isHolding;
+
+    internal bool TryBeginPointerHoldForTesting(bool isPrimary)
+    {
+        return TryBeginPointerHold(isPrimary, capturePointer: null);
+    }
+
     public override void Render(DrawingContext context)
     {
         base.Render(context);
 
         var center = new Point(Bounds.Width / 2, Bounds.Height / 2);
         var radius = Math.Max(0, (Math.Min(Bounds.Width, Bounds.Height) / 2) - 3.5);
-        context.DrawEllipse(null, new Pen(Brush.Parse("#64748B"), 1), center, radius, radius);
+        if (!_isHolding)
+        {
+            return;
+        }
+
+        var activePen = new Pen(Brush.Parse("#93C5FD"), 1.8);
         if (_progress <= 0)
         {
+            context.DrawEllipse(null, activePen, center, radius, radius);
             return;
         }
 
         if (_progress >= 0.999)
         {
-            context.DrawEllipse(null, new Pen(Brush.Parse("#93C5FD"), 1.8), center, radius, radius);
+            context.DrawEllipse(null, activePen, center, radius, radius);
             return;
         }
 
@@ -92,7 +105,7 @@ internal sealed class HoldToCloseButton : Button
             stream.ArcTo(end, new Size(radius, radius), rotationAngle: 0, isLargeArc: _progress > 0.5, SweepDirection.Clockwise);
         }
 
-        context.DrawGeometry(null, new Pen(Brush.Parse("#93C5FD"), 1.8), geometry);
+        context.DrawGeometry(null, activePen, geometry);
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -103,13 +116,23 @@ internal sealed class HoldToCloseButton : Button
             return;
         }
 
-        BeginHold();
-        e.Pointer.Capture(this);
+        if (!TryBeginPointerHold(e.GetCurrentPoint(this).Properties.IsLeftButtonPressed, () => e.Pointer.Capture(this)))
+        {
+            base.OnPointerPressed(e);
+            return;
+        }
+
         e.Handled = true;
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
+        if (!_isHolding)
+        {
+            base.OnPointerReleased(e);
+            return;
+        }
+
         CancelHold();
         e.Pointer.Capture(null);
         e.Handled = true;
@@ -162,6 +185,18 @@ internal sealed class HoldToCloseButton : Button
         _holdStopwatch.Restart();
         UpdateHoldProgress();
         _timer.Start();
+    }
+
+    private bool TryBeginPointerHold(bool isPrimary, Action? capturePointer)
+    {
+        if (!isPrimary)
+        {
+            return false;
+        }
+
+        BeginHold();
+        capturePointer?.Invoke();
+        return true;
     }
 
     private static void KeepCapturedHoldAfterPointerExit()

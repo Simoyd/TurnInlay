@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -37,6 +38,14 @@ public sealed class MainWindow : Window
     private readonly Grid _paneGrid = new() { RowSpacing = ThinPaneGap, ColumnSpacing = ThinPaneGap };
     private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceChromeGap, Focusable = false };
     private readonly Border _workspaceHeaderCard = CreateWorkspaceHeaderHost("Workspace header card");
+    private readonly Border _workspaceControlsSeparator = new()
+    {
+        Width = 1,
+        Height = WorkspaceChromeRowHeight,
+        Background = Brush.Parse("#3A4658"),
+        Focusable = false,
+        IsHitTestVisible = false,
+    };
     private readonly StackPanel _workspaceHeaderContent = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceChromeGap, Focusable = false };
     private readonly ComboBox _layoutSelector = new() { MinWidth = WorkspaceLayoutSelectorTopMinWidth, MaxWidth = WorkspaceLayoutSelectorTopMaxWidth, MinHeight = WorkspaceChromeRowHeight };
     private readonly Button _addPaneButton = new() { Content = "+ Pane", MinHeight = WorkspaceChromeRowHeight };
@@ -566,8 +575,10 @@ public sealed class MainWindow : Window
         };
 
         var controls = BuildWorkspaceControls();
+        AutomationProperties.SetName(_workspaceControlsSeparator, "Workspace controls separator");
         AutomationProperties.SetName(_workspaceHeaderContent, "Workspace header content");
         _workspaceHeaderContent.Children.Add(controls);
+        _workspaceHeaderContent.Children.Add(_workspaceControlsSeparator);
         _workspaceHeaderContent.Children.Add(_tabButtons);
         _workspaceHeaderCard.Child = _workspaceHeaderContent;
         root.Children.Add(_workspaceHeaderCard);
@@ -846,30 +857,26 @@ public sealed class MainWindow : Window
             selectButton.Classes.Add("zellijChromeActive");
         }
 
+        var contextMenu = CreateWorkspaceContextMenu(tabId, tab.Title);
+        selectButton.ContextMenu = contextMenu;
         selectButton.Click += (_, _) => SelectTabById(tabId);
+        selectButton.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Apps && (e.Key != Key.F10 || !e.KeyModifiers.HasFlag(KeyModifiers.Shift)))
+            {
+                return;
+            }
+
+            contextMenu.Open(selectButton);
+            e.Handled = true;
+        };
         AutomationProperties.SetName(selectButton, $"Select workspace {tab.Title}");
         ToolTip.SetTip(selectButton, tab.Title);
-
-        var menuButton = new Button
-        {
-            Content = "⋮",
-            MinWidth = WorkspaceChromeIconTarget,
-            Width = WorkspaceChromeIconTarget,
-            MinHeight = WorkspaceChromeRowHeight,
-            Padding = new Thickness(0),
-            IsEnabled = !removalPending,
-        };
-        menuButton.Classes.Add("zellijChromeButton");
-        menuButton.Classes.Add("zellijWorkspaceAction");
-        var contextMenu = CreateWorkspaceContextMenu(tabId, tab.Title);
-        menuButton.ContextMenu = contextMenu;
-        menuButton.Click += (_, _) => contextMenu.Open(menuButton);
-        AutomationProperties.SetName(menuButton, $"Open workspace menu for {tab.Title}");
-        ToolTip.SetTip(menuButton, $"Workspace actions for {tab.Title}");
 
         var removeButton = new HoldToCloseButton
         {
             IsEnabled = _tabs.Count > 1 && !removalPending,
+            Margin = new Thickness(2, 0, 3, 0),
         };
         removeButton.Classes.Add("zellijWorkspaceHoldClose");
         removeButton.HoldCompleted += async (_, _) => await RemoveWorkspaceAsync(tabId).ConfigureAwait(true);
@@ -885,20 +892,30 @@ public sealed class MainWindow : Window
             : $"Cannot remove final workspace {tab.Title}");
         ToolTip.SetTip(removeButton, removeTip);
 
-        var item = new StackPanel
+        var itemContent = new Grid
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 2,
             MinHeight = WorkspaceChromeRowHeight,
             Focusable = false,
-            Children =
-            {
-                selectButton,
-                menuButton,
-                removeButton,
-            },
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+        };
+        itemContent.Children.Add(selectButton);
+        Grid.SetColumn(removeButton, 1);
+        itemContent.Children.Add(removeButton);
+
+        var item = new Border
+        {
+            MinHeight = WorkspaceChromeRowHeight,
+            Focusable = false,
+            Child = itemContent,
         };
         item.Classes.Add("zellijWorkspaceRow");
+        item.Classes.Add("zellijWorkspaceTabBubble");
+        item.Classes.Add(_workspaceHeadersOnLeft ? "zellijWorkspaceVerticalTab" : "zellijWorkspaceHorizontalTab");
+        if (!isActive && !_workspaceHeadersOnLeft)
+        {
+            item.Classes.Add("zellijWorkspaceHorizontalSeparated");
+        }
+
         if (isActive)
         {
             item.Classes.Add("zellijChromeActive");
@@ -928,7 +945,13 @@ public sealed class MainWindow : Window
 
     private Button CreateAddWorkspaceButton()
     {
-        var button = new Button { Content = "+ Workspace", MinHeight = WorkspaceChromeRowHeight, IsEnabled = !HasWorkspaceRemovalPending() };
+        var button = new Button
+        {
+            Content = "+",
+            MinWidth = WorkspaceChromeIconTarget,
+            MinHeight = WorkspaceChromeRowHeight,
+            IsEnabled = !HasWorkspaceRemovalPending(),
+        };
         button.Classes.Add("zellijChromeButton");
         button.Classes.Add("zellijWorkspaceAdd");
         button.Click += async (_, _) => await ShowAddWorkspaceAsync().ConfigureAwait(true);
@@ -1606,6 +1629,10 @@ public sealed class MainWindow : Window
         _tabButtons.Orientation = _workspaceHeadersOnLeft ? Orientation.Vertical : Orientation.Horizontal;
         if (_workspaceHeadersOnLeft)
         {
+            _workspaceControlsSeparator.IsVisible = false;
+            _workspaceControlsSeparator.Width = 0;
+            _workspaceControlsSeparator.Height = 0;
+            _workspaceControlsSeparator.Margin = new Thickness(0);
             _workspaceHeaderCard.Width = WorkspaceLeftRailWidth;
             _addPaneButton.Width = WorkspaceAddPaneLeftWidth;
             _addPaneButton.MinWidth = WorkspaceAddPaneLeftWidth;
@@ -1625,6 +1652,10 @@ public sealed class MainWindow : Window
         }
         else
         {
+            _workspaceControlsSeparator.IsVisible = true;
+            _workspaceControlsSeparator.Width = 1;
+            _workspaceControlsSeparator.Height = WorkspaceChromeRowHeight;
+            _workspaceControlsSeparator.Margin = new Thickness(4, 0);
             _workspaceHeaderCard.Width = double.NaN;
             _addPaneButton.Width = double.NaN;
             _addPaneButton.MinWidth = 0;

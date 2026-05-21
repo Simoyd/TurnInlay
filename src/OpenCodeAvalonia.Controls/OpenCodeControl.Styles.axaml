@@ -205,6 +205,8 @@
     <Setter Property="CornerRadius" Value="{DynamicResource OpenCodeControlComposerPromptCornerRadius}" />
     <Setter Property="FontSize" Value="15" />
     <Setter Property="LineHeight" Value="{DynamicResource OpenCodeControlComposerTextBoxLineHeight}" />
+    <Setter Property="MinLines" Value="{DynamicResource OpenCodeControlComposerTextBoxMinLines}" />
+    <Setter Property="MaxLines" Value="{DynamicResource OpenCodeControlComposerTextBoxMaxLines}" />
     <Setter Property="MinHeight" Value="{DynamicResource OpenCodeControlComposerTextBoxMinHeight}" />
     <Setter Property="Padding" Value="{DynamicResource OpenCodeControlComposerTextBoxPadding}" />
   </Style>

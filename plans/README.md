@@ -40,6 +40,7 @@ Plans are dated execution records. They are not automatically current authority 
 | DebugHost project rename | `plans/2026-05-03-debug-host-rename-plan.md` |
 | DebugHost usability/layout pass | `plans/2026-05-03-debug-host-usability-pass-plan.md` |
 | Zellij sample percent layout sizing fix | `plans/2026-05-07-zellij-percent-layout-fix-plan.md` |
+| Zellij workspace tab chrome cleanup | `plans/2026-05-21-zellij-tab-chrome-plan.md` |
 | Zellij hold-to-close pointer capture fix | `plans/2026-05-08-zellij-hold-close-pointer-capture-plan.md` |
 | Zellij current visual/layout polish routing | `plans/2026-05-17-zellij-polish-routing-plan.md`; host-owned pane/control chrome removal planning in `plans/2026-05-17-remove-host-pane-chrome-plan.md`; header/workspace switch planning in `plans/2026-05-17-zellij-header-workspace-switch-plan.md`; workspace add/remove/context-menu planning in `plans/2026-05-18-zellij-workspace-management-buttons-plan.md`; local layout import planning in `plans/2026-05-21-zellij-local-layouts-plan.md`; ultra-tight control header planning in `plans/2026-05-17-ultra-tight-control-header-plan.md`; one-line session header/menu planning in `plans/2026-05-19-one-line-session-header-menu-plan.md`; workspace detail overflow planning in `plans/2026-05-20-workspace-detail-overflow-plan.md`; context header/footer help removal planning in `plans/2026-05-20-context-header-footer-help-plan.md`; context header refresh fix planning in `plans/2026-05-20-context-header-refresh-fix-plan.md`; context header runtime correctness planning in `plans/2026-05-20-context-header-refresh-correctness-plan.md`; default started panes planning in `plans/2026-05-17-zellij-default-started-panes-plan.md`; dynamic `+ Pane` auto-start planning in `plans/2026-05-17-zellij-add-pane-autostart-plan.md`; pane density planning in `plans/2026-05-18-zellij-pane-density-plan.md`; workspace header/card consolidation planning in `plans/2026-05-18-zellij-workspace-header-card-plan.md`; compact workspace chrome options in `plans/2026-05-19-zellij-compact-workspace-chrome-plan.md`; control header top-gap removal planning in `plans/2026-05-18-control-header-top-gap-removal-plan.md` |
 | Transcript message top-gap spacing | `plans/2026-05-20-transcript-message-top-gap-plan.md` |
@@ -62,6 +63,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Prompt composer surface height and radius | `plans/2026-05-19-prompt-composer-surface-height-plan.md` |
 | Prompt composer bottom padding | `plans/2026-05-20-prompt-composer-bottom-padding-plan.md` |
 | Prompt composer top trim | `plans/2026-05-20-prompt-composer-top-trim-plan.md` |
+| Prompt input two-line default and seven-line cap | `plans/2026-05-21-prompt-input-two-line-height-plan.md` |
 | Transcript message bubble density | `plans/2026-05-20-message-bubble-density-plan.md` |
 | Ultra-tight transcript bubbles follow-up | `plans/2026-05-20-ultra-tight-transcript-bubbles-plan.md` |
 | Cross-workspace shared-sidecar doc drift cleanup | `plans/2026-05-16-cross-workspace-doc-drift-plan.md` |
