@@ -1,7 +1,7 @@
 # Zellij Tab Chrome Cleanup Plan
 
 Date: 2026-05-21
-Status: Planned only; no implementation in this task per user request.
+Status: Max-confidence review completed; ready for implementation under a separate prompt.
 
 ## Requested Outcome
 
@@ -32,7 +32,7 @@ Clean up the Zellij SampleHost workspace tab strip so it behaves and reads like 
 
 ## Scope Boundaries
 
-- This is sample-host visual/input polish under `samples/OpenCodeAvalonia.ZellijSampleHost` and matching tests only.
+- This is sample-host visual/input polish under `samples/OpenCodeAvalonia.ZellijSampleHost`, matching tests, and directly stale docs/current-state wording only.
 - Do not change reusable control/runtime contracts under `src/` unless implementation later exposes a real reusable gap.
 - Do not add sample orchestration or shared sample infrastructure.
 - Do not launch UI/app smoke commands from an agent unless explicitly authorized for that exact launch; visual acceptance remains manual/operator-owned.
@@ -48,23 +48,29 @@ Clean up the Zellij SampleHost workspace tab strip so it behaves and reads like 
 
 2. Put the `X` inside the tab bubble.
    - Make the tab bubble layout include title text and `HoldToCloseButton` as internal content.
+   - Keep the tab bubble as a non-interactive visual container with sibling focusable controls inside it; do not nest a `HoldToCloseButton` inside another `Button`.
    - Keep the close control small enough to fit horizontal tabs and the left rail.
    - Preserve the one-workspace disable behavior and existing hold-to-remove semantics.
 
 3. Change idle/hold close visuals.
-   - In `HoldToCloseButton.Render(...)`, skip drawing any ellipse when `_progress <= 0`.
-   - Draw only the active progress/completed ring during an active hold.
+   - In `HoldToCloseButton.Render(...)`, skip drawing any ellipse while not actively holding.
+   - Draw only the active progress/completed ring during an active hold, including immediate press/keyboard-hold feedback even before measurable progress is greater than zero.
+   - Treat the no-idle-ring behavior as applying consistently to all sample-host `HoldToCloseButton` usages unless implementation proves a real separate affordance is needed.
+   - Guard pointer hold startup so primary/left pointer input begins a hold; right-click/middle-click must not start or capture a close hold.
    - Adjust `zellijWorkspaceHoldClose` styles so hover alone does not make an always-visible circle; hover may change `X` color, but the circular affordance must be hold-only.
+   - Preserve visible keyboard focus after removing the hover/idle circle.
 
 4. Simplify add-workspace text.
    - Change visual content from `+ Workspace` to `+`.
    - Preserve `AutomationProperties.SetName(button, "Add workspace")` and tooltip text so accessibility/test semantics remain descriptive.
+   - Keep a reasonable minimum hit target/padding so the `+` button does not collapse to a tiny target.
    - Re-check horizontal and vertical widths after shortening the visual label.
 
 5. Add separators only where requested.
    - Add a stronger separator between `BuildWorkspaceControls()` and `_tabButtons` in horizontal top-strip mode.
    - Avoid duplicate or noisy separators in the vertical left rail; use the already-present left-rail/card separation there.
-   - Add subtle visual separation between unselected horizontal tabs, likely via narrow border/margin on tab containers or an inserted separator between non-active tab bubbles.
+   - Add subtle visual separation between unselected horizontal tabs, preferably via border/margin/classes on tab containers instead of inserting extra child controls.
+   - If separator controls are inserted, they must be visual-only, non-focusable/non-hit-testable, and absent or hidden in vertical rail mode.
    - Do not add separators between vertical tabs when `_workspaceHeadersOnLeft` is true.
 
 6. Update placement logic.
@@ -73,16 +79,36 @@ Clean up the Zellij SampleHost workspace tab strip so it behaves and reads like 
 
 7. Update tests.
    - Replace assertions for `Open workspace menu ...` buttons with assertions that the tab/select container has a context menu with Rename and Change workspace path items.
+   - Preserve tests that menu/context actions for an inactive workspace target that workspace without selecting it.
    - Assert the visual add button content is `+` while accessible name remains `Add workspace`.
    - Assert there is no visible/menu `⋮` button.
    - Assert `HoldToCloseButton` remains inside each tab item and keeps compact sizing.
+   - Cover right-click/middle-click not starting a hold and close-button input not selecting the tab.
    - Add/adjust tests for horizontal-only unselected-tab separator presence and no per-tab separators in vertical mode.
-   - Add/adjust a `HoldToCloseButton` rendering/state test if practical, or at minimum cover state/class behavior and leave final visual ring proof to manual UI validation.
+   - Add/adjust a `HoldToCloseButton` rendering/state test, or explicitly record final idle-ring acceptance as manual UI validation if pixel/render proof is not practical.
+
+8. Update current-state docs.
+   - Update `docs/architecture/current-state.md` wording that currently describes per-workspace ellipsis menus and `+ Workspace` after implementation changes the live sample-host truth.
+
+## Max-Confidence Review Synthesis
+
+- Review lanes used: 4 read-only `investigate` lanes covering UX/accessibility, implementation coupling, input/state semantics, and tests/validation/handoff.
+- Human-needed decisions: none; conservative defaults are sufficient.
+- No true implementation blocker was found.
+- Decided defaults before implementation:
+  - Preserve sample-local scope and existing workspace behavior: left-click selects, context-menu actions target the clicked workspace without selecting it, and removal-pending guards keep their current target/all-workspace semantics.
+  - Avoid nested buttons; use a visual tab bubble/container around sibling focusable select and close controls.
+  - Attach the context menu to a focusable tab/select surface and preserve keyboard-accessible actions, e.g. context-menu key/Shift+F10 support where Avalonia exposes it.
+  - Do not let right-click or middle-click on the close control start/capture a hold.
+  - Prefer style/class/border-based separators over inserted controls; inserted separators, if used, must be visual-only and vertical-mode-hidden.
+  - Treat pixel-perfect separator strength, right-click feel, and hold-ring timing as manual visual acceptance items unless explicitly delegated for UI smoke.
+- Material implementation note: update affected menu tests/helpers beyond the two named chrome tests, especially workspace menu path/order tests and workspace removal hold tests.
 
 ## Validation Plan
 
 - Run targeted sample-host tests after implementation:
   - `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --filter "MainWindowUsesCompactWorkspaceBarWithoutLegacyHeaderChrome|WorkspaceHeaderToggleMovesHeadersToLeftRailAndPreservesPaneState"`
+- Run expanded targeted sample-host coverage for menu/right-click/rename/path/remove/hold behavior affected by removing the visible menu button.
 - Run broader fast suite when code changes land:
   - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`
 - Docs/plan validation for this planning-only task:
@@ -97,7 +123,8 @@ Clean up the Zellij SampleHost workspace tab strip so it behaves and reads like 
 - [x] Created an exclusive task worktree for this planning-only write.
 - [x] Inspected current tab/header/close/menu implementation and relevant tests.
 - [x] Recorded the requested tab chrome cleanup plan without implementing UI changes.
-- [ ] Implementation changes are intentionally not started in this task.
+- [x] Ran 4 read-only max-confidence review lanes and synthesized findings into this plan.
+- [x] Implementation changes are intentionally not started in this task.
 - [ ] Automated product/sample validation is intentionally not run for implementation behavior in this task.
 - [ ] Manual UI validation is pending future implementation and operator authorization.
 
@@ -106,6 +133,7 @@ Clean up the Zellij SampleHost workspace tab strip so it behaves and reads like 
 | Item | Status | Notes |
 | --- | --- | --- |
 | Implementation | Blocked by current user instruction | User explicitly requested a plan MD only and said not to implement. |
+| Max-confidence review | Completed | Four read-only investigate lanes reviewed the plan; no human-needed decisions or true blockers were found. |
 | Manual UI smoke | Not run | Agent is not authorized to launch the UI/app for this task; future visual acceptance should be operator-run unless explicitly delegated. |
 | Runtime/sidecar proof | Not applicable | Planned work is sample-host chrome/input polish, not runtime/session behavior. |
 | Bypasses used | None | No implementation or product validation bypass was used. |
