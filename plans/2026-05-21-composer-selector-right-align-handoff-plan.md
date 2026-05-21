@@ -1,0 +1,85 @@
+# Composer Selector Right-Alignment Handoff Plan
+
+Date: 2026-05-21
+
+Status: Plan-only handoff after xhigh read-only investigation; implementation intentionally not started.
+
+## User Request
+
+After the two-stage compact composer selector change, the user saw an intermediate-width state where the second composer line exists but the selector group is not visually right-aligned enough:
+
+- Attach icon is on the left of the secondary row.
+- Primary agent (`build`) appears near the left/middle.
+- Model/run-target selector appears on the right.
+
+The user expectation is: once the secondary composer line exists, the Agent + Model selector group should sit on the right. Agent + Model should remain together while they fit, and when they split both selector rows should remain right-aligned. The user suspected the Attach icon might not be included correctly in the fit/placement math.
+
+## Investigation Record
+
+- Read-only xhigh investigation task: `session-id-0869`.
+- Investigation mode: read-only; no files were changed during the investigation.
+- Relevant current code:
+  - `src/OpenCodeAvalonia.Controls/OpenCodeControl.XamlHelpers.cs`, `ComposerPromptLayoutPanel.ArrangeSecondaryRow(...)` and `GetSecondaryRowHeight(...)`.
+  - `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Composer.cs`, compact composer layout tests.
+
+## Root-Cause Hypothesis
+
+- The current compact secondary layout does account for Attach in the same-row gate: `attachWidth + attachSpacing + rightWidth <= width`.
+- The real gap is that this gate only proves all controls can fit without overlap. It does not enforce a distinct right-aligned selector zone once the compact secondary row exists.
+- At intermediate widths, Attach + Agent + Model can all fit, so the current code puts Attach left and starts the Agent + Model group at `width - rightWidth`. Because the selector group itself is wide, the Agent selector can still appear near the left/middle of the row even though the model selector's right edge is on the right.
+- Current tests assert order and containment, but they do not assert the screenshot state's visual intent: right-edge alignment of the selector group and a sufficient Attach-to-selector separation when the secondary row appears.
+
+## Desired Behavior For Next Implementation
+
+Implement the compact secondary-row policy as explicit states:
+
+1. **Primary rail compact stage:** Send/Stop fold up beside the prompt.
+2. **Selector group same-row stage:** If Agent + Model fit together, keep them together and right-aligned as a group.
+3. **Selector split stage:** If Agent + Model no longer fit together, wrap them in order onto separate right-aligned rows.
+
+The Attach icon should remain ordered before the selector group and never overlap it, but it should not cause the selector group to appear as a left/middle cluster in the screenshot state. If Attach plus the right-aligned selector group cannot share a row with a clean visual gutter, put Attach on its own left-aligned row and put Agent + Model together on the next right-aligned row while they fit.
+
+## Recommended Implementation Steps
+
+1. In `ComposerPromptLayoutPanel`, separate these decisions instead of using one all-controls-fit condition:
+   - whether Agent + RunTarget fit together on a selector row;
+   - whether Attach can share a row with the right-aligned selector group with enough visual separation;
+   - whether Agent + RunTarget must wrap separately.
+2. Preserve the right edge of the selector group whenever Agent + RunTarget share a row. The RunTarget button's right edge should align to the composer/action row's right edge within test tolerance.
+3. Add a small local helper or local calculation for the minimum Attach-to-selector gutter if needed. Default to existing `ColumnSpacing` unless implementation evidence shows that the screenshot state needs a larger threshold; do not introduce public API or styled properties for this unless a real theming need appears.
+4. Keep wide layout and prompt-hidden pending-interaction layout unchanged.
+5. Keep the panel internal; do not add sample-host-specific behavior.
+
+## Recommended Test Changes
+
+- Strengthen `ComposerCompactSecondaryActionsKeepAgentAndRunTargetTogetherWhenTheyFit` or add a new regression-width test matching the screenshot state.
+- Assert that when Agent + RunTarget are together:
+  - their vertical centers match;
+  - Agent precedes RunTarget with normal `ColumnSpacing` ordering;
+  - RunTarget's right edge aligns with `ComposerPromptLayout` or `ComposerActionRow` right edge within tolerance;
+  - Attach does not overlap the selector group;
+  - if Attach shares the selector row, the Attach-to-Agent gap is intentional and not merely a near-overlap fit.
+- Keep the existing narrow fallback test and strengthen it so split Agent/RunTarget rows have matching right edges.
+- Keep focused tests in `OpenCodeControlTests.Composer`; no sample-host tests are expected for this reusable control layout fix.
+
+## Validation Plan For Implementation
+
+- Focused controls tests for compact composer layout.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`.
+- `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"`.
+- Manual UI screenshot validation is recommended for the exact compact width from the user screenshot, but agents must not launch GUI/sample apps unless explicitly authorized.
+
+## Manual Blocker And Bypass Ledger
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
+
+## Flat Done Ledger
+
+| Done | Evidence |
+| --- | --- |
+| Captured user screenshot concern. | This plan records the intermediate-width right-alignment issue and desired two-stage/split behavior. |
+| Ran read-only xhigh investigation. | Task `session-id-0869` inspected layout code/tests and reported root cause plus next steps. |
+| Preserved plan-only boundary. | No product code, tests, or runtime behavior changed in this handoff plan. |
+| Created compaction-safe repo Markdown handoff. | This file is the durable next-step plan for post-compaction max-confidence or implementation. |
