@@ -4,7 +4,7 @@
 
 - Phase: planning-only, ready for a separate implementation prompt
 - Last updated: 2026-05-21
-- Current confidence: high for a first narrow implementation pass; exact popup capture behavior still needs an implementation smoke
+- Current confidence: high for a first narrow implementation pass using Avalonia.Headless plus Skia-rendered capture; exact popup capture behavior still needs an implementation smoke
 - Next action: implement the tooling and docs in a separate task branch if authorized
 
 ## Goal
@@ -15,7 +15,7 @@ The mechanism should generate transient headless Avalonia captures for selected 
 
 ## Scope
 
-- Add an opt-in repo-owned UI capture workflow for OpenCodeAvalonia visual QA.
+- Add an opt-in repo-owned UI capture workflow for OpenCodeAvalonia visual QA using Avalonia.Headless with Skia-backed pixel rendering.
 - Capture deterministic, synthetic UI states for `OpenCodeControl` and a small number of sample-shell states.
 - Write artifacts under `.ui-snapshots/<run-id>/`:
   - `manifest.json`
@@ -67,11 +67,28 @@ Five read-only `investigate` lanes were dispatched. None were authorized to writ
 | 4 | `session-id-0849` | Workflow docs and artifact hygiene | Add a UI snapshot vision playbook, route it from docs, keep `.ui-snapshots/` ignored, and update validation guidance without making snapshots a global non-negotiable by default. |
 | 5 | `session-id-0848` | Risk/security/CI limitations | Treat images as sensitive, use deterministic fake data, disable sidecar/provisioning, and report blocked capture honestly. |
 
+## Technology Fit Follow-Up
+
+A sixth read-only `investigate` lane, `session-id-0841`, compared the planned mechanism against realistic alternatives. The recommendation is to keep the first pass as an Avalonia.Headless capture/gallery workflow, but make the renderer requirement explicit: use Avalonia.Headless with Skia-enabled real pixel rendering, then review the generated PNG gallery manually or with an explicitly approved vision-capable agent.
+
+Ranked technology fit from that review:
+
+1. Avalonia.Headless + Skia screenshot gallery + manual/approved vision review: best first-pass mechanism for local/offline Avalonia control visual QA.
+2. Targeted xUnit geometry/style assertions: best deterministic supplement for widths, resources, popup-open state, and selector invariants.
+3. Shared design-token/template normalization: important mitigation, but not visual proof by itself.
+4. Golden image approvals such as Verify/ImageSharp/SkiaSharp approval tests: useful later after capture stability is proven and committed binary baselines are accepted.
+5. Appium/WinAppDriver/FlaUI/full GUI screenshots: only for explicitly authorized Windows compositor parity or release smoke; not a default agent route.
+6. Browser/Playwright visual regression tooling: not a fit for native Avalonia desktop/control rendering.
+7. Static XAML/style analysis: cheap supplement only; insufficient for runtime popup/dropdown styling.
+
+Plan updates from that review are incorporated below: add Skia as a required capture dependency, make popup/dropdown pixel inclusion the first acceptance gate, record environment metadata, and keep external AI vision services out of scope unless explicitly approved.
+
 ## Defaults And Decisions Made
 
 - Name the feature `UI snapshot vision` or `UI capture vision` in docs; avoid implying product session snapshot semantics.
 - Prefer a non-packable `tools/OpenCodeAvalonia.UiSnapshots` console project for the PnL-Drive-like command surface, with optional reuse of test fixtures where safe.
 - Keep product assemblies free of `Avalonia.Headless` and snapshot-runner dependencies.
+- Use Avalonia.Headless with Skia-backed rendering, not headless layout alone, so `CaptureRenderedFrame()` or the Avalonia 12 equivalent produces real PNG pixels.
 - Use existing headless test fixtures and fake sessions as the seed source; extract only minimal shared test-support helpers if implementation needs them.
 - Use whole-top-level capture for dropdown/flyout proof instead of rendering only the control subtree.
 - Use deterministic synthetic content and redacted labels only.
@@ -85,6 +102,7 @@ Five read-only `investigate` lanes were dispatched. None were authorized to writ
 - Add a non-packable console project, likely `tools/OpenCodeAvalonia.UiSnapshots`.
 - Reference only what is needed for headless UI construction and capture:
   - `Avalonia.Headless`
+  - `Avalonia.Skia`
   - `Avalonia.Themes.Fluent` if required by test host setup
   - `OpenCodeAvalonia.Controls`
   - selected sample host project only if the first pass includes Zellij shell captures
@@ -95,14 +113,18 @@ Five read-only `investigate` lanes were dispatched. None were authorized to writ
   - `--only <TargetIds>`
   - `--sizes 900x700,360x700,1600x980`
 - Write `manifest.json` with target id, size, status, output path, message, and reviewer notes.
+- Include environment metadata in `manifest.json`: OS/RID, .NET version, Avalonia version when available, target size, render scaling/DPI, theme, and capture route.
 - Write `index.html` contact sheet sorted by target id and size.
 
 ### Phase 2: Capture Runtime
 
-- Initialize Avalonia headless without visible GUI windows.
+- Initialize Avalonia headless without visible GUI windows, with Skia enabled for real pixel output.
+- Use an initialization shape equivalent to `.UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })`, adjusted only as required by the Avalonia 12 APIs available during implementation.
 - Create fixed-size `Window` or `TopLevel` hosts.
 - Apply templates, show the window in headless mode, pump UI/layout, open the target overlay, then capture the rendered frame.
 - Prefer `TopLevel.CaptureRenderedFrame()` or the Avalonia 12 equivalent proven by an implementation smoke.
+- First prove that open `ComboBox` dropdowns and attached `Flyout` surfaces are included in captured pixels before broadening the target catalog.
+- If the normal rendered-frame path misses popup roots, redesign the capture route to capture popup/top-level surfaces separately or report dropdown visual capture as blocked; do not claim this mechanism prevents dropdown misses until popup pixels are proven.
 - Do not launch DebugHost, Zellij SampleHost, `run-windows.cmd`, `debug-windows.cmd`, or `dotnet run` GUI app routes.
 
 ### Phase 3: Initial Target Catalog
@@ -146,6 +168,7 @@ Defer DebugHost-specific captures unless a later task needs debug-panel proof. D
   - `dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --list`
   - `dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-agent-picker-open,control-run-target-flyout,control-run-target-model-dropdown-open`
   - inspect `manifest.json`, `index.html`, and generated PNGs
+- First implementation must explicitly inspect the three dropdown/flyout PNGs above and record whether open popup pixels were captured.
 - Normal validation remains:
   - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`
   - matching risk tests if implementation touches tagged slow-risk areas
@@ -166,6 +189,7 @@ Ask before expanding into any of these:
 ## Gaps, Concerns, And Blockers
 
 - The exact Avalonia 12 capture API and whether it includes popup/flyout roots must be proven during implementation.
+- Headless capture must use Skia-backed rendering. Headless layout without real pixel drawing is not sufficient for this plan.
 - Pixel output can vary by OS, fonts, DPI, renderer, and CI image; first-pass proof should be visual review, not pixel equality.
 - Current fake sessions are primarily test-local. Implementation must either keep the runner in/near test infrastructure or extract a narrow shared fixture without widening product surface.
 - Snapshot artifacts can expose sensitive UI text. Synthetic fixture data and ignored artifact paths are mandatory.
@@ -176,8 +200,10 @@ Ask before expanding into any of these:
 - A developer/agent can list available visual targets without launching an interactive app.
 - A developer/agent can capture selected targets into `.ui-snapshots/<run-id>/`.
 - `manifest.json` clearly distinguishes captured, skipped, and failed targets.
+- `manifest.json` records enough environment/capture-route metadata to explain rendering differences across machines.
 - `index.html` provides a simple review gallery for the generated PNGs.
 - Initial targets include the normal dropdown reference and run-target/model selector open states needed to prevent another source-only styling miss.
+- Initial implementation proves the normal dropdown and model/run-target dropdown/flyout pixels are actually present in generated images, or reports that route as blocked.
 - Artifacts are ignored and not committed by default.
 - Product contracts and runtime behavior are unchanged.
 - Docs tell agents how to report visual validation honestly when captures are blocked or not run.
@@ -210,11 +236,12 @@ Future implementation validation:
 When implementation is authorized, start from this plan and keep the first pass boring:
 
 1. Add the non-packable snapshot runner/tool.
-2. Use existing headless setup patterns and fake session data.
+2. Use Avalonia.Headless with Skia-backed pixel rendering plus existing fake session data.
 3. Prove one closed baseline and two dropdown/open overlay targets first.
-4. Add the gallery/manifest output.
-5. Update docs and route the playbook.
-6. Run focused commands, inspect images, then run normal tests.
+4. Confirm the captured PNGs contain popup/flyout pixels before broadening the target catalog.
+5. Add the gallery/manifest output, including environment metadata.
+6. Update docs and route the playbook.
+7. Run focused commands, inspect images, then run normal tests.
 
 Do not fix the model selector styling as part of implementing the mechanism unless the user explicitly asks for styling changes in the implementation prompt. The mechanism should first make the visual mismatch observable.
 
@@ -227,3 +254,5 @@ Do not fix the model selector styling as part of implementing the mechanism unle
 - [x] status: done | owner: investigate lane 4 | scope: workflow/docs/artifact hygiene | deliverable: playbook/docs integration recommendations | verification: `session-id-0849` report | blocker: none
 - [x] status: done | owner: investigate lane 5 | scope: risk/security/CI | deliverable: privacy and environment risk mitigations | verification: `session-id-0848` report | blocker: none
 - [x] status: done | owner: @build | scope: synthesis | deliverable: plan-only Markdown artifact | verification: this file | blocker: none
+- [x] status: done | owner: investigate technology-fit lane | scope: mechanism comparison | deliverable: confirmed Avalonia.Headless + Skia capture/gallery as best first-pass mechanism and ranked alternatives | verification: `session-id-0841` report | blocker: none
+- [x] status: done | owner: @build | scope: plan update | deliverable: Skia recommendation incorporated without implementation | verification: this file | blocker: none
