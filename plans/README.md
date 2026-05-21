@@ -62,6 +62,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Prompt composer surface height and radius | `plans/2026-05-19-prompt-composer-surface-height-plan.md` |
 | Prompt composer bottom padding | `plans/2026-05-20-prompt-composer-bottom-padding-plan.md` |
 | Prompt composer top trim | `plans/2026-05-20-prompt-composer-top-trim-plan.md` |
+| Prompt input two-line default and seven-line cap | `plans/2026-05-21-prompt-input-two-line-height-plan.md` |
 | Transcript message bubble density | `plans/2026-05-20-message-bubble-density-plan.md` |
 | Ultra-tight transcript bubbles follow-up | `plans/2026-05-20-ultra-tight-transcript-bubbles-plan.md` |
 | Cross-workspace shared-sidecar doc drift cleanup | `plans/2026-05-16-cross-workspace-doc-drift-plan.md` |
