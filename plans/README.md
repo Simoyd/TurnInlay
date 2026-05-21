@@ -60,7 +60,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Prompt composer responsive action layout | `plans/2026-05-18-prompt-actions-responsive-layout-plan.md` |
 | Composer Send/Stop button density | `plans/2026-05-19-composer-send-stop-button-density-plan.md` |
 | Bottom composer controls density | `plans/2026-05-19-bottom-composer-controls-density-plan.md` |
-| Composer run-target/attach compact layout | `plans/2026-05-21-composer-run-target-layout-plan.md`; two-stage selector split follow-up in `plans/2026-05-21-composer-two-stage-selector-layout-plan.md`; right-alignment handoff in `plans/2026-05-21-composer-selector-right-align-handoff-plan.md` |
+| Composer run-target/attach compact layout | `plans/2026-05-21-composer-run-target-layout-plan.md`; two-stage selector split follow-up in `plans/2026-05-21-composer-two-stage-selector-layout-plan.md`; folded two-column footer supersession/right-alignment handoff in `plans/2026-05-21-composer-selector-right-align-handoff-plan.md` |
 | Prompt composer surface height and radius | `plans/2026-05-19-prompt-composer-surface-height-plan.md` |
 | Prompt composer bottom padding | `plans/2026-05-20-prompt-composer-bottom-padding-plan.md` |
 | Prompt composer top trim | `plans/2026-05-20-prompt-composer-top-trim-plan.md` |

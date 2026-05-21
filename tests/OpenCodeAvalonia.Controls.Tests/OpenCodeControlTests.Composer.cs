@@ -878,7 +878,6 @@ public sealed partial class OpenCodeControlTests
         await _session.Dispatch(async () =>
         {
             const double tolerance = 1.5;
-            const double cleanGutter = 16;
             var fakeSession = FakeSession.CreatePowerUser();
             var control = new OpenCodeControl
             {
@@ -908,7 +907,7 @@ public sealed partial class OpenCodeControlTests
 
             var actionGap = ReadResource<double>(control, "OpenCodeControlComposerActionGap");
             var selectorWidth = agentPicker.Bounds.Width + actionGap + runTargetButton.Bounds.Width;
-            var sharedRowLayoutWidth = attachButton.Bounds.Width + selectorWidth + cleanGutter + 8;
+            var sharedRowLayoutWidth = attachButton.Bounds.Width + actionGap + selectorWidth + 8;
             window.Width = Math.Ceiling(window.Bounds.Width - composerPromptLayout!.Bounds.Width + sharedRowLayoutWidth);
             await WaitForLayoutAsync(4);
 
@@ -918,7 +917,7 @@ public sealed partial class OpenCodeControlTests
             var layoutBounds = GetBoundsRelativeTo(composerPromptLayout, control);
 
             Assert.InRange(Math.Abs((attachBounds.Top + attachBounds.Height / 2) - (agentBounds.Top + agentBounds.Height / 2)), 0, tolerance);
-            Assert.True(attachBounds.Right + cleanGutter <= agentBounds.Left + tolerance, "Compact Attach should share a row with the selector group only when the clean visual gutter fits.");
+            Assert.True(attachBounds.Right + actionGap <= agentBounds.Left + tolerance, "Compact Attach should occupy the left column while the selector group starts in the right column.");
             Assert.InRange(Math.Abs((agentBounds.Top + agentBounds.Height / 2) - (runTargetBounds.Top + runTargetBounds.Height / 2)), 0, tolerance);
             Assert.True(agentBounds.Right <= runTargetBounds.Left + tolerance, "Primary agent and run target should stay on one compact row while they fit together.");
             Assert.InRange(Math.Abs(runTargetBounds.Right - layoutBounds.Right), 0, tolerance);
@@ -934,12 +933,11 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ComposerCompactSecondaryActionsMoveAttachToOwnRowWhenCleanSelectorGutterCannotFit()
+    public async Task ComposerCompactSecondaryActionsKeepAttachWithAgentWhenSelectorsWrap()
     {
         await _session.Dispatch(async () =>
         {
             const double tolerance = 1.5;
-            const double cleanGutter = 16;
             var fakeSession = FakeSession.CreatePowerUser();
             var control = new OpenCodeControl
             {
@@ -965,9 +963,9 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(composerPromptLayout);
 
             var actionGap = ReadResource<double>(control, "OpenCodeControlComposerActionGap");
-            var selectorWidth = agentPicker!.Bounds.Width + actionGap + runTargetButton!.Bounds.Width;
-            var ownRowLayoutWidth = attachButton!.Bounds.Width + selectorWidth + cleanGutter - 6;
-            window.Width = Math.Ceiling(window.Bounds.Width - composerPromptLayout!.Bounds.Width + ownRowLayoutWidth);
+            var rightColumnWidth = Math.Max(agentPicker!.Bounds.Width, runTargetButton!.Bounds.Width) + 8;
+            var wrappedSelectorLayoutWidth = attachButton!.Bounds.Width + actionGap + rightColumnWidth;
+            window.Width = Math.Ceiling(window.Bounds.Width - composerPromptLayout!.Bounds.Width + wrappedSelectorLayoutWidth);
             await WaitForLayoutAsync(4);
 
             var attachBounds = GetBoundsRelativeTo(attachButton, control);
@@ -975,14 +973,16 @@ public sealed partial class OpenCodeControlTests
             var runTargetBounds = GetBoundsRelativeTo(runTargetButton, control);
             var layoutBounds = GetBoundsRelativeTo(composerPromptLayout, control);
 
-            Assert.True(attachBounds.Bottom <= agentBounds.Top + tolerance, "Attach should move to its own prior row when only overlap spacing, not the clean selector gutter, fits.");
-            Assert.InRange(Math.Abs((agentBounds.Top + agentBounds.Height / 2) - (runTargetBounds.Top + runTargetBounds.Height / 2)), 0, tolerance);
-            Assert.True(agentBounds.Right <= runTargetBounds.Left + tolerance, "Agent and run target should remain together when their own selector row fits.");
+            Assert.InRange(Math.Abs((attachBounds.Top + attachBounds.Height / 2) - (agentBounds.Top + agentBounds.Height / 2)), 0, tolerance);
+            Assert.True(attachBounds.Right + actionGap <= agentBounds.Left + tolerance, "Attach should stay in the left column on the Agent row when the selector group wraps.");
+            Assert.True(agentBounds.Bottom <= runTargetBounds.Top + tolerance, "Agent and run target should stack vertically when they do not fit in the right column.");
+            Assert.InRange(Math.Abs(agentBounds.Right - runTargetBounds.Right), 0, tolerance);
+            Assert.InRange(Math.Abs(agentBounds.Right - layoutBounds.Right), 0, tolerance);
             Assert.InRange(Math.Abs(runTargetBounds.Right - layoutBounds.Right), 0, tolerance);
-            Assert.True(new[] { attachBounds.Bottom, agentBounds.Bottom, runTargetBounds.Bottom }.Max() <= layoutBounds.Bottom + tolerance, "Compact secondary-row measure should include the extra Attach row.");
-            AssertHorizontallyContainedInControl(attachBounds, control, "Own-row compact Attach button");
-            AssertHorizontallyContainedInControl(agentBounds, control, "Own-row compact agent selector");
-            AssertHorizontallyContainedInControl(runTargetBounds, control, "Own-row compact run-target selector");
+            Assert.True(new[] { attachBounds.Bottom, agentBounds.Bottom, runTargetBounds.Bottom }.Max() <= layoutBounds.Bottom + tolerance, "Compact two-column secondary-row measure should include the wrapped selector column.");
+            AssertHorizontallyContainedInControl(attachBounds, control, "Wrapped compact Attach button");
+            AssertHorizontallyContainedInControl(agentBounds, control, "Wrapped compact agent selector");
+            AssertHorizontallyContainedInControl(runTargetBounds, control, "Wrapped compact run-target selector");
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -1025,7 +1025,8 @@ public sealed partial class OpenCodeControlTests
             var runTargetBounds = GetBoundsRelativeTo(runTargetButton!, control);
             var layoutBounds = GetBoundsRelativeTo(composerPromptLayout!, control);
 
-            Assert.True(attachBounds.Right <= agentBounds.Left + tolerance || attachBounds.Bottom <= agentBounds.Top + tolerance, "Attach and agent should remain ordered without overlap when they cannot share a row.");
+            Assert.InRange(Math.Abs((attachBounds.Top + attachBounds.Height / 2) - (agentBounds.Top + agentBounds.Height / 2)), 0, tolerance);
+            Assert.True(attachBounds.Right <= agentBounds.Left + tolerance, "Attach should remain in the left column on the Agent row without using a separate row.");
             Assert.True(agentBounds.Bottom <= runTargetBounds.Top + tolerance, "Agent and run target should split into ordered right-aligned rows once they no longer fit together.");
             Assert.InRange(Math.Abs(agentBounds.Right - runTargetBounds.Right), 0, tolerance);
             Assert.InRange(Math.Abs(agentBounds.Right - layoutBounds.Right), 0, tolerance);

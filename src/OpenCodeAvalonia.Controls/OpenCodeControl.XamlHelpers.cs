@@ -197,8 +197,6 @@ internal sealed class HeaderIdentityPanel : Panel
 
 internal sealed class ComposerPromptLayoutPanel : Panel
 {
-    private const double CompactSecondaryAttachSelectorGutter = 16;
-
     public static readonly StyledProperty<double> RowSpacingProperty =
         AvaloniaProperty.Register<ComposerPromptLayoutPanel, double>(nameof(RowSpacing), 8);
 
@@ -370,29 +368,24 @@ internal sealed class ComposerPromptLayoutPanel : Panel
     {
         var layout = GetCompactSecondaryLayout(slots, width);
 
-        if (layout.AttachSharesSelectorRow)
+        if (layout.AttachVisible)
         {
-            var rowHeight = Math.Max(layout.AttachHeight, layout.SelectorHeight);
-            ArrangeCentered(slots.Attach!, 0, y, layout.AttachWidth, rowHeight);
+            ArrangeCentered(slots.Attach!, 0, y, layout.AttachWidth, layout.FirstRowHeight);
+        }
 
-            if (layout.Selectors.Length > 0)
-            {
-                ArrangeHorizontal(layout.Selectors, Math.Max(0, width - layout.SelectorWidth), y, rowHeight);
-            }
-
+        if (layout.Selectors.Length == 0)
+        {
             return;
         }
 
-        if (layout.AttachVisible)
+        if (layout.SelectorsFitHorizontally)
         {
-            slots.Attach!.Arrange(new Rect(0, y, layout.AttachWidth, layout.AttachHeight));
-            y += layout.AttachHeight + (layout.Selectors.Length > 0 ? RowSpacing : 0);
+            var selectorX = layout.RightColumnX + Math.Max(0, layout.RightColumnWidth - layout.SelectorWidth);
+            ArrangeHorizontal(layout.Selectors, selectorX, y, layout.FirstRowHeight);
+            return;
         }
 
-        if (layout.Selectors.Length > 0)
-        {
-            ArrangeHorizontalWrapped(layout.Selectors, y, width, alignRight: true);
-        }
+        ArrangeCompactSelectorColumn(layout.Selectors, y, layout.RightColumnX, layout.RightColumnWidth);
     }
 
     private void ArrangeSplitAwareRow(Control? leftControl, IReadOnlyList<Control> rightControls, double y, double width)
@@ -436,30 +429,27 @@ internal sealed class ComposerPromptLayoutPanel : Panel
     private double GetSecondaryRowHeight(ComposerSlots slots, double width)
     {
         var layout = GetCompactSecondaryLayout(slots, width);
-
-        if (layout.AttachSharesSelectorRow)
-        {
-            return Math.Max(layout.AttachHeight, layout.SelectorHeight);
-        }
-
-        return layout.AttachHeight + (layout.AttachHeight > 0 && layout.SelectorWrappedHeight > 0 ? RowSpacing : 0) + layout.SelectorWrappedHeight;
+        return Math.Max(layout.AttachHeight, layout.SelectorColumnHeight);
     }
 
     private CompactSecondaryLayout GetCompactSecondaryLayout(ComposerSlots slots, double width)
     {
         var selectors = VisibleControls(slots.Agent, slots.RunTarget).ToArray();
         var selectorWidth = SumHorizontal(selectors);
-        var selectorHeight = GetMaxHeight(selectors);
-        var selectorWrappedHeight = GetWrappedControlsHeight(selectors, width);
         var attachVisible = IsVisibleLayoutChild(slots.Attach);
         var attachWidth = GetVisibleWidth(slots.Attach);
         var attachHeight = GetVisibleHeight(slots.Attach);
-        var selectorsFitTogether = selectors.Length > 0 && !ShouldWrapControls(selectorWidth, width);
-        var cleanGutterFits = double.IsInfinity(width)
-            || attachWidth + CompactSecondaryAttachSelectorGutter + selectorWidth <= Math.Max(0, width);
-        var attachSharesSelectorRow = attachVisible
-            && selectorsFitTogether
-            && cleanGutterFits;
+        var columnSpacing = attachVisible && selectors.Length > 0 ? ColumnSpacing : 0;
+        var rightColumnX = attachVisible ? attachWidth + columnSpacing : 0;
+        var rightColumnWidth = double.IsInfinity(width)
+            ? double.PositiveInfinity
+            : Math.Max(0, Math.Max(0, width) - rightColumnX);
+        var selectorsFitHorizontally = selectors.Length > 0 && !ShouldWrapControls(selectorWidth, rightColumnWidth);
+        var selectorColumnHeight = selectorsFitHorizontally
+            ? GetMaxHeight(selectors)
+            : GetWrappedControlsHeight(selectors, rightColumnWidth);
+        var firstSelectorRowHeight = selectors.Length == 0 ? 0 : selectors[0].DesiredSize.Height;
+        var firstRowHeight = Math.Max(attachHeight, selectorsFitHorizontally ? selectorColumnHeight : firstSelectorRowHeight);
 
         return new CompactSecondaryLayout(
             selectors,
@@ -467,9 +457,24 @@ internal sealed class ComposerPromptLayoutPanel : Panel
             attachWidth,
             attachHeight,
             selectorWidth,
-            selectorHeight,
-            selectorWrappedHeight,
-            attachSharesSelectorRow);
+            rightColumnX,
+            rightColumnWidth,
+            selectorColumnHeight,
+            firstRowHeight,
+            selectorsFitHorizontally);
+    }
+
+    private void ArrangeCompactSelectorColumn(IReadOnlyList<Control> controls, double y, double x, double width)
+    {
+        foreach (var control in controls)
+        {
+            var controlWidth = double.IsInfinity(width)
+                ? control.DesiredSize.Width
+                : Math.Min(control.DesiredSize.Width, Math.Max(0, width));
+            var controlX = x + Math.Max(0, width - controlWidth);
+            control.Arrange(new Rect(controlX, y, controlWidth, control.DesiredSize.Height));
+            y += control.DesiredSize.Height + RowSpacing;
+        }
     }
 
     private double GetSplitAwareRowHeight(Control? leftControl, IReadOnlyList<Control> rightControls, double width)
@@ -718,9 +723,11 @@ internal sealed class ComposerPromptLayoutPanel : Panel
         double AttachWidth,
         double AttachHeight,
         double SelectorWidth,
-        double SelectorHeight,
-        double SelectorWrappedHeight,
-        bool AttachSharesSelectorRow);
+        double RightColumnX,
+        double RightColumnWidth,
+        double SelectorColumnHeight,
+        double FirstRowHeight,
+        bool SelectorsFitHorizontally);
 }
 
 internal sealed class MessageHorizontalAlignmentConverter : Avalonia.Data.Converters.IValueConverter
