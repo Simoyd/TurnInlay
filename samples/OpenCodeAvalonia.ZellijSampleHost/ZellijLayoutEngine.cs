@@ -31,17 +31,14 @@ public static class ZellijLayoutEngine
         ZellijArrangedLayout? bestArrangement = null;
         foreach (var layout in candidates)
         {
-            var variant = SelectVariant(layout, panes.Count);
-            if (variant is null)
+            var arrangement = ArrangeLayout(layout, panes, diagnostics);
+            if (arrangement is null)
             {
                 continue;
             }
 
-            var assigned = new List<ZellijPaneAssignment>();
-            var resolvedRoot = ResolveNode(variant.Root, panes, assigned, "slot");
-            var hidden = panes.Skip(assigned.Count).ToArray();
-            var arrangement = new ZellijArrangedLayout(layout.Name, resolvedRoot, assigned, hidden, diagnostics);
-            if (hidden.Length == 0)
+            var hidden = arrangement.HiddenPanes;
+            if (hidden.Count == 0)
             {
                 if (bestArrangement is not null && !string.Equals(bestArrangement.LayoutName, arrangement.LayoutName, StringComparison.Ordinal))
                 {
@@ -51,7 +48,7 @@ public static class ZellijLayoutEngine
                 return arrangement;
             }
 
-            if (bestArrangement is null || hidden.Length < bestArrangement.HiddenPanes.Count)
+            if (bestArrangement is null || hidden.Count < bestArrangement.HiddenPanes.Count)
             {
                 bestArrangement = arrangement;
             }
@@ -65,6 +62,33 @@ public static class ZellijLayoutEngine
 
         diagnostics.Add("No tab variant matched the current pane count; using a simple host-owned fallback row.");
         return ArrangeFallback(preferredLayoutName ?? document.SwapLayouts[0].Name, panes, diagnostics);
+    }
+
+    public static ZellijArrangedLayout? ArrangeSpecificLayout(
+        ZellijLayoutDocument document,
+        string layoutName,
+        IReadOnlyList<ZellijPaneDescriptor> panes)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(layoutName);
+        ArgumentNullException.ThrowIfNull(panes);
+
+        var diagnostics = new List<string>(document.Diagnostics);
+        var layout = document.SwapLayouts.FirstOrDefault(candidate => string.Equals(candidate.Name, layoutName, StringComparison.OrdinalIgnoreCase));
+        if (layout is null)
+        {
+            diagnostics.Add($"Layout '{layoutName}' is not a supported tiled layout.");
+            return null;
+        }
+
+        var arrangement = ArrangeLayout(layout, panes, diagnostics);
+        if (arrangement is null)
+        {
+            diagnostics.Add($"Layout '{layout.Name}' has no tab variant for {panes.Count} pane(s).");
+            return null;
+        }
+
+        return arrangement;
     }
 
     private static IEnumerable<ZellijSwapLayout> OrderCandidates(IReadOnlyList<ZellijSwapLayout> layouts, string? preferredLayoutName)
@@ -92,50 +116,69 @@ public static class ZellijLayoutEngine
         return layouts.Skip(preferredIndex).Concat(layouts.Take(preferredIndex));
     }
 
-    private static ZellijLayoutVariant? SelectVariant(ZellijSwapLayout layout, int paneCount)
+    private static ZellijArrangedLayout? ArrangeLayout(
+        ZellijSwapLayout layout,
+        IReadOnlyList<ZellijPaneDescriptor> panes,
+        IReadOnlyList<string> diagnostics)
+    {
+        ZellijArrangedLayout? bestArrangement = null;
+        foreach (var variant in SelectMatchingVariants(layout, panes.Count))
+        {
+            var arrangement = ArrangeVariant(layout.Name, variant, panes, diagnostics);
+            if (arrangement.HiddenPanes.Count == 0)
+            {
+                return arrangement;
+            }
+
+            if (bestArrangement is null || arrangement.HiddenPanes.Count < bestArrangement.HiddenPanes.Count)
+            {
+                bestArrangement = arrangement;
+            }
+        }
+
+        return bestArrangement;
+    }
+
+    private static IEnumerable<ZellijLayoutVariant> SelectMatchingVariants(ZellijSwapLayout layout, int paneCount)
     {
         var exact = layout.Variants
             .Where(variant => variant.ExactPanes == paneCount)
-            .OrderBy(variant => CountLeafSlots(variant.Root))
-            .FirstOrDefault();
-        if (exact is not null)
-        {
-            return exact;
-        }
+            .OrderBy(variant => CountLeafSlots(variant.Root));
 
         var max = layout.Variants
             .Where(variant => variant.ExactPanes is null && variant.MaxPanes is not null && paneCount <= variant.MaxPanes)
             .OrderBy(variant => variant.MaxPanes)
-            .ThenBy(variant => CountLeafSlots(variant.Root))
-            .FirstOrDefault();
-        if (max is not null)
-        {
-            return max;
-        }
+            .ThenBy(variant => CountLeafSlots(variant.Root));
 
-        return layout.Variants
+        var min = layout.Variants
             .Where(variant => variant.ExactPanes is null && variant.MaxPanes is null && variant.MinPanes is not null && paneCount >= variant.MinPanes)
             .OrderByDescending(variant => variant.MinPanes)
-            .ThenBy(variant => CountLeafSlots(variant.Root))
-            .FirstOrDefault()
-            ?? layout.Variants.FirstOrDefault(variant => variant.ExactPanes is null && variant.MinPanes is null && variant.MaxPanes is null);
+            .ThenBy(variant => CountLeafSlots(variant.Root));
+
+        var unconstrained = layout.Variants
+            .Where(variant => variant.ExactPanes is null && variant.MinPanes is null && variant.MaxPanes is null);
+
+        return exact.Concat(max).Concat(min).Concat(unconstrained);
     }
 
     private static ZellijResolvedNode ResolveNode(
         ZellijPaneNode node,
         IReadOnlyList<ZellijPaneDescriptor> panes,
         List<ZellijPaneAssignment> assigned,
-        string slotPrefix)
+        string slotPrefix,
+        int maxAssignments)
     {
         if (node.Children.Count == 0 && !node.HasChildrenPlaceholder)
         {
-            return ResolveLeaf(node, panes, assigned, slotPrefix);
+            return ResolveLeaf(node, panes, assigned, slotPrefix, maxAssignments);
         }
 
         var children = new List<ZellijResolvedNode>();
         for (var i = 0; i < node.Children.Count; i++)
         {
-            var child = ResolveNode(node.Children[i], panes, assigned, $"{slotPrefix}.{i + 1}");
+            var laterReservedSlots = CountRequiredLeafSlots(node.Children.Skip(i + 1));
+            var childMaxAssignments = Math.Max(assigned.Count, maxAssignments - laterReservedSlots);
+            var child = ResolveNode(node.Children[i], panes, assigned, $"{slotPrefix}.{i + 1}", childMaxAssignments);
             if (child.Assignment is not null || child.Children.Count > 0)
             {
                 children.Add(child);
@@ -145,9 +188,9 @@ public static class ZellijLayoutEngine
         if (node.HasChildrenPlaceholder)
         {
             var placeholderIndex = 1;
-            while (assigned.Count < panes.Count)
+            while (assigned.Count < maxAssignments)
             {
-                children.Add(ResolveLeaf(node, panes, assigned, $"{slotPrefix}.children.{placeholderIndex++}"));
+                children.Add(ResolveLeaf(node, panes, assigned, $"{slotPrefix}.children.{placeholderIndex++}", maxAssignments));
             }
         }
 
@@ -158,9 +201,10 @@ public static class ZellijLayoutEngine
         ZellijPaneNode node,
         IReadOnlyList<ZellijPaneDescriptor> panes,
         List<ZellijPaneAssignment> assigned,
-        string slotId)
+        string slotId,
+        int maxAssignments)
     {
-        if (assigned.Count >= panes.Count)
+        if (assigned.Count >= panes.Count || assigned.Count >= maxAssignments)
         {
             return new ZellijResolvedNode(null, Array.Empty<ZellijResolvedNode>(), null, node.SizePercent);
         }
@@ -173,6 +217,39 @@ public static class ZellijLayoutEngine
             node.SizePercent);
         assigned.Add(assignment);
         return new ZellijResolvedNode(null, Array.Empty<ZellijResolvedNode>(), assignment, node.SizePercent);
+    }
+
+    private static ZellijArrangedLayout ArrangeVariant(
+        string layoutName,
+        ZellijLayoutVariant variant,
+        IReadOnlyList<ZellijPaneDescriptor> panes,
+        IReadOnlyList<string> diagnostics)
+    {
+        var assigned = new List<ZellijPaneAssignment>();
+        var resolvedRoot = ResolveNode(variant.Root, panes, assigned, "slot", panes.Count);
+        var hidden = panes.Skip(assigned.Count).ToArray();
+        return new ZellijArrangedLayout(layoutName, resolvedRoot, assigned, hidden, diagnostics);
+    }
+
+    private static int CountRequiredLeafSlots(IEnumerable<ZellijPaneNode> nodes)
+    {
+        var count = 0;
+        foreach (var node in nodes)
+        {
+            count += CountRequiredLeafSlots(node);
+        }
+
+        return count;
+    }
+
+    private static int CountRequiredLeafSlots(ZellijPaneNode node)
+    {
+        if (node.Children.Count == 0)
+        {
+            return node.HasChildrenPlaceholder ? 0 : 1;
+        }
+
+        return CountRequiredLeafSlots(node.Children);
     }
 
     private static int CountLeafSlots(ZellijPaneNode node)

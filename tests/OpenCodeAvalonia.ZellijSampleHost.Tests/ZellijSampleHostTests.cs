@@ -50,7 +50,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             await WaitUntilAsync(() => GetStartupOverlays(window).All(overlay => !overlay.IsEffectivelyVisible));
 
             Assert.Equal(2, window.Tabs.Count);
-            Assert.Equal("stacked", window.CurrentArrangement.LayoutName);
+            Assert.Equal("test2", window.CurrentArrangement.LayoutName);
             Assert.Equal(5, window.VisibleControls.Count);
             Assert.Empty(window.CurrentArrangement.HiddenPanes);
             Assert.Equal(5, window.GetVisualDescendants().OfType<OpenCodeControl>().Count());
@@ -463,7 +463,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Equal(HoldToCloseButton.CompactSize, longRemoveButton.Width);
             Assert.True(longSelectButton.MaxWidth + longMenuButton.Width + longRemoveButton.Width + (2 * leftWorkspaceItemB.Spacing) <= workspaceCard.Width - workspaceCard.Padding.Left - workspaceCard.Padding.Right);
             Assert.Equal("Workspace A", window.ActiveTab.Title);
-            Assert.Equal("stacked", window.CurrentArrangement.LayoutName);
+            Assert.Equal("test2", window.CurrentArrangement.LayoutName);
             Assert.Equal(5, window.VisibleControls.Count);
             Assert.All(window.VisibleControls, control => Assert.Null(control.Session));
 
@@ -666,15 +666,104 @@ public sealed class ZellijSampleHostTests : IDisposable
             await Task.Delay(50);
 
             var selector = FindControl<ComboBox>(window, "Zellij swap layout selector");
-            var targetLayout = string.Equals(window.ActiveTab.SelectedLayoutName, "stacked", StringComparison.Ordinal)
-                ? "columns"
-                : "stacked";
-            selector.SelectedItem = targetLayout;
+            var targetLayout = string.Equals(window.ActiveTab.SelectedLayoutName, "vertical3", StringComparison.Ordinal)
+                ? "test2"
+                : "vertical3";
+            selector.SelectedItem = FindLayoutSelectorItem(selector, targetLayout);
 
             await WaitUntilAsync(() => string.Equals(window.ActiveTab.SelectedLayoutName, targetLayout, StringComparison.Ordinal));
-            Assert.Equal(targetLayout, selector.SelectedItem);
+            Assert.Same(FindLayoutSelectorItem(selector, targetLayout), selector.SelectedItem);
             Assert.NotNull(window.CurrentArrangement);
             Assert.All(window.VisibleControls, control => Assert.Null(control.Session));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task LayoutSelectorShowsImportedLayoutsAndDisabledInvalidOptionsWithReasons()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await Task.Delay(50);
+
+            var selector = FindControl<ComboBox>(window, "Zellij swap layout selector");
+            var items = Assert.IsAssignableFrom<IEnumerable<ComboBoxItem>>(selector.ItemsSource).ToArray();
+
+            Assert.Equal(
+                new[] { "test1", "test2", "vertical3", "vertical4", "vertical", "horizontal", "stacked", "staggered", "enlarged", "spread" },
+                items.Select(item => Assert.IsType<ZellijLayoutOption>(item.Tag).Name));
+            Assert.False(FindLayoutSelectorItem(selector, "test1").IsEnabled);
+            Assert.Contains("Would hide", Assert.IsType<ZellijLayoutOption>(FindLayoutSelectorItem(selector, "test1").Tag).DisabledReason, StringComparison.Ordinal);
+            Assert.False(FindLayoutSelectorItem(selector, "staggered").IsEnabled);
+            Assert.Equal(ZellijSampleLayouts.UnsupportedFloatingReason, Assert.IsType<ZellijLayoutOption>(FindLayoutSelectorItem(selector, "staggered").Tag).DisabledReason);
+            Assert.Contains("unavailable", AutomationProperties.GetName(FindLayoutSelectorItem(selector, "staggered")), StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(ZellijSampleLayouts.UnsupportedFloatingReason, AutomationProperties.GetHelpText(FindLayoutSelectorItem(selector, "staggered")));
+            Assert.True(FindLayoutSelectorItem(selector, "vertical3").IsEnabled);
+            Assert.Equal("test2", window.ActiveTab.SelectedLayoutName);
+            Assert.Same(FindLayoutSelectorItem(selector, "test2"), selector.SelectedItem);
+
+            window.SelectTab(1);
+
+            selector = FindControl<ComboBox>(window, "Zellij swap layout selector");
+            Assert.True(FindLayoutSelectorItem(selector, "test1").IsEnabled);
+            Assert.True(FindLayoutSelectorItem(selector, "horizontal").IsEnabled);
+            Assert.True(FindLayoutSelectorItem(selector, "stacked").IsEnabled);
+            Assert.False(FindLayoutSelectorItem(selector, "staggered").IsEnabled);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SelectLayoutRejectsInvalidOptionsAndCycleSkipsThem()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await Task.Delay(50);
+
+            Assert.Equal("test2", window.ActiveTab.SelectedLayoutName);
+
+            window.SelectLayout("test1");
+
+            Assert.Equal("test2", window.ActiveTab.SelectedLayoutName);
+            Assert.Contains("Would hide", window.StatusText, StringComparison.Ordinal);
+
+            window.SelectLayout("staggered");
+
+            Assert.Equal("test2", window.ActiveTab.SelectedLayoutName);
+            Assert.Contains("Floating layouts are not supported", window.StatusText, StringComparison.Ordinal);
+
+            window.SelectLayout("missing-layout");
+
+            Assert.Equal("test2", window.ActiveTab.SelectedLayoutName);
+            Assert.Contains("not in the sample layout catalog", window.StatusText, StringComparison.Ordinal);
+
+            window.CycleLayout(1);
+
+            Assert.Equal("vertical3", window.ActiveTab.SelectedLayoutName);
+            Assert.Equal("vertical3", window.CurrentArrangement.LayoutName);
+
+            window.CycleLayout(-1);
+
+            Assert.Equal("test2", window.ActiveTab.SelectedLayoutName);
+
+            window.CycleLayout(99);
+
+            Assert.Equal("vertical", window.ActiveTab.SelectedLayoutName);
+            Assert.Equal("vertical", window.CurrentArrangement.LayoutName);
 
             window.Close();
             return true;
@@ -1213,7 +1302,7 @@ public sealed class ZellijSampleHostTests : IDisposable
 
             window.CycleLayout(1);
 
-            Assert.Equal("stacked", window.CurrentArrangement.LayoutName);
+            Assert.Equal("vertical3", window.CurrentArrangement.LayoutName);
             Assert.Equal(5, window.VisibleControls.Count);
             Assert.Empty(window.CurrentArrangement.HiddenPanes);
             Assert.All(window.VisibleControls, control => Assert.Null(control.Session));
@@ -1705,7 +1794,7 @@ public sealed class ZellijSampleHostTests : IDisposable
 
             await WaitUntilAsync(() => pane.IsOperationInProgress);
 
-            window.SelectLayout("columns");
+            window.SelectLayout("vertical3");
             await Task.Delay(50);
 
             var renderedCloseButtonDuringStart = FindButton(window, "Hold to close sample pane Operator");
@@ -1732,13 +1821,13 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
 
             pane.HasRecordedUserPrompt = true;
-            window.SelectLayout("stacked");
+            window.SelectLayout("test2");
             await Task.Delay(50);
 
             Assert.False(pane.CurrentWorkspaceButton!.IsVisible);
 
             pane.HasRecordedUserPrompt = false;
-            window.SelectLayout("stacked");
+            window.SelectLayout("test2");
             await Task.Delay(50);
 
             Assert.True(pane.CurrentWorkspaceButton!.IsVisible);
@@ -1984,7 +2073,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             StubSeededPaneLifecycle(window);
             window.Show();
             await WaitForDefaultStartupAsync(window);
-            window.SelectLayout("columns");
+            window.SelectLayout("test2");
             foreach (var pane in window.Tabs.SelectMany(tab => tab.Panes))
             {
                 pane.IsStarted = false;
@@ -2047,7 +2136,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             StubSeededPaneLifecycle(window);
             window.Show();
             await WaitForDefaultStartupAsync(window);
-            window.SelectLayout("columns");
+            window.SelectLayout("test2");
             foreach (var pane in window.Tabs.SelectMany(tab => tab.Panes))
             {
                 pane.IsStarted = false;
@@ -2173,6 +2262,12 @@ public sealed class ZellijSampleHostTests : IDisposable
             .OfType<T>()
             .Where(control => string.Equals(AutomationProperties.GetName(control), automationName, StringComparison.Ordinal))
             .ToArray();
+    }
+
+    private static ComboBoxItem FindLayoutSelectorItem(ComboBox selector, string layoutName)
+    {
+        return Assert.IsAssignableFrom<IEnumerable<ComboBoxItem>>(selector.ItemsSource)
+            .Single(item => item.Tag is ZellijLayoutOption option && string.Equals(option.Name, layoutName, StringComparison.Ordinal));
     }
 
     private static Point GetTopLeft(Control control, Control relativeTo)

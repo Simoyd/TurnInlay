@@ -4,7 +4,7 @@ Date: 2026-05-21
 
 ## Scope
 
-Plan-only handoff for adding the operator's local Zellij layouts to `samples/OpenCodeAvalonia.ZellijSampleHost` without implementing the change in this pass.
+Implementation handoff for adding the operator's local Zellij layouts to `samples/OpenCodeAvalonia.ZellijSampleHost` after the initial plan-only/max-confidence pass.
 
 User request summary:
 
@@ -12,7 +12,7 @@ User request summary:
 - Rename the two layouts already embedded in the app to `test1` and `test2`.
 - Keep the corner layout drop-down synchronized when the current workspace's selected layout is forced to another compatible layout.
 - Grey out layout options that are invalid for the current workspace.
-- Create a Markdown plan only; do not implement.
+- Implement the refined plan in the assigned task worktree without committing from this lane.
 
 ## Product Boundary
 
@@ -175,8 +175,14 @@ Synthesized defaults and refinements:
 | Capture requested plan without implementation | Complete | This plan records import, rename, forced-selection sync, invalid-option greying, tests, validation, and scope boundaries. |
 | Run max-confidence review lanes | Complete | Four read-only `investigate`/xhigh lanes reviewed parser/local import, Avalonia selector UX, state/engine sync, and validation/docs scope; lane ids are recorded in `Max-Confidence Review`. |
 | Synthesize max-confidence refinements | Complete | Plan now records disabled floating entries as the default, single-layout validity requirements, synthetic fallback sync guardrails, parser hazards for multi-root variants and early `children` placeholders, docs expectations, and fast-suite validation. |
-| Implement app/layout changes | Not started | User explicitly requested plan only. |
-| Validate implemented behavior | Not applicable | No product/app code changed in this plan-only pass. |
+| Implement app/layout changes | Complete | Added deterministic sample-owned layout source in `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleLayouts.cs`; renamed built-ins to `test1`/`test2`; imported local tiled layouts `vertical3`, `vertical4`, `vertical`, `horizontal`, and `stacked`; exposed floating layouts as disabled catalog-only options. |
+| Extend parser for imported local subset | Complete | `ZellijLayoutParser` now captures `swap_floating_layout` names, records `tab_template name="ui"`, subtracts template chrome pane counts from imported `ui` pane-count constraints, parses matching `ui ... { ... }` invocations as tab-like variants, and normalizes multiple top-level pane roots. |
+| Prevent fallback-masked validity | Complete | `ZellijLayoutEngine.ArrangeSpecificLayout(...)` arranges only the requested layout; matching variants inside that layout are evaluated until a no-hidden arrangement is found before reporting hidden panes; `MainWindow` layout-option validity requires the requested tiled layout and zero hidden panes. |
+| Preserve later fixed slots before early placeholders | Complete | `ZellijLayoutEngine.ResolveNode(...)` reserves required later fixed leaf slots before expanding a `children` placeholder. |
+| Sync selector only to real selectable effective layouts | Complete | `MainWindow.RenderActiveTab()` syncs `SelectedLayoutName` only when the arrangement has zero hidden panes, is not `empty`/`fallback`, and is a valid selectable catalog option. |
+| Update selector select/cycle behavior | Complete | `SelectLayout` rejects unknown, invalid, and floating-disabled entries without mutating state; `CycleLayout` iterates only valid selectable options and handles no-op, negative, and large deltas. |
+| Update docs/tests | Complete | Updated SampleHost README, current-state docs, parser/engine/headless SampleHost tests for imported names, disabled reasons, forced sync, invalid rejection, layout cycling, multi-root variants, placeholder reservation, template chrome count normalization, and same-layout variant selection. |
+| Validate implemented behavior | Complete | Validation lane `session-id-0889` reported focused SampleHost tests passed with 69 passed, 0 failed; repo fast suite passed with 640 passed total, 0 failed; `git diff --check` passed; edited-file conflict-marker scan found no matches; manual GUI validation was not run per policy. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -185,6 +191,20 @@ Synthesized defaults and refinements:
 | Floating layouts from local Zellij | Whether `staggered`, `enlarged`, and `spread` count as layouts that must appear in the app | User preference would be needed only to hide floating entries or require real floating rendering | Current sample host has only tiled layout rendering; implementing floating layout support would exceed a narrow selector/layout import pass | Max-confidence default is to show floating names as disabled catalog-only entries with an unsupported reason | Defaulted by max-confidence review | Closed for implementation planning | Implement disabled floating entries unless a later user prompt explicitly asks for tiled-only import or full floating support. |
 | Manual visual acceptance | Whether greyed options look correct in the actual corner drop-down | Operator screenshot/manual smoke after implementation | WSL agent should not launch GUI sample hosts without explicit authorization | Use headless UI tests for behavior and report manual visual proof as not run unless separately authorized | Not requested for plan-only pass | Deferred | Ask/run manual UI smoke only if visual acceptance is required before merge. |
 | Runtime local profile loading | Whether the app should read `~/.config/zellij` dynamically at startup | Explicit product/sample decision | Dynamic profile loading would be machine-specific and outside deterministic sample behavior/tests | Copy/import the current local layout definitions into sample-owned source for this task | Not requested; user asked to add local layouts to app | Closed for this plan | Keep runtime profile loading out of scope unless user explicitly promotes it. |
+
+Current implementation blocker status: no new manual blockers are known; manual visual validation of disabled dropdown readability remains deferred/not run because GUI launch was not authorized for this lane.
+
+## Implementation Validation Evidence
+
+- Passed after review fixes: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj -m:1` completed with 69 passed, 0 failed.
+- Failed before final expectation updates: the same focused command reported 67 passed, 2 failed; failures were stale expectations for unshifted imported variant thresholds and layout-cycle position after template chrome normalization.
+- Passed after review fixes: `git diff --check` returned no whitespace errors.
+- Passed after review fixes: conflict-marker scan for `^(<<<<<<<|=======|>>>>>>>)` over `*.cs`, `*.md`, and `*.axaml` returned no matches.
+- Passed in validation lane `session-id-0889`: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj -m:1` completed with 69 passed, 0 failed, 0 skipped.
+- Passed in validation lane `session-id-0889`: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` completed with 640 passed total, 0 failed.
+- Passed in validation lane `session-id-0889`: `git diff --check` returned no output.
+- Passed in validation lane `session-id-0889`: conflict-marker scan over edited `*.cs`, `*.md`, and `*.axaml` files found no markers.
+- Manual UI validation: not run; GUI/app launch commands were out of scope for this implementation lane.
 
 ## Plan-Only Validation Evidence
 

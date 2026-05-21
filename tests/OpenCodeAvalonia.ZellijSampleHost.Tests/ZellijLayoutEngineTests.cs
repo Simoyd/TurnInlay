@@ -6,7 +6,7 @@ public sealed class ZellijLayoutEngineTests
     public void EngineUsesLaterCompatibleLayoutInsteadOfHidingPanes()
     {
         const string text = """
-swap_tiled_layout name="columns" {
+swap_tiled_layout name="test1" {
   tab max_panes=8 {
     pane split_direction="vertical" {
       pane name="Focus";
@@ -16,7 +16,7 @@ swap_tiled_layout name="columns" {
   }
 }
 
-swap_tiled_layout name="stacked" {
+swap_tiled_layout name="test2" {
   tab min_panes=1 {
     pane split_direction="horizontal" {
       pane name="Lead";
@@ -30,19 +30,19 @@ swap_tiled_layout name="stacked" {
             .Select(index => new ZellijPaneDescriptor($"pane-{index}", $"Pane {index}", null))
             .ToArray();
 
-        var arranged = ZellijLayoutEngine.Arrange(document, "columns", panes);
+        var arranged = ZellijLayoutEngine.Arrange(document, "test1", panes);
 
-        Assert.Equal("stacked", arranged.LayoutName);
+        Assert.Equal("test2", arranged.LayoutName);
         Assert.Equal(5, arranged.VisiblePanes.Count);
         Assert.Empty(arranged.HiddenPanes);
-        Assert.Contains(arranged.Diagnostics, diagnostic => diagnostic.Contains("using compatible layout 'stacked'", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(arranged.Diagnostics, diagnostic => diagnostic.Contains("using compatible layout 'test2'", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
     public void EngineReportsOverflowWhenNoCompatibleLayoutCanShowAllPanes()
     {
         const string text = """
-swap_tiled_layout name="columns" {
+swap_tiled_layout name="test1" {
   tab max_panes=8 {
     pane split_direction="vertical" {
       pane name="Focus";
@@ -57,9 +57,9 @@ swap_tiled_layout name="columns" {
             .Select(index => new ZellijPaneDescriptor($"pane-{index}", $"Pane {index}", null))
             .ToArray();
 
-        var arranged = ZellijLayoutEngine.Arrange(document, "columns", panes);
+        var arranged = ZellijLayoutEngine.Arrange(document, "test1", panes);
 
-        Assert.Equal("columns", arranged.LayoutName);
+        Assert.Equal("test1", arranged.LayoutName);
         Assert.Equal(new[] { "pane-1", "pane-2", "pane-3" }, arranged.VisiblePanes.Select(assignment => assignment.Pane.Id));
         Assert.Equal(new[] { "Focus", "Pair", "Notes" }, arranged.VisiblePanes.Select(assignment => assignment.DisplayTitle));
         Assert.Equal(new[] { "pane-4", "pane-5" }, arranged.HiddenPanes.Select(pane => pane.Id));
@@ -70,7 +70,7 @@ swap_tiled_layout name="columns" {
     public void EngineExpandsChildrenPlaceholderForRemainingPanes()
     {
         const string text = """
-swap_tiled_layout name="stacked" {
+swap_tiled_layout name="test2" {
   tab min_panes=1 {
     pane split_direction="horizontal" {
       pane name="Lead";
@@ -84,12 +84,104 @@ swap_tiled_layout name="stacked" {
             .Select(index => new ZellijPaneDescriptor($"pane-{index}", $"Pane {index}", null))
             .ToArray();
 
-        var arranged = ZellijLayoutEngine.Arrange(document, "stacked", panes);
+        var arranged = ZellijLayoutEngine.Arrange(document, "test2", panes);
 
         Assert.Equal(4, arranged.VisiblePanes.Count);
         Assert.Empty(arranged.HiddenPanes);
         Assert.Equal("Lead", arranged.VisiblePanes[0].DisplayTitle);
         Assert.Equal("Pane 2", arranged.VisiblePanes[1].DisplayTitle);
         Assert.Equal(ZellijSplitDirection.Horizontal, arranged.Root.SplitDirection);
+    }
+
+    [Fact]
+    public void SpecificLayoutArrangementDoesNotMaskHiddenPanesWithFallback()
+    {
+        var document = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
+        var panes = CreatePanes(5);
+
+        var specific = ZellijLayoutEngine.ArrangeSpecificLayout(document, "test1", panes);
+        var fallbackAllowed = ZellijLayoutEngine.Arrange(document, "test1", panes);
+
+        Assert.NotNull(specific);
+        Assert.Equal("test1", specific.LayoutName);
+        Assert.Equal(2, specific.HiddenPanes.Count);
+        Assert.Equal("test2", fallbackAllowed.LayoutName);
+        Assert.Empty(fallbackAllowed.HiddenPanes);
+    }
+
+    [Fact]
+    public void EngineReservesLaterFixedSlotsBeforeEarlyChildrenPlaceholders()
+    {
+        var document = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
+        var arranged = ZellijLayoutEngine.ArrangeSpecificLayout(document, "vertical", CreatePanes(6));
+
+        Assert.NotNull(arranged);
+        Assert.Empty(arranged.HiddenPanes);
+        Assert.Equal(6, arranged.VisiblePanes.Count);
+        Assert.Equal("slot.1.children.2", arranged.VisiblePanes[1].SlotId);
+        Assert.Equal("slot.2.1", arranged.VisiblePanes[2].SlotId);
+    }
+
+    [Fact]
+    public void SpecificLayoutArrangementUsesLaterViableVariantBeforeReportingHiddenPanes()
+    {
+        const string text = """
+swap_tiled_layout name="target" {
+  tab max_panes=4 {
+    pane split_direction="vertical" {
+      pane;
+      pane;
+    }
+  }
+  tab max_panes=4 {
+    pane split_direction="vertical" {
+      pane;
+      pane;
+      pane;
+    }
+  }
+}
+
+swap_tiled_layout name="fallback" {
+  tab min_panes=1 {
+    pane { children; }
+  }
+}
+""";
+        var document = ZellijLayoutParser.Parse(text);
+
+        var specific = ZellijLayoutEngine.ArrangeSpecificLayout(document, "target", CreatePanes(3));
+        var fallbackAllowed = ZellijLayoutEngine.Arrange(document, "target", CreatePanes(3));
+
+        Assert.NotNull(specific);
+        Assert.Equal("target", specific.LayoutName);
+        Assert.Empty(specific.HiddenPanes);
+        Assert.Equal(3, specific.VisiblePanes.Count);
+        Assert.Equal("target", fallbackAllowed.LayoutName);
+        Assert.Empty(fallbackAllowed.HiddenPanes);
+    }
+
+    [Fact]
+    public void ImportedTemplateLayoutsUseUserPaneCountsAfterChromeNormalization()
+    {
+        var document = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
+
+        var vertical3FourPanes = ZellijLayoutEngine.ArrangeSpecificLayout(document, "vertical3", CreatePanes(4));
+        var stackedThreePanes = ZellijLayoutEngine.ArrangeSpecificLayout(document, "stacked", CreatePanes(3));
+        var stackedTwoPanes = ZellijLayoutEngine.ArrangeSpecificLayout(document, "stacked", CreatePanes(2));
+
+        Assert.NotNull(vertical3FourPanes);
+        Assert.Empty(vertical3FourPanes.HiddenPanes);
+        Assert.Equal(4, vertical3FourPanes.VisiblePanes.Count);
+        Assert.NotNull(stackedThreePanes);
+        Assert.Empty(stackedThreePanes.HiddenPanes);
+        Assert.Null(stackedTwoPanes);
+    }
+
+    private static ZellijPaneDescriptor[] CreatePanes(int count)
+    {
+        return Enumerable.Range(1, count)
+            .Select(index => new ZellijPaneDescriptor($"pane-{index}", $"Pane {index}", null))
+            .ToArray();
     }
 }

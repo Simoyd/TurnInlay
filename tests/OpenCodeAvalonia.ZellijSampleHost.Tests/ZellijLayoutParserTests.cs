@@ -36,4 +36,50 @@ layout {
         Assert.Contains(document.Diagnostics, diagnostic => diagnostic.Contains("unsupported tab property 'unsupported'", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(document.Diagnostics, diagnostic => diagnostic.Contains("swap_floating_layout", StringComparison.OrdinalIgnoreCase));
     }
+
+    [Fact]
+    public void ParserLoadsImportedLocalLayoutSubsetAndFloatingCatalogNames()
+    {
+        var document = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
+
+        Assert.Equal(
+            new[] { "test1", "test2", "vertical3", "vertical4", "vertical", "horizontal", "stacked" },
+            document.SwapLayouts.Select(layout => layout.Name));
+        Assert.Equal(new[] { "staggered", "enlarged", "spread" }, document.FloatingLayouts);
+        Assert.Contains(document.SwapLayouts.Single(layout => layout.Name == "vertical3").Variants, variant => variant.ExactPanes == 4);
+        Assert.Contains(document.SwapLayouts.Single(layout => layout.Name == "vertical3").Variants, variant => variant.MinPanes == 10);
+        Assert.Contains(document.Diagnostics, diagnostic => diagnostic.Contains("stacked", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void ParserSubtractsTemplateChromePanesFromTemplateVariantCounts()
+    {
+        var document = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
+
+        var vertical3 = document.SwapLayouts.Single(layout => layout.Name == "vertical3");
+        var localStacked = document.SwapLayouts.Single(layout => layout.Name == "stacked");
+
+        Assert.Contains(vertical3.Variants, variant => variant.ExactPanes == 4);
+        Assert.Contains(localStacked.Variants, variant => variant.MinPanes == 3);
+        Assert.Null(ZellijLayoutEngine.ArrangeSpecificLayout(document, localStacked.Name, CreatePanes(2)));
+        Assert.NotNull(ZellijLayoutEngine.ArrangeSpecificLayout(document, localStacked.Name, CreatePanes(3)));
+    }
+
+    [Fact]
+    public void ParserNormalizesMultipleTopLevelPaneSiblings()
+    {
+        var document = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
+        var horizontal = document.SwapLayouts.Single(layout => layout.Name == "horizontal");
+        var variant = horizontal.Variants.Single(candidate => candidate.MaxPanes == 2);
+
+        Assert.Equal(2, variant.Root.Children.Count);
+        Assert.Equal(ZellijSplitDirection.Horizontal, variant.Root.SplitDirection);
+    }
+
+    private static ZellijPaneDescriptor[] CreatePanes(int count)
+    {
+        return Enumerable.Range(1, count)
+            .Select(index => new ZellijPaneDescriptor($"pane-{index}", $"Pane {index}", null))
+            .ToArray();
+    }
 }

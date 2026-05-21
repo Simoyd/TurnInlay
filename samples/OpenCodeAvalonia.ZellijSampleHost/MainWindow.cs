@@ -25,33 +25,13 @@ public sealed class MainWindow : Window
     private const double WorkspaceLeftSelectMaxWidth = 144;
     private const double WorkspaceLeftTitleMaxWidth = 126;
 
-    private const string BuiltInLayoutText = """
-layout {
-  swap_tiled_layout name="columns" {
-    tab max_panes=8 {
-      pane split_direction="vertical" {
-        pane name="Focus" size="50%";
-        pane name="Pair" size="25%";
-        pane name="Notes" size="25%";
-      }
-    }
-  }
-
-  swap_tiled_layout name="stacked" {
-    tab min_panes=1 {
-      pane split_direction="horizontal" {
-        pane name="Lead" size="60%";
-        pane { children; }
-      }
-    }
-  }
-}
-""";
-
     private readonly ZellijLayoutDocument _layoutDocument;
+    private readonly IReadOnlyList<ZellijLayoutCatalogEntry> _layoutCatalog;
     private readonly List<ZellijSampleTab> _tabs;
     private readonly HashSet<string> _workspacesPendingRemoval = new(StringComparer.Ordinal);
     private readonly IReadOnlyList<ZellijSamplePane> _seededPanes;
+    private IReadOnlyList<ZellijLayoutOption> _layoutOptions = Array.Empty<ZellijLayoutOption>();
+    private IReadOnlyList<ComboBoxItem> _layoutSelectorItems = Array.Empty<ComboBoxItem>();
     private readonly CancellationTokenSource _defaultStartupCts = new();
     private readonly SemaphoreSlim _workspaceRemovalGate = new(1, 1);
     private readonly Grid _paneGrid = new() { RowSpacing = ThinPaneGap, ColumnSpacing = ThinPaneGap };
@@ -76,7 +56,8 @@ layout {
 
     public MainWindow(ZellijSampleHostSettings settings)
     {
-        _layoutDocument = ZellijLayoutParser.Parse(BuiltInLayoutText);
+        _layoutDocument = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
+        _layoutCatalog = ZellijSampleLayouts.CreateCatalog(_layoutDocument);
         _tabs = CreateTabs(settings.WorkspacePath);
         _nextWorkspaceOrdinal = _tabs.Count + 1;
         _seededPanes = _tabs.SelectMany(tab => tab.Panes).ToArray();
@@ -113,6 +94,8 @@ layout {
         .ToArray();
 
     public string StatusText => _statusText;
+
+    internal IReadOnlyList<ZellijLayoutOption> CurrentLayoutOptions => _layoutOptions;
 
     internal bool WorkspaceHeadersOnLeft => _workspaceHeadersOnLeft;
 
@@ -163,6 +146,20 @@ layout {
             return;
         }
 
+        var option = EvaluateLayoutOptions(ActiveTab.Panes.Select(pane => pane.ToDescriptor()).ToArray())
+            .FirstOrDefault(candidate => string.Equals(candidate.Name, layoutName, StringComparison.OrdinalIgnoreCase));
+        if (option is null)
+        {
+            _statusText = $"Layout change blocked because '{layoutName}' is not in the sample layout catalog.";
+            return;
+        }
+
+        if (!option.IsSelectable)
+        {
+            _statusText = $"Layout change blocked because '{option.Name}' is unavailable for {ActiveTab.Title}: {option.DisabledReason}";
+            return;
+        }
+
         ActiveTab.SelectedLayoutName = layoutName;
         RenderActiveTab();
     }
@@ -174,16 +171,19 @@ layout {
             return;
         }
 
-        if (_layoutDocument.SwapLayouts.Count == 0)
+        var options = EvaluateLayoutOptions(ActiveTab.Panes.Select(pane => pane.ToDescriptor()).ToArray())
+            .Where(option => option.IsSelectable)
+            .ToArray();
+        if (options.Length <= 1 || delta == 0)
         {
             return;
         }
 
-        var names = _layoutDocument.SwapLayouts.Select(layout => layout.Name).ToArray();
+        var names = options.Select(option => option.Name).ToArray();
         var currentIndex = Array.FindIndex(names, name => string.Equals(name, ActiveTab.SelectedLayoutName, StringComparison.OrdinalIgnoreCase));
         if (currentIndex < 0)
         {
-            currentIndex = 0;
+            currentIndex = delta > 0 ? -1 : 0;
         }
 
         var nextIndex = (currentIndex + delta) % names.Length;
@@ -635,16 +635,19 @@ layout {
 
     private Control BuildWorkspaceControls()
     {
-        _layoutSelector.ItemsSource = _layoutDocument.SwapLayouts.Select(layout => layout.Name).ToArray();
         _layoutSelector.SelectionChanged += (_, _) =>
         {
+            var selected = (_layoutSelector.SelectedItem as ComboBoxItem)?.Tag as ZellijLayoutOption;
             if (!_rendering
-                && _layoutSelector.SelectedItem is string selected
+                && selected is not null
                 && !IsWorkspaceRemovalPending(ActiveTab)
-                && !string.Equals(ActiveTab.SelectedLayoutName, selected, StringComparison.Ordinal))
+                && !string.Equals(ActiveTab.SelectedLayoutName, selected.Name, StringComparison.Ordinal))
             {
-                ActiveTab.SelectedLayoutName = selected;
-                RenderActiveTab();
+                SelectLayout(selected.Name);
+                if (!selected.IsSelectable)
+                {
+                    SetLayoutSelectorSelection(ActiveTab.SelectedLayoutName);
+                }
             }
         };
         AutomationProperties.SetName(_layoutSelector, "Zellij swap layout selector");
@@ -676,6 +679,93 @@ layout {
         }.Also(panel => AutomationProperties.SetName(panel, "Workspace header controls"));
     }
 
+    private void RefreshLayoutSelectorOptions(IReadOnlyList<ZellijPaneDescriptor> panes)
+    {
+        _layoutOptions = EvaluateLayoutOptions(panes);
+        _layoutSelectorItems = _layoutOptions.Select(CreateLayoutSelectorItem).ToArray();
+        _layoutSelector.ItemsSource = _layoutSelectorItems;
+    }
+
+    private IReadOnlyList<ZellijLayoutOption> EvaluateLayoutOptions(IReadOnlyList<ZellijPaneDescriptor> panes)
+    {
+        return _layoutCatalog.Select(entry => EvaluateLayoutOption(entry, panes)).ToArray();
+    }
+
+    private ZellijLayoutOption EvaluateLayoutOption(ZellijLayoutCatalogEntry entry, IReadOnlyList<ZellijPaneDescriptor> panes)
+    {
+        if (!entry.IsTiled)
+        {
+            return new ZellijLayoutOption(entry.Name, false, entry.DisabledReason ?? ZellijSampleLayouts.UnsupportedFloatingReason);
+        }
+
+        var arranged = ZellijLayoutEngine.ArrangeSpecificLayout(_layoutDocument, entry.Name, panes);
+        if (arranged is null)
+        {
+            return new ZellijLayoutOption(entry.Name, false, $"No matching tiled variant for {panes.Count} pane(s).");
+        }
+
+        if (!string.Equals(arranged.LayoutName, entry.Name, StringComparison.Ordinal))
+        {
+            return new ZellijLayoutOption(entry.Name, false, $"Requested layout resolved as '{arranged.LayoutName}'.");
+        }
+
+        if (arranged.HiddenPanes.Count > 0)
+        {
+            return new ZellijLayoutOption(entry.Name, false, $"Would hide {arranged.HiddenPanes.Count} pane(s).");
+        }
+
+        return new ZellijLayoutOption(entry.Name, true, null);
+    }
+
+    private static ComboBoxItem CreateLayoutSelectorItem(ZellijLayoutOption option)
+    {
+        var item = new ComboBoxItem
+        {
+            Content = option.Name,
+            Tag = option,
+            IsEnabled = option.IsSelectable,
+            Opacity = option.IsSelectable ? 1.0 : 0.52,
+        };
+        item.Classes.Add("zellijLayoutOption");
+
+        if (option.IsSelectable)
+        {
+            AutomationProperties.SetName(item, $"Layout {option.Name}");
+            ToolTip.SetTip(item, $"Use layout {option.Name}.");
+        }
+        else
+        {
+            var reason = option.DisabledReason ?? "Layout is unavailable.";
+            AutomationProperties.SetName(item, $"Layout {option.Name} unavailable: {reason}");
+            AutomationProperties.SetHelpText(item, reason);
+            ToolTip.SetTip(item, reason);
+        }
+
+        return item;
+    }
+
+    private void SetLayoutSelectorSelection(string? layoutName)
+    {
+        _layoutSelector.SelectedItem = _layoutSelectorItems.FirstOrDefault(item =>
+            item.Tag is ZellijLayoutOption option
+            && string.Equals(option.Name, layoutName, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private bool ShouldSyncSelectedLayout(ZellijArrangedLayout arrangement, IReadOnlyList<ZellijPaneDescriptor> panes)
+    {
+        if (arrangement.HiddenPanes.Count > 0
+            || string.Equals(arrangement.LayoutName, "empty", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(arrangement.LayoutName, "fallback", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(arrangement.LayoutName, ActiveTab.SelectedLayoutName, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return _layoutOptions.Any(option => option.IsSelectable && string.Equals(option.Name, arrangement.LayoutName, StringComparison.OrdinalIgnoreCase))
+            && ZellijLayoutEngine.ArrangeSpecificLayout(_layoutDocument, arrangement.LayoutName, panes) is { HiddenPanes.Count: 0 } exact
+            && string.Equals(exact.LayoutName, arrangement.LayoutName, StringComparison.Ordinal);
+    }
+
     private void RenderActiveTab()
     {
         if (_rendering)
@@ -696,14 +786,21 @@ layout {
             _tabButtons.Children.Add(CreateAddWorkspaceButton());
 
             var activeRemovalPending = IsWorkspaceRemovalPending(ActiveTab);
+            var paneDescriptors = ActiveTab.Panes.Select(pane => pane.ToDescriptor()).ToArray();
+            RefreshLayoutSelectorOptions(paneDescriptors);
             _addPaneButton.IsEnabled = !activeRemovalPending;
             _layoutSelector.IsEnabled = !activeRemovalPending;
-            _layoutSelector.SelectedItem = ActiveTab.SelectedLayoutName;
 
             CurrentArrangement = ZellijLayoutEngine.Arrange(
                 _layoutDocument,
                 ActiveTab.SelectedLayoutName,
-                ActiveTab.Panes.Select(pane => pane.ToDescriptor()).ToArray());
+                paneDescriptors);
+            if (ShouldSyncSelectedLayout(CurrentArrangement, paneDescriptors))
+            {
+                ActiveTab.SelectedLayoutName = CurrentArrangement.LayoutName;
+            }
+
+            SetLayoutSelectorSelection(ActiveTab.SelectedLayoutName);
 
             DetachPaneControls();
             _paneGrid.Children.Clear();

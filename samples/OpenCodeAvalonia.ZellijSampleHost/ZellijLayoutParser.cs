@@ -25,6 +25,7 @@ public static class ZellijLayoutParser
         public ZellijLayoutDocument ParseDocument()
         {
             var layouts = new List<ZellijSwapLayout>();
+            var floatingLayouts = new List<string>();
             while (!Current.Is(TokenKind.End))
             {
                 if (Current.IsIdentifier("layout"))
@@ -32,7 +33,7 @@ public static class ZellijLayoutParser
                     Read();
                     if (TryRead(TokenKind.LeftBrace))
                     {
-                        ParseLayoutBody(layouts);
+                        ParseLayoutBody(layouts, floatingLayouts);
                     }
                     else
                     {
@@ -47,6 +48,18 @@ public static class ZellijLayoutParser
                         layouts.Add(layout);
                     }
                 }
+                else if (Current.IsIdentifier("swap_floating_layout"))
+                {
+                    var name = ParseNamedUnsupportedBlock("swap_floating_layout");
+                    if (name is not null)
+                    {
+                        floatingLayouts.Add(name);
+                    }
+                }
+                else if (Current.IsIdentifier("tab_template"))
+                {
+                    ParseTabTemplate();
+                }
                 else
                 {
                     var ignored = Current.Text;
@@ -55,10 +68,12 @@ public static class ZellijLayoutParser
                 }
             }
 
-            return new ZellijLayoutDocument(layouts, _diagnostics);
+            return new ZellijLayoutDocument(layouts, floatingLayouts, _diagnostics);
         }
 
-        private void ParseLayoutBody(List<ZellijSwapLayout> layouts)
+        private readonly Dictionary<string, int> _tabTemplateChromePaneCounts = new(StringComparer.OrdinalIgnoreCase);
+
+        private void ParseLayoutBody(List<ZellijSwapLayout> layouts, List<string> floatingLayouts)
         {
             while (!Current.Is(TokenKind.End) && !TryRead(TokenKind.RightBrace))
             {
@@ -69,6 +84,18 @@ public static class ZellijLayoutParser
                     {
                         layouts.Add(layout);
                     }
+                }
+                else if (Current.IsIdentifier("swap_floating_layout"))
+                {
+                    var name = ParseNamedUnsupportedBlock("swap_floating_layout");
+                    if (name is not null)
+                    {
+                        floatingLayouts.Add(name);
+                    }
+                }
+                else if (Current.IsIdentifier("tab_template"))
+                {
+                    ParseTabTemplate();
                 }
                 else
                 {
@@ -106,6 +133,14 @@ public static class ZellijLayoutParser
                         variants.Add(variant);
                     }
                 }
+                else if (Current.Kind == TokenKind.Identifier && _tabTemplateChromePaneCounts.ContainsKey(Current.Text))
+                {
+                    var variant = ParseTabVariant(name, Current.Text, _tabTemplateChromePaneCounts[Current.Text]);
+                    if (variant is not null)
+                    {
+                        variants.Add(variant);
+                    }
+                }
                 else
                 {
                     var ignored = Current.Text;
@@ -123,44 +158,153 @@ public static class ZellijLayoutParser
             return new ZellijSwapLayout(name, variants);
         }
 
-        private ZellijLayoutVariant? ParseTabVariant(string layoutName)
+        private void ParseTabTemplate()
         {
             Read();
             var properties = ReadProperties();
-            var minPanes = ReadIntProperty(properties, "min_panes");
-            var maxPanes = ReadIntProperty(properties, "max_panes");
-            var exactPanes = ReadIntProperty(properties, "exact_panes");
-            WarnUnsupportedProperties(properties, "tab", "min_panes", "max_panes", "exact_panes");
-
-            if (!TryRead(TokenKind.LeftBrace))
+            var name = ReadStringProperty(properties, "name");
+            WarnUnsupportedProperties(properties, "tab_template", "name");
+            if (string.IsNullOrWhiteSpace(name))
             {
-                _diagnostics.Add($"Ignored malformed tab in swap_tiled_layout '{layoutName}' without a block.");
+                _diagnostics.Add("Ignored tab_template without name metadata.");
+            }
+            else
+            {
+                _tabTemplateChromePaneCounts[name] = CountTabTemplateChromePanes();
+                return;
+            }
+
+            SkipCurrentBlockOrSemicolon();
+        }
+
+        private string? ParseNamedUnsupportedBlock(string nodeName)
+        {
+            Read();
+            var properties = ReadProperties();
+            var name = ReadStringProperty(properties, "name");
+            WarnUnsupportedProperties(properties, nodeName, "name");
+            SkipCurrentBlockOrSemicolon();
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                _diagnostics.Add($"Ignored {nodeName} without name metadata.");
                 return null;
             }
 
-            ZellijPaneNode? root = null;
+            _diagnostics.Add($"Captured unsupported {nodeName} '{name}' as catalog-only.");
+            return name;
+        }
+
+        private ZellijLayoutVariant? ParseTabVariant(string layoutName, string nodeName = "tab", int chromePaneCount = 0)
+        {
+            Read();
+            var properties = ReadProperties();
+            var minPanes = NormalizePaneConstraint(ReadIntProperty(properties, "min_panes"), chromePaneCount);
+            var maxPanes = NormalizePaneConstraint(ReadIntProperty(properties, "max_panes"), chromePaneCount);
+            var exactPanes = NormalizePaneConstraint(ReadIntProperty(properties, "exact_panes"), chromePaneCount);
+            WarnUnsupportedProperties(properties, nodeName, "min_panes", "max_panes", "exact_panes");
+
+            if (!TryRead(TokenKind.LeftBrace))
+            {
+                _diagnostics.Add($"Ignored malformed {nodeName} in swap_tiled_layout '{layoutName}' without a block.");
+                return null;
+            }
+
+            var roots = new List<ZellijPaneNode>();
             while (!Current.Is(TokenKind.End) && !TryRead(TokenKind.RightBrace))
             {
                 if (Current.IsIdentifier("pane"))
                 {
                     var pane = ParsePane();
-                    root ??= pane;
+                    roots.Add(pane);
                 }
                 else
                 {
                     var ignored = Current.Text;
                     SkipNodeOrToken();
-                    _diagnostics.Add($"Ignored unsupported tab child '{ignored}' in swap_tiled_layout '{layoutName}'.");
+                    _diagnostics.Add($"Ignored unsupported {nodeName} child '{ignored}' in swap_tiled_layout '{layoutName}'.");
                 }
             }
 
-            if (root is null)
+            if (roots.Count == 0)
             {
-                _diagnostics.Add($"Ignored tab in swap_tiled_layout '{layoutName}' because it has no supported pane root.");
+                _diagnostics.Add($"Ignored {nodeName} in swap_tiled_layout '{layoutName}' because it has no supported pane root.");
                 return null;
             }
 
+            var root = roots.Count == 1
+                ? roots[0]
+                : new ZellijPaneNode(ZellijSplitDirection.Horizontal, null, null, roots, false);
             return new ZellijLayoutVariant(minPanes, maxPanes, exactPanes, root);
+        }
+
+        private int CountTabTemplateChromePanes()
+        {
+            if (!TryRead(TokenKind.LeftBrace))
+            {
+                _ = TryRead(TokenKind.Semicolon);
+                return 0;
+            }
+
+            var count = 0;
+            while (!Current.Is(TokenKind.End) && !TryRead(TokenKind.RightBrace))
+            {
+                if (Current.IsIdentifier("pane"))
+                {
+                    count += CountTemplatePaneLeafSlots();
+                }
+                else if (Current.IsIdentifier("children"))
+                {
+                    Read();
+                    _ = TryRead(TokenKind.Semicolon);
+                }
+                else
+                {
+                    SkipNodeOrToken();
+                }
+            }
+
+            return count;
+        }
+
+        private int CountTemplatePaneLeafSlots()
+        {
+            Read();
+            _ = ReadProperties();
+            var nestedPaneCount = 0;
+            var hasChildrenPlaceholder = false;
+            if (TryRead(TokenKind.LeftBrace))
+            {
+                while (!Current.Is(TokenKind.End) && !TryRead(TokenKind.RightBrace))
+                {
+                    if (Current.IsIdentifier("pane"))
+                    {
+                        nestedPaneCount += CountTemplatePaneLeafSlots();
+                    }
+                    else if (Current.IsIdentifier("children"))
+                    {
+                        Read();
+                        _ = TryRead(TokenKind.Semicolon);
+                        hasChildrenPlaceholder = true;
+                    }
+                    else
+                    {
+                        SkipNodeOrToken();
+                    }
+                }
+            }
+
+            _ = TryRead(TokenKind.Semicolon);
+            if (nestedPaneCount > 0)
+            {
+                return nestedPaneCount;
+            }
+
+            return hasChildrenPlaceholder ? 0 : 1;
+        }
+
+        private static int? NormalizePaneConstraint(int? paneCount, int chromePaneCount)
+        {
+            return paneCount is null ? null : Math.Max(0, paneCount.Value - chromePaneCount);
         }
 
         private ZellijPaneNode ParsePane()
@@ -304,6 +448,11 @@ public static class ZellijLayoutParser
                 }
             }
 
+            SkipCurrentBlockOrSemicolon();
+        }
+
+        private void SkipCurrentBlockOrSemicolon()
+        {
             if (!TryRead(TokenKind.LeftBrace))
             {
                 _ = TryRead(TokenKind.Semicolon);

@@ -8,6 +8,7 @@ public enum ZellijSplitDirection
 
 public sealed record ZellijLayoutDocument(
     IReadOnlyList<ZellijSwapLayout> SwapLayouts,
+    IReadOnlyList<string> FloatingLayouts,
     IReadOnlyList<string> Diagnostics);
 
 public sealed record ZellijSwapLayout(

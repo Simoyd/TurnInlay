@@ -8,7 +8,8 @@ Current first pass:
 - compact workspace bar controls with top-tab/left-rail workspace header toggling, per-workspace ellipsis menus for rename/path actions, hold-`X` workspace removal, and appended `+ Workspace`
 - pane-level workspace override display/configuration
 - pane-level workspace display and empty-session workspace switching through a typed path plus browse dialog
-- sample-local `swap_tiled_layout` parser and layout cycling
+- sample-local `swap_tiled_layout` parser and layout cycling with deterministic embedded layout definitions: built-in `test1`/`test2`, imported local tiled layouts `vertical3`, `vertical4`, `vertical`, `horizontal`, and `stacked`, plus visible disabled catalog entries for unsupported floating layouts `staggered`, `enlarged`, and `spread`; imported `tab_template` chrome panes are excluded from sample user-pane count matching
+- corner layout selector validity is evaluated per active workspace; unsupported floating layouts, layouts without a matching variant, and layouts that would hide panes remain visible but disabled with status/accessibility reasons, while forced compatible layout changes synchronize the selected layout only to real selectable tiled layouts
 - percent-aware sibling split sizing for `size="N%"` hints, including unsized panes sharing the remaining space
 - `+ Pane` for adding sample panes to the active workspace so layouts can be tested with changing pane counts
 - `+ Workspace` for adding a sample-local workspace with a validated existing directory; generated workspace ids/titles are monotonic and new workspaces start with one initial pane
