@@ -878,6 +878,7 @@ public sealed partial class OpenCodeControlTests
         await _session.Dispatch(async () =>
         {
             const double tolerance = 1.5;
+            const double cleanGutter = 16;
             var fakeSession = FakeSession.CreatePowerUser();
             var control = new OpenCodeControl
             {
@@ -885,7 +886,7 @@ public sealed partial class OpenCodeControlTests
             };
             var window = new Window
             {
-                Width = 360,
+                Width = 900,
                 Height = 700,
                 Content = control,
             };
@@ -896,23 +897,92 @@ public sealed partial class OpenCodeControlTests
             var attachButton = control.FindControl<Button>("AttachButton");
             var agentPicker = control.FindControl<ComboBox>("AgentPicker");
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            var composerPromptLayout = control.FindControl<ComposerPromptLayoutPanel>("ComposerPromptLayout");
             Assert.NotNull(attachButton);
             Assert.NotNull(agentPicker);
             Assert.NotNull(runTargetButton);
+            Assert.NotNull(composerPromptLayout);
             Assert.True(attachButton!.IsVisible);
             Assert.True(agentPicker!.IsVisible);
             Assert.True(runTargetButton!.IsVisible);
 
+            var actionGap = ReadResource<double>(control, "OpenCodeControlComposerActionGap");
+            var selectorWidth = agentPicker.Bounds.Width + actionGap + runTargetButton.Bounds.Width;
+            var sharedRowLayoutWidth = attachButton.Bounds.Width + selectorWidth + cleanGutter + 8;
+            window.Width = Math.Ceiling(window.Bounds.Width - composerPromptLayout!.Bounds.Width + sharedRowLayoutWidth);
+            await WaitForLayoutAsync(4);
+
             var attachBounds = GetBoundsRelativeTo(attachButton, control);
             var agentBounds = GetBoundsRelativeTo(agentPicker, control);
             var runTargetBounds = GetBoundsRelativeTo(runTargetButton, control);
+            var layoutBounds = GetBoundsRelativeTo(composerPromptLayout, control);
 
-            Assert.True(attachBounds.Bottom <= agentBounds.Top + tolerance || attachBounds.Right <= agentBounds.Left + tolerance, "Compact Attach should remain ordered before the selector group without overlapping it.");
+            Assert.InRange(Math.Abs((attachBounds.Top + attachBounds.Height / 2) - (agentBounds.Top + agentBounds.Height / 2)), 0, tolerance);
+            Assert.True(attachBounds.Right + cleanGutter <= agentBounds.Left + tolerance, "Compact Attach should share a row with the selector group only when the clean visual gutter fits.");
             Assert.InRange(Math.Abs((agentBounds.Top + agentBounds.Height / 2) - (runTargetBounds.Top + runTargetBounds.Height / 2)), 0, tolerance);
             Assert.True(agentBounds.Right <= runTargetBounds.Left + tolerance, "Primary agent and run target should stay on one compact row while they fit together.");
+            Assert.InRange(Math.Abs(runTargetBounds.Right - layoutBounds.Right), 0, tolerance);
+            Assert.True(new[] { attachBounds.Bottom, agentBounds.Bottom, runTargetBounds.Bottom }.Max() <= layoutBounds.Bottom + tolerance, "Compact secondary-row measure should contain every arranged control.");
             AssertHorizontallyContainedInControl(attachBounds, control, "Compact Attach button");
             AssertHorizontallyContainedInControl(agentBounds, control, "Compact agent selector");
             AssertHorizontallyContainedInControl(runTargetBounds, control, "Compact run-target selector");
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerCompactSecondaryActionsMoveAttachToOwnRowWhenCleanSelectorGutterCannotFit()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const double tolerance = 1.5;
+            const double cleanGutter = 16;
+            var fakeSession = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var attachButton = control.FindControl<Button>("AttachButton");
+            var agentPicker = control.FindControl<ComboBox>("AgentPicker");
+            var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            var composerPromptLayout = control.FindControl<ComposerPromptLayoutPanel>("ComposerPromptLayout");
+            Assert.NotNull(attachButton);
+            Assert.NotNull(agentPicker);
+            Assert.NotNull(runTargetButton);
+            Assert.NotNull(composerPromptLayout);
+
+            var actionGap = ReadResource<double>(control, "OpenCodeControlComposerActionGap");
+            var selectorWidth = agentPicker!.Bounds.Width + actionGap + runTargetButton!.Bounds.Width;
+            var ownRowLayoutWidth = attachButton!.Bounds.Width + selectorWidth + cleanGutter - 6;
+            window.Width = Math.Ceiling(window.Bounds.Width - composerPromptLayout!.Bounds.Width + ownRowLayoutWidth);
+            await WaitForLayoutAsync(4);
+
+            var attachBounds = GetBoundsRelativeTo(attachButton, control);
+            var agentBounds = GetBoundsRelativeTo(agentPicker, control);
+            var runTargetBounds = GetBoundsRelativeTo(runTargetButton, control);
+            var layoutBounds = GetBoundsRelativeTo(composerPromptLayout, control);
+
+            Assert.True(attachBounds.Bottom <= agentBounds.Top + tolerance, "Attach should move to its own prior row when only overlap spacing, not the clean selector gutter, fits.");
+            Assert.InRange(Math.Abs((agentBounds.Top + agentBounds.Height / 2) - (runTargetBounds.Top + runTargetBounds.Height / 2)), 0, tolerance);
+            Assert.True(agentBounds.Right <= runTargetBounds.Left + tolerance, "Agent and run target should remain together when their own selector row fits.");
+            Assert.InRange(Math.Abs(runTargetBounds.Right - layoutBounds.Right), 0, tolerance);
+            Assert.True(new[] { attachBounds.Bottom, agentBounds.Bottom, runTargetBounds.Bottom }.Max() <= layoutBounds.Bottom + tolerance, "Compact secondary-row measure should include the extra Attach row.");
+            AssertHorizontallyContainedInControl(attachBounds, control, "Own-row compact Attach button");
+            AssertHorizontallyContainedInControl(agentBounds, control, "Own-row compact agent selector");
+            AssertHorizontallyContainedInControl(runTargetBounds, control, "Own-row compact run-target selector");
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -944,20 +1014,23 @@ public sealed partial class OpenCodeControlTests
             var attachButton = control.FindControl<Button>("AttachButton");
             var agentPicker = control.FindControl<ComboBox>("AgentPicker");
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
+            var composerPromptLayout = control.FindControl<ComposerPromptLayoutPanel>("ComposerPromptLayout");
             Assert.NotNull(attachButton);
             Assert.NotNull(agentPicker);
             Assert.NotNull(runTargetButton);
+            Assert.NotNull(composerPromptLayout);
 
             var attachBounds = GetBoundsRelativeTo(attachButton!, control);
             var agentBounds = GetBoundsRelativeTo(agentPicker!, control);
             var runTargetBounds = GetBoundsRelativeTo(runTargetButton!, control);
+            var layoutBounds = GetBoundsRelativeTo(composerPromptLayout!, control);
 
             Assert.True(attachBounds.Right <= agentBounds.Left + tolerance || attachBounds.Bottom <= agentBounds.Top + tolerance, "Attach and agent should remain ordered without overlap when they cannot share a row.");
-            Assert.True(agentBounds.Right <= runTargetBounds.Left + tolerance || agentBounds.Bottom <= runTargetBounds.Top + tolerance, "Agent and run target should remain ordered without overlap after compact fallback wrapping.");
-            if (agentBounds.Bottom <= runTargetBounds.Top + tolerance)
-            {
-                Assert.InRange(Math.Abs(agentBounds.Right - runTargetBounds.Right), 0, tolerance);
-            }
+            Assert.True(agentBounds.Bottom <= runTargetBounds.Top + tolerance, "Agent and run target should split into ordered right-aligned rows once they no longer fit together.");
+            Assert.InRange(Math.Abs(agentBounds.Right - runTargetBounds.Right), 0, tolerance);
+            Assert.InRange(Math.Abs(agentBounds.Right - layoutBounds.Right), 0, tolerance);
+            Assert.InRange(Math.Abs(runTargetBounds.Right - layoutBounds.Right), 0, tolerance);
+            Assert.True(new[] { attachBounds.Bottom, agentBounds.Bottom, runTargetBounds.Bottom }.Max() <= layoutBounds.Bottom + tolerance, "Compact wrapped secondary-row measure should contain every arranged control.");
 
             AssertHorizontallyContainedInControl(attachBounds, control, "Fallback compact Attach button");
             AssertHorizontallyContainedInControl(agentBounds, control, "Fallback compact agent selector");

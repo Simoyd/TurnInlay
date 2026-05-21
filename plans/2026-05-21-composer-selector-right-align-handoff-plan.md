@@ -2,7 +2,7 @@
 
 Date: 2026-05-21
 
-Status: Max-confidence reviewed; ready for separate implementation prompt. Implementation intentionally not started.
+Status: Implementation lane changed product layout and focused tests; validation passed except manual UI validation was not authorized/run. Pending local task-branch commit; not pushed, merged, or cleaned up.
 
 ## User Request
 
@@ -115,5 +115,13 @@ The Attach icon should remain ordered before the selector group and never overla
 | Ran read-only xhigh investigation. | Task `session-id-0869` inspected layout code/tests and reported root cause plus next steps. |
 | Ran max-confidence review. | Four read-only `investigate` lanes reviewed UX, layout algorithm, tests, and repo boundary; no human decision or blocker was found. |
 | Tightened gutter and acceptance guidance. | Plan now rejects `ColumnSpacing`-only as the clean-gutter default and adds deterministic geometry acceptance criteria. |
-| Preserved plan-only boundary. | No product code, tests, or runtime behavior changed in this handoff plan. |
+| Preserved initial plan-only boundary. | Before implementation began, this handoff plan changed only planning guidance and no product code, tests, or runtime behavior. Later ledger rows record the implementation changes. |
 | Created compaction-safe repo Markdown handoff. | This file is the durable next-step plan for post-compaction max-confidence or implementation. |
+| Implemented internal compact secondary-row state. | `src/OpenCodeAvalonia.Controls/OpenCodeControl.XamlHelpers.cs` now uses one private compact secondary layout calculation with a 16 DIP Attach-to-selector clean gutter. |
+| Added focused headless geometry coverage. | `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.Composer.cs` now covers clean shared-row gutter, Attach-own-row selector right alignment, split selector right-edge alignment, and compact secondary height containment. |
+| Ran focused validation. | `dotnet test "tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj" --filter "FullyQualifiedName~ComposerCompactSecondaryActions"` passed: 3 tests. |
+| Ran docs diff validation. | `git diff --check` passed. |
+| Ran fast validation. | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed: 649 tests. |
+| Ran control-rich-surface risk validation. | `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"` passed: 7 matching controls tests; other assemblies had no matching tests. |
+| Ran build validation. | `dotnet build OpenCodeAvalonia.sln` failed once with `fatal: could not get a repository handle for submodule 'upstream/opencode'`, then rerun passed with `Build succeeded. 0 Warning(s), 0 Error(s), Time Elapsed 00:00:04.29`. |
+| Recorded manual UI validation status. | Manual UI validation was not run because no GUI/sample-app launch authorization was given. |
