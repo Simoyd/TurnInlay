@@ -1,0 +1,90 @@
+# Composer Run Target And Attach Layout Plan
+
+Date: 2026-05-21
+
+Status: Active plan only; implementation intentionally not started.
+
+## User Request
+
+Plan, but do not implement, these composer footer changes from the screenshot:
+
+1. Replace the plain `v` on the model/run-target drop-down affordance with a normal chevron that matches the app's other drop-down boxes.
+2. In the narrow/compact composer layout, keep Attach and Primary Agent on the first secondary row, then place the model/run-target selector on the second secondary row.
+3. Make Attach an icon button in all layouts instead of showing the word `Attach`.
+4. Format the model summary as `provider · model · variant` using centered middle dots, not `provider/model` or hyphen separators.
+
+## Current Code Facts
+
+- Composer controls live in `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml` around `AttachButton`, `AgentPicker`, and `RunTargetButton`.
+- `RunTargetButton` is a styled `Button`, not a `ComboBox`; its current affordance is a literal text `v` in the button content.
+- The narrow/wide composer placement is owned by `ComposerPromptLayoutPanel` in `src/OpenCodeAvalonia.Controls/OpenCodeControl.XamlHelpers.cs`.
+- Current compact secondary-row logic passes Attach as the left control and Agent/RunTarget as right controls, so very narrow widths can produce Attach alone, then Agent/RunTarget wrapping together.
+- Current model summary formatting is centralized in `OpenCodeModelDisplayFormatter.FormatConnectorModelVariant(...)`, which returns slash-separated text such as `OpenAI/GPT-5.5/low`.
+- Existing controls tests already cover composer density, compact wrapping/order, tab order, model filtering, and current slash-formatted run-target summary text.
+
+## Acceptance Criteria
+
+- Run-target selector chevron is visually consistent with other selector/drop-down affordances in this control and no longer appears as a plain lower-case `v`.
+- Attach is always icon-only in visible UI, with its automation name and tooltip preserving the file-attach meaning for accessibility/discoverability.
+- Wide layout still keeps Attach left and Agent/RunTarget/Stop/Send aligned as before, except Attach uses the icon-sized affordance.
+- Compact layout with prompt visible places Attach and Agent on the first secondary row and RunTarget/model on the second secondary row when width is too tight for all three.
+- Keyboard tab order remains logical after layout changes: prompt, primary action rail, Attach, Agent, RunTarget in compact mode; prompt, Attach, Agent, RunTarget, Stop, Send in wide mode.
+- Run-target summary text uses ` · ` separators and includes variant only when present: `OpenAI · GPT-5.5 · low`, or `OpenAI · GPT-5.5` without a variant.
+- Model-selection flyout behavior remains unchanged: provider/model/variant pickers still commit through the existing session methods and opening/closing the flyout without changes remains a no-op.
+
+## Implementation Plan
+
+1. **Icon-only Attach button**
+   - Replace `AttachButton` text content in `OpenCodeControl.axaml` with a small attachment icon element.
+   - Prefer a local `PathIcon`/geometry or existing app icon resource if one already exists in the control resource dictionaries; do not add a broad icon framework or public API.
+   - Keep `automation:AutomationProperties.Name="Attach prompt file"` and add/retain a tooltip such as `Attach prompt file` so the icon-only button is discoverable.
+   - Recheck `OpenCodeControlComposerSecondaryActionPadding`/min width only if the icon clips or creates unintended extra width.
+
+2. **Normal selector chevron for RunTargetButton**
+   - Replace the literal `TextBlock Text="v"` in `RunTargetButton` content with a chevron glyph/icon matching the app's selector styling.
+   - Keep the chevron as visual-only button content; do not convert the run-target button into a `ComboBox` because it opens a custom flyout with provider/model/variant controls.
+   - Use the existing muted foreground resource and keep alignment/spacing driven by `OpenCodeControlComposerRunTargetContentGap`.
+
+3. **Middle-dot model summary format**
+   - Change `OpenCodeModelDisplayFormatter.FormatConnectorModelVariant(...)` to join provider, model, and optional variant with ` · `.
+   - Keep existing null/blank behavior and display-name preference intact.
+   - Update visible-text expectations in controls tests from slash-separated examples to middle-dot examples.
+
+4. **Compact secondary row order**
+   - Update `ComposerPromptLayoutPanel` compact secondary-row measurement/arrangement so Attach and Agent are treated as the first compact row pair and RunTarget is measured/arranged as the next row when the available width cannot contain all three.
+   - Keep the wide layout path unchanged except for width differences from icon-only Attach.
+   - Keep prompt-hidden pending-interaction layout unchanged unless the same helper change affects it; if touched, prove the existing pending-question wrap tests still pass.
+   - Keep the panel internal and avoid adding new public properties unless a testable layout seam is already needed by existing control tests.
+
+5. **Tests**
+   - Update `ComposerBottomControlsUseComposerLocalDensityResources` or a nearby composer density test to assert Attach is icon-only and still uses the secondary-action density class/resources.
+   - Update/add a compact layout test in `OpenCodeControlTests.Composer` for the screenshot-like narrow width: Attach and Agent should share the first secondary row, while RunTarget starts below them without overlap.
+   - Update existing run-target summary assertions in `OpenCodeControlTests.BaselineLayout` to expect `OpenAI · GPT-5.5 · low` and related middle-dot strings.
+   - Add a focused formatter assertion if there is already a suitable formatter test location; otherwise keep the proof at visible control behavior level to avoid test-only seams.
+
+## Validation Plan For Implementation
+
+- Targeted controls validation: run the affected `OpenCodeAvalonia.Controls.Tests` composer/model layout tests after implementation.
+- Fast suite validation: run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` after targeted tests pass.
+- Manual/UI validation: not agent-run by default. If visual proof is required, ask the operator for a manual screenshot/checkpoint instead of launching DebugHost/Zellij UI from the agent.
+- Product build/tests are not applicable to this plan-only change until implementation modifies product code.
+
+## Manual Blocker And Bypass Ledger
+
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | None | None | None | None | Not needed | Clear | Continue |
+
+## Flat Done Ledger
+
+| Done | Evidence |
+| --- | --- |
+| Read repo workflow and docs-only validation instructions. | `AGENTS.md`, `worktree-flow`, and `docs/playbooks/docs-maintenance.md` inspected. |
+| Created plan-only task worktree. | Worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-input-bar-plan`, branch `ai/input-bar-plan`. |
+| Inspected current composer UI implementation. | `OpenCodeControl.axaml`, `OpenCodeControl.Styles.axaml`, `OpenCodeControl.XamlHelpers.cs`, `OpenCodeModelDisplayFormatter.cs`, and existing controls tests inspected. |
+| Captured requested implementation scope without editing product code. | This plan records the four requested UI changes and validation expectations. |
+
+## Current Non-Implementation State
+
+- No product code, tests, or runtime behavior has been changed by this plan.
+- The next implementation agent should start from this plan, then edit only the relevant control/test files and validate as above.
