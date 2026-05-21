@@ -150,13 +150,22 @@
     <Setter Property="Background" Value="#17202C" />
     <Setter Property="BorderBrush" Value="#273344" />
   </Style>
+  <Style Selector="Button.composerSelector.runTargetSelector">
+    <Setter Property="Background" Value="{DynamicResource OpenCodeControlPanelSubtleBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlStrokeSoftBrush}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource OpenCodeControlSelectorCornerRadius}" />
+  </Style>
+  <Style Selector="Button.composerSelector.runTargetSelector:pointerover">
+    <Setter Property="Background" Value="#17202C" />
+    <Setter Property="BorderBrush" Value="#273344" />
+  </Style>
   <Style Selector="ComboBox">
     <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI, Inter, Arial" />
     <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
     <Setter Property="Background" Value="{DynamicResource OpenCodeControlPanelSubtleBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlStrokeSoftBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="CornerRadius" Value="{DynamicResource OpenCodeControlSelectorCornerRadius}" />
     <Setter Property="MinHeight" Value="{DynamicResource OpenCodeControlSelectorMinHeight}" />
     <Setter Property="Padding" Value="{DynamicResource OpenCodeControlSelectorPadding}" />
   </Style>

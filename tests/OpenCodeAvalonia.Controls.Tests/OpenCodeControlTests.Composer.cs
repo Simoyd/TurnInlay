@@ -122,6 +122,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Contains("composerSecondaryAction", attachButton!.Classes);
             Assert.Contains("composerSelector", agentPicker!.Classes);
             Assert.Contains("composerSelector", runTargetButton!.Classes);
+            Assert.Contains("runTargetSelector", runTargetButton.Classes);
             Assert.DoesNotContain("inlineSelector", agentPicker.Classes);
             Assert.DoesNotContain("inlineSelector", runTargetButton.Classes);
             Assert.Equal("Attach prompt file", AutomationProperties.GetName(attachButton));
@@ -140,6 +141,9 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSelectorPadding"), runTargetButton.Padding);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSelectorMinHeight"), runTargetButton.MinHeight);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSelectorFontSize"), runTargetButton.FontSize);
+            Assert.Equal(ReadResource<CornerRadius>(control, "OpenCodeControlSelectorCornerRadius"), runTargetButton.CornerRadius);
+            AssertBrushColor(runTargetButton.Background, "#171C25", "Run target selector background");
+            AssertBrushColor(runTargetButton.BorderBrush, "#26303D", "Run target selector border");
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerPromptRowSpacing"), composerPromptLayout!.RowSpacing);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerActionGap"), composerPromptLayout.ColumnSpacing);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerPrimaryRailGap"), composerPromptLayout.PrimaryRailSpacing);

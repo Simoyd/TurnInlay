@@ -1198,10 +1198,17 @@ public sealed partial class OpenCodeControlTests
             var providerPicker = control.FindControl<ComboBox>("ProviderPicker");
             var modelPicker = control.FindControl<ComboBox>("ModelPicker");
             var variantPicker = control.FindControl<ComboBox>("VariantPicker");
+            var runTargetFlyoutBorder = control.FindControl<Border>("RunTargetFlyoutBorder");
 
             Assert.NotNull(providerPicker);
             Assert.NotNull(modelPicker);
             Assert.NotNull(variantPicker);
+            Assert.NotNull(runTargetFlyoutBorder);
+            Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerRunTargetFlyoutWidth"), runTargetFlyoutBorder!.Width);
+            Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerRunTargetFlyoutPadding"), runTargetFlyoutBorder.Padding);
+            Assert.Equal(ReadResource<CornerRadius>(control, "OpenCodeControlSelectorCornerRadius"), runTargetFlyoutBorder.CornerRadius);
+            AssertBrushColor(runTargetFlyoutBorder.Background, "#171C25", "Run target flyout background");
+            AssertBrushColor(runTargetFlyoutBorder.BorderBrush, "#26303D", "Run target flyout border");
             Assert.Equal("openai", ReadProperty<string>(providerPicker!.SelectedItem!, "ProviderId"));
             Assert.Equal("gpt-5.5", ((OpenCodeModelOption)modelPicker!.SelectedItem!).ModelId);
             Assert.Equal("low", variantPicker!.SelectedItem);

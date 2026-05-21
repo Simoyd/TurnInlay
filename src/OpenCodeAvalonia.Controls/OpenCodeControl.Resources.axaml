@@ -58,12 +58,15 @@
   <sys:Double x:Key="OpenCodeControlComposerAgentSelectorWidth">84</sys:Double>
   <sys:Double x:Key="OpenCodeControlComposerRunTargetMaxWidth">220</sys:Double>
   <sys:Double x:Key="OpenCodeControlComposerRunTargetContentGap">4</sys:Double>
+  <sys:Double x:Key="OpenCodeControlComposerRunTargetFlyoutWidth">360</sys:Double>
+  <Thickness x:Key="OpenCodeControlComposerRunTargetFlyoutPadding">10</Thickness>
   <Thickness x:Key="OpenCodeControlGhostButtonPadding">8,4</Thickness>
   <sys:Double x:Key="OpenCodeControlGhostButtonMinHeight">28</sys:Double>
   <Thickness x:Key="OpenCodeControlToolDetailTogglePadding">6,2</Thickness>
   <sys:Double x:Key="OpenCodeControlToolDetailToggleMinHeight">24</sys:Double>
   <Thickness x:Key="OpenCodeControlSelectorPadding">10,5</Thickness>
   <sys:Double x:Key="OpenCodeControlSelectorMinHeight">34</sys:Double>
+  <CornerRadius x:Key="OpenCodeControlSelectorCornerRadius">10</CornerRadius>
   <Thickness x:Key="OpenCodeControlTextBoxPadding">12,9</Thickness>
   <Thickness x:Key="OpenCodeControlComposerTextBoxPadding">3,0,3,2</Thickness>
   <sys:Double x:Key="OpenCodeControlComposerTextPresenterTopTrim">-1</sys:Double>

@@ -842,7 +842,7 @@
                     </ComboBox.ItemTemplate>
                   </ComboBox>
                   <Button x:Name="RunTargetButton"
-                          Classes="composerSelector"
+                          Classes="composerSelector runTargetSelector"
                           Click="OnRunTargetClick"
                           IsVisible="{Binding ShowRunTargetSelector}"
                           automation:AutomationProperties.Name="Run target selector">
@@ -854,12 +854,13 @@
                     </Button.Content>
                     <primitives:FlyoutBase.AttachedFlyout>
                       <Flyout Placement="TopEdgeAlignedRight">
-                        <Border Width="360"
-                                Padding="10"
-                                Background="#111821"
-                                BorderBrush="#2B3A4F"
+                        <Border x:Name="RunTargetFlyoutBorder"
+                                Width="{DynamicResource OpenCodeControlComposerRunTargetFlyoutWidth}"
+                                Padding="{DynamicResource OpenCodeControlComposerRunTargetFlyoutPadding}"
+                                Background="{DynamicResource OpenCodeControlPanelSubtleBrush}"
+                                BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}"
                                 BorderThickness="1"
-                                CornerRadius="14"
+                                CornerRadius="{DynamicResource OpenCodeControlSelectorCornerRadius}"
                                 automation:AutomationProperties.Name="Run target picker">
                           <StackPanel Spacing="8">
                             <TextBlock Text="Run target" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" />
