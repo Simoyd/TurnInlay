@@ -107,7 +107,7 @@ swap_tiled_layout name="vertical4" {
             pane;
             pane;
             pane;
-            pane { pane; pane; }
+            pane split_direction="horizontal" { pane; pane; }
         }
     }
     ui exact_panes=8 {
