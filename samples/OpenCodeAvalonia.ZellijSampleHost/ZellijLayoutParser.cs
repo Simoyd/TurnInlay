@@ -314,7 +314,8 @@ public static class ZellijLayoutParser
             var splitDirection = ReadSplitDirection(properties);
             var sizePercent = ReadPercentProperty(properties, "size");
             var name = ReadStringProperty(properties, "name");
-            WarnUnsupportedProperties(properties, "pane", "split_direction", "size", "name");
+            var isStacked = ReadBoolProperty(properties, "stacked") == true;
+            WarnUnsupportedProperties(properties, "pane", "split_direction", "size", "name", "stacked");
 
             var children = new List<ZellijPaneNode>();
             var hasChildrenPlaceholder = false;
@@ -342,7 +343,7 @@ public static class ZellijLayoutParser
             }
 
             _ = TryRead(TokenKind.Semicolon);
-            return new ZellijPaneNode(splitDirection, sizePercent, name, children, hasChildrenPlaceholder);
+            return new ZellijPaneNode(splitDirection, sizePercent, name, children, hasChildrenPlaceholder, isStacked);
         }
 
         private Dictionary<string, string> ReadProperties()
@@ -411,6 +412,22 @@ public static class ZellijLayoutParser
             }
 
             _diagnostics.Add($"Ignored invalid percent value '{value}' for '{name}'.");
+            return null;
+        }
+
+        private bool? ReadBoolProperty(Dictionary<string, string> properties, string name)
+        {
+            if (!properties.TryGetValue(name, out var value))
+            {
+                return null;
+            }
+
+            if (bool.TryParse(value, out var result))
+            {
+                return result;
+            }
+
+            _diagnostics.Add($"Ignored invalid boolean value '{value}' for '{name}'.");
             return null;
         }
 

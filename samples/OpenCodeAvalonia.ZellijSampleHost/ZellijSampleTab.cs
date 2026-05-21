@@ -21,6 +21,8 @@ public sealed class ZellijSampleTab
 
     public List<ZellijSamplePane> Panes { get; }
 
+    internal Dictionary<string, string> SelectedStackedPaneIds { get; } = new(StringComparer.Ordinal);
+
     public int NextPaneOrdinal { get; private set; }
 
     public ZellijSamplePane CreateNextPane()

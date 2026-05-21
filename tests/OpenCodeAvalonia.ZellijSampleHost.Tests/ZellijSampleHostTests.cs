@@ -1293,7 +1293,7 @@ public sealed class ZellijSampleHostTests : IDisposable
     }
 
     [Fact]
-    public async Task MainWindowRendersStackedLayoutAsSixtyFortyRowsWithoutRealSidecar()
+    public async Task MainWindowRendersStackedLayoutAsPaneLocalSubTabsWithoutRealSidecar()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -1304,16 +1304,160 @@ public sealed class ZellijSampleHostTests : IDisposable
             window.Show();
             await Task.Delay(50);
 
-            var splitGrid = window.GetVisualDescendants()
-                .OfType<Grid>()
-                .Single(grid => grid.RowDefinitions.Count == 2
-                    && grid.RowDefinitions.All(row => row.Height.GridUnitType == GridUnitType.Star)
-                    && grid.RowDefinitions[0].Height.Value == 60d
-                    && grid.RowDefinitions[1].Height.Value == 40d);
+            window.SelectLayout("stacked");
 
-            Assert.Equal(60d, splitGrid.RowDefinitions[0].Height.Value);
-            Assert.Equal(40d, splitGrid.RowDefinitions[1].Height.Value);
+            Assert.Equal("stacked", window.CurrentArrangement.LayoutName);
+            Assert.Equal(5, window.VisibleControls.Count);
+            Assert.Empty(window.CurrentArrangement.HiddenPanes);
+            var stackHost = FindControl<Border>(window, "Stacked pane group stacked:slot.2");
+            var stackTabs = FindControl<StackPanel>(window, "Stacked pane tabs stacked:slot.2");
+            Assert.Equal(4, stackTabs.GetVisualDescendants().OfType<Button>().Count(button => AutomationProperties.GetName(button)?.StartsWith("Select stacked pane ", StringComparison.Ordinal) == true));
+            Assert.Contains("zellijStackedPaneHost", stackHost.Classes);
+            Assert.Contains("zellijStackedPaneTabs", stackTabs.Classes);
+            Assert.Equal(new[] { "a-1", "a-2", "a-3", "a-4", "a-5" }, window.CurrentArrangement.VisiblePanes.Select(assignment => assignment.Pane.Id));
+            Assert.Equal(new[] { "a-1", "a-2" }, window.GetVisualDescendants().OfType<OpenCodeControl>().Select(control => window.Tabs[0].Panes.Single(pane => ReferenceEquals(pane.Control, control)).Id));
+            Assert.Contains("zellijChromeActive", FindButton(window, "Select stacked pane Reviewer").Classes);
+            Assert.Equal("Current stacked pane", AutomationProperties.GetHelpText(FindButton(window, "Select stacked pane Reviewer")));
+            Assert.DoesNotContain(stackTabs.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "Add pane to active sample tab");
+            Assert.DoesNotContain(stackTabs.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "Add workspace");
+            Assert.DoesNotContain(stackTabs.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button)?.StartsWith("Hold to remove workspace", StringComparison.Ordinal) == true);
+            Assert.DoesNotContain(stackTabs.GetVisualDescendants().OfType<HoldToCloseButton>(), _ => true);
             Assert.All(window.VisibleControls, control => Assert.Null(control.Session));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StackedSubTabSelectionMountsOnlySelectedPaneAndPersistsAcrossRerender()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await Task.Delay(50);
+            window.SelectLayout("stacked");
+
+            FindButton(window, "Select stacked pane Planner").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            Assert.Equal("a-3", window.Tabs[0].SelectedStackedPaneIds["stacked:slot.2"]);
+            Assert.Equal(new[] { "a-1", "a-3" }, GetMountedPaneIds(window));
+            Assert.DoesNotContain(window.Tabs[0].Panes[1].Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
+            Assert.Contains("zellijChromeActive", FindButton(window, "Select stacked pane Planner").Classes);
+
+            window.SelectTab(0);
+
+            Assert.Equal("a-3", window.Tabs[0].SelectedStackedPaneIds["stacked:slot.2"]);
+            Assert.Equal(new[] { "a-1", "a-3" }, GetMountedPaneIds(window));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StackedSubTabSelectionPreservesStartedSessionDraftAndOperationState()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window, createVisibleSessions: true);
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+            window.SelectLayout("stacked");
+            var reviewer = window.Tabs[0].Panes.Single(pane => pane.Id == "a-2");
+            var planner = window.Tabs[0].Panes.Single(pane => pane.Id == "a-3");
+            var reviewerSession = reviewer.Control.Session;
+            var plannerSession = planner.Control.Session;
+            Assert.NotNull(reviewerSession);
+            Assert.NotNull(plannerSession);
+            reviewer.Control.SetDraftText("reviewer draft");
+            planner.Control.SetDraftText("planner draft");
+            planner.IsOperationInProgress = true;
+
+            FindButton(window, "Select stacked pane Planner").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            Assert.Equal("a-3", window.Tabs[0].SelectedStackedPaneIds["stacked:slot.2"]);
+            Assert.Equal(new[] { "a-1", "a-3" }, GetMountedPaneIds(window));
+            Assert.True(planner.IsStarted);
+            Assert.True(planner.IsOperationInProgress);
+            Assert.Same(plannerSession, planner.Control.Session);
+            Assert.Equal("planner draft", planner.Control.GetDraftText());
+
+            FindButton(window, "Select stacked pane Reviewer").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            Assert.Equal("a-2", window.Tabs[0].SelectedStackedPaneIds["stacked:slot.2"]);
+            Assert.Equal(new[] { "a-1", "a-2" }, GetMountedPaneIds(window));
+            Assert.True(reviewer.IsStarted);
+            Assert.Same(reviewerSession, reviewer.Control.Session);
+            Assert.Equal("reviewer draft", reviewer.Control.GetDraftText());
+            Assert.True(planner.IsStarted);
+            Assert.True(planner.IsOperationInProgress);
+            Assert.Same(plannerSession, planner.Control.Session);
+            Assert.Equal("planner draft", planner.Control.GetDraftText());
+
+            planner.IsOperationInProgress = false;
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StackedSelectionFallsBackAfterCloseAndPrunesWhenLayoutChanges()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await Task.Delay(50);
+            window.SelectLayout("stacked");
+            FindButton(window, "Select stacked pane Verifier").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            await window.ClosePaneAsync("a-4");
+
+            Assert.DoesNotContain(window.Tabs[0].Panes, pane => pane.Id == "a-4");
+            Assert.Equal("a-5", window.Tabs[0].SelectedStackedPaneIds["stacked:slot.2"]);
+            Assert.Equal(new[] { "a-1", "a-5" }, GetMountedPaneIds(window));
+
+            window.SelectLayout("vertical3");
+
+            Assert.Empty(window.Tabs[0].SelectedStackedPaneIds);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AddedPaneBecomesSelectedWhenItResolvesIntoStackedLayout()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await Task.Delay(50);
+            window.SelectLayout("stacked");
+
+            var pane = window.AddPaneToActiveTab();
+            Assert.NotNull(pane);
+            StubPaneLifecycle(pane);
+            await WaitUntilAsync(() => pane.IsStarted);
+
+            Assert.Equal(pane.Id, window.Tabs[0].SelectedStackedPaneIds["stacked:slot.2"]);
+            Assert.Equal(new[] { "a-1", pane.Id }, GetMountedPaneIds(window));
+            Assert.Contains(pane.Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
 
             window.Close();
             return true;
@@ -2296,6 +2440,14 @@ public sealed class ZellijSampleHostTests : IDisposable
         return window.GetVisualDescendants()
             .OfType<Grid>()
             .Where(grid => string.Equals(AutomationProperties.GetName(grid), "OpenCode startup overlay", StringComparison.Ordinal));
+    }
+
+    private static string[] GetMountedPaneIds(MainWindow window)
+    {
+        return window.GetVisualDescendants()
+            .OfType<OpenCodeControl>()
+            .Select(control => window.Tabs.SelectMany(tab => tab.Panes).Single(pane => ReferenceEquals(pane.Control, control)).Id)
+            .ToArray();
     }
 
     private static T FindControl<T>(Control root, string automationName)
