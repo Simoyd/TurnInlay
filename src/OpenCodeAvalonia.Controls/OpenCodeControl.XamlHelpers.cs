@@ -197,6 +197,8 @@ internal sealed class HeaderIdentityPanel : Panel
 
 internal sealed class ComposerPromptLayoutPanel : Panel
 {
+    private const double CompactSecondaryAttachSelectorGutter = 16;
+
     public static readonly StyledProperty<double> RowSpacingProperty =
         AvaloniaProperty.Register<ComposerPromptLayoutPanel, double>(nameof(RowSpacing), 8);
 
@@ -366,34 +368,30 @@ internal sealed class ComposerPromptLayoutPanel : Panel
 
     private void ArrangeSecondaryRow(ComposerSlots slots, double y, double width)
     {
-        var rightControls = VisibleControls(slots.Agent, slots.RunTarget).ToArray();
-        var attachVisible = IsVisibleLayoutChild(slots.Attach);
-        var rightWidth = SumHorizontal(rightControls);
-        var attachWidth = GetVisibleWidth(slots.Attach);
-        var attachSpacing = attachVisible && rightWidth > 0 ? ColumnSpacing : 0;
+        var layout = GetCompactSecondaryLayout(slots, width);
 
-        if (attachVisible && attachWidth + attachSpacing + rightWidth <= Math.Max(0, width))
+        if (layout.AttachSharesSelectorRow)
         {
-            var rowHeight = Math.Max(slots.Attach!.DesiredSize.Height, GetMaxHeight(rightControls));
-            ArrangeCentered(slots.Attach, 0, y, attachWidth, rowHeight);
+            var rowHeight = Math.Max(layout.AttachHeight, layout.SelectorHeight);
+            ArrangeCentered(slots.Attach!, 0, y, layout.AttachWidth, rowHeight);
 
-            if (rightControls.Length > 0)
+            if (layout.Selectors.Length > 0)
             {
-                ArrangeHorizontal(rightControls, Math.Max(0, width - rightWidth), y, rowHeight);
+                ArrangeHorizontal(layout.Selectors, Math.Max(0, width - layout.SelectorWidth), y, rowHeight);
             }
 
             return;
         }
 
-        if (attachVisible)
+        if (layout.AttachVisible)
         {
-            slots.Attach!.Arrange(new Rect(0, y, attachWidth, slots.Attach.DesiredSize.Height));
-            y += slots.Attach.DesiredSize.Height + (rightControls.Length > 0 ? RowSpacing : 0);
+            slots.Attach!.Arrange(new Rect(0, y, layout.AttachWidth, layout.AttachHeight));
+            y += layout.AttachHeight + (layout.Selectors.Length > 0 ? RowSpacing : 0);
         }
 
-        if (rightControls.Length > 0)
+        if (layout.Selectors.Length > 0)
         {
-            ArrangeHorizontalWrapped(rightControls, y, width, alignRight: true);
+            ArrangeHorizontalWrapped(layout.Selectors, y, width, alignRight: true);
         }
     }
 
@@ -437,19 +435,41 @@ internal sealed class ComposerPromptLayoutPanel : Panel
 
     private double GetSecondaryRowHeight(ComposerSlots slots, double width)
     {
-        var rightControls = VisibleControls(slots.Agent, slots.RunTarget).ToArray();
-        var attachHeight = GetVisibleHeight(slots.Attach);
-        var rightHeight = GetWrappedControlsHeight(rightControls, width);
-        var attachWidth = GetVisibleWidth(slots.Attach);
-        var rightWidth = SumHorizontal(rightControls);
-        var attachSpacing = attachHeight > 0 && rightWidth > 0 ? ColumnSpacing : 0;
+        var layout = GetCompactSecondaryLayout(slots, width);
 
-        if (attachHeight > 0 && attachWidth + attachSpacing + rightWidth <= Math.Max(0, width))
+        if (layout.AttachSharesSelectorRow)
         {
-            return Math.Max(attachHeight, GetMaxHeight(rightControls));
+            return Math.Max(layout.AttachHeight, layout.SelectorHeight);
         }
 
-        return attachHeight + (attachHeight > 0 && rightHeight > 0 ? RowSpacing : 0) + rightHeight;
+        return layout.AttachHeight + (layout.AttachHeight > 0 && layout.SelectorWrappedHeight > 0 ? RowSpacing : 0) + layout.SelectorWrappedHeight;
+    }
+
+    private CompactSecondaryLayout GetCompactSecondaryLayout(ComposerSlots slots, double width)
+    {
+        var selectors = VisibleControls(slots.Agent, slots.RunTarget).ToArray();
+        var selectorWidth = SumHorizontal(selectors);
+        var selectorHeight = GetMaxHeight(selectors);
+        var selectorWrappedHeight = GetWrappedControlsHeight(selectors, width);
+        var attachVisible = IsVisibleLayoutChild(slots.Attach);
+        var attachWidth = GetVisibleWidth(slots.Attach);
+        var attachHeight = GetVisibleHeight(slots.Attach);
+        var selectorsFitTogether = selectors.Length > 0 && !ShouldWrapControls(selectorWidth, width);
+        var cleanGutterFits = double.IsInfinity(width)
+            || attachWidth + CompactSecondaryAttachSelectorGutter + selectorWidth <= Math.Max(0, width);
+        var attachSharesSelectorRow = attachVisible
+            && selectorsFitTogether
+            && cleanGutterFits;
+
+        return new CompactSecondaryLayout(
+            selectors,
+            attachVisible,
+            attachWidth,
+            attachHeight,
+            selectorWidth,
+            selectorHeight,
+            selectorWrappedHeight,
+            attachSharesSelectorRow);
     }
 
     private double GetSplitAwareRowHeight(Control? leftControl, IReadOnlyList<Control> rightControls, double width)
@@ -691,6 +711,16 @@ internal sealed class ComposerPromptLayoutPanel : Panel
     }
 
     private readonly record struct ComposerSlots(TextBox? Prompt, Button? Attach, ComboBox? Agent, Button? RunTarget, Button? Submit, Button? Cancel);
+
+    private readonly record struct CompactSecondaryLayout(
+        Control[] Selectors,
+        bool AttachVisible,
+        double AttachWidth,
+        double AttachHeight,
+        double SelectorWidth,
+        double SelectorHeight,
+        double SelectorWrappedHeight,
+        bool AttachSharesSelectorRow);
 }
 
 internal sealed class MessageHorizontalAlignmentConverter : Avalonia.Data.Converters.IValueConverter
