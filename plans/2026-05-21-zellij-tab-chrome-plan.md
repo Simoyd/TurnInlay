@@ -1,7 +1,7 @@
 # Zellij Tab Chrome Cleanup Plan
 
 Date: 2026-05-21
-Status: Max-confidence review completed; ready for implementation under a separate prompt.
+Status: Implementation applied in this task worktree; targeted Zellij SampleHost validation and broader fast-suite automated validation reported passed, final handoff checks completed, and manual UI validation still pending.
 
 ## Requested Outcome
 
@@ -16,19 +16,12 @@ Clean up the Zellij SampleHost workspace tab strip so it behaves and reads like 
 - Add a stronger separator between the corner controls and the tabs.
 - Preserve the existing vertical rail separation and do not add separators between tabs when workspace headers are vertical.
 
-## Current Code Evidence
+## Pre-Implementation Code Evidence
 
-- `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`
-  - `_workspaceHeaderContent` currently hosts `BuildWorkspaceControls()` followed directly by `_tabButtons` with `Spacing = WorkspaceChromeGap`.
-  - `BuildWorkspaceHeaderItem(...)` currently creates three sibling controls per workspace: select button, `⋮` menu button, and `HoldToCloseButton` in a `StackPanel`.
-  - `CreateAddWorkspaceButton()` currently uses `Content = "+ Workspace"`.
-  - `ApplyWorkspaceHeaderPlacement()` switches the same header content between horizontal top strip and vertical left rail.
-- `samples/OpenCodeAvalonia.ZellijSampleHost/HoldToCloseButton.cs`
-  - `Render(...)` currently draws an idle gray ellipse before hold progress, so the ring is visible even when not holding.
-- `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleChrome.Styles.axaml`
-  - Existing button styles include `zellijWorkspaceSelect`, `zellijWorkspaceAction`, and `zellijWorkspaceHoldClose`; the close hover style currently creates a button-like background/border.
-- `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs`
-  - `MainWindowUsesCompactWorkspaceBarWithoutLegacyHeaderChrome` and `WorkspaceHeaderToggleMovesHeadersToLeftRailAndPreservesPaneState` assert the current separate menu button, add-workspace text, sizing, classes, and left-rail widths.
+- At planning time, `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs` hosted workspace controls directly beside `_tabButtons`, built separate select/menu/close controls per workspace, used `Content = "+ Workspace"`, and switched the same header content between horizontal top strip and vertical left rail.
+- At planning time, `samples/OpenCodeAvalonia.ZellijSampleHost/HoldToCloseButton.cs` drew an idle gray ellipse before hold progress, so the ring was visible even when not holding.
+- At planning time, `samples/OpenCodeAvalonia.ZellijSampleHost/ZellijSampleChrome.Styles.axaml` included `zellijWorkspaceSelect`, `zellijWorkspaceAction`, and `zellijWorkspaceHoldClose`; the close hover style created a button-like background/border.
+- At planning time, `tests/OpenCodeAvalonia.ZellijSampleHost.Tests/ZellijSampleHostTests.cs` asserted the separate menu button, add-workspace text, sizing, classes, and left-rail widths.
 
 ## Scope Boundaries
 
@@ -88,7 +81,7 @@ Clean up the Zellij SampleHost workspace tab strip so it behaves and reads like 
    - Add/adjust a `HoldToCloseButton` rendering/state test, or explicitly record final idle-ring acceptance as manual UI validation if pixel/render proof is not practical.
 
 8. Update current-state docs.
-   - Update `docs/architecture/current-state.md` wording that currently describes per-workspace ellipsis menus and `+ Workspace` after implementation changes the live sample-host truth.
+   - Update `docs/architecture/current-state.md` wording that described the old visible workspace menu button and long add-workspace label so it matches the implemented sample-host tab chrome.
 
 ## Max-Confidence Review Synthesis
 
@@ -111,29 +104,47 @@ Clean up the Zellij SampleHost workspace tab strip so it behaves and reads like 
 - Run expanded targeted sample-host coverage for menu/right-click/rename/path/remove/hold behavior affected by removing the visible menu button.
 - Run broader fast suite when code changes land:
   - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`
-- Docs/plan validation for this planning-only task:
+- Docs/plan validation for docs edits:
   - `git diff --check`
   - conflict-marker scan over edited Markdown.
 - Manual UI validation remains required for final visual acceptance of tab spacing, right-click feel, hold ring timing, and screenshot parity unless the user explicitly delegates an app launch.
 
+## Validation Evidence To Date
+
+- passed: targeted filtered Zellij SampleHost tests reported by the implementation lane: `dotnet test tests/OpenCodeAvalonia.ZellijSampleHost.Tests/OpenCodeAvalonia.ZellijSampleHost.Tests.csproj --no-restore -m:1 --filter "MainWindowUsesCompactWorkspaceBarWithoutLegacyHeaderChrome|WorkspaceHeaderToggleMovesHeadersToLeftRailAndPreservesPaneState|WorkspaceContextMenuPathActionTargetsClickedWorkspaceWithoutSelecting|WorkspaceSelectSurfaceContextMenuExposesRenameAndPathActionsInOrder|WorkspaceRemovalHoldShutsDownStartedPanesAndDisablesFinalWorkspaceRemoval|WorkspaceRemovalHoldCanCompleteFromKeyboard|HoldToCloseButtonStartsPointerHoldOnlyForPrimaryInput"` (7 passed).
+- passed: full Zellij SampleHost test project reported by the implementation lane with `--no-restore -m:1` (61 passed).
+- passed: `git diff --check` and conflict-marker scan reported by the implementation lane.
+- passed: broader fast suite reported by the validation lane: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"`. Observed results: Core 15 passed, Zellij SampleHost 61 passed, Runtime 317 passed, DebugHost 22 passed, Controls 217 passed; total 632 passed, 0 failed, 0 skipped.
+- passed: validation-lane `git diff --check`; no output.
+- passed: validation-lane conflict-marker scan over changed source/test/docs files; `No conflict markers found.`
+- passed: validation-lane post-validation status review; only expected modified files were present. Normal test outputs may have been produced.
+- not run: manual UI/app smoke; still pending operator authorization/validation.
+- passed: final handoff review found only expected task-scope files, no staged pre-existing changes, no unresolved conflicts, and no generated/noise files.
+
 ## Flat Done Ledger
 
 - [x] Read repo instructions and loaded `worktree-flow`.
-- [x] Loaded Avalonia guidance for the future UI implementation plan.
-- [x] Created an exclusive task worktree for this planning-only write.
+- [x] Loaded Avalonia guidance for the UI implementation plan.
+- [x] Created an exclusive task worktree for the planning slice; subsequent implementation reused this task worktree.
 - [x] Inspected current tab/header/close/menu implementation and relevant tests.
-- [x] Recorded the requested tab chrome cleanup plan without implementing UI changes.
+- [x] Recorded the requested tab chrome cleanup plan before implementation began.
 - [x] Ran 4 read-only max-confidence review lanes and synthesized findings into this plan.
-- [x] Implementation changes are intentionally not started in this task.
-- [ ] Automated product/sample validation is intentionally not run for implementation behavior in this task.
-- [ ] Manual UI validation is pending future implementation and operator authorization.
+- [x] Implemented the sample-host tab chrome cleanup in this task worktree under sample-host code/tests and directly stale current-state docs.
+- [x] Targeted filtered Zellij SampleHost tests reported passed by the implementation lane (7 passed).
+- [x] Full Zellij SampleHost test project reported passed by the implementation lane (61 passed).
+- [x] `git diff --check` and conflict-marker scan reported passed by the implementation lane.
+- [x] Broader fast suite validation reported passed by the validation lane (632 passed, 0 failed, 0 skipped).
+- [ ] Manual UI validation is pending operator authorization and has not been run.
+- [x] Final validation review and task-branch handoff checks completed.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Notes |
 | --- | --- | --- |
-| Implementation | Blocked by current user instruction | User explicitly requested a plan MD only and said not to implement. |
+| Implementation | Completed in task worktree | The planning-only blocker no longer applies; implementation changes are present but uncommitted in the existing task worktree. |
 | Max-confidence review | Completed | Four read-only investigate lanes reviewed the plan; no human-needed decisions or true blockers were found. |
-| Manual UI smoke | Not run | Agent is not authorized to launch the UI/app for this task; future visual acceptance should be operator-run unless explicitly delegated. |
+| Automated validation | Complete | Targeted and full Zellij SampleHost test runs were reported passed by the implementation lane; broader fast suite, `git diff --check`, conflict-marker scan, and post-validation status review were reported passed by the validation lane. |
+| Manual UI smoke | Not run | Agent is not authorized to launch the UI/app for this task; visual acceptance remains pending operator-run validation unless explicitly delegated. |
+| Final handoff | Complete | Final handoff review found only expected task-scope files; this task-branch commit is the durable local handoff. |
 | Runtime/sidecar proof | Not applicable | Planned work is sample-host chrome/input polish, not runtime/session behavior. |
-| Bypasses used | None | No implementation or product validation bypass was used. |
+| Bypasses used | None accepted | Manual UI validation remains pending/not run and is not treated as passed or bypassed. |

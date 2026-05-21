@@ -5,13 +5,13 @@ This non-packable sample demonstrates host-owned Zellij-style shell composition 
 Current first pass:
 
 - ordinary sample tabs with per-tab workspace paths
-- compact workspace bar controls with top-tab/left-rail workspace header toggling, per-workspace ellipsis menus for rename/path actions, hold-`X` workspace removal, and appended `+ Workspace`
+- compact workspace bar controls with top-tab/left-rail workspace header toggling, workspace-tab context menus for rename/path actions, hold-`X` workspace removal inside tab chrome, and a compact `+` add-workspace control
 - pane-level workspace override display/configuration
 - pane-level workspace display and empty-session workspace switching through a typed path plus browse dialog
 - sample-local `swap_tiled_layout` parser and layout cycling
 - percent-aware sibling split sizing for `size="N%"` hints, including unsized panes sharing the remaining space
 - `+ Pane` for adding sample panes to the active workspace so layouts can be tested with changing pane counts
-- `+ Workspace` for adding a sample-local workspace with a validated existing directory; generated workspace ids/titles are monotonic and new workspaces start with one initial pane
+- `+` for adding a sample-local workspace with a validated existing directory; generated workspace ids/titles are monotonic and new workspaces start with one initial pane
 - workspace rename changes sample-shell chrome only and does not rename panes, control `HeaderTitle`, runtime session titles, or persisted identity
 - workspace removal is deliberate, keeps the final workspace, blocks in-progress panes, gracefully shuts down started idle panes first, and keeps the workspace if shutdown fails; it does not archive/delete repositories or kill runtime state
 - hold-to-close visible pane removal from pane chrome; idle started panes shut down gracefully before removal, but no archive/delete/runtime kill is claimed
