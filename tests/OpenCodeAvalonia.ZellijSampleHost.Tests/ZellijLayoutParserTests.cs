@@ -76,6 +76,24 @@ layout {
         Assert.Equal(ZellijSplitDirection.Horizontal, variant.Root.SplitDirection);
     }
 
+    [Fact]
+    public void ParserPreservesImportedVertical4FivePaneAnonymousGroup()
+    {
+        Assert.DoesNotContain("pane split_direction=\"horizontal\" { pane; pane; }", ZellijSampleLayouts.LayoutText);
+
+        var document = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
+        var vertical4 = document.SwapLayouts.Single(layout => layout.Name == "vertical4");
+        var variant = vertical4.Variants.Single(candidate => candidate.ExactPanes == 5);
+
+        Assert.Equal(ZellijSplitDirection.Vertical, variant.Root.SplitDirection);
+        Assert.Equal(4, variant.Root.Children.Count);
+
+        var anonymousGroup = variant.Root.Children[3];
+        Assert.Null(anonymousGroup.SplitDirection);
+        Assert.Equal(2, anonymousGroup.Children.Count);
+        Assert.All(anonymousGroup.Children, child => Assert.Null(child.SplitDirection));
+    }
+
     private static ZellijPaneDescriptor[] CreatePanes(int count)
     {
         return Enumerable.Range(1, count)

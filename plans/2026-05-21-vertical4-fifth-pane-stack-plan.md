@@ -5,7 +5,8 @@
 - Phase: implementation changes independently validated for local handoff
 - Last updated: 2026-05-21
 - Current confidence: high after four read-only max-confidence review lanes
-- Next action: stage only the three expected task files and create the local task-branch handoff commit if final git checks remain safe.
+- Supersession note: `plans/2026-05-21-zellij-layout-source-consistency-plan.md` is the current route for follow-up vertical3/vertical4 omitted split-direction consistency and source-fidelity work; this plan remains historical evidence for the earlier layout-text-only `vertical4` fix.
+- Next action: use the source-consistency plan for follow-up work rather than extending this layout-text-only route.
 
 ## Goal
 
