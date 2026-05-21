@@ -4,11 +4,11 @@ Date: 2026-05-21
 
 ## Status
 
-- Phase: plan-only artifact requested by the user; implementation is intentionally not started in this task.
+- Phase: max-confidence plan review complete; implementation is intentionally not started in this task.
 - Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-prompt-input-height-plan`
 - Branch: `ai/prompt-input-height-plan`
-- Current confidence: High on target seams after inspecting the current composer XAML/resources/styles/tests; medium on exact numeric constants until a headless layout measurement confirms Avalonia 12 `TextBox` line metrics on this environment.
-- Next action if implementation is authorized later: adjust only the reusable control composer sizing resources/XAML and update the existing headless composer layout tests.
+- Current confidence: High on target seams and validation shape after four read-only investigate/xhigh review lanes; medium on exact numeric constants until a headless layout measurement confirms Avalonia 12 `TextBox` line metrics on this environment.
+- Next action if implementation is authorized later: adjust only the reusable control composer sizing resources/XAML and update the existing headless composer layout tests listed below.
 
 ## User Request
 
@@ -42,31 +42,55 @@ Make the prompt input default to two visible lines high while keeping the same p
 - Current pixel-trim tests already assert the composer-specific line height, padding, placeholder cap, and `-1` presenter/placeholder transform in `ComposerOneLinePromptDoesNotConsumeTwoRows`.
 - Current multiline expansion test `ComposerPromptDefaultsToOneLineAndExpandsInWideLayout` asserts the old one-line baseline and `MaxHeight <= 180 + 1`; this is the main test that should be updated for the new two-line/seven-line behavior.
 
+## Max-Confidence Review Findings
+
+- Review lanes used: four read-only `investigate` lanes:
+  - Avalonia TextBox sizing/style feasibility: `session-id-0893`.
+  - Pixel-perfect UX/proof quality: `session-id-0892`.
+  - Regression and coupling scope: `session-id-0891`.
+  - Validation strategy and handoff durability: `session-id-0890`.
+- Human-needed decisions: none.
+- True blockers: none for planning. Implementation remains blocked only by the user's explicit plan-only scope until a later implementation request.
+- Defaults and decisions made:
+  - Prefer Avalonia's semantic `TextBox.MinLines=2` and `TextBox.MaxLines=7` as the first implementation attempt if Avalonia 12 exposes them and headless proof shows they preserve the current trim. If this path works, keep `OpenCodeControlComposerTextBoxMinHeight=0` so there is one sizing authority.
+  - If line-count properties do not preserve the current pixel trim, fall back to resource-backed explicit min/max heights derived from measured one-line outer height plus `OpenCodeControlComposerTextBoxLineHeight`; do not hard-code the estimated `42px`/`142px` values without measurement.
+  - Preserve `LineHeight=20`, `Padding=3,0,3,2`, and `OpenCodeControlComposerTextPresenterTopTrim=-1` by default.
+  - Preserve the one-line placeholder cap by default. A two-line default editor does not require allowing the long placeholder to wrap unless implementation measurements or manual review prove that is desired.
+  - Treat exact two-line default height as a wide/reference-layout requirement. Narrow compact layout may arrange the prompt taller because `ComposerPromptLayoutPanel` currently uses `max(prompt desired height, primary rail height)` when the Send/Stop rail sits beside the prompt.
+- Material plan hardening from the review:
+  - The seven/eight-line proof must prove internal scrolling or scroll extent/viewport behavior, not only that `Bounds.Height` stops growing.
+  - Tests should use controlled short line fixtures so soft wrapping does not turn seven logical lines into more than seven visual lines.
+  - Existing old one-line height/surface tests beyond the two named prompt tests must be updated, especially `ComposerReadySurfaceFitsTwoTightRows` and `ComposerDensityReducesWideFootprintAndKeepsHeaderContextVisible`.
+  - Focused validation should include narrow/resize and transient-row tests that can be affected by a taller prompt baseline.
+
 ## Planned Implementation Approach
 
 1. Keep the existing vertical text trim as the baseline.
    - Preserve `OpenCodeControlComposerTextBoxPadding=3,0,3,2` unless headless measurement shows the requested one-pixel bottom feel requires a paired one-pixel adjustment.
    - Preserve `OpenCodeControlComposerTextPresenterTopTrim=-1` for both `TextPresenter#PART_TextPresenter` and `TextBlock#PART_Placeholder` unless measured two-line and seven-line states prove it causes clipping.
    - Do not add positive top padding to create height; that would reintroduce the top gap the recent top-trim work removed.
-2. Replace the hard-coded `MaxHeight="180"` with a resource-backed seven-line cap.
-   - Preferred formula for an implementation-time measured constant: `heightFor(n lines) = measuredOneLineOuterTextBoxHeight + ((n - 1) * OpenCodeControlComposerTextBoxLineHeight)`.
+2. Replace the hard-coded `MaxHeight="180"` with a seven-line sizing authority.
+   - Preferred first attempt: use resource-backed `MinLines=2` and `MaxLines=7` on `TextBox#ComposerTextBox` if Avalonia 12 line-count sizing preserves the current trim in headless proof.
+   - Explicit-height fallback formula: `heightFor(n lines) = measuredOneLineOuterTextBoxHeight + ((n - 1) * OpenCodeControlComposerTextBoxLineHeight)`.
    - With the current expected one-line outer height near `22px` and line height `20px`, the likely two-line minimum is about `42px` and the likely seven-line cap is about `142px`.
    - Do not commit these numbers blindly; first confirm actual `Bounds.Height` in the headless composer test and keep a small tolerance for font/template metrics.
-3. Make the two-line default explicit.
-   - Set `OpenCodeControlComposerTextBoxMinHeight` to the measured two-line target rather than leaving it at `0`.
-   - If Avalonia 12 `TextBox` exposes reliable `MinLines`/`MaxLines` properties and headless proof shows they preserve the existing pixel trim, prefer those line-count properties with resource-backed constants; otherwise use explicit resource-backed `MinHeight`/`MaxHeight` values because the current behavior is already governed by height constraints.
+3. Make the two-line default explicit with exactly one primary sizing seam.
+   - If line-count properties are used, keep the old `MinHeight=0` resource unless implementation proof shows an additional minimum is required.
+   - If explicit heights are used, set `OpenCodeControlComposerTextBoxMinHeight` to the measured two-line target and replace the hard-coded max with a seven-line resource.
 4. Keep scrolling behavior a direct consequence of the seven-line cap.
    - Confirm an eight-line prompt does not increase the `ComposerTextBox` beyond the seven-line cap within tolerance.
+   - Also inspect the internal `TextBox` scroll evidence where feasible, such as template `ScrollViewer` extent greater than viewport, so the test proves scrolling rather than silent clipping.
    - Only add or adjust a composer-local vertical scroll visibility setting if the seven-line `MaxHeight` cap alone does not produce the expected internal `TextBox` scrolling behavior.
 5. Leave composer layout panel logic unchanged by default.
    - `ComposerPromptLayoutPanel` already measures the prompt with infinite height and uses the prompt `DesiredSize.Height`; the line cap should come from the prompt editor, not custom panel math.
-   - Revisit the panel only if the measured `DesiredSize` ignores the intended `TextBox` cap.
+   - Revisit the panel only if the measured `DesiredSize` ignores the intended `TextBox` cap or compact arrange inflation makes the prompt violate the accepted narrow-layout behavior.
 
 ## Pixel-Perfect Acceptance Criteria
 
 - Empty prompt, placeholder prompt, and one-line typed prompt all reserve two visible text lines of input space by default.
 - The perceived top and bottom insets remain matched to the current screenshot intent: no new visible top gap, no descender clipping, and the same trimmed text/placeholder vertical placement strategy as the current one-line prompt.
 - Seven lines are visible without growing beyond the seven-line cap; the eighth line scrolls internally instead of expanding the composer.
+- The seven/eight-line proof uses short controlled lines so wrapping does not obscure the intended line-count behavior.
 - The seven-line cap is lower than the current `180px` cap and is derived from the measured two-line/line-height formula, not a loose visual guess.
 - Attach, agent/run-target selectors, Stop/Send placement, compact/narrow rail behavior, suggestions, attachments, and pending interaction cards keep their existing layout behavior.
 - The change stays under `src/OpenCodeAvalonia.Controls` and matching `tests/OpenCodeAvalonia.Controls.Tests` only, unless implementation evidence proves a docs update is required.
@@ -77,10 +101,15 @@ Make the prompt input default to two visible lines high while keeping the same p
   - Rename or update `ComposerOneLinePromptDoesNotConsumeTwoRows` so it asserts two-line default height while still proving `Padding.Top=0`, `Padding.Bottom=2`, `OpenCodeControlComposerTextPresenterTopTrim=-1`, placeholder/text-presenter transform, and no clipping against the prompt bottom inset.
   - Rename or update `ComposerPromptDefaultsToOneLineAndExpandsInWideLayout` to assert the two-line baseline, multiline growth, and seven-line cap.
   - Add explicit seven/eight-line assertions: seven-line text should fit at or below the computed cap, and eight-line text should not grow meaningfully beyond that cap.
+  - Assert internal scrollability for eight-line content where feasible by checking the `TextBox` template `ScrollViewer` extent/viewport or an equivalent scroll state.
+  - Add a two-line typed prompt geometry check so descenders/bottom inset are exercised in the new default-height state, not only with a one-line typed prompt.
+  - Update old prompt-surface density tests that encode one-line height bands, including `ComposerReadySurfaceFitsTwoTightRows` and `ComposerDensityReducesWideFootprintAndKeepsHeaderContextVisible`.
   - Keep the wide-layout action-row assertions that Stop/Send remain below the prompt in wide layout.
-  - Keep or rerun compact/narrow composer tests proving primary actions remain bottom-aligned beside expanded prompt content.
+  - Keep or rerun compact/narrow composer tests proving primary actions remain bottom-aligned beside expanded prompt content, including empty two-line baseline behavior at narrow widths.
+  - Include transient composer rows/cards in the focused pass so suggestions, attachments, approval/question cards, and command hints are not regressed by the taller prompt baseline.
 - Focused validation command for the implementation slice:
-  - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ComposerOneLinePrompt|FullyQualifiedName~ComposerPromptDefaults|FullyQualifiedName~ComposerCompactRail|FullyQualifiedName~ComposerReadySurface"`
+  - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~ComposerOneLinePrompt|FullyQualifiedName~ComposerPromptDefaults|FullyQualifiedName~ComposerCompactRail|FullyQualifiedName~ComposerReadySurface|FullyQualifiedName~ComposerDensityReducesWideFootprint|FullyQualifiedName~ComposerMovesPrimaryActions|FullyQualifiedName~ComposerPrimaryActionsReturn|FullyQualifiedName~ComposerTransientRows|FullyQualifiedName~ComposerVisibleSuggestions"`
+  - If tests are renamed during implementation, update the filter before running it so the changed tests are still selected.
 - Risk validation when product code changes:
   - `dotnet test OpenCodeAvalonia.sln --filter "Risk=ControlRichSurface"`
 - Normal code-write validation after implementation:
@@ -105,8 +134,11 @@ Make the prompt input default to two visible lines high while keeping the same p
 | Inspect current composer sizing seams | Complete | Reviewed `OpenCodeControl.axaml`, `OpenCodeControl.Styles.axaml`, `OpenCodeControl.Resources.axaml`, `ComposerPromptLayoutPanel`, and existing composer tests. |
 | Add plan-only artifact | Complete | This file records requested scope, non-goals, current evidence, implementation approach, acceptance criteria, tests, validation, and blocker ledger. |
 | Link plan from plan index | Complete | `plans/README.md` routes prompt input two-line default and seven-line cap work to this plan. |
+| Run max-confidence review lanes | Complete | Four read-only investigate lanes reviewed Avalonia sizing, pixel-proof quality, regression scope, and validation/handoff. |
+| Synthesize max-confidence findings | Complete | Plan now records no human-needed decisions, no true blockers, semantic line-count default, explicit-height fallback, scroll-proof requirements, compact-layout caveat, and expanded focused validation. |
 | Implement prompt input height change | Not started | Explicitly forbidden by the user's plan-only request. |
-| Commit plan-only handoff | Complete | Included in the local task-branch handoff commit created for this plan-only work. |
+| Commit plan-only handoff | Complete | Included in the first local task-branch handoff commit for this plan-only work. |
+| Commit max-confidence handoff | Complete | Included in the local task-branch handoff commit created for this max-confidence synthesis update. |
 
 ## Manual Blocker And Bypass Ledger
 
