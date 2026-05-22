@@ -41,6 +41,12 @@ Prefer the measured wrapper when running tests manually from PowerShell so the e
 
 The wrapper does not manage process timeouts. In API/tool environments, the caller must still set a wide enough tool timeout.
 
+## UI Snapshot Vision
+
+`tools/OpenCodeAvalonia.UiSnapshots` is an opt-in write-mode visual validation aid for UI-sensitive changes. It supplements deterministic tests and manual validation by generating transient Avalonia.Headless/Skia PNG captures, `manifest.json`, and a self-contained `index.html` gallery under ignored `.ui-snapshots/`.
+
+Use `docs/playbooks/ui-snapshot-vision.md` for commands, target selection, artifact hygiene, and honest reporting. UI snapshots do not replace the fast suite, matching `Risk=<area>` tests, live runtime artifact proof, or explicitly authorized manual Windows UI smoke.
+
 If a fast test fails, fix the issue and rerun that single failed test first:
 
 ```powershell

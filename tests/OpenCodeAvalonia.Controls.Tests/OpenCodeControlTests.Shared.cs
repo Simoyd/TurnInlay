@@ -1600,6 +1600,11 @@ var value = {index};
             $"{label} should be {expectedColor} but was {solidBrush.Color}.");
     }
 
+    private static Color BrushColor(IBrush? brush)
+    {
+        return Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
+    }
+
     private static Rect GetBoundsRelativeTo(Control child, Visual ancestor)
     {
         var point = child.TranslatePoint(new Point(0, 0), ancestor);

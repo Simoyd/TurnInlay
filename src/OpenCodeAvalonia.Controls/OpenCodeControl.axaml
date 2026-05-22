@@ -842,7 +842,7 @@
                     </ComboBox.ItemTemplate>
                   </ComboBox>
                   <Button x:Name="RunTargetButton"
-                          Classes="composerSelector runTargetSelector"
+                          Classes="composerSelector"
                           Click="OnRunTargetClick"
                           IsVisible="{Binding ShowRunTargetSelector}"
                           automation:AutomationProperties.Name="Run target selector">
