@@ -2,9 +2,9 @@
 
 Date: 2026-05-22
 
-Status: First-slice implementation record with mixed validation evidence. Do not use this plan as a clean completion claim until the coordinator accepts or resolves the known non-blocking `csharp-ls` stderr risk and completes the requested handoff steps.
+Status: First-slice implementation and disposable worktree-flow qualification record. The user accepted the shutdown-only `csharp-ls` stderr caveat as non-blocking; do not claim fully clean real-smoke stderr or fully repo-local language-server/toolchain side effects.
 
-Current confidence: implementation evidence supports the repo-local non-product broker behavior in this environment, with no product/runtime/control public surface added. The evidence does not prove fully clean real-smoke stderr, and it does not prove all `csharp-ls`/MSBuild/Roslyn/NuGet side effects are repo-local.
+Current confidence: implementation evidence supports the repo-local non-product broker behavior in this environment, with no product/runtime/control public surface added. Disposable agent probes also qualified that normal agents can discover the broker playbook and use the broker for symbol/reference tasks without being explicitly told to use LSP. The evidence does not prove fully clean real-smoke stderr, and it does not prove all `csharp-ls`/MSBuild/Roslyn/NuGet side effects are repo-local.
 
 ## User Request
 
@@ -283,13 +283,38 @@ Known validation risk:
 
 - Validation is mixed rather than fully clean because `artifacts/oca-lsp/.../worker.log` contained repeated `csharp-ls` `Runtime.ServerStateLoop` `NullReferenceException` stderr during real smoke.
 - Triage verdict from the validation lane: likely non-blocking `csharp-ls 0.24` shutdown/event-loop stderr noise; no broker malformed-frame, missing-response, request-timeout, shutdown, or exit-error evidence was found.
-- Coordinator completion wording must either accept this as a known non-blocking risk or rerun/prove a clean real smoke with the selected `csharp-ls` version.
+- The user accepted this as shutdown-only noise and not a blocker for the first broker slice. Completion wording must still avoid claiming fully clean server stderr unless a future `csharp-ls` version or trace-backed rerun proves it.
 
 Validation not run in this lane:
 
 - This docs-only ledger update did not rerun build, tests, or broker smoke.
 - The provided validation evidence did not include a completed exhaustive external cache/temp write audit for `csharp-ls`/MSBuild/Roslyn/NuGet. It found no new global NuGet package proof and observed recent `/tmp/MSBuildTemp*` entries around the validation window, but exact causality was not proven.
 - Completion must not claim all external side effects are repo-local. The proven repo-local broker-owned state remains ignored `artifacts/oca-lsp/`; `dotnet test`/`dotnet run` also produce normal project `bin/`/`obj/` outputs.
+
+## Disposable Worktree-Flow Qualification Record
+
+Date: 2026-05-22
+
+Coordinator setup:
+
+- Created disposable local integration branch/worktree `ai/lsp-flow-qualification` at `/home/operator/source/repos/worktrees/OpenCodeAvalonia-lsp-flow-qualification` from `ai/lsp-broker-plan` commit `577cdf7`.
+- Instructed each probe agent to perform a normal markdown-only source-navigation work unit, create its own task worktree/branch from `ai/lsp-flow-qualification`, commit locally, not push, not merge, and not clean itself up.
+- The prompts did not explicitly instruct agents to use the LSP broker; they only told agents to follow repo guidance and use repo-conventional tools as appropriate.
+- The coordinator fast-forward merged each probe branch into the disposable qualification branch, classified ignored broker/build artifacts where present, removed each probe worktree, and deleted each probe branch.
+- After all probes, the coordinator removed the disposable qualification worktree and force-deleted its unmerged throwaway branch. The qualification commits were intentionally not merged into `ai/lsp-broker-plan` because their markdown outputs were disposable probe data.
+
+| Probe | Branch / commit | Task shape | Tooling behavior observed | Validation and cleanup result |
+| --- | --- | --- | --- | --- |
+| Runtime configuration summary | `ai/lsp-probe-runtime-config` / `91f2126` | Added `plans/lsp-flow-probes/runtime-configuration-summary.md` summarizing `OpenCodeRuntimeConfiguration` definition and runtime usage. | Agent discovered `docs/playbooks/csharp-lsp-broker.md` and used repo-local broker `ensure`, `status`, `document-symbols`, `definition`, `diagnostics`, and `stop`. | Markdown hygiene passed; status clean; ignored `artifacts/`, `bin/`, and `obj/` were classified; branch fast-forward merged into disposable qualification branch, worktree removed, branch deleted. |
+| Transcript model summary | `ai/lsp-probe-transcript-model` / `5194a5e` | Added `plans/lsp-flow-probes/transcript-model-summary.md` summarizing broad transcript/message model types. | Agent discovered the broker playbook but correctly stayed with repo-guided `glob`, `grep`, and focused reads because the broad model-summary task did not require semantic symbol navigation. | Markdown hygiene passed; status clean; no ignored artifacts; branch fast-forward merged into disposable qualification branch, worktree removed, branch deleted. |
+| Session snapshot references | `ai/lsp-probe-session-references` / `b90c13c` | Added `plans/lsp-flow-probes/session-reference-summary.md` summarizing `OpenCodeSessionSnapshot` definition and references. | Agent used repo-local broker `ensure`, `references`, `definition`, `stop`, and final `status`; `stop` returned `ok:true` and final `status` returned `workerNotRunning`. | Markdown hygiene passed; status clean; ignored `artifacts/`, `bin/`, and `obj/` were classified; branch fast-forward merged into disposable qualification branch, worktree removed, branch deleted. |
+
+Qualification verdict:
+
+- Write-capable agents followed the branch/worktree/commit handoff flow when given only the base branch override and normal work-unit instructions.
+- Agents discovered the new broker guidance from repo docs without being explicitly told to use LSP.
+- Agents used the broker for symbol/reference-oriented source-navigation tasks and did not use it for a broad summary where default `glob`/`grep`/`read` was sufficient, matching the intended usage policy.
+- Agents stopped broker workers they started; coordinator cleanup found no remaining probe worktrees or probe branches after cleanup.
 
 ## Open Decisions
 
@@ -314,7 +339,7 @@ Validation not run in this lane:
 | Broker state/log location | Auditability and cleanup safety | Keep transient state inside assigned task worktree | Out-of-repo caches/logs violate repo write-boundary policy | Use ignored `artifacts/oca-lsp/` state under the task worktree | Conservative default chosen and implemented | Resolved for broker-owned state | Final validation may still audit language-server/toolchain cache side effects separately. |
 | Native sibling-worktree proof | Avoid duplicating native OpenCode capability | Experimental OpenCode LSP tool may need environment/process setup or source access | Current session did not expose the tool; assigned worktree submodule may be uninitialized after compaction | Source-review or prove if available; otherwise implement broker for remaining gap | User requested broker implementation; native proof is optional and non-blocking | Bypassed for first slice | Future work may re-evaluate native OpenCode LSP if an agent-facing root selector appears. |
 | Server prerequisite proof | Avoid hidden machine-local dependency | Confirm resolved `csharp-ls` binary and `.NET 10` availability | Future implementation may run on a different compacted session/environment | Prefer repo-local/pinned tool resolution; otherwise record exact local prerequisite proof | Local smoke proof recorded | Resolved for this environment | Coordinator validation should repro if relying on a fresh environment. |
-| `csharp-ls` stderr during real smoke | Fully clean real-smoke evidence | Coordinator acceptance of known non-blocking risk, or a rerun/proof with no server stderr | The repeated stderr comes from `csharp-ls 0.24` `Runtime.ServerStateLoop` during smoke despite successful broker JSON responses and shutdown/exit behavior | Treat as known non-blocking risk only if coordinator accepts the triage verdict; otherwise retry with the selected server version or investigate upstream | Not accepted by this docs-only lane | Open non-blocking risk | Coordinator should accept the risk explicitly before clean handoff wording, or require a clean rerun/fix. |
+| `csharp-ls` stderr during real smoke | Fully clean real-smoke evidence | User acceptance of known non-blocking risk, or a rerun/proof with no server stderr | The repeated stderr comes from `csharp-ls 0.24` `Runtime.ServerStateLoop` during smoke despite successful broker JSON responses and shutdown/exit behavior | Treat as known non-blocking shutdown-only risk for this slice; retry with a future server version or investigate upstream only if clean lifecycle stderr becomes required | User accepted the shutdown-only caveat as non-blocking | Accepted non-blocking risk | Do not claim fully clean server stderr; no blocker to first-slice handoff. |
 | External cache/temp write audit | Avoid overclaiming repo-local-only side effects from `csharp-ls`/MSBuild/Roslyn/NuGet | Coordinator acceptance of narrowed proof, or a completed external side-effect audit | The validation evidence found no new global NuGet package proof and saw recent `/tmp/MSBuildTemp*` entries around the validation window, but causality was not exact | First slice documents broker-owned state as repo-local; no stronger claim for language-server/toolchain caches | Narrowed proof not accepted by this docs-only lane | Open non-blocking risk | Coordinator should avoid all-side-effects-repo-local wording unless a stronger audit is completed. |
 
 ## Flat Done Ledger
@@ -342,3 +367,6 @@ Validation not run in this lane:
 | Recorded mixed smoke risk. | `artifacts/oca-lsp/.../worker.log` contained repeated `csharp-ls` `Runtime.ServerStateLoop` `NullReferenceException` stderr; triage found no broker malformed-frame, missing-response, timeout, shutdown, or exit-error evidence and treated it as a non-blocking risk pending coordinator acceptance. |
 | Ran repo fast suite. | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed with LspBroker 13, Core 15, Runtime 317, Controls 220, DebugHost 22, and ZellijSampleHost 83. |
 | Recorded external cache/temp audit limits. | Validation evidence found no new global NuGet package proof and observed recent `/tmp/MSBuildTemp*` entries around the validation window without exact causality; completion must not claim all external side effects are repo-local. |
+| Qualified disposable worktree-flow probes. | Three general-agent probes created branches/worktrees from disposable branch `ai/lsp-flow-qualification`, performed markdown-only source-navigation tasks, committed locally, and left cleanup to the coordinator. |
+| Confirmed agents can discover broker guidance without direct LSP instruction. | Two symbol/reference-oriented probes used `tools/OpenCodeAvalonia.LspBroker`; one broad summary probe discovered the playbook but correctly used default `glob`/`grep`/`read`. |
+| Cleaned disposable probe state. | Probe branches/worktrees and the disposable qualification branch/worktree were removed after fast-forward merge verification; throwaway probe commits were not merged into `ai/lsp-broker-plan`. |
