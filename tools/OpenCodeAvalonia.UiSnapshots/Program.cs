@@ -1,0 +1,1009 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Skia;
+using Avalonia.Themes.Fluent;
+using Avalonia.Threading;
+using OpenCodeAvalonia.Controls;
+using OpenCodeAvalonia.Core;
+
+namespace OpenCodeAvalonia.UiSnapshots;
+
+internal static class Program
+{
+    private const string RunId = "run-local";
+    private const double RenderScaling = 1;
+    private static readonly SnapshotSize[] DefaultSizes = [new(900, 700)];
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+    };
+
+    public static async Task<int> Main(string[] args)
+    {
+        if (!SnapshotOptions.TryParse(args, out var options, out var parseError))
+        {
+            Console.Error.WriteLine(parseError);
+            PrintUsage(Console.Error);
+            return 2;
+        }
+
+        if (options.ShowHelp)
+        {
+            PrintUsage(Console.Out);
+            return 0;
+        }
+
+        var catalog = SnapshotTargetCatalog.Create();
+        if (options.List)
+        {
+            foreach (var target in catalog.OrderBy(target => target.Id, StringComparer.Ordinal))
+            {
+                var status = target.IsSupported ? "available" : "deferred";
+                Console.WriteLine($"{target.Id}\t{status}\t{target.Description}");
+            }
+
+            return 0;
+        }
+
+        var selectedTargets = SelectTargets(catalog, options.OnlyTargetIds);
+        if (selectedTargets.UnknownTargetIds.Count > 0)
+        {
+            Console.Error.WriteLine($"Unknown target id(s): {string.Join(", ", selectedTargets.UnknownTargetIds)}");
+            return 2;
+        }
+
+        var sizes = options.Sizes.Count == 0 ? DefaultSizes : options.Sizes;
+        var runDirectory = Path.Combine(options.OutputRoot, RunId);
+        Directory.CreateDirectory(runDirectory);
+
+        var entries = new List<SnapshotManifestEntry>();
+        Console.Error.WriteLine("Starting Avalonia.Headless UI snapshot session.");
+        using var session = HeadlessUnitTestSession.StartNew(typeof(SnapshotApp), AvaloniaTestIsolationLevel.PerTest);
+        foreach (var target in selectedTargets.Targets.OrderBy(target => target.Id, StringComparer.Ordinal))
+        {
+            if (!target.IsSupported)
+            {
+                foreach (var size in sizes)
+                {
+                    entries.Add(SnapshotManifestEntry.Skipped(target, size, target.DeferredReason ?? "Target is deferred."));
+                }
+
+                continue;
+            }
+
+            foreach (var size in sizes)
+            {
+                Console.Error.WriteLine($"Capturing {target.Id} at {size}.");
+                var entry = await session.Dispatch(
+                    () => CaptureTargetAsync(target, size, runDirectory),
+                    CancellationToken.None).ConfigureAwait(false);
+                entries.Add(entry);
+            }
+        }
+
+        var manifest = new SnapshotManifest(
+            RunId,
+            SnapshotEnvironment.Create(),
+            entries.OrderBy(entry => entry.TargetId, StringComparer.Ordinal).ThenBy(entry => entry.RequestedDipSize, StringComparer.Ordinal).ToArray());
+        var manifestPath = Path.Combine(runDirectory, "manifest.json");
+        await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(manifest, JsonOptions)).ConfigureAwait(false);
+        await File.WriteAllTextAsync(Path.Combine(runDirectory, "index.html"), GalleryWriter.Build(manifest)).ConfigureAwait(false);
+
+        Console.WriteLine($"Wrote UI snapshots to {Path.Combine(options.OutputRoot, RunId)}");
+        return entries.Any(entry => entry.Status == SnapshotStatus.Failed) ? 1 : 0;
+    }
+
+    private static SelectedTargets SelectTargets(IReadOnlyList<SnapshotTarget> catalog, IReadOnlyList<string> onlyTargetIds)
+    {
+        if (onlyTargetIds.Count == 0)
+        {
+            return new SelectedTargets(catalog, Array.Empty<string>());
+        }
+
+        var byId = catalog.ToDictionary(target => target.Id, StringComparer.OrdinalIgnoreCase);
+        var targets = new List<SnapshotTarget>();
+        var unknown = new List<string>();
+        foreach (var targetId in onlyTargetIds)
+        {
+            if (byId.TryGetValue(targetId, out var target))
+            {
+                targets.Add(target);
+            }
+            else
+            {
+                unknown.Add(targetId);
+            }
+        }
+
+        return new SelectedTargets(targets, unknown);
+    }
+
+    private static async Task<SnapshotManifestEntry> CaptureTargetAsync(SnapshotTarget target, SnapshotSize size, string runDirectory)
+    {
+        await using var scene = target.CreateScene();
+        var window = new Window
+        {
+            Width = size.Width,
+            Height = size.Height,
+            Content = scene.Root,
+            Background = Brushes.Transparent,
+        };
+
+        try
+        {
+            window.SetRenderScaling(RenderScaling);
+            window.Show();
+            await Task.Delay(75);
+            await WaitForLayoutAsync(2);
+            var proof = await scene.PrepareAsync(window);
+            if (target.RequiresPopupProof && proof.IsFailed)
+            {
+                return SnapshotManifestEntry.Failed(target, size, proof, $"Popup proof failed: {proof.Message}");
+            }
+
+            await PumpRenderedFrameAsync(2);
+            var imageRelativePath = $"{target.Id}/{size}.png";
+            var imagePath = Path.Combine(runDirectory, target.Id, $"{size}.png");
+            var bitmap = window.CaptureRenderedFrame();
+            if (bitmap is null)
+            {
+                await WaitForLayoutAsync(4);
+                bitmap = window.CaptureRenderedFrame();
+            }
+
+            if (bitmap is null)
+            {
+                return SnapshotManifestEntry.Failed(target, size, proof, "Avalonia.Headless did not expose a rendered frame after one retry.");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(imagePath)!);
+            using (bitmap)
+            {
+                bitmap.Save(imagePath);
+                return SnapshotManifestEntry.Captured(target, size, bitmap.PixelSize, imageRelativePath, proof);
+            }
+        }
+        catch (Exception ex)
+        {
+            return SnapshotManifestEntry.Failed(target, size, PopupProof.NotApplicable, $"{ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    internal static async Task WaitForLayoutAsync(int passes)
+    {
+        for (var index = 0; index < passes; index++)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        }
+    }
+
+    internal static async Task PumpRenderedFrameAsync(int passes)
+    {
+        for (var index = 0; index < passes; index++)
+        {
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        }
+    }
+
+    private static void PrintUsage(TextWriter writer)
+    {
+        writer.WriteLine("Usage: dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- [--list] [--out .ui-snapshots] [--only id1,id2] [--sizes 900x700,360x700]");
+    }
+
+    private sealed record SelectedTargets(IReadOnlyList<SnapshotTarget> Targets, IReadOnlyList<string> UnknownTargetIds);
+}
+
+internal sealed class SnapshotApp : Application
+{
+    public override void Initialize()
+    {
+        Styles.Add(new FluentTheme());
+    }
+
+    public static AppBuilder BuildAvaloniaApp()
+    {
+        return AppBuilder.Configure<SnapshotApp>()
+            .UseSkia()
+            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+    }
+}
+
+internal sealed record SnapshotOptions(
+    bool List,
+    bool ShowHelp,
+    string OutputRoot,
+    IReadOnlyList<string> OnlyTargetIds,
+    IReadOnlyList<SnapshotSize> Sizes)
+{
+    public static bool TryParse(string[] args, [NotNullWhen(true)] out SnapshotOptions? options, [NotNullWhen(false)] out string? error)
+    {
+        var list = false;
+        var help = false;
+        var outputRoot = ProgramDefaults.OutputRoot;
+        var targetIds = new List<string>();
+        var sizes = new List<SnapshotSize>();
+
+        for (var index = 0; index < args.Length; index++)
+        {
+            var arg = args[index];
+            switch (arg)
+            {
+                case "--list":
+                    list = true;
+                    break;
+                case "--help" or "-h":
+                    help = true;
+                    break;
+                case "--out":
+                    if (!TryReadValue(args, ref index, out outputRoot))
+                    {
+                        return Fail(out options, out error, "--out requires a value.");
+                    }
+                    break;
+                case "--only":
+                    if (!TryReadValue(args, ref index, out var onlyValue))
+                    {
+                        return Fail(out options, out error, "--only requires a comma-separated target list.");
+                    }
+
+                    targetIds.AddRange(SplitCommaList(onlyValue));
+                    break;
+                case "--sizes":
+                    if (!TryReadValue(args, ref index, out var sizesValue))
+                    {
+                        return Fail(out options, out error, "--sizes requires a comma-separated size list.");
+                    }
+
+                    foreach (var sizeText in SplitCommaList(sizesValue))
+                    {
+                        if (!SnapshotSize.TryParse(sizeText, out var size))
+                        {
+                            return Fail(out options, out error, $"Invalid size '{sizeText}'. Expected WIDTHxHEIGHT.");
+                        }
+
+                        sizes.Add(size);
+                    }
+                    break;
+                default:
+                    return Fail(out options, out error, $"Unknown argument '{arg}'.");
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(outputRoot))
+        {
+            return Fail(out options, out error, "--out cannot be empty.");
+        }
+
+        options = new SnapshotOptions(list, help, outputRoot, targetIds.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), sizes);
+        error = null;
+        return true;
+    }
+
+    private static bool TryReadValue(string[] args, ref int index, [NotNullWhen(true)] out string? value)
+    {
+        if (index + 1 >= args.Length || args[index + 1].StartsWith("--", StringComparison.Ordinal))
+        {
+            value = null;
+            return false;
+        }
+
+        index++;
+        value = args[index];
+        return true;
+    }
+
+    private static IEnumerable<string> SplitCommaList(string value)
+    {
+        return value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    }
+
+    private static bool Fail(out SnapshotOptions? options, out string? error, string message)
+    {
+        options = null;
+        error = message;
+        return false;
+    }
+}
+
+internal static class ProgramDefaults
+{
+    public const string OutputRoot = ".ui-snapshots";
+}
+
+internal readonly record struct SnapshotSize(int Width, int Height)
+{
+    public static bool TryParse(string text, out SnapshotSize size)
+    {
+        var parts = text.Split('x', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 2
+            && int.TryParse(parts[0], out var width)
+            && int.TryParse(parts[1], out var height)
+            && width > 0
+            && height > 0)
+        {
+            size = new SnapshotSize(width, height);
+            return true;
+        }
+
+        size = default;
+        return false;
+    }
+
+    public override string ToString()
+    {
+        return $"{Width}x{Height}";
+    }
+}
+
+internal sealed record SnapshotTarget(
+    string Id,
+    string Description,
+    bool IsSupported,
+    Func<ISnapshotScene> CreateScene,
+    bool RequiresPopupProof = false,
+    string? DeferredReason = null);
+
+internal static class SnapshotTargetCatalog
+{
+    public static IReadOnlyList<SnapshotTarget> Create()
+    {
+        return
+        [
+            new("control-agent-picker-open", "OpenCodeControl with sanitized agent selector dropdown open.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.AgentPickerOpen), RequiresPopupProof: true),
+            new("control-constrained-width", "OpenCodeControl at narrow widths with sanitized composer selectors visible.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.ConstrainedWidth)),
+            new("control-mixed-transcript", "OpenCodeControl with sanitized mixed markdown/tool/transcript content.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.MixedTranscript)),
+            new("control-normal-dropdown", "Standalone Fluent ComboBox dropdown reference to prove popup pixel capture.", true, () => NormalDropdownScene.Create(), RequiresPopupProof: true),
+            new("control-run-target-flyout", "OpenCodeControl run-target flyout open with sanitized provider/model labels.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RunTargetFlyout), RequiresPopupProof: true),
+            new("control-run-target-model-dropdown-open", "OpenCodeControl run-target flyout plus nested model dropdown open.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RunTargetModelDropdownOpen), RequiresPopupProof: true),
+            new("sample-zellij-shell", "Deferred: sidecar-free sample-shell capture would require broader sample seams in this first pass.", false, DeferredScene.Create, DeferredReason: "Deferred to avoid public product APIs, sample orchestration, or broad sample-host seams."),
+        ];
+    }
+}
+
+internal interface ISnapshotScene : IAsyncDisposable
+{
+    Control Root { get; }
+
+    Task<PopupProof> PrepareAsync(Window window);
+}
+
+internal enum ControlFixtureKind
+{
+    AgentPickerOpen,
+    RunTargetFlyout,
+    RunTargetModelDropdownOpen,
+    ConstrainedWidth,
+    MixedTranscript,
+}
+
+internal sealed class ControlSnapshotScene : ISnapshotScene
+{
+    private readonly SnapshotFakeSession _session;
+    private readonly ControlFixtureKind _kind;
+    private readonly OpenCodeControl _control;
+
+    private ControlSnapshotScene(SnapshotFakeSession session, ControlFixtureKind kind)
+    {
+        _session = session;
+        _kind = kind;
+        _control = new OpenCodeControl
+        {
+            HeaderTitle = "Vision Fixture",
+            Session = session,
+        };
+    }
+
+    public Control Root => _control;
+
+    public static ControlSnapshotScene Create(ControlFixtureKind kind)
+    {
+        return new ControlSnapshotScene(SnapshotFakeSession.Create(kind), kind);
+    }
+
+    public async Task<PopupProof> PrepareAsync(Window window)
+    {
+        switch (_kind)
+        {
+            case ControlFixtureKind.AgentPickerOpen:
+                return await OpenAgentPickerAsync();
+            case ControlFixtureKind.RunTargetFlyout:
+                return await OpenRunTargetFlyoutAsync(openModelDropdown: false);
+            case ControlFixtureKind.RunTargetModelDropdownOpen:
+                return await OpenRunTargetFlyoutAsync(openModelDropdown: true);
+            case ControlFixtureKind.ConstrainedWidth:
+                _control.SetDraftText("Inspect the fixture-only renderer notes.");
+                return PopupProof.NotApplicable;
+            case ControlFixtureKind.MixedTranscript:
+                return PopupProof.NotApplicable;
+            default:
+                return PopupProof.NotApplicable;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _control.ResetAsync();
+        await _session.DisposeAsync();
+    }
+
+    private async Task<PopupProof> OpenAgentPickerAsync()
+    {
+        var picker = GetControlField<ComboBox>("_agentPicker");
+        if (picker is null)
+        {
+            return PopupProof.Failed("AgentPicker was not found.");
+        }
+
+        picker.IsDropDownOpen = true;
+        await Program.PumpRenderedFrameAsync(2);
+        return picker.IsDropDownOpen
+            ? PopupProof.Open("AgentPicker.IsDropDownOpen=true; marker items VISION_AGENT_ALPHA/VISION_AGENT_BETA should be visible in the PNG.")
+            : PopupProof.Failed("AgentPicker dropdown did not remain open.");
+    }
+
+    private async Task<PopupProof> OpenRunTargetFlyoutAsync(bool openModelDropdown)
+    {
+        var button = GetControlField<Button>("_runTargetButton");
+        if (button is null)
+        {
+            return PopupProof.Failed("RunTargetButton was not found.");
+        }
+
+        FlyoutBase.ShowAttachedFlyout(button);
+        await Program.PumpRenderedFrameAsync(2);
+        var border = _control.FindControl<Border>("RunTargetFlyoutBorder");
+        if (border is null || !border.IsVisible || border.Bounds.Width <= 0 || border.Bounds.Height <= 0)
+        {
+            return PopupProof.Failed("RunTargetFlyoutBorder was not visible after opening the flyout.");
+        }
+
+        if (!openModelDropdown)
+        {
+            return PopupProof.Open("RunTargetFlyoutBorder visible with positive bounds; marker provider/model labels should be visible in the PNG.");
+        }
+
+        var modelPicker = GetControlField<ComboBox>("_modelPicker");
+        if (modelPicker is null)
+        {
+            return PopupProof.Failed("ModelPicker was not found inside the run-target flyout.");
+        }
+
+        modelPicker.IsDropDownOpen = true;
+        await Program.PumpRenderedFrameAsync(2);
+        return modelPicker.IsDropDownOpen
+            ? PopupProof.Open("RunTargetFlyoutBorder visible and ModelPicker.IsDropDownOpen=true; marker model labels should be visible in the PNG.")
+            : PopupProof.Failed("ModelPicker dropdown did not remain open.");
+    }
+
+    private T? GetControlField<T>(string fieldName)
+        where T : Control
+    {
+        var field = typeof(OpenCodeControl).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+        return field?.GetValue(_control) as T;
+    }
+}
+
+internal sealed class NormalDropdownScene : ISnapshotScene
+{
+    private readonly ComboBox _comboBox = new()
+    {
+        Name = "NormalDropdown",
+        Width = 280,
+        ItemsSource = new[] { "VISION_NORMAL_ALPHA", "VISION_NORMAL_BETA", "VISION_NORMAL_GAMMA" },
+        SelectedIndex = 0,
+    };
+
+    private NormalDropdownScene()
+    {
+        Root = new Border
+        {
+            Padding = new Thickness(28),
+            Background = new SolidColorBrush(Color.Parse("#111821")),
+            Child = new StackPanel
+            {
+                Spacing = 12,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = "Normal dropdown popup proof",
+                        FontSize = 20,
+                        FontWeight = FontWeight.SemiBold,
+                    },
+                    new TextBlock
+                    {
+                        Text = "Synthetic marker labels only; no provider, account, path, or workspace data.",
+                        Foreground = new SolidColorBrush(Color.Parse("#B7C3D6")),
+                    },
+                    _comboBox,
+                },
+            },
+        };
+    }
+
+    public Control Root { get; }
+
+    public static NormalDropdownScene Create()
+    {
+        return new NormalDropdownScene();
+    }
+
+    public async Task<PopupProof> PrepareAsync(Window window)
+    {
+        _comboBox.IsDropDownOpen = true;
+        await Program.PumpRenderedFrameAsync(2);
+        return _comboBox.IsDropDownOpen
+            ? PopupProof.Open("Normal ComboBox.IsDropDownOpen=true; marker items VISION_NORMAL_ALPHA/BETA/GAMMA should be visible in the PNG.")
+            : PopupProof.Failed("Normal ComboBox dropdown did not remain open.");
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        return ValueTask.CompletedTask;
+    }
+}
+
+internal sealed class DeferredScene : ISnapshotScene
+{
+    private DeferredScene()
+    {
+    }
+
+    public Control Root { get; } = new Border();
+
+    public static ISnapshotScene Create()
+    {
+        return new DeferredScene();
+    }
+
+    public Task<PopupProof> PrepareAsync(Window window)
+    {
+        return Task.FromResult(PopupProof.NotApplicable);
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        return ValueTask.CompletedTask;
+    }
+}
+
+internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSession, IOpenCodeTaskProgressSession
+{
+    private static readonly DateTimeOffset FixtureTime = DateTimeOffset.UnixEpoch.AddDays(20_000);
+
+    private SnapshotFakeSession()
+    {
+    }
+
+    public string SessionId { get; private init; } = "vision-fixture-session";
+
+    public string? Title { get; private init; } = "Vision fixture session";
+
+    public OpenCodeSessionState State { get; private init; } = OpenCodeSessionState.Ready;
+
+    public string StatusText { get; private init; } = "Ready";
+
+    public bool IsBusy => State != OpenCodeSessionState.Ready;
+
+    public bool CanCancel { get; private init; }
+
+    public string? LastError => null;
+
+    public IReadOnlyList<OpenCodeMessage> Messages { get; private init; } = Array.Empty<OpenCodeMessage>();
+
+    public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private init; } = Array.Empty<OpenCodeToolActivity>();
+
+    public OpenCodeApprovalRequest? PendingApproval => null;
+
+    public OpenCodeQuestionRequest? PendingQuestion => null;
+
+    public OpenCodeSessionCapabilities Capabilities { get; private set; } = OpenCodeSessionCapabilities.Empty;
+
+    public IReadOnlyList<OpenCodeTodoItem> TodoItems => Capabilities.TodoItems;
+
+    public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed;
+
+    public static SnapshotFakeSession Create(ControlFixtureKind kind)
+    {
+        var session = new SnapshotFakeSession
+        {
+            Messages = kind == ControlFixtureKind.MixedTranscript ? MixedMessages() : BaselineMessages(),
+            ToolActivities =
+            [
+                new OpenCodeToolActivity("fixture-call-alpha", "fixture-tool", OpenCodeToolStatus.Running, "Checking fixture", "Synthetic activity", FixtureTime),
+            ],
+        };
+        session.Capabilities = RichCapabilities(kind);
+        return session;
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        return ValueTask.CompletedTask;
+    }
+
+    public Task InitializeAsync(CancellationToken cancellationToken = default)
+    {
+        return Task.CompletedTask;
+    }
+
+    public Task SubmitAsync(string text, CancellationToken cancellationToken = default)
+    {
+        return Task.CompletedTask;
+    }
+
+    public Task CancelAsync(CancellationToken cancellationToken = default)
+    {
+        return Task.CompletedTask;
+    }
+
+    public Task RetryLastTurnAsync(CancellationToken cancellationToken = default)
+    {
+        return Task.CompletedTask;
+    }
+
+    public Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default)
+    {
+        Capabilities = Capabilities with
+        {
+            CurrentModel = selection,
+            CurrentVariant = selection.Variant,
+            AvailableVariants = Capabilities.AvailableModels.FirstOrDefault(model => model.ProviderId == selection.ProviderId && model.ModelId == selection.ModelId)?.Variants ?? Array.Empty<string>(),
+        };
+        Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Capabilities));
+        return Task.CompletedTask;
+    }
+
+    public Task SetVariantAsync(string? variant, CancellationToken cancellationToken = default)
+    {
+        Capabilities = Capabilities with
+        {
+            CurrentVariant = variant,
+            CurrentModel = Capabilities.CurrentModel is null ? null : Capabilities.CurrentModel with { Variant = variant },
+        };
+        Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Capabilities));
+        return Task.CompletedTask;
+    }
+
+    public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
+    {
+        return Task.CompletedTask;
+    }
+
+    public Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default)
+    {
+        return Task.CompletedTask;
+    }
+
+    public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default)
+    {
+        return Task.CompletedTask;
+    }
+
+    public Task SetAgentAsync(string agentName, CancellationToken cancellationToken = default)
+    {
+        Capabilities = Capabilities with { CurrentAgent = agentName };
+        Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Capabilities));
+        return Task.CompletedTask;
+    }
+
+    private static OpenCodeSessionCapabilities RichCapabilities(ControlFixtureKind kind)
+    {
+        var models = new[]
+        {
+            new OpenCodeModelOption("fixture-alpha", "model-north", "VISION_MODEL_NORTH", ["low", "high"], true)
+            {
+                ProviderName = "VISION_PROVIDER_ALPHA",
+                ContextWindowTokens = 120_000,
+            },
+            new OpenCodeModelOption("fixture-alpha", "model-south", "VISION_MODEL_SOUTH", ["low", "high"], true)
+            {
+                ProviderName = "VISION_PROVIDER_ALPHA",
+                ContextWindowTokens = 96_000,
+            },
+            new OpenCodeModelOption("fixture-beta", "model-east", "VISION_MODEL_EAST", ["review"], true)
+            {
+                ProviderName = "VISION_PROVIDER_BETA",
+                ContextWindowTokens = 64_000,
+            },
+        };
+
+        return new OpenCodeSessionCapabilities
+        {
+            SupportsModelSelection = true,
+            SupportsVariantSelection = true,
+            SupportsMarkdown = true,
+            SupportsReasoning = true,
+            SupportsCompactionMarkers = true,
+            SupportsDiagnostics = true,
+            SupportsMessageActions = true,
+            SupportsAgentSelection = true,
+            SupportsAgentMentions = true,
+            SupportsFileMentions = true,
+            SupportsSlashCommands = true,
+            SupportsShellCommands = true,
+            SupportsRuntimeActions = true,
+            SupportsTaskProgress = true,
+            AvailableModels = models,
+            CurrentModel = new OpenCodeModelSelection("fixture-alpha", "model-north", "low"),
+            AvailableVariants = ["low", "high"],
+            CurrentVariant = "low",
+            AvailableAgents =
+            [
+                new OpenCodeAgentOption("VISION_AGENT_ALPHA", "Synthetic primary fixture agent", OpenCodeAgentMode.Primary, true, false),
+                new OpenCodeAgentOption("VISION_AGENT_BETA", "Synthetic planning fixture agent", OpenCodeAgentMode.Primary, true, false),
+                new OpenCodeAgentOption("VISION_AGENT_GAMMA", "Synthetic subagent fixture", OpenCodeAgentMode.Subagent, true, false),
+            ],
+            CurrentAgent = "VISION_AGENT_ALPHA",
+            AvailableCommands =
+            [
+                new OpenCodeCommandOption("fixture-review", "Synthetic command for UI density", OpenCodeCommandSource.RuntimeCommand),
+                new OpenCodeCommandOption("fixture-check", "Synthetic command for menu density", OpenCodeCommandSource.RuntimeCommand),
+            ],
+            RuntimeActions =
+            [
+                new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Compact, "Compact fixture"),
+                new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Fork, "Fork fixture"),
+            ],
+            TodoItems = kind == ControlFixtureKind.MixedTranscript
+                ? [new OpenCodeTodoItem("Inspect sanitized UI capture", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.Medium)]
+                : Array.Empty<OpenCodeTodoItem>(),
+        };
+    }
+
+    private static IReadOnlyList<OpenCodeMessage> BaselineMessages()
+    {
+        return
+        [
+            Message("fixture-user-alpha", OpenCodeMessageRole.User, "Prepare sanitized visual fixture data."),
+            new OpenCodeMessage(
+                "fixture-assistant-alpha",
+                OpenCodeMessageRole.Assistant,
+                FixtureTime.AddMinutes(1),
+                [new OpenCodeTextMessagePart("Fixture controls are ready for dropdown and flyout capture.")],
+                new OpenCodeMessageMetadata(new OpenCodeModelSelection("fixture-alpha", "model-north", "low"), "VISION_AGENT_ALPHA") { FinishReason = "stop" },
+                [new OpenCodeDiagnosticItem("fixture.mode", "ui-snapshot")],
+                OpenCodeMessageActionAvailability.Copy),
+        ];
+    }
+
+    private static IReadOnlyList<OpenCodeMessage> MixedMessages()
+    {
+        return
+        [
+            Message("fixture-user-mixed", OpenCodeMessageRole.User, "Review the synthetic control layout and note popup coverage."),
+            new OpenCodeMessage(
+                "fixture-assistant-mixed",
+                OpenCodeMessageRole.Assistant,
+                FixtureTime.AddMinutes(1),
+                [
+                    new OpenCodeTextMessagePart("# Fixture Review\n\n- check composer density\n- check selector chrome\n\n```text\nVISION_CODE_MARKER=present\n```", OpenCodeTextFormat.Markdown),
+                    new OpenCodeReasoningMessagePart("Synthetic reasoning marker for expanded transcript density."),
+                    new OpenCodeToolMessagePart("fixture-call-alpha", "fixture-tool", OpenCodeToolStatus.Completed, "Synthetic tool", "Captured fixture rows", null)
+                    {
+                        Input = "{ \"fixture\": true }",
+                        DisplayDescriptor = new OpenCodeToolDisplayDescriptor("fixture-tool", "Synthetic tool", "completed")
+                        {
+                            Details =
+                            [
+                                new OpenCodeToolDisplayDetailDescriptor("Marker", "VISION_TOOL_DETAIL"),
+                                new OpenCodeToolDisplayDetailDescriptor("Scope", "sanitized fixture only"),
+                            ],
+                        },
+                    },
+                    new OpenCodeFileMessagePart("fixture://redacted-note", "text/plain", "redacted-note.txt"),
+                ],
+                new OpenCodeMessageMetadata(new OpenCodeModelSelection("fixture-alpha", "model-north", "low"), "VISION_AGENT_ALPHA") { FinishReason = "tool-calls" },
+                [new OpenCodeDiagnosticItem("fixture.render", "mixed")],
+                OpenCodeMessageActionAvailability.Copy),
+            Message("fixture-user-tail", OpenCodeMessageRole.User, "Continue with sanitized snapshot capture."),
+        ];
+    }
+
+    private static OpenCodeMessage Message(string id, OpenCodeMessageRole role, string text)
+    {
+        return new OpenCodeMessage(
+            id,
+            role,
+            FixtureTime,
+            [new OpenCodeTextMessagePart(text)],
+            new OpenCodeMessageMetadata(null, null),
+            Array.Empty<OpenCodeDiagnosticItem>(),
+            OpenCodeMessageActionAvailability.Copy);
+    }
+}
+
+internal sealed record PopupProof(string Status, string Message)
+{
+    [JsonIgnore]
+    public bool IsFailed => string.Equals(Status, "failed", StringComparison.Ordinal);
+
+    public static PopupProof NotApplicable { get; } = new("not-applicable", "Target has no popup/flyout proof requirement.");
+
+    public static PopupProof Open(string message)
+    {
+        return new PopupProof("open-state-observed", message);
+    }
+
+    public static PopupProof Failed(string message)
+    {
+        return new PopupProof("failed", message);
+    }
+}
+
+internal enum SnapshotStatus
+{
+    Captured,
+    Failed,
+    Skipped,
+}
+
+internal sealed record SnapshotManifest(
+    string RunId,
+    SnapshotEnvironment Environment,
+    IReadOnlyList<SnapshotManifestEntry> Entries);
+
+internal sealed record SnapshotManifestEntry(
+    string TargetId,
+    string RequestedDipSize,
+    string? ActualPngPixelSize,
+    SnapshotStatus Status,
+    string? OutputPath,
+    string Message,
+    PopupProof PopupProof,
+    string ReviewerNotes,
+    SnapshotCaptureMetadata Capture)
+{
+    public static SnapshotManifestEntry Captured(SnapshotTarget target, SnapshotSize size, PixelSize pixelSize, string outputPath, PopupProof popupProof)
+    {
+        return new SnapshotManifestEntry(
+            target.Id,
+            size.ToString(),
+            $"{pixelSize.Width}x{pixelSize.Height}",
+            SnapshotStatus.Captured,
+            outputPath,
+            "Captured with Avalonia.Headless Skia rendered-frame route.",
+            popupProof,
+            "Review the PNG for marker text and dropdown/flyout pixels; this is not a golden approval.",
+            SnapshotCaptureMetadata.For(size, $"{pixelSize.Width}x{pixelSize.Height}"));
+    }
+
+    public static SnapshotManifestEntry Failed(SnapshotTarget target, SnapshotSize size, PopupProof popupProof, string message)
+    {
+        return new SnapshotManifestEntry(
+            target.Id,
+            size.ToString(),
+            null,
+            SnapshotStatus.Failed,
+            null,
+            message,
+            popupProof,
+            "No visual acceptance can be inferred for this failed capture.",
+            SnapshotCaptureMetadata.For(size, null));
+    }
+
+    public static SnapshotManifestEntry Skipped(SnapshotTarget target, SnapshotSize size, string message)
+    {
+        return new SnapshotManifestEntry(
+            target.Id,
+            size.ToString(),
+            null,
+            SnapshotStatus.Skipped,
+            null,
+            message,
+            PopupProof.NotApplicable,
+            "Skipped target; no PNG was generated.",
+            SnapshotCaptureMetadata.For(size, null));
+    }
+}
+
+internal sealed record SnapshotCaptureMetadata(
+    string RequestedDipSize,
+    string? ActualPngPixelSize,
+    double RenderScaling,
+    string Dpi,
+    string Theme,
+    string CaptureRoute)
+{
+    public static SnapshotCaptureMetadata For(SnapshotSize requested, string? actual)
+    {
+        return new SnapshotCaptureMetadata(
+            requested.ToString(),
+            actual,
+            1,
+            "96dpi-equivalent at render scaling 1",
+            "Avalonia FluentTheme",
+            "Avalonia.Headless + Avalonia.Skia + TopLevel.CaptureRenderedFrame");
+    }
+}
+
+internal sealed record SnapshotEnvironment(
+    string OperatingSystem,
+    string RuntimeIdentifier,
+    string DotNetVersion,
+    string AvaloniaVersion)
+{
+    public static SnapshotEnvironment Create()
+    {
+        return new SnapshotEnvironment(
+            RuntimeInformation.OSDescription,
+            RuntimeInformation.RuntimeIdentifier,
+            RuntimeInformation.FrameworkDescription,
+            typeof(Application).Assembly.GetName().Version?.ToString() ?? "unknown");
+    }
+}
+
+internal static class GalleryWriter
+{
+    public static string Build(SnapshotManifest manifest)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine("<!doctype html>");
+        builder.AppendLine("<html lang=\"en\">");
+        builder.AppendLine("<head>");
+        builder.AppendLine("<meta charset=\"utf-8\">");
+        builder.AppendLine("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
+        builder.AppendLine("<title>OpenCodeAvalonia UI Snapshots</title>");
+        builder.AppendLine("<style>");
+        builder.AppendLine("body{margin:0;background:#0f141d;color:#dce6f5;font:14px/1.45 system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}main{padding:24px}h1{font-size:24px;margin:0 0 8px}.meta{color:#9eacc0;margin-bottom:24px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px}.card{border:1px solid #2a3547;border-radius:14px;background:#151c27;padding:14px}.card h2{font-size:15px;margin:0 0 8px}.facts{color:#aebbd0;font-size:12px;margin-bottom:10px}.failed{color:#ffb4a8}.skipped{color:#ffd58a}img{display:block;width:100%;height:auto;border:1px solid #324055;border-radius:10px;background:#070a0f}.note{font-size:12px;color:#9eacc0;margin-top:10px;white-space:pre-wrap}");
+        builder.AppendLine("</style>");
+        builder.AppendLine("</head>");
+        builder.AppendLine("<body><main>");
+        builder.AppendLine("<h1>OpenCodeAvalonia UI Snapshots</h1>");
+        builder.Append("<div class=\"meta\">Run ").Append(Html(manifest.RunId)).Append(" · ").Append(Html(manifest.Environment.RuntimeIdentifier)).Append(" · ").Append(Html(manifest.Environment.DotNetVersion)).AppendLine("</div>");
+        builder.AppendLine("<section class=\"grid\">");
+
+        foreach (var entry in manifest.Entries.OrderBy(entry => entry.TargetId, StringComparer.Ordinal).ThenBy(entry => entry.RequestedDipSize, StringComparer.Ordinal))
+        {
+            var statusClass = entry.Status switch
+            {
+                SnapshotStatus.Failed => "failed",
+                SnapshotStatus.Skipped => "skipped",
+                _ => string.Empty,
+            };
+            builder.AppendLine("<article class=\"card\">");
+            builder.Append("<h2>").Append(Html(entry.TargetId)).Append(" · ").Append(Html(entry.RequestedDipSize)).AppendLine("</h2>");
+            builder.Append("<div class=\"facts ").Append(statusClass).Append("\">").Append(Html(entry.Status.ToString().ToLowerInvariant())).Append(" · popup proof: ").Append(Html(entry.PopupProof.Status)).AppendLine("</div>");
+            if (!string.IsNullOrWhiteSpace(entry.OutputPath))
+            {
+                builder.Append("<img src=\"").Append(HtmlAttribute(entry.OutputPath)).Append("\" alt=\"").Append(HtmlAttribute($"{entry.TargetId} {entry.RequestedDipSize}")).AppendLine("\">");
+            }
+
+            builder.Append("<div class=\"note\">").Append(Html(entry.Message)).Append("\n").Append(Html(entry.PopupProof.Message)).Append("\n").Append(Html(entry.ReviewerNotes)).AppendLine("</div>");
+            builder.AppendLine("</article>");
+        }
+
+        builder.AppendLine("</section>");
+        builder.AppendLine("</main></body></html>");
+        return builder.ToString();
+    }
+
+    private static string Html(string value)
+    {
+        return HtmlEncoder.Default.Encode(value);
+    }
+
+    private static string HtmlAttribute(string value)
+    {
+        return HtmlEncoder.Default.Encode(value);
+    }
+}

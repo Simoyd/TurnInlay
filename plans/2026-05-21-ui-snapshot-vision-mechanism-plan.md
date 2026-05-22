@@ -2,10 +2,10 @@
 
 ## Status
 
-- Phase: max-confidence planning complete, ready for a separate implementation prompt
+- Phase: first-pass implementation complete in assigned implementation worktree, uncommitted per user constraint
 - Last updated: 2026-05-21
-- Current confidence: high for a first narrow implementation pass using Avalonia.Headless plus Skia-rendered capture; exact popup capture behavior remains the first implementation proof gate
-- Next action: implement the tooling and docs in a separate task branch if authorized
+- Current confidence: high for the conservative runner; popup/flyout pixels were generated and visually inspected locally for the initial proof targets
+- Next action: coordinator review, optional broader validation, and commit/handoff if authorized by the owning workflow
 
 ## Goal
 
@@ -151,22 +151,24 @@ Synthesized outcome: no human-needed decision or plan-level blocker was found fo
 
 Start with a compact first pass that directly addresses the current failure mode: source-level style changes did not prove actual dropdown pixels.
 
-| Target ID | Size | Seeded state | Reviewer focus |
+Implemented first-pass catalog:
+
+| Target ID | Default size | Seeded state | Reviewer focus |
 | --- | --- | --- | --- |
-| `control-ready-rich` | `900x700` | Rich fake session with default composer visible | Baseline density, text color, transcript/composer balance |
-| `control-agent-picker-open` | `900x700` | Rich/power fake session, `AgentPicker` dropdown open | Normal compact dropdown reference |
-| `control-run-target-flyout` | `900x700` | Power fake session, `RunTargetButton` flyout open | Provider/model/variant panel density, border, radius, typography |
+| `control-normal-dropdown` | `900x700` | Standalone Fluent `ComboBox` with synthetic marker dropdown items | Baseline popup/dropdown pixel inclusion |
+| `control-agent-picker-open` | `900x700` | `OpenCodeControl` with sanitized session and `AgentPicker` dropdown open | Control-owned compact dropdown chrome and popup pixel inclusion |
+| `control-run-target-flyout` | `900x700` | Sanitized session with `RunTargetButton` flyout open | Provider/model/variant panel density, border, radius, typography |
 | `control-run-target-model-dropdown-open` | `900x700` | Run-target flyout open plus model picker dropdown open | Direct comparison against normal dropdown list chrome |
-| `control-compact-composer` | `360x700` | Power fake session in narrow width | Send/Stop rail, Attach/Agent/RunTarget folded layout, clipping/overlap |
-| `control-startup-overlay` | `900x700` | No session/needs startup | Startup affordance and backdrop/scrim |
-| `control-session-menu` | `900x700` | Fake session with session menu open | Menu panel density and surface styling |
-| `control-composer-suggestions` | `900x700` | Composer text that opens suggestions | Suggestion card density and selected row visibility |
-| `control-mixed-transcript` | `900x700` | Mixed fake transcript with tool/detail content expanded | Markdown/code/tool/detail visual balance |
-| `sample-zellij-shell` | `1600x980` | Zellij sample shell with stubbed/fake pane lifecycle | Workspace bar, pane seams, embedded controls, layout selector if feasible |
+| `control-constrained-width` | `900x700`; use `360x700` for narrow proof | Sanitized session at requested width with composer selectors visible | Composer folding, clipping, and density under constrained width |
+| `control-mixed-transcript` | `900x700` | Sanitized mixed transcript with markdown, reasoning, tool, and file rows | Markdown/code/tool/detail visual balance |
 
-For `sample-zellij-shell`, use sanitized synthetic workspace labels and a sidecar-free pane lifecycle. Do not let the sample's default startup path invoke real `OpenCodeControl.StartAsync()` or sidecar provisioning. Defer this target if keeping it sidecar-free requires public product API or broad sample seams.
+Skipped/deferred first-pass catalog entry:
 
-Defer DebugHost-specific captures unless a later task needs debug-panel proof. Defer committed baselines and exhaustive sample states.
+| Target ID | Status | Reason |
+| --- | --- | --- |
+| `sample-zellij-shell` | skipped in manifest | Deferred because keeping it sidecar-free in this pass without public product APIs, sample orchestration, or broad sample-host seams was not feasible within the authorized conservative scope |
+
+Deferred/future candidates from the original broader catalog: `control-ready-rich`, `control-compact-composer`, `control-startup-overlay`, `control-session-menu`, and `control-composer-suggestions`. They are not current implementation obligations and should be promoted only by a later task that needs those visual states. Defer DebugHost-specific captures unless a later task needs debug-panel proof. Defer committed baselines and exhaustive sample states.
 
 ### Phase 4: Docs And Workflow Integration
 
@@ -296,8 +298,9 @@ Future implementation validation:
 
 ## Manual Blocker And Bypass Ledger
 
-- Manual UI validation: not part of this planning task.
-- Snapshot generation: not run because the requested scope is plan-only and the mechanism does not exist yet.
+- Manual UI validation: not run; the current implementation used headless PNG generation and local image inspection only, not Windows/manual app smoke.
+- Snapshot generation: passed locally for `.ui-snapshots/run-local/` first-pass captures; artifacts remain ignored/transient and are not intended for commit.
+- `sample-zellij-shell`: skipped/deferred because keeping it sidecar-free in this pass without public product APIs, sample orchestration, or broad sample-host seams was not feasible within the authorized conservative scope.
 - External vision services: not authorized and out of scope for the first pass.
 - Real user/provider/session data: not authorized and out of scope.
 
@@ -334,3 +337,8 @@ Do not fix the model selector styling as part of implementing the mechanism unle
 - [x] status: done | owner: investigate max-confidence lane 3 | scope: target/privacy/artifact hygiene | deliverable: sanitized fixture and run-relative artifact recommendations | verification: `session-id-0837` report | blocker: none
 - [x] status: done | owner: investigate max-confidence lane 4 | scope: validation/workflow/docs | deliverable: sidecar-free validation and docs routing recommendations | verification: `session-id-0836` report | blocker: none
 - [x] status: done | owner: @build | scope: max-confidence synthesis | deliverable: plan refinements incorporated without implementation | verification: this file | blocker: none
+- [x] status: done | owner: @implementation | scope: tool project | deliverable: non-packable `tools/OpenCodeAvalonia.UiSnapshots` runner with `--list`, `--out`, `--only`, `--sizes`, sanitized fixtures, manifest, gallery, and Skia-backed Avalonia.Headless capture | verification: `dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --list`; snapshot generation command below | blocker: none
+- [x] status: done | owner: @implementation | scope: popup/flyout proof | deliverable: generated PNGs for `control-agent-picker-open`, `control-run-target-flyout`, and `control-run-target-model-dropdown-open` with visible dropdown/flyout pixels | verification: `dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-agent-picker-open,control-run-target-flyout,control-run-target-model-dropdown-open`; local image inspection of generated PNGs | blocker: none
+- [x] status: done | owner: @implementation | scope: docs integration | deliverable: UI snapshot playbook plus test-selection, repo-map, docs index, and current-state routing updates | verification: reviewed docs diff | blocker: none
+- [x] status: done | owner: @implementation | scope: deferred target classification | deliverable: `sample-zellij-shell` listed and manifest-skipped without adding public APIs, sample orchestration, or broad sample seams | verification: full catalog run includes skipped manifest entries | blocker: none
+- [x] status: done | owner: @implementation | scope: review-finding fix | deliverable: popup-proof failure now marks proof-required targets failed and the active plan catalog matches the implemented first-pass target catalog | verification: targeted post-review validation run | blocker: none

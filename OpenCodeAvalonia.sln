@@ -33,6 +33,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenCodeAvalonia.ZellijSamp
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenCodeAvalonia.SidecarEnsure", "tools\OpenCodeAvalonia.SidecarEnsure\OpenCodeAvalonia.SidecarEnsure.csproj", "{B09C0A43-4C9B-42F9-9A9C-08A5366E0F2B}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenCodeAvalonia.UiSnapshots", "tools\OpenCodeAvalonia.UiSnapshots\OpenCodeAvalonia.UiSnapshots.csproj", "{DD7802C7-4549-4D52-B0F8-E1699B508B8E}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -175,6 +177,18 @@ Global
 		{B09C0A43-4C9B-42F9-9A9C-08A5366E0F2B}.Release|x64.Build.0 = Release|Any CPU
 		{B09C0A43-4C9B-42F9-9A9C-08A5366E0F2B}.Release|x86.ActiveCfg = Release|Any CPU
 		{B09C0A43-4C9B-42F9-9A9C-08A5366E0F2B}.Release|x86.Build.0 = Release|Any CPU
+		{DD7802C7-4549-4D52-B0F8-E1699B508B8E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DD7802C7-4549-4D52-B0F8-E1699B508B8E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DD7802C7-4549-4D52-B0F8-E1699B508B8E}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{DD7802C7-4549-4D52-B0F8-E1699B508B8E}.Debug|x64.Build.0 = Debug|Any CPU
+		{DD7802C7-4549-4D52-B0F8-E1699B508B8E}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{DD7802C7-4549-4D52-B0F8-E1699B508B8E}.Debug|x86.Build.0 = Debug|Any CPU
+		{DD7802C7-4549-4D52-B0F8-E1699B508B8E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DD7802C7-4549-4D52-B0F8-E1699B508B8E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DD7802C7-4549-4D52-B0F8-E1699B508B8E}.Release|x64.ActiveCfg = Release|Any CPU
+		{DD7802C7-4549-4D52-B0F8-E1699B508B8E}.Release|x64.Build.0 = Release|Any CPU
+		{DD7802C7-4549-4D52-B0F8-E1699B508B8E}.Release|x86.ActiveCfg = Release|Any CPU
+		{DD7802C7-4549-4D52-B0F8-E1699B508B8E}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -191,5 +205,6 @@ Global
 		{A1A75EBC-D197-42A9-A046-E9AA26978662} = {F8E81A3B-40BE-4D5F-91DF-60611F0FBB77}
 		{2347C9A5-9CE6-46D0-B8C7-DEF4B4F022CA} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{B09C0A43-4C9B-42F9-9A9C-08A5366E0F2B} = {0E16469B-08B2-4D1A-9C54-38037D448D19}
+		{DD7802C7-4549-4D52-B0F8-E1699B508B8E} = {0E16469B-08B2-4D1A-9C54-38037D448D19}
 	EndGlobalSection
 EndGlobal

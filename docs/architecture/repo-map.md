@@ -25,7 +25,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `docs/reference/` | Host-facing contracts, release posture, compatibility, and acceptance criteria |
 | `plans/` | Dated execution records and gap ledgers; see `plans/README.md` before relying on an old plan |
 | `scripts/` | Repo-local helper scripts, including measured tests, legacy current-RID dev sidecar preparation, guarded agent workflow phases, and merge-closeout recovery |
-| `tools/` | Repo-owned non-product console tools, including the .NET current-RID dev sidecar ensure tool |
+| `tools/` | Repo-owned non-product console tools, including the .NET current-RID dev sidecar ensure tool and opt-in UI snapshot vision runner |
 | `src/` | Product code |
 | `samples/` | Debug/proof and sample-host code; the landed DebugHost is separate from the early richer Zellij sample host |
 | `tests/` | Automated verification |
@@ -42,6 +42,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `samples/OpenCodeAvalonia.DebugHost` | Current runnable one-control debug/proof host with host-owned configuration/navigation, delegated external opens, optional host approval/question bridge routing, visible-context helper, opt-in local HTTP diagnostics, side-by-side control/debug layout, and Debug current-RID dev-sidecar ensure step |
 | `samples/OpenCodeAvalonia.ZellijSampleHost` | Early richer non-packable Zellij-style sample shell with host-owned sample tabs, compact workspace bar/header toggling, workspace paths, pane overrides, sample-local `swap_tiled_layout` parsing/layout cycling, constructor-seeded pane auto-start, dynamic sample pane add with immediate startup plus hold-to-close visible pane removal for layout testing, pane chrome in the reusable control toolbar, centered control startup affordance as retry fallback after startup failures, pane-scoped empty-session workspace switching, close-time shutdown of started/pending panes, Debug current-RID dev-sidecar ensure step, and real `OpenCodeControl` instances without claiming later archive/retention/parity/recovery/provider/live-validation work |
 | `tools/OpenCodeAvalonia.SidecarEnsure` | Non-packable .NET console tool that replaces the normal PowerShell sidecar ensure path for sample Debug builds and Windows launchers while preserving current-RID custom sidecar provenance/cache behavior |
+| `tools/OpenCodeAvalonia.UiSnapshots` | Non-packable UI snapshot vision runner that uses tool-local sanitized fixtures, Avalonia.Headless, Skia rendered-frame capture, manifest output, and a self-contained gallery under ignored `.ui-snapshots/` for opt-in visual review |
 | `tests/OpenCodeAvalonia.Core.Tests` | Contract and model coverage |
 | `tests/OpenCodeAvalonia.Controls.Tests` | Headless control behavior, transcript, composer, lifecycle, and UI projection coverage; `OpenCodeControlTests` is split into focused partial files with shared fixtures/helpers |
 | `tests/OpenCodeAvalonia.Runtime.Tests` | Runtime, sidecar identity, fail-closed behavior, fake-server, persistence, visible-context, `/turns`, and live custom-sidecar proof coverage |
@@ -90,6 +91,7 @@ Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleHost`, `samples/Open
 | `docs/playbooks/agent-workflow-scripts.md` | Repo helper-script side effects, WSL workflow parameters, Windows launcher notes, and blocked-output reporting; reusable Git procedure lives in `worktree-flow` |
 | `docs/playbooks/code-style.md` | C#/.NET/Avalonia code style guidance without formatter/analyzer enforcement |
 | `docs/playbooks/debug-host-live-diagnostics.md` | Debug-only loopback diagnostics usage for DebugHost |
+| `docs/playbooks/ui-snapshot-vision.md` | Opt-in UI snapshot vision workflow, target catalog, artifact hygiene, and reporting rules |
 | `plans/README.md` | Current plan authority index, area routing, and high-risk historical-plan warnings |
 
 ## Plan Routing

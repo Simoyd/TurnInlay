@@ -1,0 +1,64 @@
+# UI Snapshot Vision
+
+This playbook covers the opt-in UI snapshot vision workflow for visual review of Avalonia control changes. It is a write-mode validation aid, not a product API, golden-image approval system, CI gate, or replacement for deterministic tests.
+
+## When To Run
+
+Run UI snapshots when a change affects visible control layout, dropdowns, flyouts, transcript density, composer chrome, or sample-local visual surfaces and a rendered image would reduce source-only styling risk.
+
+Do not run this workflow during read-only investigation. It writes transient artifacts under ignored `.ui-snapshots/`.
+
+## Commands
+
+List available and deferred targets:
+
+```bash
+dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --list
+```
+
+Capture the first popup/flyout proof targets:
+
+```bash
+dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-agent-picker-open,control-run-target-flyout,control-run-target-model-dropdown-open
+```
+
+Capture selected targets at explicit DIP sizes:
+
+```bash
+dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-constrained-width,control-mixed-transcript --sizes 900x700,360x700,1600x980
+```
+
+The runner initializes Avalonia.Headless with Skia rendering and writes artifacts under `.ui-snapshots/run-local/` by default.
+
+## Outputs
+
+Each run writes:
+
+- `manifest.json` with target id, requested DIP size, actual PNG pixel size, status, run-relative output path, popup-proof status where relevant, reviewer notes, and environment/capture metadata.
+- `index.html` as a self-contained local gallery with relative image links and no external scripts, styles, or services.
+- PNG files grouped by target id and size.
+
+The manifest and gallery must not contain absolute repo, home, temp, provider/account, or workspace paths. Generated artifacts remain transient and ignored; do not stage PNGs or galleries for normal implementation work.
+
+## Target Catalog
+
+Available first-pass targets:
+
+- `control-normal-dropdown`: standalone Fluent ComboBox dropdown reference for popup pixel capture.
+- `control-agent-picker-open`: `OpenCodeControl` with the agent selector dropdown open.
+- `control-run-target-flyout`: `OpenCodeControl` with the run-target flyout open.
+- `control-run-target-model-dropdown-open`: run-target flyout plus nested model dropdown open.
+- `control-constrained-width`: narrow/control composer layout proof.
+- `control-mixed-transcript`: mixed sanitized transcript density proof.
+
+Deferred first-pass target:
+
+- `sample-zellij-shell`: skipped until it can remain sidecar-free without public product APIs, sample orchestration, or broad sample-host seams.
+
+## Review And Reporting
+
+Review `index.html` first, then open individual PNGs when needed. For popup/flyout targets, verify the marker dropdown or flyout labels are visible in the PNG, not merely that the base control rendered.
+
+Report snapshot validation as `passed`, `failed`, `timed out`, `blocked`, or `not run`. If PNGs were generated but not visually inspected, say snapshot generation `passed` and visual acceptance `not run` or `not claimed`.
+
+Do not use external AI/vision services unless explicitly authorized for the current task. Do not use real sessions, provider/account labels, prompts, workspace paths, timestamps, or raw test data as snapshot fixtures.
