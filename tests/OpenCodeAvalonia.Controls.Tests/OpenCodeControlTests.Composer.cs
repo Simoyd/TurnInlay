@@ -122,7 +122,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Contains("composerSecondaryAction", attachButton!.Classes);
             Assert.Contains("composerSelector", agentPicker!.Classes);
             Assert.Contains("composerSelector", runTargetButton!.Classes);
-            Assert.Contains("runTargetSelector", runTargetButton.Classes);
+            Assert.DoesNotContain("runTargetSelector", runTargetButton.Classes);
             Assert.DoesNotContain("inlineSelector", agentPicker.Classes);
             Assert.DoesNotContain("inlineSelector", runTargetButton.Classes);
             Assert.Equal("Attach prompt file", AutomationProperties.GetName(attachButton));
@@ -138,12 +138,48 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSelectorMinHeight"), agentPicker.MinHeight);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSelectorFontSize"), agentPicker.FontSize);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerAgentSelectorWidth"), agentPicker.Width);
+            Assert.Equal(BrushColor(agentPicker.Background), BrushColor(runTargetButton.Background));
+            Assert.Equal(BrushColor(agentPicker.BorderBrush), BrushColor(runTargetButton.BorderBrush));
+            Assert.Equal(agentPicker.BorderThickness, runTargetButton.BorderThickness);
+            Assert.Equal(agentPicker.CornerRadius, runTargetButton.CornerRadius);
+            Assert.Equal(Colors.Transparent, BrushColor(runTargetButton.Background));
+            Assert.Equal(Colors.Transparent, BrushColor(runTargetButton.BorderBrush));
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSelectorPadding"), runTargetButton.Padding);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSelectorMinHeight"), runTargetButton.MinHeight);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerSelectorFontSize"), runTargetButton.FontSize);
-            Assert.Equal(ReadResource<CornerRadius>(control, "OpenCodeControlSelectorCornerRadius"), runTargetButton.CornerRadius);
-            AssertBrushColor(runTargetButton.Background, "#171C25", "Run target selector background");
-            AssertBrushColor(runTargetButton.BorderBrush, "#26303D", "Run target selector border");
+            Assert.Equal(agentPicker.Padding, runTargetButton.Padding);
+            Assert.Equal(agentPicker.MinHeight, runTargetButton.MinHeight);
+            Assert.Equal(agentPicker.FontSize, runTargetButton.FontSize);
+            var agentTemplateBackground = Assert.Single(agentPicker.GetVisualDescendants()
+                .OfType<Border>()
+                .Where(border => border.Name == "Background"));
+            var runTargetTemplatePresenter = Assert.Single(runTargetButton.GetVisualDescendants()
+                .OfType<ContentPresenter>()
+                .Where(presenter => presenter.Name == "PART_ContentPresenter"));
+            Assert.Equal(BrushColor(agentTemplateBackground.Background), BrushColor(runTargetTemplatePresenter.Background));
+            Assert.Equal(BrushColor(agentTemplateBackground.BorderBrush), BrushColor(runTargetTemplatePresenter.BorderBrush));
+
+            window.MouseMove(CenterOf(agentPicker, window), RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+            AssertBrushColor(agentPicker.Background, "#17202C", "Agent selector hover background");
+            AssertBrushColor(agentPicker.BorderBrush, "#273344", "Agent selector hover border");
+            AssertBrushColor(agentTemplateBackground.Background, "#17202C", "Agent selector template hover background");
+            AssertBrushColor(agentTemplateBackground.BorderBrush, "#273344", "Agent selector template hover border");
+            var agentHoverBackground = BrushColor(agentPicker.Background);
+            var agentHoverBorder = BrushColor(agentPicker.BorderBrush);
+            var agentTemplateHoverBackground = BrushColor(agentTemplateBackground.Background);
+            var agentTemplateHoverBorder = BrushColor(agentTemplateBackground.BorderBrush);
+
+            window.MouseMove(CenterOf(runTargetButton, window), RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+            Assert.Equal(agentHoverBackground, BrushColor(runTargetButton.Background));
+            Assert.Equal(agentHoverBorder, BrushColor(runTargetButton.BorderBrush));
+            AssertBrushColor(runTargetButton.Background, "#17202C", "Run target selector hover background");
+            AssertBrushColor(runTargetButton.BorderBrush, "#273344", "Run target selector hover border");
+            Assert.Equal(agentTemplateHoverBackground, BrushColor(runTargetTemplatePresenter.Background));
+            Assert.Equal(agentTemplateHoverBorder, BrushColor(runTargetTemplatePresenter.BorderBrush));
+            AssertBrushColor(runTargetTemplatePresenter.Background, "#17202C", "Run target selector template hover background");
+            AssertBrushColor(runTargetTemplatePresenter.BorderBrush, "#273344", "Run target selector template hover border");
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerPromptRowSpacing"), composerPromptLayout!.RowSpacing);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerActionGap"), composerPromptLayout.ColumnSpacing);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerPrimaryRailGap"), composerPromptLayout.PrimaryRailSpacing);
@@ -167,6 +203,12 @@ public sealed partial class OpenCodeControlTests
             window.Close();
             await fakeSession.DisposeAsync();
             return true;
+
+            static Point CenterOf(Control child, Visual ancestor)
+            {
+                var bounds = GetBoundsRelativeTo(child, ancestor);
+                return new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+            }
         }, CancellationToken.None);
     }
 

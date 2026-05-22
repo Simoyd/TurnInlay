@@ -150,12 +150,7 @@
     <Setter Property="Background" Value="#17202C" />
     <Setter Property="BorderBrush" Value="#273344" />
   </Style>
-  <Style Selector="Button.composerSelector.runTargetSelector">
-    <Setter Property="Background" Value="{DynamicResource OpenCodeControlPanelSubtleBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlStrokeSoftBrush}" />
-    <Setter Property="CornerRadius" Value="{DynamicResource OpenCodeControlSelectorCornerRadius}" />
-  </Style>
-  <Style Selector="Button.composerSelector.runTargetSelector:pointerover">
+  <Style Selector="Button.composerSelector:pointerover /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="#17202C" />
     <Setter Property="BorderBrush" Value="#273344" />
   </Style>
@@ -194,6 +189,10 @@
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
   <Style Selector="ComboBox.composerSelector:pointerover">
+    <Setter Property="Background" Value="#17202C" />
+    <Setter Property="BorderBrush" Value="#273344" />
+  </Style>
+  <Style Selector="ComboBox.composerSelector:pointerover /template/ Border#Background">
     <Setter Property="Background" Value="#17202C" />
     <Setter Property="BorderBrush" Value="#273344" />
   </Style>

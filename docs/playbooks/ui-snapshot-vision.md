@@ -48,6 +48,9 @@ Available first-pass targets:
 - `control-agent-picker-open`: `OpenCodeControl` with the agent selector dropdown open.
 - `control-run-target-flyout`: `OpenCodeControl` with the run-target flyout open.
 - `control-run-target-model-dropdown-open`: run-target flyout plus nested model dropdown open.
+- `control-selector-parity-normal`: closed composer agent/run-target selectors with no pointer-over selector state.
+- `control-selector-parity-agent-hover`: closed composer agent/run-target selectors with pointer over the agent selector.
+- `control-selector-parity-run-target-hover`: closed composer agent/run-target selectors with pointer over the run-target selector.
 - `control-constrained-width`: narrow/control composer layout proof.
 - `control-mixed-transcript`: mixed sanitized transcript density proof.
 

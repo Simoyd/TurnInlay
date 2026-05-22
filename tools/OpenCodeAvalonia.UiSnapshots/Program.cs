@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Skia;
@@ -374,6 +375,9 @@ internal static class SnapshotTargetCatalog
             new("control-normal-dropdown", "Standalone Fluent ComboBox dropdown reference to prove popup pixel capture.", true, () => NormalDropdownScene.Create(), RequiresPopupProof: true),
             new("control-run-target-flyout", "OpenCodeControl run-target flyout open with sanitized provider/model labels.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RunTargetFlyout), RequiresPopupProof: true),
             new("control-run-target-model-dropdown-open", "OpenCodeControl run-target flyout plus nested model dropdown open.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RunTargetModelDropdownOpen), RequiresPopupProof: true),
+            new("control-selector-parity-agent-hover", "OpenCodeControl closed composer selectors with the agent selector pointer-over state.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.SelectorParityAgentHover)),
+            new("control-selector-parity-normal", "OpenCodeControl closed composer selectors with no pointer-over selector state.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.SelectorParityNormal)),
+            new("control-selector-parity-run-target-hover", "OpenCodeControl closed composer selectors with the run-target selector pointer-over state.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.SelectorParityRunTargetHover)),
             new("sample-zellij-shell", "Deferred: sidecar-free sample-shell capture would require broader sample seams in this first pass.", false, DeferredScene.Create, DeferredReason: "Deferred to avoid public product APIs, sample orchestration, or broad sample-host seams."),
         ];
     }
@@ -391,6 +395,9 @@ internal enum ControlFixtureKind
     AgentPickerOpen,
     RunTargetFlyout,
     RunTargetModelDropdownOpen,
+    SelectorParityNormal,
+    SelectorParityAgentHover,
+    SelectorParityRunTargetHover,
     ConstrainedWidth,
     MixedTranscript,
 }
@@ -429,6 +436,12 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
                 return await OpenRunTargetFlyoutAsync(openModelDropdown: false);
             case ControlFixtureKind.RunTargetModelDropdownOpen:
                 return await OpenRunTargetFlyoutAsync(openModelDropdown: true);
+            case ControlFixtureKind.SelectorParityNormal:
+                return await PrepareSelectorParityAsync(window, hoverAgentPicker: false, hoverRunTarget: false);
+            case ControlFixtureKind.SelectorParityAgentHover:
+                return await PrepareSelectorParityAsync(window, hoverAgentPicker: true, hoverRunTarget: false);
+            case ControlFixtureKind.SelectorParityRunTargetHover:
+                return await PrepareSelectorParityAsync(window, hoverAgentPicker: false, hoverRunTarget: true);
             case ControlFixtureKind.ConstrainedWidth:
                 _control.SetDraftText("Inspect the fixture-only renderer notes.");
                 return PopupProof.NotApplicable;
@@ -458,6 +471,32 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
         return picker.IsDropDownOpen
             ? PopupProof.Open("AgentPicker.IsDropDownOpen=true; marker items VISION_AGENT_ALPHA/VISION_AGENT_BETA should be visible in the PNG.")
             : PopupProof.Failed("AgentPicker dropdown did not remain open.");
+    }
+
+    private async Task<PopupProof> PrepareSelectorParityAsync(Window window, bool hoverAgentPicker, bool hoverRunTarget)
+    {
+        var picker = GetControlField<ComboBox>("_agentPicker");
+        var button = GetControlField<Button>("_runTargetButton");
+        if (picker is null || button is null)
+        {
+            return PopupProof.Failed("AgentPicker or RunTargetButton was not found.");
+        }
+
+        if (hoverAgentPicker)
+        {
+            window.MouseMove(CenterOf(picker, window), RawInputModifiers.None);
+        }
+        else if (hoverRunTarget)
+        {
+            window.MouseMove(CenterOf(button, window), RawInputModifiers.None);
+        }
+        else
+        {
+            window.MouseMove(new Point(1, 1), RawInputModifiers.None);
+        }
+
+        await Program.PumpRenderedFrameAsync(2);
+        return PopupProof.NotApplicable;
     }
 
     private async Task<PopupProof> OpenRunTargetFlyoutAsync(bool openModelDropdown)
@@ -499,6 +538,14 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
     {
         var field = typeof(OpenCodeControl).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
         return field?.GetValue(_control) as T;
+    }
+
+    private static Point CenterOf(Control child, Visual ancestor)
+    {
+        var point = child.TranslatePoint(new Point(0, 0), ancestor);
+        return point is { } topLeft
+            ? new Point(topLeft.X + child.Bounds.Width / 2, topLeft.Y + child.Bounds.Height / 2)
+            : new Point(1, 1);
     }
 }
 
