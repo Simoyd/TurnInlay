@@ -4,7 +4,7 @@ Date: 2026-05-21
 
 ## Status
 
-- Phase: max-confidence reviewed; ready-for-implementation planning only.
+- Phase: max-confidence reviewed, merged with latest `origin/dev`, and ready-for-implementation planning only.
 - Current confidence: high for sequence and boundaries after initial and follow-up read-only review lanes.
 - Next action: make this plan available to the implementation owner, then start WU7/WU10 operator parity in a separate write task; do not implement from this plan-writing task.
 
@@ -27,6 +27,7 @@ This plan gets the repo from the already-landed shared-sidecar/Zellij proof base
 - `docs/reference/desktop-parity-seams.md`
 - `docs/reference/release-readiness.md`
 - `docs/playbooks/test-selection.md`
+- `docs/playbooks/ui-snapshot-vision.md`
 - `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md`
 - `plans/README.md`
 - `plans/2026-05-03-rc-prioritization-plan.md`
@@ -129,6 +130,7 @@ Validation expectations:
 - `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeSidecar"` with strict current-RID artifact setup for runtime route/action/fork claims.
 - `Risk=RuntimePolling` only if event/polling/active-run settling changes.
 - `Risk=TranscriptRendering` or `Risk=TranscriptScroll` when tool-row rendering, transcript projection, expansion state, scroll anchoring, or import/export presentation behavior is materially touched.
+- Opt-in UI snapshot vision captures from `docs/playbooks/ui-snapshot-vision.md` when visible control layout, dropdowns, flyouts, transcript density, composer chrome, or other UI-sensitive WU7/WU10 surfaces are changed. Snapshot generation/visual review supplements deterministic tests and risk groups; it is not a product API, golden baseline, CI gate, live sidecar proof, or substitute for manual Windows UI smoke when that is explicitly required.
 
 ### 2. WU9 Provider, Account, And Config Boundary Audit
 
@@ -235,6 +237,7 @@ Before asking the user to manually validate again, the implementation owner shou
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed after the final integrated code point.
 - Exact failing tests rerun and recorded if any validation failed during implementation.
 - Matching risk groups run and recorded, including `Risk=RuntimeSidecar` for runtime route/event/artifact claims and `Risk=ControlRichSurface` for rich control/operator surfaces.
+- UI snapshot vision generation and visual review recorded for UI-sensitive control/sample visual changes when it materially reduces source-only styling risk; if not run, record `not run` with the reason.
 - A manual validation checklist prepared for the user's phase, with covered and uncovered scope. GUI/app launches remain manual/operator-owned unless explicitly authorized for the exact launch.
 
 ## Defaults And Decisions Made
@@ -251,6 +254,8 @@ Before asking the user to manually validate again, the implementation owner shou
 - SampleHost persistence/recovery is illustrative sample shell behavior, not product shell doctrine.
 - Destructive archive/delete/kill/retention remains deferred.
 - Early SampleHost manual screenshots and current Zellij polish do not count as evidence for these three units.
+- The latest merged `origin/dev` adds `tools/OpenCodeAvalonia.UiSnapshots` plus `docs/playbooks/ui-snapshot-vision.md`; use it as optional write-mode visual evidence for UI-sensitive implementation slices, not as a new completion requirement for non-visual runtime/provider/persistence work.
+- The latest merged model-selector style parity slice narrows selector chrome styling risk, but it is not WU7/WU10 operator-parity implementation evidence for tool/action visibility, runtime actions, fork/select-turn behavior, or composer transactional reproof.
 
 ## Human-Needed Decisions
 
@@ -301,8 +306,10 @@ Because this plan was created on local branch `ai/prevalidation-rc-plan`, future
 | Dispatch max-confidence follow-up lanes | Complete | Six additional read-only investigate lanes are recorded above for product scope, runtime seams, control UX, persistence safety, provider boundary, and validation/handoff. |
 | Synthesize plan | Complete | This artifact captures the three-unit sequence, defaults, blockers, validation, and manual-validation entry criteria. |
 | Synthesize max-confidence refinements | Complete | Follow-up material findings were folded into WU7/WU10, WU9, WU8, validation-entry, human-decision, gap, and handoff sections without changing implementation scope. |
+| Merge latest `origin/dev` | Complete | Task branch merged current `origin/dev`, including UI snapshot vision tooling/playbook and model selector style parity, with no sequence/order change. |
+| Refresh plan after latest merge | Complete | Added UI snapshot vision as optional WU7/WU10 visual-validation evidence and clarified that landed selector styling does not satisfy the remaining operator-parity units. |
 | Update routing docs | Complete | `plans/README.md` and `docs/architecture/current-state.md` route to this plan. |
-| Validate docs-only changes | Complete | `git diff --check` passed after the max-confidence refinements; Markdown conflict-marker scan returned no matches; targeted stale completion-claim wording matches were reviewed as proof/condition wording, not completion claims. |
+| Validate docs-only changes | Complete | `git diff --check` passed after the max-confidence refinements and after the latest-merge refresh; Markdown conflict-marker scans returned no matches; targeted stale completion-claim wording matches were reviewed as proof/condition wording or explicit non-completion caveats, not completion claims. |
 | Commit task-branch handoff | Complete | Local task-branch commit captures this plan/routing update; final response records the exact tip hash. |
 
 ## Manual Blocker And Bypass Ledger
@@ -321,4 +328,5 @@ Docs-only validation for this planning task:
 - Passed: Markdown conflict-marker scan returned no matches.
 - Reviewed: targeted stale/claim wording review for accidental WU7/WU8/WU9/WU10/WU11/provider/persistence completion claims found one false-positive route sentence in `docs/architecture/current-state.md`; that sentence now says the route "runs through" the three units rather than implying completion.
 - Reviewed after max-confidence refinements: targeted stale completion-claim scan in this plan returned only proof/condition wording such as "gap is proven," "after product snapshot/recovery truth is proven," and "proof are complete"; no WU7/WU8/WU9/WU10/WU11/provider/persistence implementation-complete claim was introduced.
+- Reviewed after latest-merge refresh: targeted stale completion-claim scan matched provider-proof guard wording, upstream-proof blocker wording, and the new explicit note that landed selector styling does not satisfy remaining operator-parity units; no WU7/WU8/WU9/WU10/WU11/provider/persistence implementation-complete claim was introduced.
 - Product build/tests: not applicable because this task writes only planning/routing docs and does not change product code, contracts, build/test files, runtime behavior, or sidecar expectations.
