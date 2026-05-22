@@ -2,9 +2,9 @@
 
 Date: 2026-05-22
 
-Status: Max-confidence reviewed planning record. Do not implement from this plan until the user explicitly promotes it into an implementation task after compaction/resume. This plan captures the desired C# LSP workflow for agents that start in the protected root, later create task worktrees, and need semantic C# navigation inside those task worktrees without restarting OpenCode.
+Status: First-slice implementation record with mixed validation evidence. Do not use this plan as a clean completion claim until the coordinator accepts or resolves the known non-blocking `csharp-ls` stderr risk and completes the requested handoff steps.
 
-Current confidence: ready for implementation handoff once the future agent reruns repo preflight and promotes the plan. The conservative implementation default is repo-local non-product tooling with repo-local ignored transient state; no product/runtime/control public surface should change for the first slice.
+Current confidence: implementation evidence supports the repo-local non-product broker behavior in this environment, with no product/runtime/control public surface added. The evidence does not prove fully clean real-smoke stderr, and it does not prove all `csharp-ls`/MSBuild/Roslyn/NuGet side effects are repo-local.
 
 ## User Request
 
@@ -235,6 +235,62 @@ Avoid intentionally running both OpenCode native C# LSP and broker C# LSP for th
 - If real `csharp-ls` smoke becomes an automated slow test, tag it with a dedicated risk group such as `Risk=LspBroker` and update `docs/playbooks/test-selection.md`.
 - Product `dotnet` tests are not required for a plan-only doc change, but future broker implementation should run the narrow tests relevant to any repo code/config it changes.
 
+## First Slice Implementation Record
+
+Date: 2026-05-22
+
+Worktree: `/home/operator/source/repos/worktrees/OpenCodeAvalonia-lsp-broker-plan`
+
+Branch: `ai/lsp-broker-plan`
+
+Scope implemented:
+
+- Added `tools/OpenCodeAvalonia.LspBroker`, a non-packable `net10.0` console tool.
+- Added commands `ensure`, `status`, `stop`, `document-symbols`, `hover`, `definition`, `references`, and `diagnostics`.
+- Added persistent per-root/per-solution worker startup through the same repo-local tool; only `ensure` starts workers.
+- Added state under ignored `artifacts/oca-lsp/<worker-key>/`; worker identity includes canonical root, canonical solution, `csharp-ls` command/path/version, server args, and `.NET` version.
+- Added best-effort `0700` state-directory and `0600` token-file permissions where Unix file modes are supported.
+- Added loopback TCP worker IPC with required `X-Oca-Lsp-Token`, surprising `Host` rejection, `Origin` rejection, no permissive CORS, and no token in normal JSON output.
+- Added default server resolution/proof for `csharp-ls --solution OpenCodeAvalonia.sln --loglevel warning` and `.NET 10` SDK availability during `ensure`.
+- Added LSP JSON-RPC framing, initialize payload with process id/client info/rootUri/workspaceFolders/minimal capabilities/UTF-16 position encoding, `initialized`, shutdown plus exit, request timeouts, and `$/cancelRequest` on timeout.
+- Added server-request policy for `workspace/configuration`, `client/registerCapability`, `workspace/applyEdit`, `window/*`, and unknown request rejection.
+- Added `.cs` document sync with `didOpen` once and full-text `didChange` with monotonically increasing versions; solution/project/build/config changes fail closed and require restart.
+- Added compact JSON formatters for document symbols, hover, definition, references, and publish-diagnostics snapshots using root-relative paths and truncation metadata.
+- Added `tests/OpenCodeAvalonia.LspBroker.Tests` with fast unit/fake-server-style coverage for path/root guard, command parsing, worker identity/state path, token secrecy basics, loopback security, JSON-RPC framing, initialize payload/capabilities, server-request handling/rejection, document sync/versioning, and output formatting/truncation.
+- Added solution entries under existing `tools` and `tests` solution folders.
+- Added `docs/playbooks/csharp-lsp-broker.md` and updated `AGENTS.md`, `docs/architecture/repo-map.md`, `docs/architecture/current-state.md`, and `plans/README.md`.
+
+Implementation decisions:
+
+- The first slice uses only BCL/.NET APIs and xUnit test packages already conventional for repo tests.
+- The broker does not add a global/user-installed `oca-lsp` shim.
+- The broker does not add workspace-symbol commands, raw trace-dump commands, arbitrary server negotiation, OmniSharp, or C# Dev Kit integration.
+- Query commands look up existing worker state and fail closed if no matching worker exists; they do not resolve/start `csharp-ls`.
+- Diagnostics MVP uses `textDocument/publishDiagnostics` snapshots after sync rather than pull diagnostics.
+- Request timeout handling cancels and fails closed; it does not claim safe continued operation after uncertain protocol state.
+- Source/build/config freshness changes fail closed with `workspaceChanged`; callers should `stop` and `ensure` again.
+- Native OpenCode sibling-worktree LSP proof remains non-blocking for this repo-local broker slice because the current tool list does not expose an agent-facing native LSP tool in this session.
+
+Validation run during implementation and validation handoff:
+
+- `dotnet test tests/OpenCodeAvalonia.LspBroker.Tests/OpenCodeAvalonia.LspBroker.Tests.csproj --filter "Speed!=Slow"` passed: 13 passed, 0 failed, 0 skipped.
+- `csharp-ls --version` passed: `csharp-ls, 0.24.0.0`.
+- `dotnet --info` passed and showed SDK `10.0.107`.
+- Real broker smoke `ensure`, `status`, `document-symbols`, `hover`, `diagnostics`, and `stop` returned successful JSON against the assigned task worktree; `stop` stopped worker PID `72070`, and post-stop `status` showed the worker was non-running.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed, including `OpenCodeAvalonia.LspBroker.Tests` 13, `OpenCodeAvalonia.Core.Tests` 15, `OpenCodeAvalonia.Runtime.Tests` 317, `OpenCodeAvalonia.Controls.Tests` 220, `OpenCodeAvalonia.DebugHost.Tests` 22, and `OpenCodeAvalonia.ZellijSampleHost.Tests` 83.
+
+Known validation risk:
+
+- Validation is mixed rather than fully clean because `artifacts/oca-lsp/.../worker.log` contained repeated `csharp-ls` `Runtime.ServerStateLoop` `NullReferenceException` stderr during real smoke.
+- Triage verdict from the validation lane: likely non-blocking `csharp-ls 0.24` shutdown/event-loop stderr noise; no broker malformed-frame, missing-response, request-timeout, shutdown, or exit-error evidence was found.
+- Coordinator completion wording must either accept this as a known non-blocking risk or rerun/prove a clean real smoke with the selected `csharp-ls` version.
+
+Validation not run in this lane:
+
+- This docs-only ledger update did not rerun build, tests, or broker smoke.
+- The provided validation evidence did not include a completed exhaustive external cache/temp write audit for `csharp-ls`/MSBuild/Roslyn/NuGet. It found no new global NuGet package proof and observed recent `/tmp/MSBuildTemp*` entries around the validation window, but exact causality was not proven.
+- Completion must not claim all external side effects are repo-local. The proven repo-local broker-owned state remains ignored `artifacts/oca-lsp/`; `dotnet test`/`dotnet run` also produce normal project `bin/`/`obj/` outputs.
+
 ## Open Decisions
 
 | Decision | Options | Current recommendation |
@@ -252,12 +308,14 @@ Avoid intentionally running both OpenCode native C# LSP and broker C# LSP for th
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Implementation approval | Avoid implementing before user is ready | Explicit user promotion into implementation scope after compaction/resume | Current request is max-confidence planning, not implementation | Plan-only artifact | User indicated implementation will happen after compaction | Blocked for implementation | Wait for the future implementation prompt. |
+| Implementation approval | Avoid implementing before user is ready | Explicit user promotion into implementation scope after compaction/resume | Earlier request was max-confidence planning, not implementation | Plan-only artifact until promotion | User promoted implementation on 2026-05-22 | Resolved for first slice | No further action for this slice. |
 | Native LSP tool flag | Agent-visible OpenCode `lsp` tool | Optional user/operator restart or environment configuration if the user wants native tool experimentation | Current process environment cannot be retroactively changed for already-started OpenCode | Broker can serve task worktrees independently | Optional, not required for repo-local broker | Open but non-blocking | Future agent may enable/prove it when convenient; do not block repo-local broker on it. |
-| Broker install location | Durable helper availability across sessions | Choose repo-local versus user/global location | Repo agents cannot mutate out-of-repo user/global paths under current policy | Default to repo-local `tools/` implementation; user/global shim requires separate operator task | Conservative default chosen unless user overrides in a separate context | Defaulted | Implement repo-local first slice when approved. |
-| Broker state/log location | Auditability and cleanup safety | Keep transient state inside assigned task worktree | Out-of-repo caches/logs violate repo write-boundary policy | Use ignored `artifacts/oca-lsp/` state under the task worktree | Conservative default chosen | Defaulted | Future implementation should create/classify only ignored repo-local state. |
-| Native sibling-worktree proof | Avoid duplicating native OpenCode capability | Experimental OpenCode LSP tool may need environment/process setup or source access | Current session did not expose the tool; assigned worktree submodule may be uninitialized after compaction | Source-review or prove if available; otherwise implement broker for remaining gap | Not yet proven | Open but non-blocking for repo-local broker | Future agent should try proof/source-review before coding, then record result. |
-| Server prerequisite proof | Avoid hidden machine-local dependency | Confirm resolved `csharp-ls` binary and `.NET 10` availability | Future implementation may run on a different compacted session/environment | Prefer repo-local/pinned tool resolution; otherwise record exact local prerequisite proof | Not yet proven | Open for implementation | Prove during the implementation smoke before claiming completion. |
+| Broker install location | Durable helper availability across sessions | Choose repo-local versus user/global location | Repo agents cannot mutate out-of-repo user/global paths under current policy | Default to repo-local `tools/` implementation; user/global shim requires separate operator task | Conservative default chosen and implemented | Resolved for first slice | Use repo-local tool; global shim remains out of scope. |
+| Broker state/log location | Auditability and cleanup safety | Keep transient state inside assigned task worktree | Out-of-repo caches/logs violate repo write-boundary policy | Use ignored `artifacts/oca-lsp/` state under the task worktree | Conservative default chosen and implemented | Resolved for broker-owned state | Final validation may still audit language-server/toolchain cache side effects separately. |
+| Native sibling-worktree proof | Avoid duplicating native OpenCode capability | Experimental OpenCode LSP tool may need environment/process setup or source access | Current session did not expose the tool; assigned worktree submodule may be uninitialized after compaction | Source-review or prove if available; otherwise implement broker for remaining gap | User requested broker implementation; native proof is optional and non-blocking | Bypassed for first slice | Future work may re-evaluate native OpenCode LSP if an agent-facing root selector appears. |
+| Server prerequisite proof | Avoid hidden machine-local dependency | Confirm resolved `csharp-ls` binary and `.NET 10` availability | Future implementation may run on a different compacted session/environment | Prefer repo-local/pinned tool resolution; otherwise record exact local prerequisite proof | Local smoke proof recorded | Resolved for this environment | Coordinator validation should repro if relying on a fresh environment. |
+| `csharp-ls` stderr during real smoke | Fully clean real-smoke evidence | Coordinator acceptance of known non-blocking risk, or a rerun/proof with no server stderr | The repeated stderr comes from `csharp-ls 0.24` `Runtime.ServerStateLoop` during smoke despite successful broker JSON responses and shutdown/exit behavior | Treat as known non-blocking risk only if coordinator accepts the triage verdict; otherwise retry with the selected server version or investigate upstream | Not accepted by this docs-only lane | Open non-blocking risk | Coordinator should accept the risk explicitly before clean handoff wording, or require a clean rerun/fix. |
+| External cache/temp write audit | Avoid overclaiming repo-local-only side effects from `csharp-ls`/MSBuild/Roslyn/NuGet | Coordinator acceptance of narrowed proof, or a completed external side-effect audit | The validation evidence found no new global NuGet package proof and saw recent `/tmp/MSBuildTemp*` entries around the validation window, but causality was not exact | First slice documents broker-owned state as repo-local; no stronger claim for language-server/toolchain caches | Narrowed proof not accepted by this docs-only lane | Open non-blocking risk | Coordinator should avoid all-side-effects-repo-local wording unless a stronger audit is completed. |
 
 ## Flat Done Ledger
 
@@ -274,3 +332,13 @@ Avoid intentionally running both OpenCode native C# LSP and broker C# LSP for th
 | Ran max-confidence review pass. | Six read-only investigate lanes reviewed native LSP integration, `csharp-ls` protocol, repo workflow safety, broker operations/security, validation, and implementation sequencing. |
 | Refined future implementation defaults. | This plan now defaults to repo-local `tools/` source, ignored per-worktree state, per-root persistent workers, side-effect classification, current-text sync, root safety, compact output, and real/fake validation gates. |
 | Ran internet-backed review pass. | Five read-only investigate lanes compared the plan against current online C# server, LSP broker, OpenCode LSP, protocol, and local-tooling security references; findings aligned with the plan and produced minor implementation refinements. |
+| User promoted the plan to implementation. | 2026-05-22 implementation prompt scoped the first repo-local broker slice to the existing task worktree and branch with no commit. |
+| Implemented repo-local C# LSP broker tool. | `tools/OpenCodeAvalonia.LspBroker` contains the non-packable `net10.0` broker with `ensure/status/stop/document-symbols/hover/definition/references/diagnostics`. |
+| Implemented broker tests. | `tests/OpenCodeAvalonia.LspBroker.Tests` covers path guard, command parsing, worker identity/state path, token secrecy, loopback security, JSON-RPC framing, initialize payload, server-request policy, document sync/versioning, and formatter truncation. |
+| Added solution entries. | `OpenCodeAvalonia.sln` contains `OpenCodeAvalonia.LspBroker` under `tools` and `OpenCodeAvalonia.LspBroker.Tests` under `tests`. |
+| Added broker playbook and current docs routing. | `docs/playbooks/csharp-lsp-broker.md`, `AGENTS.md`, repo map, current state, and `plans/README.md` now route broker usage as write-mode task-worktree tooling. |
+| Ran focused broker validation. | `dotnet test tests/OpenCodeAvalonia.LspBroker.Tests/OpenCodeAvalonia.LspBroker.Tests.csproj --filter "Speed!=Slow"` passed with 13 tests. |
+| Ran real local broker smoke. | `csharp-ls --version`, `dotnet --info`, and broker `ensure/status/document-symbols/hover/diagnostics/stop` returned successful JSON against the assigned task worktree; `stop` stopped worker PID `72070` and post-stop `status` showed non-running. |
+| Recorded mixed smoke risk. | `artifacts/oca-lsp/.../worker.log` contained repeated `csharp-ls` `Runtime.ServerStateLoop` `NullReferenceException` stderr; triage found no broker malformed-frame, missing-response, timeout, shutdown, or exit-error evidence and treated it as a non-blocking risk pending coordinator acceptance. |
+| Ran repo fast suite. | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed with LspBroker 13, Core 15, Runtime 317, Controls 220, DebugHost 22, and ZellijSampleHost 83. |
+| Recorded external cache/temp audit limits. | Validation evidence found no new global NuGet package proof and observed recent `/tmp/MSBuildTemp*` entries around the validation window without exact causality; completion must not claim all external side effects are repo-local. |

@@ -21,11 +21,11 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `.github/copilot-instructions.md` | Thin pointer back to `AGENTS.md` |
 | `docs/architecture/` | Current truth, product boundary, repo wayfinding, and explanatory architecture notes |
 | `docs/decisions/` | Durable decisions and policy records |
-| `docs/playbooks/` | Repeatable operating procedures |
+| `docs/playbooks/` | Repeatable operating procedures, including the write-mode C# LSP broker route |
 | `docs/reference/` | Host-facing contracts, release posture, compatibility, and acceptance criteria |
 | `plans/` | Dated execution records and gap ledgers; see `plans/README.md` before relying on an old plan |
 | `scripts/` | Repo-local helper scripts, including measured tests, legacy current-RID dev sidecar preparation, guarded agent workflow phases, and merge-closeout recovery |
-| `tools/` | Repo-owned non-product console tools, including the .NET current-RID dev sidecar ensure tool and opt-in UI snapshot vision runner |
+| `tools/` | Repo-owned non-product console tools, including the .NET current-RID dev sidecar ensure tool, opt-in UI snapshot vision runner, and write-mode C# LSP broker |
 | `src/` | Product code |
 | `samples/` | Debug/proof and sample-host code; the landed DebugHost is separate from the early richer Zellij sample host |
 | `tests/` | Automated verification |
@@ -43,11 +43,13 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `samples/OpenCodeAvalonia.ZellijSampleHost` | Early richer non-packable Zellij-style sample shell with host-owned sample tabs, compact workspace bar/header toggling, workspace paths, pane overrides, sample-local `swap_tiled_layout` parsing/layout cycling, constructor-seeded pane auto-start, dynamic sample pane add with immediate startup plus hold-to-close visible pane removal for layout testing, pane chrome in the reusable control toolbar, centered control startup affordance as retry fallback after startup failures, pane-scoped empty-session workspace switching, close-time shutdown of started/pending panes, Debug current-RID dev-sidecar ensure step, and real `OpenCodeControl` instances without claiming later archive/retention/parity/recovery/provider/live-validation work |
 | `tools/OpenCodeAvalonia.SidecarEnsure` | Non-packable .NET console tool that replaces the normal PowerShell sidecar ensure path for sample Debug builds and Windows launchers while preserving current-RID custom sidecar provenance/cache behavior |
 | `tools/OpenCodeAvalonia.UiSnapshots` | Non-packable UI snapshot vision runner that uses tool-local sanitized fixtures, Avalonia.Headless, Skia rendered-frame capture, manifest output, and a self-contained gallery under ignored `.ui-snapshots/` for opt-in visual review |
+| `tools/OpenCodeAvalonia.LspBroker` | Non-packable repo-local C# LSP broker for write-mode task-worktree semantic queries through a loopback/token worker keyed by canonical root, solution, and resolved `csharp-ls` identity |
 | `tests/OpenCodeAvalonia.Core.Tests` | Contract and model coverage |
 | `tests/OpenCodeAvalonia.Controls.Tests` | Headless control behavior, transcript, composer, lifecycle, and UI projection coverage; `OpenCodeControlTests` is split into focused partial files with shared fixtures/helpers |
 | `tests/OpenCodeAvalonia.Runtime.Tests` | Runtime, sidecar identity, fail-closed behavior, fake-server, persistence, visible-context, `/turns`, and live custom-sidecar proof coverage |
 | `tests/OpenCodeAvalonia.DebugHost.Tests` | Debug-host composition, configuration, external-open, visible-context, autosave, host-owned navigation, layout/accessibility metadata, and debug diagnostics proof coverage |
 | `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` | Headless parser, layout-engine, settings, sample-shell composition, default seeded startup with test lifecycle delegates, close-shutdown, and pending-operation button proof for the early Zellij sample host without launching or provisioning the sidecar |
+| `tests/OpenCodeAvalonia.LspBroker.Tests` | Fast unit/fake-server-style coverage for broker path guards, command parsing, state identity, loopback/token security, JSON-RPC framing, LSP initialize payloads, server-request policy, document sync, and output formatting |
 
 Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleHost`, `samples/OpenCodeAvalonia.SampleOrchestration`, `tests/OpenCodeAvalonia.SampleHost.Tests`, and `tests/OpenCodeAvalonia.SampleOrchestration.Tests` are not current projects or path-map entries. Do not recreate the old `SampleHost` path, and do not create sample orchestration from historical canonical-layout plans or future sample-host work. Common runtime/session/control integration belongs under `src/`, not a layered sample project. Sample-shell/demo convenience stays inside the relevant sample host project.
 
@@ -65,6 +67,7 @@ Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleHost`, `samples/Open
 | Sample-only display/demo helpers | Owning sample project | Product assemblies |
 | Durable policy | `docs/decisions/` | Dated plans only |
 | Repeatable procedure | `docs/playbooks/` | Long examples in `AGENTS.md` |
+| Repo-local C# semantic tooling for task worktrees | `tools/OpenCodeAvalonia.LspBroker` plus `docs/playbooks/csharp-lsp-broker.md` | `src/`, samples, global/user install paths, or raw one-off JSON-RPC scripts |
 | Current implementation truth | `docs/architecture/current-state.md` | `AGENTS.md` chronology |
 | Historical execution record | `plans/` | Current authority docs |
 
@@ -89,6 +92,7 @@ Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleHost`, `samples/Open
 | `docs/decisions/` | ADRs and locked policy; `docs/decisions/README.md` routes current process/product decisions |
 | `docs/playbooks/` | Operating playbooks, including docs maintenance, test selection, dispatch prompts, preflight workflow, and Codex workflow summaries |
 | `docs/playbooks/agent-workflow-scripts.md` | Repo helper-script side effects, WSL workflow parameters, Windows launcher notes, and blocked-output reporting; reusable Git procedure lives in `worktree-flow` |
+| `docs/playbooks/csharp-lsp-broker.md` | Write-mode task-worktree C# LSP broker usage, state/security rules, lifecycle, freshness, and validation commands |
 | `docs/playbooks/code-style.md` | C#/.NET/Avalonia code style guidance without formatter/analyzer enforcement |
 | `docs/playbooks/debug-host-live-diagnostics.md` | Debug-only loopback diagnostics usage for DebugHost |
 | `docs/playbooks/ui-snapshot-vision.md` | Opt-in UI snapshot vision workflow, target catalog, artifact hygiene, and reporting rules |
