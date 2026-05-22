@@ -13,14 +13,14 @@ This plan records the suggested implementation order from that audit. It is a pl
 ## Audit Evidence Used
 
 - Five read-only xhigh investigation lanes covered setup/configuration, AXAML/styles, MVVM/lifetimes, custom control/property/API design, and samples/UX.
-- Avalonia MCP guidance consulted included expert rules, compiled binding docs, custom control/property docs, styling docs, responsive layout docs, threading docs, diagnostics migration guidance, and accessibility docs.
-- No build, restore, test, UI launch, DevTools launch, or package validation was run during the audit because the original audit was read-only.
+- Avalonia MCP guidance consulted included expert rules, compiled binding docs, custom control/property docs, styling docs, responsive layout docs, threading docs, diagnostics/deprecation guidance, and accessibility docs.
+- No build, restore, test, UI launch, or package validation was run during the audit because the original audit was read-only.
+- Avalonia DevTools support is explicitly out of scope for this repo by decision `docs/decisions/2026-05-21-no-avalonia-devtools-support.md`; do not add `AvaloniaUI.DiagnosticsSupport`, `.WithDeveloperTools()`, `AttachDeveloperTools()`, or the `AvaloniaUI.DeveloperTools` tool as part of this improvement sequence.
 
 ## Implementation Order
 
 1. **Quick high-confidence fixes**
    - Align Avalonia package family versions, especially `Avalonia.Controls.ItemsRepeater` with the repo's other Avalonia `12.0.1` references.
-   - Add current Debug/DevTools support to sample apps if desired, using `AvaloniaUI.DiagnosticsSupport`, `.WithDeveloperTools()`, and debug-only `AttachDeveloperTools()` rather than deprecated `Avalonia.Diagnostics`.
    - Make Zellij workspace path comparison platform-aware so Linux paths remain case-sensitive.
    - Replace remaining sample workspace picker `.Path.LocalPath` usage with `TryGetLocalPath()` where the storage item may not map cleanly to a local file path.
    - Cache static brushes in hot converters/custom rendering paths instead of repeatedly calling `Brush.Parse(...)`.
@@ -89,7 +89,6 @@ Items in the implementation order that were not in the high-impact list are incl
 - Docs-only plan updates: `git diff --check` and conflict-marker scan are sufficient; product tests are not applicable.
 - Product AXAML/property/threading changes: run targeted headless control tests first, then `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` unless blocked.
 - Sample-only Zellij/DebugHost changes: run matching sample-host headless tests plus the fast suite when practical.
-- DevTools package/startup changes: build affected sample projects; do not launch GUI apps unless explicitly authorized.
 
 ## Flat Done Ledger
 
@@ -97,6 +96,7 @@ Items in the implementation order that were not in the high-impact list are incl
 | --- | --- | --- | --- |
 | 2026-05-21 | Completed five-lane read-only Avalonia audit and MCP synthesis | Conversation audit report and subagent reports | Done |
 | 2026-05-21 | Created durable implementation-order plan | This file | Done |
+| 2026-05-21 | Removed Avalonia DevTools support from the implementation sequence and locked the repo decision out | `docs/decisions/2026-05-21-no-avalonia-devtools-support.md` | Done |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -106,7 +106,6 @@ Items in the implementation order that were not in the high-impact list are incl
 
 ## Open Questions For Later Implementation
 
-- Should DevTools support be added to both sample apps, or kept out until an operator asks for visual runtime inspection?
 - Should samples be forced dark via `RequestedThemeVariant="Dark"`, or made theme-adaptive?
 - Should host slot content intentionally inherit `OpenCodeControl` styling, or should it remain host-styled by default?
 - Should `PlaceholderText` and `HeaderTitle` become styled properties in the first property-system pass, or should the first pass only document why they remain direct?

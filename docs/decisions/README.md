@@ -12,6 +12,7 @@ This index routes agents to current durable decisions. Decision records are hist
 | Completion integrity | `docs/decisions/2026-04-27-agent-completion-integrity-gate.md`, implemented by `AGENTS.md` |
 | Manual blocker and bypass ledger | `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` |
 | Manual QA acceptance checkpoints | `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md` |
+| Avalonia DevTools support | Rejected by `docs/decisions/2026-05-21-no-avalonia-devtools-support.md` |
 | Agent workflow preflight and helper scripts | `docs/decisions/2026-05-08-preflight-first-agent-workflow.md`, narrowing `docs/decisions/2026-04-28-agent-workflow-scripts.md` |
 | Windows task-worktree cleanup | `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` as Windows-only historical/platform cleanup guidance, not the WSL default workflow |
 | Upstream submodule task-branch publication process | `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` |
