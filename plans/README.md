@@ -16,7 +16,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Compaction convergence fixes | `plans/2026-05-01-compaction-convergence-fixes-plan.md` |
 | Current transcript and compaction projection reference | `docs/reference/transcript-projection.md` |
 | Shared app/process sidecar topology | `docs/decisions/2026-05-03-shared-app-process-sidecar-topology.md` and `plans/2026-05-03-shared-sidecar-topology-lock-plan.md` |
-| Avalonia MCP RC/main hardening sequence | `plans/2026-05-21-avalonia-mcp-audit-improvement-plan.md`; advanced theming and power-user follow-up lives in `plans/2026-05-21-avalonia-advanced-theming-power-user-plan.md` |
+| Avalonia MCP RC/main hardening sequence | `plans/2026-05-21-avalonia-mcp-audit-improvement-plan.md`; public customization, broad architecture, and power-user follow-up lives in `plans/2026-05-21-avalonia-advanced-theming-power-user-plan.md` |
 | Parallel control startup coordinator gap | `plans/2026-05-19-parallel-control-startup-coordinator-plan.md` |
 | Desktop parity seam posture and first-release scope | `docs/reference/desktop-parity-seams.md`, `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md`, `plans/2026-05-03-desktop-parity-seams-capture-plan.md`, and `plans/2026-05-03-first-release-desktop-parity-scope-plan.md` |
 | First-release parity implementation sequence | `plans/2026-05-03-first-release-parity-implementation-plan.md`, final WU1-5 gap closure in `plans/2026-05-03-wu1-5-final-gap-closure-plan.md`, and residual final gap-check closure in `plans/2026-05-03-wu1-5-residual-gap-closure-plan.md` |

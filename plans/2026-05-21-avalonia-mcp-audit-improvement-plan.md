@@ -8,7 +8,7 @@ Status: Active RC/main planning record
 
 The user requested a deep Avalonia-focused audit using five read-only `investigate` lanes and Avalonia MCP guidance to identify what the repo would likely do differently if the MCP rules had been available earlier.
 
-This plan records the RC/main subset from that audit. Advanced theming, lookless-control, power-user customization, and broad future validation items are split to `plans/2026-05-21-avalonia-advanced-theming-power-user-plan.md`.
+This plan records the RC/main subset from that audit. Baseline framework quality standards stay here even when rollout is gated. Public customization contracts, lookless-control architecture, power-user features, and broad future validation items are split to `plans/2026-05-21-avalonia-advanced-theming-power-user-plan.md`.
 
 ## Audit Evidence Used
 
@@ -21,8 +21,8 @@ This plan records the RC/main subset from that audit. Advanced theming, lookless
 
 | Lane | Task id | Lens | Result used |
 | --- | --- | --- | --- |
-| RC scope review | `session-id-0835` | RC scope and release-prioritization classification | Recommended package alignment, host-slot isolation, UI-thread dispatch hardening, scoped property classification, and control-only compiled binding work as RC/main; moved project-wide binding defaults, broad theming, fonts, and lookless conversion to future; kept DevTools rejected. |
-| Advanced theming review | `session-id-0834` | Lookless/templated control feasibility and theming architecture | Recommended keeping `OpenCodeControl` as a `UserControl` for RC, preserving current host slots, and moving lookless/control-theme, stable resource-key promises, fonts, and full host customization promises to an advanced plan. |
+| RC scope review | `session-id-0835` | RC scope and release-prioritization classification | Recommended package alignment, host-slot isolation, UI-thread dispatch hardening, scoped property classification, and control-only compiled binding work as RC/main; later user review promoted baseline framework standards and audits here while keeping ungated broad architecture flips out; kept DevTools rejected. |
+| Advanced theming review | `session-id-0834` | Lookless/templated control feasibility and theming architecture | Recommended keeping `OpenCodeControl` as a `UserControl` for RC, preserving current host slots, and moving lookless/control-theme, stable resource-key promises, fonts, and full host customization promises to an advanced plan. Baseline resource inventory remains main-plan framework hygiene. |
 | Product boundary review | `session-id-0833` | Product versus sample ownership | Recommended `src/` for product hardening, sample-local handling for Zellij polish, and future scope for templated-control redesign, command/config UI, diagnostics adapters, and host-owned command/policy work. |
 | Validation sequence review | `session-id-0832` | Validation burden and sequencing risk | Recommended quick RC polish first, then tested product hardening slices, visual/sample polish only with honest scope, and advanced/future for broad architecture or manual-proof-heavy work. |
 
@@ -35,23 +35,26 @@ This plan records the RC/main subset from that audit. Advanced theming, lookless
    - Cache static brushes in hot product converters/custom rendering paths instead of repeatedly calling `Brush.Parse(...)`; sample brush cleanup can ride along when touching sample code.
    - Cancel `HoldToCloseButton` active holds when detached from the visual tree or when focus is lost. This is sample-local polish and should not displace product hardening.
 
-2. **Product binding hardening: control-scoped typed and compiled bindings**
+2. **Product binding standards: typed and compiled bindings**
+   - Treat typed/compiled bindings as the product standard for new or touched product/control AXAML.
    - Start with `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml` rather than flipping project-wide defaults immediately.
    - Add root and template-level `x:DataType` declarations for stable view-model and item-template scopes.
    - Convert WPF-style ancestor bindings to Avalonia-friendly `$parent[...]` or named-element binding syntax where needed.
-   - Keep genuinely dynamic or polymorphic cases as explicit `ReflectionBinding` with narrow justification.
-   - Do not enable project-wide `AvaloniaUseCompiledBindingsByDefault` in this RC/main slice; that belongs to the advanced/future plan after the control-scoped migration proves out.
+   - Inventory remaining dynamic or polymorphic cases and keep them as explicit `ReflectionBinding` with narrow justification.
+   - After the control-scoped migration and exception inventory are stable, decide whether `AvaloniaUseCompiledBindingsByDefault` can be enabled as a gated framework-quality step. Do not flip it blindly before exceptions are known.
 
 3. **Host-slot style isolation**
    - Scope broad `OpenCodeControl.Styles.axaml` selectors so host-provided `HeaderContent`, `ToolbarContent`, and `ToolbarDetailContent` are not accidentally restyled as internal control chrome.
    - Prefer classes or named internal containers for control-owned elements.
+   - Make no-new-broad-style-leak a product coding standard for new control styles.
    - Add a regression test with host-supplied slot content.
    - Document any intentional inheritance if slot content should adopt the control visual system.
 
-4. **Control property-system alignment**
+4. **Control property-system baseline audit and alignment**
    - Keep runtime/session/lifecycle inputs as direct properties where field-backed behavior and side effects matter.
-   - For RC, classify visual/defaultable public inputs such as `PlaceholderText`, `HeaderTitle`, and host content slots; convert only if a concrete RC styling/defaulting need justifies public behavior churn.
-   - Keep full `StyledProperty` audit and stable theming API promises in the advanced/future plan.
+   - Audit every public `OpenCodeControl` input and record the `DirectProperty` versus `StyledProperty` rationale as main framework quality work.
+   - Convert visual/defaultable public inputs such as `PlaceholderText`, `HeaderTitle`, or host content slots only if a concrete styling/defaulting need justifies public behavior churn.
+   - Keep stable theming API promises and broad public customization contracts in the advanced/future plan.
    - Update API tests and `docs/reference/control-contract.md` if public property behavior changes.
 
 5. **UI-thread dispatch and event delivery hardening**
@@ -61,14 +64,17 @@ This plan records the RC/main subset from that audit. Advanced theming, lookless
    - Preserve documented event semantics that public control events are raised on the Avalonia UI thread.
 
 6. **Accessibility semantics for custom interactive surfaces**
+   - Set the baseline product standard that custom interactive surfaces use real Avalonia controls where practical, or explicit automation semantics where not.
    - Convert the startup overlay's button-like panel into a real styled `Button`, or otherwise expose standard button automation semantics deliberately.
    - Improve expandable transcript detail semantics only when cheap and local, for example with `ToggleButton`/`Expander` semantics or expanded-state automation metadata.
    - Preserve existing strong `AutomationProperties.Name` coverage and add tests for changed semantics.
 
-7. **Narrow resource hygiene on touched UI**
+7. **Baseline resource hygiene and inventory**
+   - Inventory product hard-coded colors, brushes, fonts, spacing, and density-like metrics before making stronger theming claims.
+   - Replace obvious product-level hard-coding with narrowly owned resources when touching the same UI.
    - Use `DynamicResource` for values expected to change at runtime, especially theme-aware brushes.
    - Use `StaticResource` for fixed metrics where runtime retheming is not expected.
-   - Do not make broad stable theming-resource or font promises in this RC/main plan.
+   - Do not make broad stable theming-resource, density-mode, high-contrast, or packaged-font promises in this RC/main plan.
 
 8. **Sample-local responsive layout and UX polish when cheap**
    - Add overflow/scroll handling for dynamic Zellij workspace headers.
@@ -80,9 +86,8 @@ This plan records the RC/main subset from that audit. Advanced theming, lookless
 ## Moved To Advanced/Power-User Plan
 
 - Lookless/templated-control feasibility and any `UserControl` to `TemplatedControl` migration.
-- Project-wide compiled bindings by default after control-scoped migration is proven.
-- Full `StyledProperty` audit and stable host theming API promises.
-- Stable resource-key taxonomy, hard-coded color/font inventory, density tokens, light/high-contrast theme strategy, and packaged font strategy.
+- Stable host theming API promises and public customization contracts beyond the baseline property audit.
+- Stable resource-key taxonomy, density tokens, light/high-contrast theme strategy, and packaged font strategy beyond the baseline inventory/hygiene pass.
 - System-theme adaptive sample strategy beyond local dark-first proof behavior.
 - Formal accessibility/Appium validation posture.
 - Resizable shell/GridSplitter behavior as a richer host-shell/sample feature rather than quick proof polish.
@@ -92,11 +97,12 @@ This plan records the RC/main subset from that audit. Advanced theming, lookless
 
 The high-impact audit themes are all represented above:
 
-- Typed/compiled binding migration: item 2.
-- Host-slot style isolation: item 3.
-- Visual/defaultable property-system alignment: item 4, narrowed for RC to classification and only justified conversions.
+- Typed/compiled binding migration and project binding standard: item 2.
+- Host-slot style isolation and no-new-broad-style-leak standard: item 3.
+- Visual/defaultable property-system audit and alignment: item 4.
 - Non-blocking UI-thread dispatch/event delivery hardening: item 5.
-- Accessibility semantics for custom interactive surfaces: item 6.
+- Accessibility baseline semantics for custom interactive surfaces: item 6.
+- Baseline resource inventory and hygiene: item 7.
 
 Items in the implementation order that were not in the high-impact list are included because they are low-risk quick wins, sample-local polish, or medium-priority cleanup discovered during the audit. Advanced/power-user work is no longer part of this RC/main plan.
 
@@ -114,6 +120,7 @@ Items in the implementation order that were not in the high-impact list are incl
 | 2026-05-21 | Created durable implementation-order plan | This file | Done |
 | 2026-05-21 | Removed Avalonia DevTools support from the implementation sequence and locked the repo decision out | `docs/decisions/2026-05-21-no-avalonia-devtools-support.md` | Done |
 | 2026-05-21 | Split advanced/power-user Avalonia items into a separate future plan | `plans/2026-05-21-avalonia-advanced-theming-power-user-plan.md` | Done |
+| 2026-05-21 | Promoted baseline compiled-binding, property-system, resource-hygiene, style-leak, and accessibility standards back to RC/main scope | This file and user confirmation | Done |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -125,4 +132,5 @@ Items in the implementation order that were not in the high-impact list are incl
 
 - Samples stay dark-first/local for RC unless a specific sample task promotes theme-adaptive behavior.
 - Host slot content should be isolated from internal broad control styles by default; document any intentional inheritance.
-- `PlaceholderText` and `HeaderTitle` stay direct properties unless a concrete RC style/defaulting need justifies conversion; full property/style API design belongs to the advanced plan.
+- `PlaceholderText` and `HeaderTitle` stay direct properties unless a concrete RC style/defaulting need justifies conversion; full public theme/customization contract design belongs to the advanced plan.
+- `AvaloniaUseCompiledBindingsByDefault` is a gated main-plan framework-quality decision after control-scoped migration and exception inventory, not a power-user feature.
