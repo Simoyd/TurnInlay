@@ -57,21 +57,36 @@ On 2026-05-22, a second max-confidence pass used six read-only `investigate` rev
 
 Synthesis: no human-needed decision remains if the implementation accepts the conservative repo-local defaults below. Human input is needed only if the user wants a globally installed `oca-lsp` or any out-of-repo state/cache/shim.
 
+## Internet Review Follow-Up
+
+On 2026-05-22, five additional read-only internet-backed `investigate` review lanes compared the plan against current online C# language-server, LSP-broker, OpenCode LSP, protocol, and local-tooling security references. The research aligned with the plan's main direction: repo-local broker, `csharp-ls` MVP, OpenCode native LSP for protected-root use, and no global/system install for the first slice.
+
+Minor refinements from that review are incorporated below:
+
+- Keep `csharp-ls` as the MVP server, but verify the local binary and `.NET 10` prerequisite during implementation. Prefer a repo-local/pinned tool-resolution path when practical instead of relying silently on ambient `PATH`.
+- Keep Roslyn Language Server as a future candidate only. It is now credible, but still less proven for this repo's direct headless broker workflow than `csharp-ls`.
+- Native OpenCode LSP remains valuable but does not appear to expose a supported sibling-worktree root selector today; keep the native-first proof/source-review gate without blocking the broker on it.
+- Add explicit LSP lifecycle details: initialize with task-root `rootUri` and `workspaceFolders`; negotiate/require UTF-16 positions; stop with `shutdown` followed by `exit`; use request timeouts and `$/cancelRequest` before restart when a request hangs.
+- Treat `csharp-ls`, MSBuild, Roslyn, and NuGet cache/temp behavior as empirical implementation-time proof, not an assumption that all side effects stay repo-local.
+- Keep loopback security concrete: bind only `127.0.0.1`/`::1`, require the worker token on every broker IPC request, avoid permissive CORS, reject surprising `Host`/`Origin`, and keep tokens out of URLs, command lines, environment variables, logs, and normal output.
+
 ## Refined Defaults For Future Implementation
 
 - **Location:** implement the first broker slice as a repo-owned, non-packable tool under `tools/`, tentatively `tools/OpenCodeAvalonia.LspBroker`. Do not put the first slice under `src/`, `samples/`, or `upstream/opencode`.
 - **Invocation:** treat `oca-lsp` as a command sketch. A future stable global shim is an operator-owned/out-of-repo task unless explicitly handled outside this repo workflow. Repo agents can invoke the repo-local tool directly.
 - **State:** keep PID/port/token/log/state under an ignored per-task-worktree path such as `artifacts/oca-lsp/<worker-key>/`. Do not write broker state to user-profile folders, global caches, sibling repos, or the protected root.
 - **Process topology:** use a CLI front end that starts or connects to one persistent worker per canonical task-worktree root plus canonical solution path. A one-shot process per semantic query is not sufficient because it loses initialized LSP state.
-- **IPC/security:** prefer loopback TCP plus a random per-worker token stored in a `0600` state file under the ignored worktree state directory. Avoid long Unix-domain socket paths; never print tokens, raw environment values, or raw logs in normal agent-facing output.
+- **IPC/security:** prefer loopback TCP bound only to `127.0.0.1` and/or `::1`, plus a random per-worker token stored in a `0600` state file under a `0700` ignored worktree state directory. Avoid long Unix-domain socket paths; never put tokens in URLs, command lines, environment variables, logs, or normal output. Require the token on every broker IPC request, reject surprising `Host`/`Origin`, and do not emit permissive CORS headers.
 - **Worker identity:** include canonical root, canonical solution path, server command/args, and preferably resolved `csharp-ls` path/version. `ensure` should restart or reject stale workers whose identity does not match.
 - **Root safety:** every command must canonicalize `--root`, `--solution`, and target file paths; reject files outside `--root`; reject solution paths outside `--root`; and avoid routing protected-root files through a task-worktree worker or task-worktree files through protected-root native LSP.
 - **Side-effect policy:** `ensure`, worker startup, worker shutdown, logs, PID/state files, and possible language-server caches are write-mode/tooling side effects. Strict read-only review lanes must not start broker workers or rely on broker setup.
-- **Server command:** default to `csharp-ls --solution OpenCodeAvalonia.sln --loglevel warning` from the canonical task worktree root, after confirming flag behavior during implementation.
-- **Capabilities:** advertise only capabilities the broker implements. Avoid dynamic registration, pull diagnostics, workspace configuration, progress, metadata URI, or apply-edit behavior unless the broker handles the corresponding server requests.
-- **Server requests:** answer or safely reject server-to-client requests so `csharp-ls` cannot hang. Fail closed for write-like requests such as `workspace/applyEdit` unless a future plan explicitly designs safe behavior.
-- **Document sync:** before every file-scoped semantic request, read the current file from disk and send `didOpen` once or full-document `didChange` with monotonically increasing versions. Restart/reload the worker after solution/project/build-file changes when freshness is uncertain.
-- **Coordinates:** make the CLI boundary 1-based line and 1-based UTF-16 character offset, convert internally to LSP 0-based UTF-16 positions, and emit compact 1-based locations in output.
+- **Server command:** default to `csharp-ls --solution OpenCodeAvalonia.sln --loglevel warning` from the canonical task worktree root, after confirming flag behavior, local binary resolution, and `.NET 10` availability during implementation. Prefer a repo-local/pinned tool-resolution path when practical rather than silently depending on ambient `PATH`.
+- **Initialize/lifecycle:** initialize with explicit `processId`, `clientInfo`, task-root `rootUri`, and task-root `workspaceFolders`; send `initialized`; stop with `shutdown` followed by `exit`.
+- **Capabilities:** advertise only capabilities the broker implements. Avoid dynamic registration, workspace configuration, work-done progress, metadata URI, apply-edit behavior, or pull diagnostics unless the broker handles the corresponding server requests and responses. Advertise UTF-16 position encoding and fail closed if a server negotiates an unsupported encoding.
+- **Server requests:** answer or safely reject server-to-client requests so `csharp-ls` cannot hang. Handle or explicitly reject `workspace/configuration`, `client/registerCapability`, `window/*`, `$/progress`, `$/logTrace`, and fail closed for write-like requests such as `workspace/applyEdit` unless a future plan explicitly designs safe behavior.
+- **Document sync:** before semantic requests, sync every changed `.cs` file known to the worker, not only the target file. Use `didOpen` once and `didChange` with monotonically increasing versions; restart/reload the worker after source, solution, project, `Directory.Build.*`, `Directory.Packages.props`, `global.json`, `NuGet.config`, or `.editorconfig` changes when freshness is uncertain.
+- **Coordinates:** make the CLI boundary 1-based line and 1-based UTF-16 character offset, convert internally to LSP 0-based UTF-16 positions, negotiate/require UTF-16 with the server, and emit compact 1-based locations in output.
+- **Timeouts/cancellation:** use bounded request timeouts. On timeout, send `$/cancelRequest`, keep draining responses if safe, and restart the worker when protocol state is uncertain.
 - **Output:** default to compact JSON with root-relative paths, bounded hover/diagnostic/reference counts, `truncated` metadata when applicable, and no raw server logs unless explicitly requested for diagnostics.
 - **Diagnostics:** choose and document one MVP mode. Prefer pull diagnostics only if the server advertises and proves support; otherwise capture `textDocument/publishDiagnostics` after sync with bounded wait/output.
 - **Native OpenCode LSP:** keep native OpenCode LSP as the protected-root path and optional experiment. Do not make `OPENCODE_EXPERIMENTAL_LSP_TOOL` a prerequisite for task-worktree semantics unless future proof shows it fully satisfies the no-restart workflow.
@@ -97,7 +112,7 @@ OpenCode conversation rooted at protected root
   -> task worktree implementation uses oca-lsp
        -> broker keys workers by canonical worktree path + solution path
        -> broker starts csharp-ls --solution OpenCodeAvalonia.sln --loglevel warning as needed
-       -> broker owns initialize/initialized/didOpen/didChange/shutdown
+       -> broker owns initialize/initialized/didOpen/didChange/shutdown/exit
        -> broker handles required server-to-client requests or fails closed
        -> broker syncs current file text before semantic requests
        -> broker exposes compact CLI commands for semantic queries
@@ -135,6 +150,7 @@ Broker readiness should mean:
 3. `initialized` was sent.
 4. An existing `.cs` file was read from disk and sent with current text via `didOpen` or `didChange`; readiness must not create or filesystem-touch sentinel files.
 5. A real request, preferably `textDocument/documentSymbol` or `textDocument/hover`, returned successfully.
+6. The worker has recorded the negotiated server capabilities, including position encoding and diagnostics mode.
 
 If readiness fails, report a named blocker with logs summarized separately from the model-facing result.
 
@@ -180,7 +196,7 @@ Avoid intentionally running both OpenCode native C# LSP and broker C# LSP for th
 1. **Native-first proof/source review:** If the future session exposes OpenCode's experimental agent-facing LSP tool or initialized upstream source is available in the assigned worktree, prove or source-review whether native OpenCode LSP can serve sibling task-worktree files in the same protected-root conversation. If not proven, proceed with the broker for the remaining gap.
 2. **Tool placement:** Create repo-local non-product tooling under `tools/OpenCodeAvalonia.LspBroker`; do not add product contracts or control/runtime surface for the MVP.
 3. **Broker prototype:** Implement the smallest persistent per-root worker with `ensure`, `status`, `stop`, `document-symbols`, `hover`, `definition`, `references`, and `diagnostics`.
-4. **Protocol hardening in MVP:** Include JSON-RPC framing, server-request handling, current-text document sync, request serialization, timeouts, output truncation, root/file canonicalization, and stale worker identity handling before routine agent use.
+4. **Protocol hardening in MVP:** Include JSON-RPC framing, explicit initialize/root/workspace identity, server-request handling, changed-file document sync, request serialization, cancellation/timeouts, shutdown-plus-exit lifecycle, output truncation, root/file canonicalization, duplicate-startup locking, idle TTL, and stale worker identity handling before routine agent use.
 5. **Server config cleanup:** Consider pinning repo C# LSP command to `csharp-ls --solution OpenCodeAvalonia.sln --loglevel warning` only after re-proving protected-root native LSP behavior with the new config.
 6. **Agent workflow hook:** Add concise repo instructions telling agents when to use native OpenCode LSP versus broker LSP, and explicitly classify broker commands as write-mode side-effecting tooling.
 7. **Cleanup integration:** Add worktree cleanup guidance to stop only the broker worker for the completed task worktree and classify ignored broker state as disposable.
@@ -191,6 +207,7 @@ Avoid intentionally running both OpenCode native C# LSP and broker C# LSP for th
 - A single OpenCode conversation launched in the protected root can create a task worktree and query C# semantics for files in that task worktree without restarting OpenCode.
 - Broker workers are keyed by canonical task worktree root plus solution path.
 - `ensure` is idempotent and proves readiness via a real LSP response.
+- Duplicate concurrent `ensure` calls do not create multiple live workers for the same root/solution.
 - `definition`, `hover`, `references`, `document-symbols`, and `diagnostics` return compact useful output for task-worktree files.
 - `stop --root <task-worktree>` shuts down only that broker worker.
 - Protected-root native OpenCode LSP is not killed or reused for task-worktree files.
@@ -198,10 +215,11 @@ Avoid intentionally running both OpenCode native C# LSP and broker C# LSP for th
 - Broker state/logs stay inside ignored repo-local task-worktree state, and normal output does not expose tokens, raw logs, full environment values, or unbounded source snippets.
 - Target file and solution paths outside `--root` are rejected.
 - Broker use is documented as write-mode/tooling-side-effecting rather than strict read-only investigation.
+- Implementation proof records whether `csharp-ls`/MSBuild/Roslyn/NuGet wrote caches or temp files outside the task worktree, and completion does not claim all side effects are repo-local unless proven.
 
 ## Validation Plan For Future Implementation
 
-- Unit or fake-server tests for JSON-RPC framing, server-initiated requests, `didOpen`/`didChange`, request serialization/timeouts, root/file rejection, output truncation, stale worker cleanup, and identity-verified stop.
+- Unit or fake-server tests for JSON-RPC framing, initialize/root/workspace identity, server-initiated requests, `didOpen`/`didChange`, request serialization/timeouts/cancellation, shutdown-plus-exit, duplicate `ensure` locking, root/file rejection, output truncation, stale worker cleanup, and identity-verified stop.
 - Manual or scripted real-`csharp-ls` smoke proving the exact workflow: OpenCode remains rooted at the protected root, a task worktree exists, broker commands query that task worktree, and OpenCode is not restarted.
   - `ensure` is idempotent and succeeds;
   - `status` reports the canonical root, solution, worker identity, and bounded state;
@@ -209,8 +227,10 @@ Avoid intentionally running both OpenCode native C# LSP and broker C# LSP for th
   - `definition` resolves `OpenCodeRuntimeConfiguration` from a runtime file to `OpenCodeContracts.cs`;
   - `references` returns bounded root-relative references for a known symbol;
   - `diagnostics` returns a bounded result.
+- Confirm the resolved `csharp-ls` path/version and `.NET 10` prerequisite used by the broker.
 - Confirm broker `status` plus OS cwd proof, such as `/proc/<pid>/cwd` where available, shows separate roots when protected-root native LSP and task-worktree broker LSP both exist.
 - Confirm cleanup stops only the task-worktree broker process.
+- Confirm or honestly report observed external cache/temp writes from `csharp-ls`/MSBuild/Roslyn/NuGet.
 - If `opencode.json` changes, rerun protected-root native OpenCode LSP proof for document symbols and diagnostics.
 - If real `csharp-ls` smoke becomes an automated slow test, tag it with a dedicated risk group such as `Risk=LspBroker` and update `docs/playbooks/test-selection.md`.
 - Product `dotnet` tests are not required for a plan-only doc change, but future broker implementation should run the narrow tests relevant to any repo code/config it changes.
@@ -224,6 +244,7 @@ Avoid intentionally running both OpenCode native C# LSP and broker C# LSP for th
 | Broker state/log location | User cache, temp directory, repo ignored artifacts, or task-worktree ignored state. | Default to ignored per-task-worktree state under `artifacts/oca-lsp/`; do not write to user/global/out-of-repo paths from repo agents. |
 | Broker process topology | One-shot command, global daemon, or repo-local CLI plus per-root worker. | Repo-local CLI plus persistent per-root/per-solution worker. |
 | C# server | `csharp-ls`, `roslyn-language-server`, OmniSharp. | Keep `csharp-ls` for now because local proof exists; evaluate Roslyn LSP later. |
+| Server binary resolution | Ambient `PATH`, repo-local .NET tool manifest, or documented operator prerequisite. | Prefer repo-local/pinned resolution when practical; otherwise record the exact resolved `csharp-ls` path/version and `.NET 10` prerequisite. |
 | Workspace symbol use | Use broker `workspaceSymbol`, use search/grep instead. | Prefer search/grep; treat C# workspace symbol as optional until proven reliable. |
 | Cleanup ownership | Agent stops broker on worktree cleanup, idle TTL, or both. | Both: explicit cleanup plus idle TTL safety net. |
 
@@ -236,6 +257,7 @@ Avoid intentionally running both OpenCode native C# LSP and broker C# LSP for th
 | Broker install location | Durable helper availability across sessions | Choose repo-local versus user/global location | Repo agents cannot mutate out-of-repo user/global paths under current policy | Default to repo-local `tools/` implementation; user/global shim requires separate operator task | Conservative default chosen unless user overrides in a separate context | Defaulted | Implement repo-local first slice when approved. |
 | Broker state/log location | Auditability and cleanup safety | Keep transient state inside assigned task worktree | Out-of-repo caches/logs violate repo write-boundary policy | Use ignored `artifacts/oca-lsp/` state under the task worktree | Conservative default chosen | Defaulted | Future implementation should create/classify only ignored repo-local state. |
 | Native sibling-worktree proof | Avoid duplicating native OpenCode capability | Experimental OpenCode LSP tool may need environment/process setup or source access | Current session did not expose the tool; assigned worktree submodule may be uninitialized after compaction | Source-review or prove if available; otherwise implement broker for remaining gap | Not yet proven | Open but non-blocking for repo-local broker | Future agent should try proof/source-review before coding, then record result. |
+| Server prerequisite proof | Avoid hidden machine-local dependency | Confirm resolved `csharp-ls` binary and `.NET 10` availability | Future implementation may run on a different compacted session/environment | Prefer repo-local/pinned tool resolution; otherwise record exact local prerequisite proof | Not yet proven | Open for implementation | Prove during the implementation smoke before claiming completion. |
 
 ## Flat Done Ledger
 
@@ -251,3 +273,4 @@ Avoid intentionally running both OpenCode native C# LSP and broker C# LSP for th
 | Preserved plan-only boundary. | This plan intentionally changes no product code, tests, config, or broker implementation. |
 | Ran max-confidence review pass. | Six read-only investigate lanes reviewed native LSP integration, `csharp-ls` protocol, repo workflow safety, broker operations/security, validation, and implementation sequencing. |
 | Refined future implementation defaults. | This plan now defaults to repo-local `tools/` source, ignored per-worktree state, per-root persistent workers, side-effect classification, current-text sync, root safety, compact output, and real/fake validation gates. |
+| Ran internet-backed review pass. | Five read-only investigate lanes compared the plan against current online C# server, LSP broker, OpenCode LSP, protocol, and local-tooling security references; findings aligned with the plan and produced minor implementation refinements. |
