@@ -61,6 +61,7 @@ When generic workflow procedure is needed, use the `worktree-flow` skill instead
 | Verify task worktree | `git rev-parse --show-toplevel`; `git branch --show-current`; `git status --short` | Run inside the assigned task worktree. |
 | Commit task work | Native `git add`/`git commit` after status/diff/secret/conflict/validation review, or a validated repo helper when available for the current environment | Do not commit unrelated changes, secrets, generated noise, unresolved conflicts, or out-of-scope files. |
 | Upstream submodule work | Use the assigned parent task worktree and initialize/update `upstream/opencode` only there | Source proof is not sidecar artifact proof. |
+| C# task-worktree LSP broker | Write-mode only: use `tools/OpenCodeAvalonia.LspBroker` from the assigned task worktree; `ensure` may start a loopback worker and query commands must not auto-start | State/logs stay under ignored `artifacts/oca-lsp/`; see `docs/playbooks/csharp-lsp-broker.md`. |
 | Windows app smoke | Manual/operator route only. Do not run `run-windows.cmd`, `debug-windows.cmd`, `dotnet run` for DebugHost/Zellij SampleHost, or other GUI/app launch commands from an agent unless the user explicitly authorizes that exact UI launch. | Side-effecting; may open desktop windows and interfere with the operator. UI validation is manual unless explicitly delegated. |
 | Fast test suite | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` | Write-mode validation only; use timeout guidance from `docs/playbooks/test-selection.md`. |
 | Risk-targeted tests | `dotnet test OpenCodeAvalonia.sln --filter "Risk=<area>"` | Run the matching risk group or exact slow test when touched code can affect it. |
@@ -101,6 +102,7 @@ Use `docs/architecture/repo-map.md` for current path wayfinding.
 | `docs/architecture/current-state.md` | Short live implementation truth. |
 | `docs/decisions/` | Durable decisions and locked policy records. |
 | `docs/playbooks/` | Repeatable procedures, command routes, test selection, docs maintenance, and style guidance. |
+| `tools/OpenCodeAvalonia.LspBroker` | Repo-local non-product C# LSP broker for write-mode task-worktree semantic queries. |
 | `plans/` | Dated execution records, active work ledgers, gap ledgers, and historical evidence. |
 
 ## Current Repo Truth
