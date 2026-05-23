@@ -26,10 +26,23 @@ This plan records the RC/main subset from that audit. Baseline framework quality
 | Product boundary review | `session-id-0833` | Product versus sample ownership | Recommended `src/` for product hardening, sample-local handling for Zellij polish, and future scope for templated-control redesign, command/config UI, diagnostics adapters, and host-owned command/policy work. |
 | Validation sequence review | `session-id-0832` | Validation burden and sequencing risk | Recommended quick RC polish first, then tested product hardening slices, visual/sample polish only with honest scope, and advanced/future for broad architecture or manual-proof-heavy work. |
 
+## 2026-05-23 Source-Update Max-Confidence Refresh
+
+After merging latest `origin/dev`, four read-only `investigate` lanes rechecked this plan against the updated source/docs. The merged source updates were materially unrelated to Avalonia hardening: the notable new work is repo-local C# LSP broker tooling and workflow documentation. The implementation order remains valid, with only validation/tooling wording and the ItemsRepeater package-alignment caveat tightened here.
+
+| Lane | Task id | Lens | Result used |
+| --- | --- | --- | --- |
+| Source update impact | `session-id-0820` | Merged `origin/dev` source/docs impact | Confirmed C# LSP broker work is non-product tooling and does not change Avalonia control hardening scope; recommended a write-mode-only LSP broker note and current validation-policy alignment. |
+| Product Avalonia fit | `session-id-0819` | `src/OpenCodeAvalonia.Controls` implementation fit | Confirmed compiled-binding, host-slot style isolation, property-system, dispatcher, accessibility, and resource-hygiene items remain grounded; flagged package-alignment wording as unsafe unless package availability is verified during implementation. |
+| Sample plan fit | `session-id-0818` | Zellij sample and product-boundary fit | Confirmed sample path handling, hold-to-close, and responsive polish remain sample-local quick fixes and should not be promoted into product shell or final Zellij parity scope. |
+| Validation workflow fit | `session-id-0817` | Validation, ledgers, DevTools, and handoff | Confirmed DevTools rejection remains hard policy; recommended deferring docs/code validation wording to current playbooks and treating LSP broker as write-mode tooling only. |
+
+Human-needed decisions from the refresh: none. True blockers from the refresh: none.
+
 ## RC/Main Implementation Order
 
 1. **Quick high-confidence fixes**
-   - Align Avalonia package family versions, especially `Avalonia.Controls.ItemsRepeater` with the repo's other Avalonia `12.0.1` references.
+   - Audit Avalonia package family versions. Verify whether an `Avalonia.Controls.ItemsRepeater` package matching the repo's other Avalonia `12.0.1` references exists before changing it; if it remains unavailable, keep and document the current `12.0.0` exception rather than treating it as drift.
    - Make Zellij workspace path comparison platform-aware so Linux paths remain case-sensitive.
    - Replace remaining sample workspace picker `.Path.LocalPath` usage with `TryGetLocalPath()` where the storage item may not map cleanly to a local file path.
    - Cache static brushes in hot product converters/custom rendering paths instead of repeatedly calling `Brush.Parse(...)`; sample brush cleanup can ride along when touching sample code.
@@ -108,9 +121,11 @@ Items in the implementation order that were not in the high-impact list are incl
 
 ## Validation Expectations By Work Type
 
-- Docs-only plan updates: `git diff --check` and conflict-marker scan are sufficient; product tests are not applicable.
-- Product AXAML/property/threading changes: run targeted headless control tests first, then `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` unless blocked.
-- Sample-only Zellij/DebugHost changes: run matching sample-host headless tests plus the fast suite when practical.
+- Docs-only plan updates: follow `docs/playbooks/docs-maintenance.md`, including `git diff --check`, edited-doc conflict-marker scan, targeted stale-wording scans when relevant, and reviewed status/diff/stat; product tests are not applicable when product code, public contracts, build/test files, runtime behavior, and sidecar expectations are untouched.
+- Product AXAML/property/threading changes: run targeted headless control tests first, build when appropriate, then `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` unless blocked, and run every matching `Risk=<area>` slow group or exact slow test when touched code can affect it.
+- Sample-only Zellij/DebugHost changes: run matching sample-host headless tests, then `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` unless blocked; run matching slow risk groups or exact slow tests when the changed behavior touches a tagged risk area.
+- C# LSP broker tooling is write-mode-only non-product tooling. Strict read-only review lanes must not run broker commands; if broker files are touched, use `docs/playbooks/csharp-lsp-broker.md` and record any mixed `csharp-ls` stderr evidence honestly.
+- Interactive app/UI launches remain manual/operator-owned unless explicitly authorized for the exact launch; report them as `not run` or blocked on manual UI validation instead of launching samples by default.
 
 ## Flat Done Ledger
 
@@ -121,6 +136,7 @@ Items in the implementation order that were not in the high-impact list are incl
 | 2026-05-21 | Removed Avalonia DevTools support from the implementation sequence and locked the repo decision out | `docs/decisions/2026-05-21-no-avalonia-devtools-support.md` | Done |
 | 2026-05-21 | Split advanced/power-user Avalonia items into a separate future plan | `plans/2026-05-21-avalonia-advanced-theming-power-user-plan.md` | Done |
 | 2026-05-21 | Promoted baseline compiled-binding, property-system, resource-hygiene, style-leak, and accessibility standards back to RC/main scope | This file and user confirmation | Done |
+| 2026-05-23 | Re-ran max-confidence review after latest `origin/dev` merge | Four read-only lanes `session-id-0820`, `session-id-0819`, `session-id-0818`, and `session-id-0817`; this refresh section | Done |
 
 ## Manual Blocker And Bypass Ledger
 
