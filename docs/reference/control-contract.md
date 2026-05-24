@@ -45,6 +45,28 @@ Current public control inputs on `OpenCodeControl`:
 - `DiagnosticsEnabled`
 - `FeatureToggles` for built-in agent picker, model picker, variant picker, slash commands, agent mentions, file mentions, shell commands, child sessions, runtime actions, read-only task progress, markdown, reasoning, compaction markers, compaction recall, diagnostics, and message-action visibility
 
+Public Avalonia property-system baseline for `OpenCodeControl`:
+
+| Property | Classification | Property model rationale |
+| --- | --- | --- |
+| `RuntimeConfiguration` | Built-in runtime startup contract input | `DirectProperty` because the value is read by lifecycle methods and is not a style/default visual. |
+| `Session` | Advanced host-provided session escape hatch | `DirectProperty` because assignment validates mode compatibility and immediately binds/unbinds session state. |
+| `StorageRoot` | Built-in runtime persistence contract input | `DirectProperty` because it is startup configuration, not a visual default. |
+| `PersistenceOptions` | Built-in runtime persistence contract input | `DirectProperty` because it normalizes `null` to disabled options and is consumed by startup behavior. |
+| `HostBridge` | Host integration contract input | `DirectProperty` because assignment resets host-bridge await/handled state and resynchronizes pending requests. |
+| `RoutePendingRequestsToHostBridge` | Host interaction routing contract input | `DirectProperty` because assignment resets routing state and resynchronizes approvals/questions. |
+| `AllowUserInput` | Control behavior gate | `DirectProperty` because assignment resynchronizes session state and affects submit gating. |
+| `PlaceholderText` | Visual text input with control-owned state side effects | `DirectProperty` remains acceptable for the current RC because assignment reapplies composer/startup property state; there is no current style/defaulting need that justifies converting it to a `StyledProperty`. |
+| `HeaderTitle` | Fixed title/layout contract input | `DirectProperty` remains acceptable for the current RC because assignment resynchronizes title state and also feeds built-in runtime session creation as a fixed title override; it is not just a theme default. |
+| `HeaderContent` | Host content slot | `DirectProperty` because assignment updates the header presenter content and visibility; hosts provide content explicitly rather than through control styling. |
+| `ToolbarContent` | Host content slot | `DirectProperty` because assignment updates the toolbar presenter content and visibility; hosts provide content explicitly rather than through control styling. |
+| `ToolbarDetailContent` | Host content slot | `DirectProperty` because assignment updates the detail presenter and menu-section visibility; hosts provide content explicitly rather than through control styling. |
+| `DiagnosticsEnabled` | Control diagnostics behavior gate | `DirectProperty` because assignment resynchronizes transcript/capability presentation and is not a visual default. |
+| `FeatureToggles` | Control feature-surface behavior gate | `DirectProperty` because assignment normalizes `null` to defaults and resynchronizes transcript/capability presentation. |
+| `HasRecordedUserMessage` | Read-only transcript-derived state output | Read-only `DirectProperty` because it is derived state raised by the control, not a host-styleable input. |
+
+No current public `OpenCodeControl` Avalonia property is a pure styleable visual default. `PlaceholderText`, `HeaderTitle`, and the host content slots are the closest candidates, but current behavior gives them contract or side-effect semantics. Keeping them direct avoids changing source/binary property-field types or introducing new styling promises before a concrete RC need exists.
+
 Current public control outputs on `OpenCodeControl`:
 - `ActiveSessionId`, which is `null` while the built-in runtime is initialized but no upstream conversation exists, and becomes non-null after the runtime creates or attaches an active session. Hosts should treat it as correlation/status data for the current control instance, not as a control-owned session router.
 - `HasRecordedUserMessage`, a read-only indicator that becomes true only after the active transcript contains an actual recorded user message and returns false when the active conversation is cleared
@@ -89,7 +111,7 @@ Current public control events:
 Current event behavior notes:
 - `OpenCodeSessionChangeKind` is now a `[Flags]` change set. A single `OpenCodeSessionChangedEventArgs.Kind` value may report multiple changed lanes such as `Transcript | Approval | State`, and consumers should use flag checks rather than assuming exactly one lane.
 - `OpenCodeSessionChangeKind.Title` reports session title updates separately from status changes; the built-in control uses it to refresh the toolbar title without treating title changes as transcript rebuilds.
-- Public `OpenCodeControl` events are raised on `Dispatcher.UIThread`, so Avalonia host subscribers can update UI directly from those callbacks.
+- Public `OpenCodeControl` events are raised on `Dispatcher.UIThread`, so Avalonia host subscribers can update UI directly from those callbacks. Fire-and-forget lifecycle/error notifications that originate on a background thread are posted to the UI dispatcher instead of blocking the caller; awaited public async methods continue awaiting their event delivery before completing.
 - `DebugHost` live diagnostics use friend-only/internal control and runtime snapshot seams plus debug-host-owned DTOs. Those diagnostics are a debug/proof aid for live transcript projection bugs, not a stable public `OpenCodeControl` host API and not a host tool-control seam.
 - `ApprovalRequested` is edge-triggered for both pending approvals and pending questions; refreshes of the same pending request id do not re-raise the event.
 - When `HostBridge` is set, it remains the handler for external opens. Approval and question routing to `HostBridge` is opt-in through `RoutePendingRequestsToHostBridge`; otherwise public events plus built-in inline UI remain the host interaction path. Event args expose `HandledByHostBridge` where relevant.

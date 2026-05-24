@@ -366,10 +366,16 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(8, ReadResource<double>(control, "OpenCodeControlToolbarInlineGap"));
             Assert.Equal(4, ReadResource<double>(control, "OpenCodeControlComposerActionGap"));
             Assert.Equal(4, ReadResource<double>(control, "OpenCodeControlComposerPrimaryRailGap"));
+            Assert.Equal(Color.Parse("#111821"), ReadResource<SolidColorBrush>(control, "OpenCodeControlPopupBackgroundBrush").Color);
+            Assert.Equal(Color.Parse("#2F4053"), ReadResource<SolidColorBrush>(control, "OpenCodeControlToolStrokeBrush").Color);
+            Assert.Equal(new CornerRadius(999), ReadResource<CornerRadius>(control, "OpenCodeControlPillCornerRadius"));
 
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlErrorCardPadding"), control.FindControl<Border>("ErrorCard")!.Padding);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerCardPadding"), control.FindControl<Border>("CommandPaletteCard")!.Padding);
             Assert.Equal(ReadResource<Thickness>(control, "OpenCodeControlComposerSuggestionPadding"), control.FindControl<Border>("ComposerSuggestionCard")!.Padding);
+            Assert.Equal(BrushColor(ReadResource<SolidColorBrush>(control, "OpenCodeControlPopupBackgroundBrush")), BrushColor(control.FindControl<Border>("CommandPaletteCard")!.Background));
+            Assert.Equal(BrushColor(ReadResource<SolidColorBrush>(control, "OpenCodeControlPopupStrokeBrush")), BrushColor(control.FindControl<Border>("CommandPaletteCard")!.BorderBrush));
+            Assert.Equal(ReadResource<CornerRadius>(control, "OpenCodeControlPillCornerRadius"), control.FindControl<Border>("HeaderStatusDot")!.CornerRadius);
             var composerPromptLayout = control.FindControl<ComposerPromptLayoutPanel>("ComposerPromptLayout");
             Assert.NotNull(composerPromptLayout);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerPromptRowSpacing"), composerPromptLayout!.RowSpacing);
@@ -714,6 +720,66 @@ public sealed partial class OpenCodeControlTests
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HostSlotContentDoesNotReceiveInternalChromeStyles()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, statusText: "Ready");
+            var headerText = new TextBlock { Classes = { "markdownText" }, Text = "Host header" };
+            var toolbarButton = new Button { Classes = { "ghost", "headerAction" }, Content = "Host action" };
+            var detailTextBox = new TextBox { Name = "ComposerTextBox", Text = "Host detail" };
+            var detailComboBox = new ComboBox { Classes = { "composerSelector" }, ItemsSource = new[] { "Host choice" } };
+            var detail = new StackPanel
+            {
+                Children =
+                {
+                    detailTextBox,
+                    detailComboBox,
+                },
+            };
+            var control = new OpenCodeControl
+            {
+                HeaderContent = headerText,
+                ToolbarContent = toolbarButton,
+                ToolbarDetailContent = detail,
+                Session = fakeSession,
+            };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = control,
+            };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+            FlyoutBase.ShowAttachedFlyout(control.FindControl<Button>("SessionMenuButton")!);
+            await WaitForLayoutAsync(2);
+
+            Assert.DoesNotContain("ocaChrome", headerText.Classes);
+            Assert.DoesNotContain("ocaChrome", toolbarButton.Classes);
+            Assert.DoesNotContain("ocaChrome", detailTextBox.Classes);
+            Assert.DoesNotContain("ocaChrome", detailComboBox.Classes);
+            Assert.NotEqual(ReadResource<double>(control, "OpenCodeControlMarkdownTextLineHeight"), headerText.LineHeight);
+            Assert.NotEqual(ReadResource<Thickness>(control, "OpenCodeControlHeaderActionPadding"), toolbarButton.Padding);
+            Assert.NotEqual(ReadResource<double>(control, "OpenCodeControlHeaderActionMinHeight"), toolbarButton.MinHeight);
+            Assert.NotEqual(ReadResource<double>(control, "OpenCodeControlComposerSelectorMinHeight"), detailComboBox.MinHeight);
+            Assert.NotEqual(
+                BrushColorKey(ReadResource<SolidColorBrush>(control, "OpenCodeControlComposerPromptBackgroundBrush")),
+                BrushColorKey(detailTextBox.Background));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+
+        static string? BrushColorKey(IBrush? brush)
+        {
+            return brush is ISolidColorBrush solidBrush ? solidBrush.Color.ToString() : brush?.ToString();
+        }
     }
 
     [Fact]

@@ -237,19 +237,24 @@ public sealed class ZellijSampleHostTests : IDisposable
 
             Assert.False(window.WorkspaceHeadersOnLeft);
             var workspaceCard = Assert.Single(FindControls<Border>(window, "Workspace header card"));
-            var workspaceContent = FindControl<StackPanel>(window, "Workspace header content");
+            var workspaceContent = FindControl<Grid>(window, "Workspace header content");
+            var workspaceScroller = FindControl<ScrollViewer>(window, "Workspace header scroll viewer");
             var workspaceControls = FindControl<WrapPanel>(window, "Workspace header controls");
             var workspaceControlsSeparator = FindControl<Border>(window, "Workspace controls separator");
             var workspaceButtons = FindControl<StackPanel>(window, "Workspace header buttons");
             Assert.Empty(FindControls<Border>(window, "Fixed workspace bar controls"));
             Assert.Empty(FindControls<Border>(window, "Top workspace tabs"));
             Assert.Empty(FindControls<Border>(window, "Left workspace list"));
-            Assert.Equal(Orientation.Horizontal, workspaceContent.Orientation);
             Assert.Equal(Orientation.Horizontal, workspaceButtons.Orientation);
+            Assert.Single(workspaceContent.RowDefinitions);
+            Assert.Equal(3, workspaceContent.ColumnDefinitions.Count);
+            Assert.Equal(GridLength.Star, workspaceContent.ColumnDefinitions[2].Width);
+            Assert.Same(workspaceButtons, workspaceScroller.Content);
+            Assert.Equal(ScrollBarVisibility.Auto, workspaceScroller.HorizontalScrollBarVisibility);
+            Assert.Equal(ScrollBarVisibility.Disabled, workspaceScroller.VerticalScrollBarVisibility);
             Assert.Equal(new Thickness(6, 4), workspaceCard.Padding);
             Assert.Equal(new CornerRadius(7), workspaceCard.CornerRadius);
             Assert.False(workspaceCard.Focusable);
-            Assert.Equal(4, workspaceContent.Spacing);
             Assert.False(workspaceContent.Focusable);
             Assert.Equal(4, workspaceButtons.Spacing);
             Assert.False(workspaceButtons.Focusable);
@@ -264,7 +269,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             AssertDescendantOf(workspaceButtons, workspaceCard);
             Assert.Same(workspaceContent, workspaceControls.Parent);
             Assert.Same(workspaceContent, workspaceControlsSeparator.Parent);
-            Assert.Same(workspaceContent, workspaceButtons.Parent);
+            Assert.Same(workspaceContent, workspaceScroller.Parent);
             var placementButton = FindButton(window, "Toggle workspace headers top or left");
             var addPaneButton = FindButton(window, "Add pane to active sample tab");
             var layoutSelector = FindControl<ComboBox>(window, "Zellij swap layout selector");
@@ -379,11 +384,77 @@ public sealed class ZellijSampleHostTests : IDisposable
 
             Assert.Equal("Workspace A", window.ActiveTab.Title);
 
+            selectWorkspaceB.Focus();
+            Assert.True(selectWorkspaceB.IsFocused);
             selectWorkspaceB.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
             Assert.Equal("Workspace B", window.ActiveTab.Title);
             Assert.DoesNotContain("zellijChromeActive", FindButton(window, "Select workspace Workspace A").Classes);
-            Assert.Contains("zellijChromeActive", FindButton(window, "Select workspace Workspace B").Classes);
+            var activeWorkspaceB = FindButton(window, "Select workspace Workspace B");
+            Assert.Contains("zellijChromeActive", activeWorkspaceB.Classes);
+            Assert.True(activeWorkspaceB.IsFocused);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceFocusRestoreUsesWorkspaceIdWhenAutomationNamesAreDuplicated()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await Task.Delay(50);
+
+            window.Tabs[1].Title = window.Tabs[0].Title;
+            window.SelectTab(0);
+
+            var duplicateWorkspaceButtons = FindButtons(window, "Select workspace Workspace A");
+            Assert.Equal(2, duplicateWorkspaceButtons.Length);
+
+            var workspaceBButton = duplicateWorkspaceButtons[1];
+            workspaceBButton.Focus();
+            Assert.True(workspaceBButton.IsFocused);
+            workspaceBButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            Assert.Equal("tab-b", window.ActiveTab.Id);
+            duplicateWorkspaceButtons = FindButtons(window, "Select workspace Workspace A");
+            var activeWorkspaceButton = Assert.Single(duplicateWorkspaceButtons.Where(button => button.Classes.Contains("zellijChromeActive")));
+            Assert.True(activeWorkspaceButton.IsFocused);
+            Assert.All(duplicateWorkspaceButtons.Where(button => !ReferenceEquals(button, activeWorkspaceButton)), button => Assert.False(button.IsFocused));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task OpenCodeControlDuplicateAutomationNameDoesNotRestoreSampleChromeFocus()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await Task.Delay(50);
+
+            var operatorPane = FindControl<OpenCodeControl>(window, "Sample pane Operator");
+            operatorPane.Focusable = true;
+            AutomationProperties.SetName(operatorPane, "Select workspace Workspace B");
+            operatorPane.Focus();
+            Assert.True(operatorPane.IsFocused);
+
+            window.SelectTab(1);
+
+            Assert.Equal("tab-b", window.ActiveTab.Id);
+            Assert.False(FindButton(window, "Select workspace Workspace B").IsFocused);
 
             window.Close();
             return true;
@@ -404,7 +475,8 @@ public sealed class ZellijSampleHostTests : IDisposable
 
             var root = Assert.IsType<Grid>(window.Content);
             var workspaceCard = FindControl<Border>(window, "Workspace header card");
-            var workspaceContent = FindControl<StackPanel>(window, "Workspace header content");
+            var workspaceContent = FindControl<Grid>(window, "Workspace header content");
+            var workspaceScroller = FindControl<ScrollViewer>(window, "Workspace header scroll viewer");
             var workspaceControls = FindControl<WrapPanel>(window, "Workspace header controls");
             var workspaceControlsSeparator = FindControl<Border>(window, "Workspace controls separator");
             var workspaceButtons = FindControl<StackPanel>(window, "Workspace header buttons");
@@ -423,8 +495,13 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Empty(FindControls<Border>(window, "Top workspace tabs"));
             Assert.Empty(FindControls<Border>(window, "Left workspace list"));
             Assert.Same(workspaceCard, FindControl<Border>(window, "Workspace header card"));
-            Assert.Equal(Orientation.Vertical, workspaceContent.Orientation);
             Assert.Equal(Orientation.Vertical, workspaceButtons.Orientation);
+            Assert.Equal(3, workspaceContent.RowDefinitions.Count);
+            Assert.Single(workspaceContent.ColumnDefinitions);
+            Assert.Equal(GridLength.Star, workspaceContent.RowDefinitions[2].Height);
+            Assert.Same(workspaceButtons, workspaceScroller.Content);
+            Assert.Equal(ScrollBarVisibility.Disabled, workspaceScroller.HorizontalScrollBarVisibility);
+            Assert.Equal(ScrollBarVisibility.Auto, workspaceScroller.VerticalScrollBarVisibility);
             Assert.Equal(206, workspaceCard.Width);
             Assert.Equal(new Thickness(6, 4), workspaceCard.Padding);
             Assert.Equal(62, FindButton(window, "Add pane to active sample tab").Width);
@@ -447,7 +524,7 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.False(workspaceButtons.Focusable);
             Assert.Same(workspaceContent, workspaceControls.Parent);
             Assert.Same(workspaceContent, workspaceControlsSeparator.Parent);
-            Assert.Same(workspaceContent, workspaceButtons.Parent);
+            Assert.Same(workspaceContent, workspaceScroller.Parent);
             Assert.Equal(0, Grid.GetRow(workspaceCard));
             Assert.Equal(2, Grid.GetRowSpan(workspaceCard));
             Assert.Equal(0, Grid.GetColumn(workspaceCard));
@@ -495,8 +572,12 @@ public sealed class ZellijSampleHostTests : IDisposable
 
             Assert.False(window.WorkspaceHeadersOnLeft);
             Assert.Same(workspaceCard, FindControl<Border>(window, "Workspace header card"));
-            Assert.Equal(Orientation.Horizontal, workspaceContent.Orientation);
             Assert.Equal(Orientation.Horizontal, workspaceButtons.Orientation);
+            Assert.Single(workspaceContent.RowDefinitions);
+            Assert.Equal(3, workspaceContent.ColumnDefinitions.Count);
+            Assert.Equal(GridLength.Star, workspaceContent.ColumnDefinitions[2].Width);
+            Assert.Equal(ScrollBarVisibility.Auto, workspaceScroller.HorizontalScrollBarVisibility);
+            Assert.Equal(ScrollBarVisibility.Disabled, workspaceScroller.VerticalScrollBarVisibility);
             Assert.True(workspaceControlsSeparator.IsVisible);
             Assert.Equal(1, workspaceControlsSeparator.Width);
             Assert.Equal(26, workspaceControlsSeparator.Height);
@@ -535,6 +616,12 @@ public sealed class ZellijSampleHostTests : IDisposable
             dialog.Show();
             await Task.Delay(50);
 
+            Assert.True(dialog.CanResize);
+            Assert.Equal(320, dialog.Height);
+            var dialogShell = Assert.IsType<Border>(dialog.Content);
+            var scroller = Assert.IsType<ScrollViewer>(dialogShell.Child);
+            Assert.Equal(ScrollBarVisibility.Auto, scroller.VerticalScrollBarVisibility);
+            Assert.Equal(ScrollBarVisibility.Disabled, scroller.HorizontalScrollBarVisibility);
             var pathBox = FindControl<TextBox>(dialog, "Workspace path editor for Workspace A");
             Assert.Equal(workspace.Path, pathBox.Text);
             Assert.NotNull(FindButton(dialog, "Browse workspace folder for Workspace A"));
@@ -970,6 +1057,11 @@ public sealed class ZellijSampleHostTests : IDisposable
             var firstDialog = window.CreateAddWorkspaceDialogForTesting();
             firstDialog.Show();
             await Task.Delay(50);
+            Assert.True(firstDialog.CanResize);
+            Assert.Equal(360, firstDialog.Height);
+            var addShell = Assert.IsType<Border>(firstDialog.Content);
+            var addScroller = Assert.IsType<ScrollViewer>(addShell.Child);
+            Assert.Equal(ScrollBarVisibility.Auto, addScroller.VerticalScrollBarVisibility);
             var firstTitle = FindControl<TextBox>(firstDialog, "New workspace title editor").Text;
             firstDialog.Close();
 
@@ -1076,6 +1168,40 @@ public sealed class ZellijSampleHostTests : IDisposable
             await WaitUntilAsync(() => window.Tabs.Count == 1);
             Assert.Equal(target.Panes.Select(pane => pane.Id), shutdowns);
             Assert.DoesNotContain(target, window.Tabs);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceRemovalHoldCancelsOnFocusLossAndDetach()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+
+            var removeButton = Assert.IsType<HoldToCloseButton>(FindButton(window, "Hold to remove workspace Workspace B"));
+            var selectButton = FindButton(window, "Select workspace Workspace B");
+            removeButton.Focus();
+            Assert.True(removeButton.IsFocused);
+            removeButton.BeginHoldForTesting();
+
+            selectButton.Focus();
+
+            Assert.False(removeButton.IsHoldingForTesting);
+
+            removeButton.BeginHoldForTesting();
+            var buttonParent = Assert.IsAssignableFrom<Panel>(removeButton.Parent);
+            buttonParent.Children.Remove(removeButton);
+
+            Assert.False(removeButton.IsHoldingForTesting);
+            Assert.Equal(2, window.Tabs.Count);
 
             window.Close();
             return true;
@@ -1354,17 +1480,57 @@ public sealed class ZellijSampleHostTests : IDisposable
             await Task.Delay(50);
             window.SelectLayout("stacked");
 
-            FindButton(window, "Select stacked pane Planner").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var plannerButton = FindButton(window, "Select stacked pane Planner");
+            plannerButton.Focus();
+            Assert.True(plannerButton.IsFocused);
+            plannerButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
             Assert.Equal("a-3", window.Tabs[0].SelectedStackedPaneIds["stacked:slot.2"]);
             Assert.Equal(new[] { "a-1", "a-3" }, GetMountedPaneIds(window));
             Assert.DoesNotContain(window.Tabs[0].Panes[1].Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
-            Assert.Contains("zellijChromeActive", FindButton(window, "Select stacked pane Planner").Classes);
+            var selectedPlannerButton = FindButton(window, "Select stacked pane Planner");
+            Assert.Contains("zellijChromeActive", selectedPlannerButton.Classes);
+            Assert.True(selectedPlannerButton.IsFocused);
 
             window.SelectTab(0);
 
             Assert.Equal("a-3", window.Tabs[0].SelectedStackedPaneIds["stacked:slot.2"]);
             Assert.Equal(new[] { "a-1", "a-3" }, GetMountedPaneIds(window));
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StackedSubTabFocusRestoreUsesPaneIdWhenAutomationNamesAreDuplicated()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            var duplicateReviewerPane = new ZellijSamplePane("a-3", "Reviewer");
+            StubPaneLifecycle(duplicateReviewerPane);
+            window.Tabs[0].Panes[2] = duplicateReviewerPane;
+            window.Show();
+            await Task.Delay(50);
+            window.SelectLayout("stacked");
+
+            var duplicateReviewerButtons = FindButtons(window, "Select stacked pane Reviewer");
+            Assert.Equal(2, duplicateReviewerButtons.Length);
+
+            var secondReviewerButton = duplicateReviewerButtons[1];
+            secondReviewerButton.Focus();
+            Assert.True(secondReviewerButton.IsFocused);
+            secondReviewerButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            Assert.Equal("a-3", window.Tabs[0].SelectedStackedPaneIds["stacked:slot.2"]);
+            duplicateReviewerButtons = FindButtons(window, "Select stacked pane Reviewer");
+            var activeReviewerButton = Assert.Single(duplicateReviewerButtons.Where(button => AutomationProperties.GetHelpText(button) == "Current stacked pane"));
+            Assert.True(activeReviewerButton.IsFocused);
+            Assert.All(duplicateReviewerButtons.Where(button => !ReferenceEquals(button, activeReviewerButton)), button => Assert.False(button.IsFocused));
 
             window.Close();
             return true;
@@ -1652,6 +1818,11 @@ public sealed class ZellijSampleHostTests : IDisposable
             dialog.Show();
             await Task.Delay(50);
 
+            Assert.True(dialog.CanResize);
+            var dialogShell = Assert.IsType<Border>(dialog.Content);
+            var scroller = Assert.IsType<ScrollViewer>(dialogShell.Child);
+            Assert.Equal(ScrollBarVisibility.Auto, scroller.VerticalScrollBarVisibility);
+            Assert.Equal(ScrollBarVisibility.Disabled, scroller.HorizontalScrollBarVisibility);
             FindButton(dialog, "Browse workspace for Operator").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
             var browseStatus = FindControl<TextBlock>(dialog, "Workspace browse status for Operator");
@@ -1785,6 +1956,37 @@ public sealed class ZellijSampleHostTests : IDisposable
             Assert.Equal(Path.GetFullPath(nextWorkspace.Path), pane.Control.RuntimeConfiguration!.WorkspacePath);
             Assert.Equal(Path.GetFullPath(nextWorkspace.Path), pane.AppliedWorkspacePath);
             Assert.Equal(Path.GetFullPath(workspace.Path), window.Tabs[0].WorkspacePath);
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WorkspaceSwitchPathComparisonKeepsLinuxCaseSensitivePathsDistinct()
+    {
+        using var root = TemporaryDirectory.Create();
+        var ownerWorkspace = Path.Combine(root.Path, "CaseWorkspace");
+        var alternateWorkspace = Path.Combine(root.Path, "caseworkspace");
+        Directory.CreateDirectory(ownerWorkspace);
+        Directory.CreateDirectory(alternateWorkspace);
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(ownerWorkspace));
+            var pane = window.Tabs[0].Panes[0];
+            pane.ResetControlAsync = (_, _) => Task.CompletedTask;
+            pane.StartControlAsync = (_, _) => Task.CompletedTask;
+
+            await window.StartPaneAsync("a-1");
+
+            Assert.True(await window.ChangePaneWorkspaceAsync("a-1", alternateWorkspace));
+
+            var expectedOverride = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                ? null
+                : Path.GetFullPath(alternateWorkspace);
+            Assert.Equal(expectedOverride, pane.WorkspaceOverride);
+            Assert.Equal(Path.GetFullPath(alternateWorkspace), pane.Control.RuntimeConfiguration!.WorkspacePath);
 
             window.Close();
             return true;

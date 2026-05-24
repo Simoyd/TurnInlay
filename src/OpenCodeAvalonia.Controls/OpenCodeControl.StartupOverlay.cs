@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Dispatcher = Avalonia.Threading.Dispatcher;
 using DispatcherPriority = Avalonia.Threading.DispatcherPriority;
@@ -56,15 +57,18 @@ public partial class OpenCodeControl
             _startupOverlay.IsVisible = true;
             _startupOverlay.Opacity = 1;
             _startupOverlay.IsHitTestVisible = true;
+            _startupOverlayButton.IsEnabled = _viewModel.ShowStartupPowerIcon;
             QueueStartupBackdropRefresh();
             _chromeRoot.IsEnabled = true;
             _chromeRoot.IsHitTestVisible = !_viewModel.IsStarting;
-            _startupOverlay.Focus();
+            InputElement focusTarget = _viewModel.ShowStartupPowerIcon ? _startupOverlayButton : _startupOverlay;
+            focusTarget.Focus();
             Dispatcher.UIThread.Post(() =>
             {
-                if (_viewModel.ShowStartupOverlay && !_startupOverlay.IsFocused)
+                InputElement currentFocusTarget = _viewModel.ShowStartupPowerIcon ? _startupOverlayButton : _startupOverlay;
+                if (_viewModel.ShowStartupOverlay && !currentFocusTarget.IsFocused)
                 {
-                    _startupOverlay.Focus();
+                    currentFocusTarget.Focus();
                 }
             }, DispatcherPriority.Loaded);
             return;
@@ -90,20 +94,9 @@ public partial class OpenCodeControl
         }
     }
 
-    private void OnStartupOverlayPanelPointerReleased(object? sender, PointerReleasedEventArgs e)
+    private void OnStartupOverlayButtonClick(object? sender, RoutedEventArgs e)
     {
         if (!_viewModel.ShowStartupPowerIcon)
-        {
-            return;
-        }
-
-        e.Handled = true;
-        RaiseOnUiThread(StartupRequested, EventArgs.Empty);
-    }
-
-    private void OnStartupOverlayPanelKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (!_viewModel.ShowStartupPowerIcon || (e.Key != Key.Enter && e.Key != Key.Space))
         {
             return;
         }

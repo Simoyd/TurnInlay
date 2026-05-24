@@ -40,6 +40,7 @@ public sealed partial class OpenCodeControlTests
 
             var chromeRoot = control.FindControl<Grid>("ChromeRoot");
             var overlay = control.FindControl<Grid>("StartupOverlay");
+            var startupButton = control.FindControl<Button>("StartupOverlayButton");
             var snapshot = control.FindControl<Image>("StartupBackdropSnapshot");
             var powerIcon = control.FindControl<ShapePath>("StartupPowerIcon");
             var spinner = control.FindControl<Grid>("StartupSpinner");
@@ -48,6 +49,7 @@ public sealed partial class OpenCodeControlTests
 
             Assert.NotNull(chromeRoot);
             Assert.NotNull(overlay);
+            Assert.NotNull(startupButton);
             Assert.NotNull(snapshot);
             Assert.NotNull(powerIcon);
             Assert.NotNull(spinner);
@@ -56,6 +58,9 @@ public sealed partial class OpenCodeControlTests
             Assert.True(overlay!.IsVisible);
             Assert.Equal(1, overlay.Opacity);
             Assert.True(overlay.IsHitTestVisible);
+            Assert.True(startupButton!.IsEnabled);
+            Assert.True(startupButton.Focusable);
+            Assert.Equal("Start OpenCode session", AutomationProperties.GetName(startupButton));
             Assert.True(chromeRoot!.IsEnabled);
             Assert.True(chromeRoot.IsHitTestVisible);
             Assert.True(snapshot!.IsVisible);
@@ -71,7 +76,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task StartupOverlayPowerAffordanceRaisesStartupRequested()
+    public async Task StartupOverlayPowerAffordanceIsRealAccessibleButtonAndRaisesStartupRequestedFromKeyboard()
     {
         await _session.Dispatch(async () =>
         {
@@ -89,10 +94,16 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(2);
 
             var overlay = control.FindControl<Grid>("StartupOverlay");
+            var startupButton = control.FindControl<Button>("StartupOverlayButton");
             Assert.NotNull(overlay);
-            await WaitUntilAsync(() => overlay!.IsFocused, TimeSpan.FromSeconds(2));
+            Assert.NotNull(startupButton);
+            Assert.True(startupButton!.IsEnabled);
+            Assert.True(startupButton.Focusable);
+            Assert.Equal("Start OpenCode session", AutomationProperties.GetName(startupButton));
+            Assert.Equal("Starts the built-in OpenCode session.", AutomationProperties.GetHelpText(startupButton));
+            await WaitUntilAsync(() => startupButton.IsFocused, TimeSpan.FromSeconds(2));
 
-            overlay!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            startupButton.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
 
             Assert.Equal(1, requested);
 
@@ -134,6 +145,7 @@ public sealed partial class OpenCodeControlTests
 
             var chromeRoot = control.FindControl<Grid>("ChromeRoot");
             var overlay = control.FindControl<Grid>("StartupOverlay");
+            var startupButton = control.FindControl<Button>("StartupOverlayButton");
             var snapshot = control.FindControl<Image>("StartupBackdropSnapshot");
             var powerIcon = control.FindControl<ShapePath>("StartupPowerIcon");
             var spinner = control.FindControl<Grid>("StartupSpinner");
@@ -141,6 +153,7 @@ public sealed partial class OpenCodeControlTests
 
             Assert.NotNull(chromeRoot);
             Assert.NotNull(overlay);
+            Assert.NotNull(startupButton);
             Assert.NotNull(snapshot);
             Assert.NotNull(powerIcon);
             Assert.NotNull(spinner);
@@ -148,6 +161,7 @@ public sealed partial class OpenCodeControlTests
             Assert.True(overlay!.IsVisible);
             Assert.Equal(1, overlay.Opacity);
             Assert.True(overlay.IsHitTestVisible);
+            Assert.False(startupButton!.IsEnabled);
             Assert.True(chromeRoot!.IsEnabled);
             Assert.False(chromeRoot.IsHitTestVisible);
             Assert.True(snapshot!.IsVisible);
@@ -1153,17 +1167,124 @@ public sealed partial class OpenCodeControlTests
             {
                 Session = fakeSession,
             };
-            var raisedOnUiThread = false;
+            var promptRaised = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            control.PromptSubmitted += (_, _) => raisedOnUiThread = Dispatcher.UIThread.CheckAccess();
+            control.PromptSubmitted += (_, text) =>
+                promptRaised.TrySetResult(Dispatcher.UIThread.CheckAccess() && string.Equals(text, "Inspect the repo", StringComparison.Ordinal));
 
             await Task.Run(() => control.SubmitPromptAsync("Inspect the repo"));
 
-            Assert.True(raisedOnUiThread);
+            Assert.True(await promptRaised.Task.WaitAsync(TimeSpan.FromSeconds(2)));
             Assert.Equal(1, fakeSession.SubmitAsyncCallCount);
 
             await control.ResetAsync();
             await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SessionLifecycleEventsRaisedFromBackgroundSessionChangeRunOnUiThreadInOrder()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var stateRaised = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var approvalRaised = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var eventOrder = new List<string>();
+
+            control.SessionStateChanged += (_, args) =>
+            {
+                eventOrder.Add("state");
+                stateRaised.TrySetResult(
+                    Dispatcher.UIThread.CheckAccess()
+                    && args.State == OpenCodeSessionState.WaitingForApproval
+                    && string.Equals(args.StatusText, "Waiting for approval", StringComparison.Ordinal));
+            };
+            control.ApprovalRequested += (_, args) =>
+            {
+                if (args.Approval is null)
+                {
+                    return;
+                }
+
+                eventOrder.Add("approval");
+                approvalRaised.TrySetResult(
+                    Dispatcher.UIThread.CheckAccess()
+                    && string.Equals(args.Approval.RequestId, "approval-background", StringComparison.Ordinal));
+            };
+
+            await Task.Run(() => fakeSession.ApplyCombinedTranscriptAndApprovalChange("msg-background", "background update", "approval-background"));
+
+            Assert.True(await stateRaised.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.True(await approvalRaised.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.Equal(["state", "approval"], eventOrder);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RecordedUserMessageStateChangedRaisedFromBackgroundSessionChangeRunsOnUiThread()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRuntimeReadyNoActiveSession();
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var recordedStateRaised = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            control.RecordedUserMessageStateChanged += (_, _) =>
+                recordedStateRaised.TrySetResult(Dispatcher.UIThread.CheckAccess() && control.HasRecordedUserMessage);
+
+            await Task.Run(() =>
+            {
+                fakeSession.Messages =
+                [
+                    new OpenCodeMessage(
+                        "msg-background-user",
+                        OpenCodeMessageRole.User,
+                        DateTimeOffset.UtcNow,
+                        [new OpenCodeTextMessagePart("Background prompt")],
+                        new OpenCodeMessageMetadata(null, null),
+                        Array.Empty<OpenCodeDiagnosticItem>(),
+                        OpenCodeMessageActionAvailability.None),
+                ];
+                fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            });
+
+            Assert.True(await recordedStateRaised.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ErrorRaisedFromBackgroundLifecyclePathRunsOnUiThread()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var control = new OpenCodeControl();
+            var errorRaised = new TaskCompletionSource<(bool OnUiThread, string Message)>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            control.ErrorRaised += (_, args) =>
+                errorRaised.TrySetResult((Dispatcher.UIThread.CheckAccess(), args.Message));
+
+            await Task.Run(() => InvokeNonPublicHandler(control, "RaiseError", new InvalidOperationException("background failure")));
+
+            var result = await errorRaised.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.True(result.OnUiThread);
+            Assert.Equal("background failure", result.Message);
             return true;
         }, CancellationToken.None);
     }
