@@ -354,6 +354,7 @@ Partial implementation evidence from this narrowed upstream-source pass:
 - Upstream branch/ref: local `ai/oca-v1.15.10-sidecar` in `upstream/opencode`.
 - Upstream base commit: `d74d166acf40e51146f8547216913a4e787a4bc1` (`v1.15.10`).
 - Upstream custom commit: local `b141ad24d` (`Harden Avalonia sidecar auth edge cases`), not pushed/fetchable yet; it is based on local `0aa10a4fe` (`Port Avalonia sidecar seams to v1.15.10`).
+- Current review/validation fix upstream custom commit: local `6b9b5b22d` (`Avoid duplicate global stream diagnostics`), not pushed/fetchable yet; it is based on local `346382510` (`Restore Avalonia stream diagnostics chain`).
 - Parent gitlink commit at the end of the narrowed upstream-source pass: not advanced/committed in parent; parent worktree only recorded a dirty submodule gitlink.
 - Parent task branch/commit: not committed by instruction.
 - Validation commands/results: `bun install --frozen-lockfile` passed; `bun run typecheck` passed; `bun run test:httpapi` passed with `mode=coverage selected=156 scenarioTimeout=30s effectRoutes=138 missing=0 extra=0`; targeted `bun test test/server/httpapi-session.test.ts test/server/httpapi-instance-context.test.ts test/server/httpapi-workspace-routing.test.ts test/server/httpapi-promptasync-context.test.ts test/session/prompt.test.ts` passed with `89 pass`, `0 fail`, `356 expect() calls`; `git diff --check` passed.
@@ -363,8 +364,8 @@ Partial implementation evidence from this narrowed upstream-source pass:
 
 Parent implementation evidence from the follow-up parent integration lane:
 
-- Parent gitlink commit: worktree/submodule currently points at local upstream commit `b141ad24d280d2fb62497a84c2feb4c3ef6c1ce6`; this staging lane is expected to commit the parent gitlink and matching resolver/docs updates locally before handoff.
-- Parent runtime identity: `OpenCodeRuntimeSidecarResolver` now selects release `1.15.10-avalonia.20260524.1`, dev `1.15.10-avalonia.dev`, repository `Simoyd/opencode`, and expected fork commit `b141ad24d280d2fb62497a84c2feb4c3ef6c1ce6`.
+- Parent gitlink commit: worktree/submodule currently points at local upstream commit `6b9b5b22d3cca9c119188f7fb1ce02bff22f523b`; this staging lane is expected to commit the parent gitlink and matching resolver/docs updates locally before handoff.
+- Parent runtime identity: `OpenCodeRuntimeSidecarResolver` now selects release `1.15.10-avalonia.20260524.1`, dev `1.15.10-avalonia.dev`, repository `Simoyd/opencode`, and expected fork commit `6b9b5b22d3cca9c119188f7fb1ce02bff22f523b`.
 - Parent launch environment: built-in launches now set `OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING=1`, scrub inherited unsupported workspace/storage/permission/pure/broad-experimental OpenCode env flags, and fingerprint allowed inherited config/auth/model/runtime sidecar inputs for shared-lease isolation; dev-source launch now checks the `1.15.10` package version plus custom route/diagnostic/workspace-routing markers instead of accepting compaction markers alone.
 - Parent tooling: `.NET` sidecar ensure and legacy PowerShell ensure default to `1.15.10-avalonia.dev`.
 - Parent tooling race fix: `.NET` sidecar ensure now takes a repo-local file lock under `artifacts/opencode-sidecars/dev/.ensure.lock` so parallel sample project builds serialize submodule update/build/copy work instead of racing on the submodule index.
@@ -399,7 +400,9 @@ Parent implementation evidence from the follow-up parent integration lane:
 - [x] Removed generated untracked `packages/opencode/config.json` after validation classified it as a local test artifact.
 - [x] Created local upstream submodule commit `0aa10a4fe` on `ai/oca-v1.15.10-sidecar`; it is not pushed/fetchable yet.
 - [x] Created follow-up local upstream submodule commit `b141ad24d` on `ai/oca-v1.15.10-sidecar` for review fixes to Basic-only auth tests/comments, PTY Basic-auth connection proof, public UI auth proof, and typed staged-context 400 behavior; it is not pushed/fetchable yet.
-- [x] Updated parent resolver selected identity to release `1.15.10-avalonia.20260524.1`, dev `1.15.10-avalonia.dev`, and expected fork commit `b141ad24d280d2fb62497a84c2feb4c3ef6c1ce6`.
+- [x] Created follow-up local upstream submodule commit `346382510` on `ai/oca-v1.15.10-sidecar` for the restored live stream-diagnostics producer chain; it is not pushed/fetchable yet.
+- [x] Created follow-up local upstream submodule commit `6b9b5b22d` on `ai/oca-v1.15.10-sidecar` to keep `global.bus` owned by `bus/global.ts` without a duplicate `bus/index.ts` producer; it is not pushed/fetchable yet.
+- [x] Updated parent resolver selected identity to release `1.15.10-avalonia.20260524.1`, dev `1.15.10-avalonia.dev`, and expected fork commit `6b9b5b22d3cca9c119188f7fb1ce02bff22f523b`.
 - [x] Updated sidecar-producing defaults in `tools/OpenCodeAvalonia.SidecarEnsure` and `scripts/ensure-opencode-dev-sidecar.ps1` to `1.15.10-avalonia.dev`.
 - [x] Updated built-in launch environment to enable upstream workspace-routing fail-closed behavior, scrub inherited unsupported OpenCode workspace/storage/permission/pure/broad-experimental env flags, and fingerprint allowed inherited sidecar behavior inputs that may legitimately affect a shared process.
 - [x] Strengthened dev-source launch validation to require the `1.15.10` package version plus custom route, staged-context, diagnostics, and workspace-routing markers.
@@ -413,7 +416,7 @@ Parent implementation evidence from the follow-up parent integration lane:
 | Item | Type | Needed For | Current State | Bypass/Decision | Status |
 | --- | --- | --- | --- | --- | --- |
 | Separate implementation authorization | Product/workflow decision | Any code/submodule/artifact changes | User authorized this parent implementation lane | Local parent staging/commit is in scope for this lane; upstream publication and parent integration remain separate closeout steps | Clear for this lane |
-| Upstream fork branch push | External mutation | Fetchable parent gitlink | Local upstream commit `b141ad24d` exists but is not pushed | Required before parent integration/merge | Blocked |
+| Upstream fork branch push | External mutation | Fetchable parent gitlink | Local upstream commit `6b9b5b22d` exists but is not pushed | Required before parent integration/merge | Blocked |
 | Parent task-branch staging/commit | Workflow/handoff | Durable parent gitlink/resolver/docs handoff and gitlink-state tests | This review-fix lane is staging/commit-capable and has no known local handoff blocker; exact commit is reported in the handoff response | Required before parent integration; integration still requires upstream publish first | Clear for local handoff |
 | Custom release publication credentials/authorization | External mutation/resource | Release identity acceptance and release-artifact availability claims | Not available/proven in this lane | Full release path is default; stop blocked if unavailable | Blocked |
 | Current-RID custom sidecar build prerequisites | Runtime artifact proof | Any runtime support claim | Not run; no selected dev/release artifact has been built and proven from the new gitlink | Required after parent gitlink handoff/commit or explicit artifact-build lane | Blocked |
@@ -435,3 +438,20 @@ Parent implementation evidence from the follow-up parent integration lane:
 - Passed: `bun test test/server/httpapi-authorization.test.ts test/server/httpapi-ui.test.ts test/server/httpapi-listen.test.ts` in `upstream/opencode/packages/opencode` (`30` passed, `0` failed).
 - Passed: `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false`.
 - Passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "Speed!=Slow&FullyQualifiedName!~SidecarGitlinkMatchesResolverExpectedCommit"` (`318` passed, `0` failed).
+
+Review/validation fix lane evidence:
+
+- Started from clean parent branch `ai/upstream-opencode-update-plan` at `e8f9cc28a34b843fa8049a2156960f3490ad68af` and clean submodule branch `ai/oca-v1.15.10-sidecar` at `b141ad24d280d2fb62497a84c2feb4c3ef6c1ce6`.
+- Re-ported missing sanitized stream-diagnostics producers onto the v1.15.10 source shape in `session/llm.ts`, `session/processor.ts`, `session/session.ts`, and `bus/index.ts` so the expected provider, processor, session update, bus publish, global bus, route write, runtime receive, and projection-growth chain can be observed without recording raw text or payload bodies.
+- Updated the parent C# parser to accept nested model shape `{ id, providerID, variant }` as well as the existing nested `{ providerID, modelID }` and top-level `{ providerID, modelID }` shape; added focused message metadata and catalog-reference coverage.
+- Created local upstream submodule commit `3463825105560df49ad07d9a1ca5521b5c63d55a` on branch `ai/oca-v1.15.10-sidecar` for the restored producer chain, then local upstream commit `6b9b5b22d3cca9c119188f7fb1ce02bff22f523b` to remove a duplicate `global.bus` record after confirming `bus/global.ts` already owns that hop.
+- Passed: `dotnet build OpenCodeAvalonia.sln -p:OpenCodeAvaloniaEnsureDevSidecar=false`.
+- Passed: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~RuntimePreservesAssistantNestedModelShapeInMessageMetadata|FullyQualifiedName~RuntimeListsAndGetsWorkspaceSessionCatalogThroughRoutes" -p:OpenCodeAvaloniaEnsureDevSidecar=false` (`2` passed, `0` failed).
+- Failed, then exact rerun passed: `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow&FullyQualifiedName!~SidecarGitlinkMatchesResolverExpectedCommit" -p:OpenCodeAvaloniaEnsureDevSidecar=false` passed Core `15`, LspBroker `13`, Runtime `319`, DebugHost `22`, and ZellijSampleHost `88`, but failed Controls `1`/`227` in `OpenCodeControlTests.EmptyAssistantLiveTailShowsProtocolNoticeAfterLaterMessageArrives` with an Avalonia headless cross-thread access error; exact rerun of that Controls test passed (`1` passed, `0` failed).
+- Passed: `bun run typecheck` in `upstream/opencode`.
+- Passed: `bun test test/server/httpapi-event-diagnostics.test.ts` in `upstream/opencode/packages/opencode` (`6` passed, `0` failed).
+- Passed: `bun run test:httpapi` in `upstream/opencode/packages/opencode` (`157` route scenarios in coverage/auth/effect modes, `0` failed).
+- Passed: upstream `git diff --check`.
+- Passed: parent `git diff --check` and unresolved-conflict check.
+- Blocked/not run: rebuilt current-RID sidecar artifact proof and parent `Risk=RuntimeSidecar`; repo sidecar ensure requires `HEAD:upstream/opencode` to equal the submodule `HEAD`, but parent commit/staging is out of this lane's scope and the current parent `HEAD` still records `b141ad24d280d2fb62497a84c2feb4c3ef6c1ce6` until the handoff lane commits the new gitlink.
+- Upstream publish, release assets/provenance, and parent staging/commit/push remain out of scope for this lane.

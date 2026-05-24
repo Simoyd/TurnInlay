@@ -4,7 +4,7 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted. Supersession note: the 2026-05-24 OpenCode `v1.15.10` update branch selects release `1.15.10-avalonia.20260524.1`, stamped dev `1.15.10-avalonia.dev`, and upstream commit `b141ad24d280d2fb62497a84c2feb4c3ef6c1ce6`; the policy remains 1:1 version lock, not dynamic sidecar negotiation.
+Accepted. Supersession note: the 2026-05-24 OpenCode `v1.15.10` update branch selects release `1.15.10-avalonia.20260524.1`, stamped dev `1.15.10-avalonia.dev`, and upstream commit `6b9b5b22d3cca9c119188f7fb1ce02bff22f523b`; the policy remains 1:1 version lock, not dynamic sidecar negotiation.
 
 ## Decision
 
