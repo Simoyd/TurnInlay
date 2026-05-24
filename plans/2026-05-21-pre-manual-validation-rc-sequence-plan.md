@@ -259,7 +259,7 @@ Before asking the user to manually validate again, the implementation owner shou
 - One exact cumulative validation target is named before manual validation: preferably the integrated `origin/dev` tip after closeout, or an explicitly accepted cumulative branch/worktree/commit if the user chooses to validate before integration.
 - Current docs reconciled with the actual implemented behavior and exclusions.
 - Manual blocker/bypass ledgers clear, or explicitly naming provider/manual/artifact blockers.
-- Runtime route/action/fork/session/catalog claims are proven against the selected current-RID custom sidecar artifact, currently the stamped `1.15.10-avalonia.dev` local artifact for implementation proof unless release asset/provenance blockers are closed.
+- Runtime route/action/fork/session/catalog claims are proven against the selected current-RID custom sidecar artifact, currently the stamped `1.15.10-avalonia.dev` local artifact for implementation proof.
 - `dotnet build OpenCodeAvalonia.sln` passed after the final integrated code point.
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow"` passed after the final integrated code point.
 - Exact failing tests rerun and recorded if any validation failed during implementation.
@@ -270,7 +270,7 @@ Before asking the user to manually validate again, the implementation owner shou
 ## Defaults And Decisions Made
 
 - The three-unit order is fixed for this pre-manual-validation push: WU7/WU10, then WU9, then WU8.
-- Latest merged sidecar truth is OpenCode `1.15.10`: selected identities are `1.15.10-avalonia.20260524.1` and `1.15.10-avalonia.dev`; implementation proof should use the selected current-RID dev artifact unless release publication/provenance blockers have explicitly cleared.
+- Latest merged implementation sidecar truth is OpenCode `1.15.10-avalonia.dev`; use the selected current-RID dev artifact for these implementation work units. Release identity/provenance evidence for `1.15.10-avalonia.20260524.1` is deferred to RC packaging/release-readiness work and must not drive extra implementation abstraction.
 - WU7 stays visibility/runtime-owned and does not add host tool mediation.
 - WU10 keeps the current C# composer resolver unless a future explicit promotion changes composer semantics.
 - WU9 defaults to audit/status/pass-through only; provider credentials stay OpenCode/provider/host-owned.
@@ -296,7 +296,7 @@ None for starting the implementation sequence under the conservative defaults ab
 
 Before the next manual validation phase, name the exact cumulative ref/commit to validate. Use the integrated `origin/dev` tip by default after closeout; ask the user only if validation is expected against another cumulative branch/worktree.
 
-Ask the user only if implementation wants to validate against the release identity before release asset/provenance blockers clear, or if it wants to preserve unsafe/ambiguous current behavior such as imported snapshot message ids enabling runtime actions, workspace-global autosave trimming deleting another session's only recovery point, credential-facing provider UI/config mutation, or share-safe snapshot exports.
+Ask the user only if implementation wants to preserve unsafe/ambiguous current behavior such as imported snapshot message ids enabling runtime actions, workspace-global autosave trimming deleting another session's only recovery point, credential-facing provider UI/config mutation, or share-safe snapshot exports. Do not ask about release identity during these implementation units; defer that to RC packaging/release-readiness work.
 
 Future decisions become necessary only if implementation tries to claim or add:
 
@@ -311,7 +311,7 @@ Future decisions become necessary only if implementation tries to claim or add:
 
 - Any new upstream runtime route required by WU7, WU9, or WU10 is blocked until upstream/source/artifact intake and selected-sidecar proof are complete.
 - Missing current-RID custom sidecar artifact blocks runtime support claims; fake-server/source tests are supplemental only. For current implementation, the default proof target is the local stamped `1.15.10-avalonia.dev` artifact.
-- `1.15.10-avalonia.20260524.1` release-identity claims remain blocked until release asset/provenance and upstream gitlink fetchability blockers from `plans/2026-05-24-opencode-1-15-10-update-plan.md` are closed. This blocks stronger release/packaging claims, not local source implementation using the selected dev artifact.
+- Release identity/provenance for `1.15.10-avalonia.20260524.1` is explicitly deferred to RC packaging/release-readiness work. It is not a blocker, gap, or design input for WU7/WU10, WU9, or WU8 implementation, and it must not cause compatibility layers, dynamic sidecar negotiation, or other code knots.
 - Runtime-action live proof remains a WU7/WU10 gap; the latest sidecar update and fake-server action tests do not prove selected-sidecar runtime-action routes, selected-turn fork boundary, or per-session runtime-action behavior.
 - Real provider/OAuth/account claims are blocked until the user explicitly accepts a manual QA checkpoint for the named provider/auth scenario.
 - Mixed-workspace recovery must not trust ambiguous catalog rows without explicit workspace metadata.
@@ -350,7 +350,7 @@ Implementation owners should start each unit by reading this plan plus the lates
 | Refresh plan after latest merge | Complete | Added UI snapshot vision as optional WU7/WU10 visual-validation evidence and clarified that landed selector styling does not satisfy the remaining operator-parity units. |
 | Merge latest `origin/dev` after `1.15.10` sidecar and Avalonia hardening work | Complete | Task branch merged `origin/dev` through `642c674`; merge commit `33b9b04` left the worktree clean and branch diff against `origin/dev` remained this plan plus routing docs only. |
 | Dispatch post-merge max-confidence review lanes | Complete | Six read-only investigate lanes are recorded above for product scope, runtime seams, control UX/Avalonia, persistence safety, provider/security, and validation/handoff after the latest merge. |
-| Synthesize post-merge max-confidence refinements | Complete | Folded `1.15.10` sidecar proof posture, no-DevTools/Avalonia guardrails, accessibility acceptance, WU8 imported-message/action targeting, autosave retention, import transaction ordering, provider/model privacy classification, and release-artifact blockers into this plan. |
+| Synthesize post-merge max-confidence refinements | Complete | Folded `1.15.10` dev-artifact proof posture, no-DevTools/Avalonia guardrails, accessibility acceptance, WU8 imported-message/action targeting, autosave retention, import transaction ordering, and provider/model privacy classification into this plan; release identity/provenance was demoted to deferred RC packaging/readiness scope. |
 | Validate post-merge plan refresh | Complete | `git diff --check` passed; Markdown conflict-marker scan returned no matches; targeted stale completion-claim scan matches were reviewed as guarded/future-scope wording, blocker wording, or done-ledger wording for plan work only. |
 | Update routing docs | Complete | `plans/README.md` and `docs/architecture/current-state.md` route to this plan. |
 | Validate docs-only changes | Complete | `git diff --check` passed after the max-confidence refinements and after the latest-merge refresh; Markdown conflict-marker scans returned no matches; targeted stale completion-claim wording matches were reviewed as proof/condition wording or explicit non-completion caveats, not completion claims. |
@@ -361,7 +361,7 @@ Implementation owners should start each unit by reading this plan plus the lates
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | None for plan creation | None | None | None | None | Not needed | Clear | Proceed to separate implementation task when requested. |
-| Current `1.15.10` release identity | Release/packaging or release-identity validation claims | Published/fetchable upstream gitlink and release asset/provenance evidence | Current repo evidence records local dev-artifact proof but release publication/provenance blockers | Use stamped current-RID `1.15.10-avalonia.dev` local artifact for implementation proof; do not claim release identity until blockers clear | Not requested for this plan | Deferred/blocking only for release claims | Close upstream/release blockers before RC packaging or release-identity validation. |
+| Deferred `1.15.10` release identity | Later RC packaging/release-readiness claims | Published/fetchable upstream gitlink and release asset/provenance evidence | Current implementation units only need local dev-artifact proof | Use stamped current-RID `1.15.10-avalonia.dev` local artifact for implementation proof; do not introduce release-identity abstraction or compatibility code | Not requested for this plan | Deferred; not an implementation blocker | Revisit only during RC packaging/release-readiness work. |
 | Future provider/account manual QA | Real OAuth/account/provider claim, if promoted | Explicit scoped manual QA checkpoint for named provider/auth flow | Agents cannot supply provider credentials or human OAuth/account acceptance | Keep WU9 audit/status/pass-through only unless promoted; do not claim real OAuth/account behavior | Not requested for this plan | Deferred | Ask checkpoint only if implementation promotes a real provider/account claim. |
 | Future GUI/manual validation | User's next manual validation phase | Operator-run DebugHost/SampleHost/manual scenarios | Agents must not launch GUI/app commands without exact authorization and cannot observe user's Windows desktop state by default | Prepare checklist after WU7/WU9/WU8 automated proof; report GUI validation as manual | User requested work before next manual phase | Deferred | Do not claim WU11/manual validation until accepted evidence is recorded. |
 
