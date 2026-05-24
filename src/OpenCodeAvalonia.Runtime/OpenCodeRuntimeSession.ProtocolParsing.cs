@@ -922,9 +922,16 @@ public sealed partial class OpenCodeRuntimeSession
     {
         if (info.TryGetProperty("model", out var userModel) && userModel.ValueKind == JsonValueKind.Object)
         {
+            var nestedProviderId = GetOptionalString(userModel, "providerID") ?? GetOptionalString(info, "providerID");
+            var nestedModelId = GetOptionalString(userModel, "modelID") ?? GetOptionalString(userModel, "id") ?? GetOptionalString(info, "modelID");
+            if (string.IsNullOrWhiteSpace(nestedProviderId) && string.IsNullOrWhiteSpace(nestedModelId))
+            {
+                return null;
+            }
+
             return new OpenCodeModelSelection(
-                userModel.GetProperty("providerID").GetString() ?? string.Empty,
-                userModel.GetProperty("modelID").GetString() ?? string.Empty,
+                nestedProviderId ?? string.Empty,
+                nestedModelId ?? string.Empty,
                 GetOptionalString(userModel, "variant") ?? GetOptionalString(info, "variant"));
         }
 

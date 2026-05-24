@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 
 namespace OpenCodeAvalonia.ZellijSampleHost;
@@ -12,6 +13,8 @@ internal sealed class HoldToCloseButton : Button
 {
     internal static readonly TimeSpan DefaultHoldDuration = TimeSpan.FromMilliseconds(900);
     internal const double CompactSize = 22;
+
+    private static readonly IPen ActiveHoldPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.Parse("#93C5FD")), 1.8);
 
     private readonly DispatcherTimer _timer;
     private readonly Stopwatch _holdStopwatch = new();
@@ -44,6 +47,8 @@ internal sealed class HoldToCloseButton : Button
         };
 
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(30), DispatcherPriority.Normal, (_, _) => UpdateHoldProgress());
+        DetachedFromVisualTree += (_, _) => CancelHold();
+        LostFocus += (_, _) => CancelHold();
     }
 
     public TimeSpan HoldDuration { get; }
@@ -76,36 +81,29 @@ internal sealed class HoldToCloseButton : Button
     {
         base.Render(context);
 
-        var center = new Point(Bounds.Width / 2, Bounds.Height / 2);
-        var radius = Math.Max(0, (Math.Min(Bounds.Width, Bounds.Height) / 2) - 3.5);
         if (!_isHolding)
         {
             return;
         }
 
-        var activePen = new Pen(Brush.Parse("#93C5FD"), 1.8);
-        if (_progress <= 0)
+        var center = new Point(Bounds.Width / 2, Bounds.Height / 2);
+        var radius = Math.Max(0, (Math.Min(Bounds.Width, Bounds.Height) / 2) - 3.5);
+
+        if (_progress <= 0 || _progress >= 0.999)
         {
-            context.DrawEllipse(null, activePen, center, radius, radius);
+            context.DrawEllipse(null, ActiveHoldPen, center, radius, radius);
             return;
         }
 
-        if (_progress >= 0.999)
+        var endSegment = Math.Max(1, (int)Math.Ceiling(32 * _progress));
+        var previous = PointOnCircle(center, radius, -90);
+        for (var segment = 1; segment <= endSegment; segment++)
         {
-            context.DrawEllipse(null, activePen, center, radius, radius);
-            return;
+            var segmentProgress = Math.Min(_progress, segment / 32d);
+            var current = PointOnCircle(center, radius, -90 + (360 * segmentProgress));
+            context.DrawLine(ActiveHoldPen, previous, current);
+            previous = current;
         }
-
-        var geometry = new StreamGeometry();
-        using (var stream = geometry.Open())
-        {
-            var start = PointOnCircle(center, radius, -90);
-            var end = PointOnCircle(center, radius, -90 + (360 * _progress));
-            stream.BeginFigure(start, isFilled: false);
-            stream.ArcTo(end, new Size(radius, radius), rotationAngle: 0, isLargeArc: _progress > 0.5, SweepDirection.Clockwise);
-        }
-
-        context.DrawGeometry(null, activePen, geometry);
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)

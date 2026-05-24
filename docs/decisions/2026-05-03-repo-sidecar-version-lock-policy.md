@@ -4,13 +4,13 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted.
+Accepted. Supersession note: the 2026-05-24 OpenCode `v1.15.10` update branch selects release `1.15.10-avalonia.20260524.1`, stamped dev `1.15.10-avalonia.dev`, and upstream commit `6b9b5b22d3cca9c119188f7fb1ce02bff22f523b`; the policy remains 1:1 version lock, not dynamic sidecar negotiation.
 
 ## Decision
 
 OpenCodeAvalonia first-release runtime support is 1:1 with this repository's custom OpenCode sidecar.
 
-One OpenCodeAvalonia repo version supports one repo-pinned custom sidecar identity: the recorded `upstream/opencode` gitlink/source lineage plus the selected custom sidecar version/provenance for that repo version. For this repo state, the selected accepted runtime identities are release `1.14.24-avalonia.20260427.1` and stamped dev `1.14.24-avalonia.dev`. The built-in runtime is not a dynamic compatibility client for arbitrary OpenCode sidecar versions.
+One OpenCodeAvalonia repo version supports one repo-pinned custom sidecar identity: the recorded `upstream/opencode` gitlink/source lineage plus the selected custom sidecar version/provenance for that repo version. For this repo state, the selected accepted runtime identities are release `1.15.10-avalonia.20260524.1` and stamped dev `1.15.10-avalonia.dev`. The built-in runtime is not a dynamic compatibility client for arbitrary OpenCode sidecar versions.
 
 Runtime proof happens at research and development time:
 
@@ -24,7 +24,7 @@ The product runtime must not add capability negotiation, route matrices, or fall
 
 This decision narrows earlier custom-sidecar and artifact-intake wording:
 
-- `1.14.24-avalonia.*` is a custom family marker, not permission to accept arbitrary custom suffixes as support-equivalent.
+- `1.15.10-avalonia.*` is a custom family marker, not permission to accept arbitrary custom suffixes as support-equivalent.
 - App-local dev sidecars and override artifacts are supported only when they are the repo-selected custom sidecar identity for the current task/repo version.
 - Host-provided `ServerEndpoint` remains an advanced external-server escape hatch. It is not the normal supported path, not a bypass around repo-pinned sidecar identity, and not a reason to add current runtime support for arbitrary standalone OpenCode servers.
 - Future standalone or multi-version OpenCode sidecar compatibility is deferred. It requires explicit promotion, a compatibility/version policy, and its own validation plan.

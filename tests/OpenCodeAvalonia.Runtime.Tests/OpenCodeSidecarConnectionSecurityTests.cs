@@ -108,6 +108,37 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
     }
 
     [Fact]
+    public void BuiltInLaunchEnvironmentAppliesAuthAndDisablesWorkspaceRoutingWithoutUnsupportedAmbientState()
+    {
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "env-secret");
+        var startInfo = CreateCommonStartInfo("opencode");
+        startInfo.Environment["OPENCODE_AUTO_SHARE"] = "1";
+        startInfo.Environment["OPENCODE_CONFIG_DIR"] = "/tmp/host-config";
+        startInfo.Environment["OPENCODE_DB"] = "/tmp/host-db.sqlite";
+        startInfo.Environment["OPENCODE_EXPERIMENTAL"] = "1";
+        startInfo.Environment["OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS"] = "1";
+        startInfo.Environment["OPENCODE_WORKSPACE_ID"] = "workspace-from-host";
+        startInfo.Environment["OPENCODE_EXPERIMENTAL_WORKSPACES"] = "1";
+        startInfo.Environment["OPENCODE_PERMISSION"] = "allow";
+        startInfo.Environment["OPENCODE_PURE"] = "1";
+
+        OpenCodeSidecarConnectionSecurity.ApplyLaunchEnvironment(startInfo, credentials);
+
+        Assert.Equal(credentials.Username, startInfo.Environment[OpenCodeSidecarConnectionSecurity.UsernameEnvironmentVariable]);
+        Assert.Equal(credentials.Password, startInfo.Environment[OpenCodeSidecarConnectionSecurity.PasswordEnvironmentVariable]);
+        Assert.Equal("1", startInfo.Environment[OpenCodeSidecarConnectionSecurity.DisableWorkspaceRoutingEnvironmentVariable]);
+        Assert.False(startInfo.Environment.ContainsKey("OPENCODE_AUTO_SHARE"));
+        Assert.False(startInfo.Environment.ContainsKey("OPENCODE_CONFIG_DIR"));
+        Assert.False(startInfo.Environment.ContainsKey("OPENCODE_DB"));
+        Assert.False(startInfo.Environment.ContainsKey("OPENCODE_EXPERIMENTAL"));
+        Assert.False(startInfo.Environment.ContainsKey("OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS"));
+        Assert.False(startInfo.Environment.ContainsKey("OPENCODE_WORKSPACE_ID"));
+        Assert.False(startInfo.Environment.ContainsKey("OPENCODE_EXPERIMENTAL_WORKSPACES"));
+        Assert.False(startInfo.Environment.ContainsKey("OPENCODE_PERMISSION"));
+        Assert.False(startInfo.Environment.ContainsKey("OPENCODE_PURE"));
+    }
+
+    [Fact]
     public async Task StartupFailureRedactsCredentialsFromChildOutput()
     {
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "startup-secret");

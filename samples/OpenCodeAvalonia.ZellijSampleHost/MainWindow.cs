@@ -14,6 +14,9 @@ namespace OpenCodeAvalonia.ZellijSampleHost;
 
 public sealed class MainWindow : Window
 {
+    private static readonly AttachedProperty<FocusRestoreTarget?> FocusRestoreTargetProperty =
+        AvaloniaProperty.RegisterAttached<MainWindow, Control, FocusRestoreTarget?>("FocusRestoreTarget");
+
     private const double ThinPaneGap = 1;
     private const double WorkspaceChromeGap = 4;
     private const double WorkspaceChromeRowHeight = 26;
@@ -39,6 +42,7 @@ public sealed class MainWindow : Window
     private readonly Grid _paneGrid = new() { RowSpacing = ThinPaneGap, ColumnSpacing = ThinPaneGap };
     private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceChromeGap, Focusable = false };
     private readonly Border _workspaceHeaderCard = CreateWorkspaceHeaderHost("Workspace header card");
+    private readonly ScrollViewer _workspaceHeaderScroller;
     private readonly Border _workspaceControlsSeparator = new()
     {
         Width = 1,
@@ -47,7 +51,7 @@ public sealed class MainWindow : Window
         Focusable = false,
         IsHitTestVisible = false,
     };
-    private readonly StackPanel _workspaceHeaderContent = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceChromeGap, Focusable = false };
+    private readonly Grid _workspaceHeaderContent = new() { Focusable = false };
     private readonly ComboBox _layoutSelector = new() { MinWidth = WorkspaceLayoutSelectorTopMinWidth, MaxWidth = WorkspaceLayoutSelectorTopMaxWidth, MinHeight = WorkspaceChromeRowHeight };
     private readonly Button _addPaneButton = new() { Content = "+ Pane", MinHeight = WorkspaceChromeRowHeight };
     private string _statusText = string.Empty;
@@ -69,6 +73,13 @@ public sealed class MainWindow : Window
         _layoutDocument = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
         _layoutCatalog = ZellijSampleLayouts.CreateCatalog(_layoutDocument);
         _tabs = CreateTabs(settings.WorkspacePath);
+        _workspaceHeaderScroller = new ScrollViewer
+        {
+            Content = _tabButtons,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Focusable = false,
+        };
         _nextWorkspaceOrdinal = _tabs.Count + 1;
         _seededPanes = _tabs.SelectMany(tab => tab.Panes).ToArray();
         foreach (var pane in _tabs.SelectMany(tab => tab.Panes))
@@ -583,9 +594,10 @@ public sealed class MainWindow : Window
         var controls = BuildWorkspaceControls();
         AutomationProperties.SetName(_workspaceControlsSeparator, "Workspace controls separator");
         AutomationProperties.SetName(_workspaceHeaderContent, "Workspace header content");
+        AutomationProperties.SetName(_workspaceHeaderScroller, "Workspace header scroll viewer");
         _workspaceHeaderContent.Children.Add(controls);
         _workspaceHeaderContent.Children.Add(_workspaceControlsSeparator);
-        _workspaceHeaderContent.Children.Add(_tabButtons);
+        _workspaceHeaderContent.Children.Add(_workspaceHeaderScroller);
         _workspaceHeaderCard.Child = _workspaceHeaderContent;
         root.Children.Add(_workspaceHeaderCard);
 
@@ -790,6 +802,7 @@ public sealed class MainWindow : Window
             return;
         }
 
+        var focusedTarget = CaptureFocusedRestoreTarget();
         _rendering = true;
         try
         {
@@ -829,6 +842,7 @@ public sealed class MainWindow : Window
             var pendingText = pendingPanes.Length == 0 ? string.Empty : $" Workspace changes pending for empty-session retargeting: {string.Join(", ", pendingPanes)}.";
             var removalText = activeRemovalPending ? " Workspace removal is pending; workspace actions are temporarily disabled." : string.Empty;
             _statusText = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Constructor-seeded and added panes start automatically; failed startups keep the center affordance for retry.{pendingText}{removalText}";
+            RestoreFocus(focusedTarget);
         }
         finally
         {
@@ -867,6 +881,7 @@ public sealed class MainWindow : Window
         var contextMenu = CreateWorkspaceContextMenu(tabId, tab.Title);
         selectButton.ContextMenu = contextMenu;
         selectButton.Click += (_, _) => SelectTabById(tabId);
+        SetFocusRestoreTarget(selectButton, new FocusRestoreTarget(FocusRestoreTargetKind.WorkspaceSelect, tabId, null));
         selectButton.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Apps && (e.Key != Key.F10 || !e.KeyModifiers.HasFlag(KeyModifiers.Shift)))
@@ -886,6 +901,7 @@ public sealed class MainWindow : Window
             Margin = new Thickness(2, 0, 3, 0),
         };
         removeButton.Classes.Add("zellijWorkspaceHoldClose");
+        SetFocusRestoreTarget(removeButton, new FocusRestoreTarget(FocusRestoreTargetKind.WorkspaceRemove, tabId, null));
         removeButton.HoldCompleted += async (_, _) => await RemoveWorkspaceAsync(tabId).ConfigureAwait(true);
         var removeTip = removalPending
             ? $"Workspace removal is already pending for {tab.Title}."
@@ -961,6 +977,7 @@ public sealed class MainWindow : Window
         };
         button.Classes.Add("zellijChromeButton");
         button.Classes.Add("zellijWorkspaceAdd");
+        SetFocusRestoreTarget(button, new FocusRestoreTarget(FocusRestoreTargetKind.AddWorkspace, string.Empty, null));
         button.Click += async (_, _) => await ShowAddWorkspaceAsync().ConfigureAwait(true);
         AutomationProperties.SetName(button, "Add workspace");
         ToolTip.SetTip(button, "Add a sample workspace with an existing local directory.");
@@ -1096,6 +1113,7 @@ public sealed class MainWindow : Window
         selectButton.Classes.Add("zellijChromeButton");
         selectButton.Classes.Add("zellijWorkspaceSelect");
         selectButton.Classes.Add("zellijStackedPaneSelect");
+        SetFocusRestoreTarget(selectButton, new FocusRestoreTarget(FocusRestoreTargetKind.StackedPaneSelect, stackGroupId, assignment.Pane.Id));
         if (isSelected)
         {
             selectButton.Classes.Add("zellijChromeActive");
@@ -1728,6 +1746,7 @@ public sealed class MainWindow : Window
             Height = 220,
             MinWidth = 560,
             MinHeight = 200,
+            CanResize = true,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = Brush.Parse("#0B1018"),
         };
@@ -1760,10 +1779,8 @@ public sealed class MainWindow : Window
         var cancelButton = new Button { Content = "Cancel" };
         cancelButton.Click += (_, _) => dialog.Close(null);
 
-        dialog.Content = new Border
-        {
-            Padding = new Thickness(16),
-            Child = new StackPanel
+        dialog.Content = CreateDialogContentShell(
+            new StackPanel
             {
                 Spacing = 10,
                 Children =
@@ -1788,7 +1805,7 @@ public sealed class MainWindow : Window
                     },
                 },
             },
-        };
+            padding: new Thickness(16));
 
         return dialog;
 
@@ -1910,10 +1927,23 @@ public sealed class MainWindow : Window
 
     private void ApplyWorkspaceHeaderPlacement()
     {
-        _workspaceHeaderContent.Orientation = _workspaceHeadersOnLeft ? Orientation.Vertical : Orientation.Horizontal;
+        _workspaceHeaderContent.RowDefinitions.Clear();
+        _workspaceHeaderContent.ColumnDefinitions.Clear();
         _tabButtons.Orientation = _workspaceHeadersOnLeft ? Orientation.Vertical : Orientation.Horizontal;
         if (_workspaceHeadersOnLeft)
         {
+            _workspaceHeaderContent.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            _workspaceHeaderContent.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            _workspaceHeaderContent.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+            _workspaceHeaderContent.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            Grid.SetRow(_workspaceHeaderContent.Children[0], 0);
+            Grid.SetColumn(_workspaceHeaderContent.Children[0], 0);
+            Grid.SetRow(_workspaceControlsSeparator, 1);
+            Grid.SetColumn(_workspaceControlsSeparator, 0);
+            Grid.SetRow(_workspaceHeaderScroller, 2);
+            Grid.SetColumn(_workspaceHeaderScroller, 0);
+            _workspaceHeaderScroller.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            _workspaceHeaderScroller.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             _workspaceControlsSeparator.IsVisible = false;
             _workspaceControlsSeparator.Width = 0;
             _workspaceControlsSeparator.Height = 0;
@@ -1937,6 +1967,18 @@ public sealed class MainWindow : Window
         }
         else
         {
+            _workspaceHeaderContent.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            _workspaceHeaderContent.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+            _workspaceHeaderContent.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+            _workspaceHeaderContent.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            Grid.SetRow(_workspaceHeaderContent.Children[0], 0);
+            Grid.SetColumn(_workspaceHeaderContent.Children[0], 0);
+            Grid.SetRow(_workspaceControlsSeparator, 0);
+            Grid.SetColumn(_workspaceControlsSeparator, 1);
+            Grid.SetRow(_workspaceHeaderScroller, 0);
+            Grid.SetColumn(_workspaceHeaderScroller, 2);
+            _workspaceHeaderScroller.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
+            _workspaceHeaderScroller.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
             _workspaceControlsSeparator.IsVisible = true;
             _workspaceControlsSeparator.Width = 1;
             _workspaceControlsSeparator.Height = WorkspaceChromeRowHeight;
@@ -1959,6 +2001,82 @@ public sealed class MainWindow : Window
             Grid.SetColumnSpan(_paneGrid, 2);
         }
     }
+
+    private FocusRestoreTarget? CaptureFocusedRestoreTarget()
+    {
+        return EnumerateSampleFocusRestoreControls()
+            .FirstOrDefault(control => control.IsFocused) is { } focused
+            ? GetFocusRestoreTarget(focused)
+            : null;
+    }
+
+    private void RestoreFocus(FocusRestoreTarget? target)
+    {
+        if (target is null)
+        {
+            return;
+        }
+
+        var control = EnumerateSampleFocusRestoreControls()
+            .FirstOrDefault(control => control.Focusable
+                && control.IsEnabled
+                && target.Equals(GetFocusRestoreTarget(control)));
+        control?.Focus();
+    }
+
+    private IEnumerable<Control> EnumerateSampleFocusRestoreControls()
+    {
+        foreach (var control in EnumerateSampleFocusRestoreControls(_tabButtons))
+        {
+            yield return control;
+        }
+
+        foreach (var control in EnumerateSampleFocusRestoreControls(_paneGrid))
+        {
+            yield return control;
+        }
+    }
+
+    private static IEnumerable<Control> EnumerateSampleFocusRestoreControls(Visual root)
+    {
+        foreach (var child in root.GetVisualChildren())
+        {
+            if (child is OpenCodeControl)
+            {
+                continue;
+            }
+
+            if (child is Control control && GetFocusRestoreTarget(control) is not null)
+            {
+                yield return control;
+            }
+
+            foreach (var descendant in EnumerateSampleFocusRestoreControls(child))
+            {
+                yield return descendant;
+            }
+        }
+    }
+
+    private static FocusRestoreTarget? GetFocusRestoreTarget(Control control)
+    {
+        return control.GetValue(FocusRestoreTargetProperty);
+    }
+
+    private static void SetFocusRestoreTarget(Control control, FocusRestoreTarget target)
+    {
+        control.SetValue(FocusRestoreTargetProperty, target);
+    }
+
+    private enum FocusRestoreTargetKind
+    {
+        WorkspaceSelect,
+        WorkspaceRemove,
+        AddWorkspace,
+        StackedPaneSelect,
+    }
+
+    private sealed record FocusRestoreTarget(FocusRestoreTargetKind Kind, string ScopeId, string? ItemId);
 
     private async Task ShowAddWorkspaceAsync()
     {
@@ -2190,8 +2308,10 @@ public sealed class MainWindow : Window
         {
             Title = $"Workspace - {tab.Title}",
             Width = 680,
-            SizeToContent = SizeToContent.Height,
-            CanResize = false,
+            Height = 320,
+            MinWidth = 560,
+            MinHeight = 240,
+            CanResize = true,
             Background = Brush.Parse("#070A10"),
         };
 
@@ -2224,13 +2344,8 @@ public sealed class MainWindow : Window
         cancelButton.Click += (_, _) => dialog.Close(null);
         AutomationProperties.SetName(cancelButton, $"Cancel workspace path edit for {tab.Title}");
 
-        dialog.Content = new Border
-        {
-            Padding = new Thickness(14),
-            Background = Brush.Parse("#111925"),
-            BorderBrush = Brush.Parse("#2B3646"),
-            BorderThickness = new Thickness(1),
-            Child = new StackPanel
+        dialog.Content = CreateDialogContentShell(
+            new StackPanel
             {
                 Spacing = 10,
                 Children =
@@ -2250,8 +2365,7 @@ public sealed class MainWindow : Window
                         },
                     },
                 },
-            },
-        };
+            });
         AutomationProperties.SetName(dialog, $"Workspace editor for {tab.Title}");
         return dialog;
     }
@@ -2270,7 +2384,7 @@ public sealed class MainWindow : Window
                 Title = title,
                 AllowMultiple = false,
             }).ConfigureAwait(true);
-            return folders.FirstOrDefault()?.Path.LocalPath;
+            return folders.FirstOrDefault()?.TryGetLocalPath();
         }
         catch (Exception ex)
         {
@@ -2285,8 +2399,10 @@ public sealed class MainWindow : Window
         {
             Title = title,
             Width = 680,
-            SizeToContent = SizeToContent.Height,
-            CanResize = false,
+            Height = 360,
+            MinWidth = 560,
+            MinHeight = 240,
+            CanResize = true,
             Background = Brush.Parse("#070A10"),
         };
     }
@@ -2295,13 +2411,24 @@ public sealed class MainWindow : Window
     {
         var panel = new StackPanel { Spacing = 10 };
         panel.Children.AddRange(children);
+        return CreateDialogContentShell(panel);
+    }
+
+    private static Border CreateDialogContentShell(Control content, Thickness? padding = null)
+    {
         return new Border
         {
-            Padding = new Thickness(14),
+            Padding = padding ?? new Thickness(14),
             Background = Brush.Parse("#111925"),
             BorderBrush = Brush.Parse("#2B3646"),
             BorderThickness = new Thickness(1),
-            Child = panel,
+            Child = new ScrollViewer
+            {
+                Content = content,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Focusable = false,
+            },
         };
     }
 
@@ -2516,7 +2643,7 @@ public sealed class MainWindow : Window
     {
         return !tab.Panes.SequenceEqual(paneSnapshot)
             || !string.Equals(tab.Title, titleSnapshot, StringComparison.Ordinal)
-            || !string.Equals(tab.WorkspacePath, workspacePathSnapshot, StringComparison.Ordinal)
+            || !WorkspacePathsEqual(tab.WorkspacePath, workspacePathSnapshot)
             || tab.Panes.Any(pane => pane.IsOperationInProgress)
             || tab.Panes.Any(pane => pane.IsStarted && !startedPanes.Contains(pane));
     }
@@ -2589,8 +2716,12 @@ public sealed class MainWindow : Window
 
     private static bool WorkspacePathsEqual(string? left, string? right)
     {
-        return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+        return string.Equals(left, right, WorkspacePathStringComparison);
     }
+
+    private static StringComparison WorkspacePathStringComparison => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+        ? StringComparison.OrdinalIgnoreCase
+        : StringComparison.Ordinal;
 
     private sealed record WorkspaceDraft(string Title, string WorkspacePath);
 }

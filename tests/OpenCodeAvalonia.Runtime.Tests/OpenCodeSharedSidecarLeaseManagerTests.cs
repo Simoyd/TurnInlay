@@ -277,6 +277,27 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
     }
 
     [Fact]
+    public void LeaseEnvironmentFingerprintIncludesAllowedInheritedSidecarInputs()
+    {
+        var original = Environment.GetEnvironmentVariable("OPENCODE_AUTH_CONTENT");
+        try
+        {
+            var request = CreateRequest("workspace-a");
+            Environment.SetEnvironmentVariable("OPENCODE_AUTH_CONTENT", null);
+            var baseline = CreateLeaseKey(request);
+
+            Environment.SetEnvironmentVariable("OPENCODE_AUTH_CONTENT", "{\"test\":true}");
+            var changed = CreateLeaseKey(request);
+
+            Assert.NotEqual(baseline.LaunchEnvironmentFingerprint, changed.LaunchEnvironmentFingerprint);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("OPENCODE_AUTH_CONTENT", original);
+        }
+    }
+
+    [Fact]
     public async Task ExitedProcessIsNotReusedForNewAcquire()
     {
         var factory = new FakeSidecarProcessFactory();
@@ -305,6 +326,16 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
             PureMode: false,
             streamDiagnosticsEnabled,
             OpenCodeRuntimeStreamDiagnostics.SchemaMarker);
+    }
+
+    private static OpenCodeSidecarLeaseKey CreateLeaseKey(OpenCodeSidecarLeaseRequest request)
+    {
+        return OpenCodeSidecarLeaseKeyFactory.Create(
+            request,
+            "fake-selected-sidecar",
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            OpenCodeRuntimeSidecarIdentityKind.Dev,
+            OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit);
     }
 
     private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)

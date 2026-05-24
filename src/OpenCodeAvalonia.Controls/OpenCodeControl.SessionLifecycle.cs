@@ -548,7 +548,7 @@ public partial class OpenCodeControl
             return;
         }
 
-        RunOnUiThread(() => handler(this, args));
+        PostOnUiThread(() => handler(this, args));
     }
 
     private void RaiseOnUiThread<TEventArgs>(EventHandler<TEventArgs>? handler, TEventArgs args)
@@ -558,7 +558,18 @@ public partial class OpenCodeControl
             return;
         }
 
-        RunOnUiThread(() => handler(this, args));
+        PostOnUiThread(() => handler(this, args));
+    }
+
+    private static void PostOnUiThread(Action action)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            action();
+            return;
+        }
+
+        Dispatcher.UIThread.Post(action);
     }
 
     private async Task RaiseOnUiThreadAsync(EventHandler? handler, EventArgs args)

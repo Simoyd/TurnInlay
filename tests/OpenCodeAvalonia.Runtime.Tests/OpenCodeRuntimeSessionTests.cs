@@ -1674,6 +1674,53 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimePreservesAssistantNestedModelShapeInMessageMetadata()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            new
+            {
+                info = new
+                {
+                    id = "msg-final",
+                    role = "assistant",
+                    parentID = "msg-user",
+                    finish = "stop",
+                    agent = "build",
+                    model = new
+                    {
+                        id = "gpt-5.5",
+                        providerID = "openai",
+                        variant = "low",
+                    },
+                    time = new
+                    {
+                        created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "text",
+                        text = "done",
+                    },
+                },
+            },
+        ]);
+
+        await using var session = await server.CreateSessionAsync();
+
+        var message = Assert.Single(session.Messages);
+        Assert.Equal("build", message.Metadata.Agent);
+        Assert.Equal("openai", message.Metadata.Model?.ProviderId);
+        Assert.Equal("gpt-5.5", message.Metadata.Model?.ModelId);
+        Assert.Equal("low", message.Metadata.Model?.Variant);
+        Assert.Equal("stop", message.Metadata.FinishReason);
+    }
+
+    [Fact]
     public async Task RuntimeSessionPassesConfiguredTitleToUpstreamCreate()
     {
         using var server = new FakeOpenCodeServer();
@@ -7335,6 +7382,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 title = "Alpha task",
                 description = "Inspect routing",
                 agent = "build",
+                model = new { id = "gpt-5.5", providerID = "openai", variant = "low" },
                 directory = workspace,
                 created = created.ToUnixTimeMilliseconds(),
                 updated = updated.ToString("O"),
@@ -7362,6 +7410,9 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal("Alpha task", alpha!.Reference.Title);
         Assert.Equal("Inspect routing", alpha.Reference.Description);
         Assert.Equal("build", alpha.Reference.Agent);
+        Assert.Equal("openai", alpha.Reference.Model?.ProviderId);
+        Assert.Equal("gpt-5.5", alpha.Reference.Model?.ModelId);
+        Assert.Equal("low", alpha.Reference.Model?.Variant);
         Assert.Equal(created, alpha.CreatedAt);
         Assert.Equal(updated, alpha.UpdatedAt);
         Assert.True(alpha.IsShared);

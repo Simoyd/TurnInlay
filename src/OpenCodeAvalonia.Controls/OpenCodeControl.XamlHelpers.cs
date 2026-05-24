@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Controls;
@@ -759,26 +760,36 @@ internal sealed class MessageRoleForegroundConverter : Avalonia.Data.Converters.
 {
     public static MessageRoleForegroundConverter Instance { get; } = new();
 
+    private static readonly IBrush UserBrush = CreateBrush("#7AA2F7");
+    private static readonly IBrush ToolBrush = CreateBrush("#7DD3FC");
+    private static readonly IBrush AssistantBrush = CreateBrush("#8FD694");
+    private static readonly IBrush DefaultBrush = CreateBrush("#B9C4D2");
+
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         if (MessageHorizontalAlignmentConverter.IsUserRole(value))
         {
-            return Brush.Parse("#7AA2F7");
+            return UserBrush;
         }
 
         if (MessageHorizontalAlignmentConverter.IsToolRole(value))
         {
-            return Brush.Parse("#7DD3FC");
+            return ToolBrush;
         }
 
         return value is string role && string.Equals(role, nameof(OpenCodeMessageRole.Assistant), StringComparison.OrdinalIgnoreCase)
-            ? Brush.Parse("#8FD694")
-            : Brush.Parse("#B9C4D2");
+            ? AssistantBrush
+            : DefaultBrush;
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         throw new NotSupportedException();
+    }
+
+    private static IBrush CreateBrush(string color)
+    {
+        return new ImmutableSolidColorBrush(Color.Parse(color));
     }
 }
 
@@ -801,25 +812,41 @@ internal sealed class SyntaxTokenForegroundConverter : Avalonia.Data.Converters.
 {
     public static SyntaxTokenForegroundConverter Instance { get; } = new();
 
+    private static readonly IBrush KeywordBrush = CreateBrush("#8AA4FF");
+    private static readonly IBrush StringBrush = CreateBrush("#A7D59C");
+    private static readonly IBrush CommentBrush = CreateBrush("#7A8A99");
+    private static readonly IBrush NumberBrush = CreateBrush("#F0C674");
+    private static readonly IBrush TypeBrush = CreateBrush("#F7A072");
+    private static readonly IBrush TagBrush = CreateBrush("#F28482");
+    private static readonly IBrush AttributeBrush = CreateBrush("#84D2F6");
+    private static readonly IBrush OperatorBrush = CreateBrush("#D0D7DE");
+    private static readonly IBrush PunctuationBrush = CreateBrush("#9AA5B1");
+    private static readonly IBrush DefaultBrush = CreateBrush("#E6EDF3");
+
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         return value switch
         {
-            OpenCodeSyntaxTokenKind.Keyword => Brush.Parse("#8AA4FF"),
-            OpenCodeSyntaxTokenKind.String => Brush.Parse("#A7D59C"),
-            OpenCodeSyntaxTokenKind.Comment => Brush.Parse("#7A8A99"),
-            OpenCodeSyntaxTokenKind.Number => Brush.Parse("#F0C674"),
-            OpenCodeSyntaxTokenKind.Type => Brush.Parse("#F7A072"),
-            OpenCodeSyntaxTokenKind.Tag => Brush.Parse("#F28482"),
-            OpenCodeSyntaxTokenKind.Attribute => Brush.Parse("#84D2F6"),
-            OpenCodeSyntaxTokenKind.Operator => Brush.Parse("#D0D7DE"),
-            OpenCodeSyntaxTokenKind.Punctuation => Brush.Parse("#9AA5B1"),
-            _ => Brush.Parse("#E6EDF3"),
+            OpenCodeSyntaxTokenKind.Keyword => KeywordBrush,
+            OpenCodeSyntaxTokenKind.String => StringBrush,
+            OpenCodeSyntaxTokenKind.Comment => CommentBrush,
+            OpenCodeSyntaxTokenKind.Number => NumberBrush,
+            OpenCodeSyntaxTokenKind.Type => TypeBrush,
+            OpenCodeSyntaxTokenKind.Tag => TagBrush,
+            OpenCodeSyntaxTokenKind.Attribute => AttributeBrush,
+            OpenCodeSyntaxTokenKind.Operator => OperatorBrush,
+            OpenCodeSyntaxTokenKind.Punctuation => PunctuationBrush,
+            _ => DefaultBrush,
         };
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         throw new NotSupportedException();
+    }
+
+    private static IBrush CreateBrush(string color)
+    {
+        return new ImmutableSolidColorBrush(Color.Parse(color));
     }
 }

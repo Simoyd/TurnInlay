@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.Collections.Specialized;
@@ -46,6 +47,25 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public void ProductBrushConvertersReuseImmutableBrushInstances()
+    {
+        var roleConverter = MessageRoleForegroundConverter.Instance;
+        var syntaxConverter = SyntaxTokenForegroundConverter.Instance;
+
+        var firstUserBrush = roleConverter.Convert(nameof(OpenCodeMessageRole.User), typeof(IBrush), null, CultureInfo.InvariantCulture);
+        var secondUserBrush = roleConverter.Convert(nameof(OpenCodeMessageRole.User), typeof(IBrush), null, CultureInfo.InvariantCulture);
+        var firstKeywordBrush = syntaxConverter.Convert(OpenCodeSyntaxTokenKind.Keyword, typeof(IBrush), null, CultureInfo.InvariantCulture);
+        var secondKeywordBrush = syntaxConverter.Convert(OpenCodeSyntaxTokenKind.Keyword, typeof(IBrush), null, CultureInfo.InvariantCulture);
+
+        Assert.Same(firstUserBrush, secondUserBrush);
+        Assert.Same(firstKeywordBrush, secondKeywordBrush);
+        Assert.IsType<ImmutableSolidColorBrush>(firstUserBrush);
+        Assert.IsType<ImmutableSolidColorBrush>(firstKeywordBrush);
+        AssertBrushColor((IBrush)firstUserBrush, "#7AA2F7", "user role brush");
+        AssertBrushColor((IBrush)firstKeywordBrush!, "#8AA4FF", "keyword syntax brush");
+    }
+
+    [Fact]
     public void ControlsPublicExportSurfaceMatchesAllowlist()
     {
         var exported = typeof(OpenCodeControl).Assembly
@@ -73,6 +93,71 @@ public sealed partial class OpenCodeControlTests
     {
         Assert.Null(typeof(OpenCodeControl).GetProperty("FooterContent"));
         Assert.Null(typeof(OpenCodeControl).GetField("FooterContentProperty"));
+    }
+
+    [Fact]
+    public void OpenCodeControlPublicAvaloniaPropertiesRemainDirectProperties()
+    {
+        var propertyFields = typeof(OpenCodeControl)
+            .GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(field => typeof(AvaloniaProperty).IsAssignableFrom(field.FieldType))
+            .OrderBy(field => field.Name, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(
+            [
+                nameof(OpenCodeControl.AllowUserInputProperty),
+                nameof(OpenCodeControl.DiagnosticsEnabledProperty),
+                nameof(OpenCodeControl.FeatureTogglesProperty),
+                nameof(OpenCodeControl.HasRecordedUserMessageProperty),
+                nameof(OpenCodeControl.HeaderContentProperty),
+                nameof(OpenCodeControl.HeaderTitleProperty),
+                nameof(OpenCodeControl.HostBridgeProperty),
+                nameof(OpenCodeControl.PersistenceOptionsProperty),
+                nameof(OpenCodeControl.PlaceholderTextProperty),
+                nameof(OpenCodeControl.RoutePendingRequestsToHostBridgeProperty),
+                nameof(OpenCodeControl.RuntimeConfigurationProperty),
+                nameof(OpenCodeControl.SessionProperty),
+                nameof(OpenCodeControl.StorageRootProperty),
+                nameof(OpenCodeControl.ToolbarContentProperty),
+                nameof(OpenCodeControl.ToolbarDetailContentProperty),
+            ],
+            propertyFields.Select(field => field.Name));
+
+        foreach (var field in propertyFields)
+        {
+            Assert.True(field.FieldType.IsGenericType, $"{field.Name} should keep its DirectProperty field type.");
+            Assert.Equal(typeof(DirectProperty<,>), field.FieldType.GetGenericTypeDefinition());
+
+            var property = (AvaloniaProperty)field.GetValue(null)!;
+            Assert.Equal(field.Name[..^"Property".Length], property.Name);
+        }
+    }
+
+    [Fact]
+    public async Task OpenCodeControlPublicDirectPropertiesPreserveClrDefaults()
+    {
+        await _session.Dispatch(() =>
+        {
+            var control = new OpenCodeControl();
+
+            Assert.Null(control.RuntimeConfiguration);
+            Assert.Null(control.Session);
+            Assert.Null(control.HostBridge);
+            Assert.False(control.RoutePendingRequestsToHostBridge);
+            Assert.Null(control.StorageRoot);
+            Assert.Equal(OpenCodePersistenceOptions.Disabled, control.PersistenceOptions);
+            Assert.True(control.AllowUserInput);
+            Assert.False(control.HasRecordedUserMessage);
+            Assert.Equal("Ask about your code, paste files/images, or attach context", control.PlaceholderText);
+            Assert.Null(control.HeaderTitle);
+            Assert.Null(control.HeaderContent);
+            Assert.Null(control.ToolbarContent);
+            Assert.Null(control.ToolbarDetailContent);
+            Assert.True(control.DiagnosticsEnabled);
+            Assert.Equal(OpenCodeFeatureToggles.Default, control.FeatureToggles);
+            return true;
+        }, CancellationToken.None);
     }
 
     [Fact]

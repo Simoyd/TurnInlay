@@ -51,6 +51,22 @@ internal static class OpenCodeSidecarConnectionSecurity
 {
     public const string UsernameEnvironmentVariable = "OPENCODE_SERVER_USERNAME";
     public const string PasswordEnvironmentVariable = "OPENCODE_SERVER_PASSWORD";
+    public const string DisableWorkspaceRoutingEnvironmentVariable = "OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING";
+    private static readonly string[] UnsupportedInheritedEnvironmentKeys =
+    [
+        "OPENCODE_AUTO_SHARE",
+        "OPENCODE_CONFIG_DIR",
+        "OPENCODE_DB",
+        "OPENCODE_EXPERIMENTAL",
+        "OPENCODE_PERMISSION",
+        "OPENCODE_PURE",
+        "OPENCODE_WORKSPACE_ID",
+    ];
+
+    private static readonly string[] UnsupportedInheritedEnvironmentPrefixes =
+    [
+        "OPENCODE_EXPERIMENTAL_",
+    ];
 
     public static OpenCodeSidecarLeaseRequest NormalizeBuiltInRequest(OpenCodeSidecarLeaseRequest request)
     {
@@ -137,8 +153,24 @@ internal static class OpenCodeSidecarConnectionSecurity
         ArgumentNullException.ThrowIfNull(startInfo);
         ArgumentNullException.ThrowIfNull(credentials);
 
+        ScrubUnsupportedInheritedEnvironment(startInfo);
         startInfo.Environment[UsernameEnvironmentVariable] = credentials.Username;
         startInfo.Environment[PasswordEnvironmentVariable] = credentials.Password;
+        startInfo.Environment[DisableWorkspaceRoutingEnvironmentVariable] = "1";
+    }
+
+    private static void ScrubUnsupportedInheritedEnvironment(ProcessStartInfo startInfo)
+    {
+        foreach (var key in startInfo.Environment.Keys.Where(IsUnsupportedInheritedEnvironmentKey).ToArray())
+        {
+            startInfo.Environment.Remove(key);
+        }
+    }
+
+    private static bool IsUnsupportedInheritedEnvironmentKey(string key)
+    {
+        return UnsupportedInheritedEnvironmentKeys.Contains(key, StringComparer.Ordinal)
+               || UnsupportedInheritedEnvironmentPrefixes.Any(prefix => key.StartsWith(prefix, StringComparison.Ordinal));
     }
 
     public static void ApplyAuthorization(HttpClient client, OpenCodeSidecarConnectionCredentials? credentials)

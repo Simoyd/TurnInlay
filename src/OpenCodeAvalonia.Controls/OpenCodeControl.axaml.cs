@@ -30,6 +30,9 @@ public partial class OpenCodeControl : UserControl
 
     private static readonly IOpenCodeSession EmptySessionInstance = new EmptySession();
 
+    // These public Avalonia properties are host contract, lifecycle, content-slot, or state
+    // inputs with field-backed side effects. Keep the property-system rationale in sync with
+    // docs/reference/control-contract.md before changing any of them to StyledProperty.
     public static readonly DirectProperty<OpenCodeControl, OpenCodeRuntimeConfiguration?> RuntimeConfigurationProperty =
         AvaloniaProperty.RegisterDirect<OpenCodeControl, OpenCodeRuntimeConfiguration?>(
             nameof(RuntimeConfiguration),
@@ -129,6 +132,7 @@ public partial class OpenCodeControl : UserControl
     private readonly DispatcherTimer _startupOverlayHideTimer = new() { Interval = TimeSpan.FromMilliseconds(140) };
     private readonly Grid _chromeRoot;
     private readonly Grid _startupOverlay;
+    private readonly Button _startupOverlayButton;
     private readonly Image _startupBackdropSnapshot;
     private readonly ItemsRepeater _transcriptItems;
     private readonly ScrollViewer _transcriptScrollViewer;
@@ -268,6 +272,7 @@ public partial class OpenCodeControl : UserControl
         InitializeComponent();
         _chromeRoot = this.FindControl<Grid>("ChromeRoot") ?? throw new InvalidOperationException("ChromeRoot was not found.");
         _startupOverlay = this.FindControl<Grid>("StartupOverlay") ?? throw new InvalidOperationException("StartupOverlay was not found.");
+        _startupOverlayButton = this.FindControl<Button>("StartupOverlayButton") ?? throw new InvalidOperationException("StartupOverlayButton was not found.");
         _startupBackdropSnapshot = this.FindControl<Image>("StartupBackdropSnapshot") ?? throw new InvalidOperationException("StartupBackdropSnapshot was not found.");
         _transcriptScrollViewer = this.FindControl<ScrollViewer>("TranscriptScrollViewer") ?? throw new InvalidOperationException("TranscriptScrollViewer was not found.");
         _transcriptItems = this.FindControl<ItemsRepeater>("TranscriptItems") ?? throw new InvalidOperationException("TranscriptItems was not found.");

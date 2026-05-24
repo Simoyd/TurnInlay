@@ -31,7 +31,23 @@
   <media:SolidColorBrush x:Key="OpenCodeControlQuestionStrokeBrush" Color="#2C5877" />
   <media:SolidColorBrush x:Key="OpenCodeControlErrorBackgroundBrush" Color="#321B24" />
   <media:SolidColorBrush x:Key="OpenCodeControlErrorStrokeBrush" Color="#7A3448" />
+  <media:SolidColorBrush x:Key="OpenCodeControlErrorTextBrush" Color="#FFB7C8" />
   <media:SolidColorBrush x:Key="OpenCodeControlCodeBackgroundBrush" Color="#111821" />
+  <media:SolidColorBrush x:Key="OpenCodeControlPopupBackgroundBrush" Color="#111821" />
+  <media:SolidColorBrush x:Key="OpenCodeControlPopupStrokeBrush" Color="#435066" />
+  <media:SolidColorBrush x:Key="OpenCodeControlOverlayStrokeBrush" Color="#2B3A4F" />
+  <media:SolidColorBrush x:Key="OpenCodeControlGhostPointerOverBackgroundBrush" Color="#242B36" />
+  <media:SolidColorBrush x:Key="OpenCodeControlSelectorPointerOverBackgroundBrush" Color="#17202C" />
+  <media:SolidColorBrush x:Key="OpenCodeControlSelectorPointerOverStrokeBrush" Color="#273344" />
+  <media:SolidColorBrush x:Key="OpenCodeControlToolStrokeBrush" Color="#2F4053" />
+  <media:SolidColorBrush x:Key="OpenCodeControlTranscriptDetailBackgroundBrush" Color="#17202A" />
+  <media:SolidColorBrush x:Key="OpenCodeControlTranscriptTextBackgroundBrush" Color="#1A202A" />
+  <media:SolidColorBrush x:Key="OpenCodeControlMarkdownQuoteBackgroundBrush" Color="#202B38" />
+  <media:SolidColorBrush x:Key="OpenCodeControlMarkdownQuoteStrokeBrush" Color="#536986" />
+  <media:SolidColorBrush x:Key="OpenCodeControlMarkdownCodeStrokeBrush" Color="#2A3442" />
+  <media:SolidColorBrush x:Key="OpenCodeControlToolErrorBackgroundBrush" Color="#2A1821" />
+  <media:SolidColorBrush x:Key="OpenCodeControlInfoCardBackgroundBrush" Color="#182130" />
+  <media:SolidColorBrush x:Key="OpenCodeControlInfoCardStrokeBrush" Color="#314156" />
   <sys:Double x:Key="ScrollBarSize">14</sys:Double>
   <media:SolidColorBrush x:Key="ScrollBarBackground" Color="#10151E" />
   <media:SolidColorBrush x:Key="ScrollBarBackgroundPointerOver" Color="#151B25" />
@@ -67,6 +83,7 @@
   <Thickness x:Key="OpenCodeControlSelectorPadding">10,5</Thickness>
   <sys:Double x:Key="OpenCodeControlSelectorMinHeight">34</sys:Double>
   <CornerRadius x:Key="OpenCodeControlSelectorCornerRadius">10</CornerRadius>
+  <CornerRadius x:Key="OpenCodeControlPillCornerRadius">999</CornerRadius>
   <Thickness x:Key="OpenCodeControlTextBoxPadding">12,9</Thickness>
   <Thickness x:Key="OpenCodeControlComposerTextBoxPadding">3,0,3,2</Thickness>
   <sys:Double x:Key="OpenCodeControlComposerTextPresenterTopTrim">-1</sys:Double>

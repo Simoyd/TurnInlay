@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 
 namespace OpenCodeAvalonia.Runtime;
 
@@ -446,15 +447,63 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
 
         // Dev-source launch is an explicit custom-fork development lane, not a way
         // to run an official OpenCode checkout when the custom sidecar is missing.
-        var compactionSource = Path.Combine(candidate, "packages", "opencode", "src", "session", "compaction.ts");
-        if (!File.Exists(compactionSource))
+        return HasOpencodePackageVersion(candidate, "1.15.10")
+               && FileContains(
+                   Path.Combine(candidate, "packages", "opencode", "src", "session", "compaction.ts"),
+                   "compaction_replay",
+                   "compaction_continue")
+               && FileContains(
+                   Path.Combine(candidate, "packages", "opencode", "src", "session", "staged-context.ts"),
+                   "staged_context",
+                   "provider-only")
+               && FileContains(
+                   Path.Combine(candidate, "packages", "opencode", "src", "server", "routes", "instance", "httpapi", "groups", "session.ts"),
+                   "SessionPaths.turns",
+                   "contextStage",
+                   "compactedRange")
+               && FileContains(
+                   Path.Combine(candidate, "packages", "opencode", "src", "server", "routes", "instance", "httpapi", "groups", "diagnostics.ts"),
+                   "/debug/stream-diagnostics")
+               && FileContains(
+                   Path.Combine(candidate, "packages", "opencode", "src", "server", "routes", "instance", "httpapi", "middleware", "workspace-routing.ts"),
+                   "OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING",
+                   "x-opencode-directory")
+               && FileContains(
+                   Path.Combine(candidate, "packages", "core", "src", "flag", "flag.ts"),
+                   "OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING",
+                   "OPENCODE_AVALONIA_STREAM_DIAGNOSTICS");
+    }
+
+    private static bool HasOpencodePackageVersion(string upstreamRoot, string expectedVersion)
+    {
+        var packageJsonPath = Path.Combine(upstreamRoot, "packages", "opencode", "package.json");
+        if (!File.Exists(packageJsonPath))
         {
             return false;
         }
 
-        var text = File.ReadAllText(compactionSource);
-        return text.Contains("compaction_replay", StringComparison.Ordinal)
-               && text.Contains("compaction_continue", StringComparison.Ordinal);
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(packageJsonPath));
+            return document.RootElement.TryGetProperty("version", out var version)
+                   && version.ValueKind == JsonValueKind.String
+                   && string.Equals(version.GetString(), expectedVersion, StringComparison.Ordinal);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool FileContains(string path, params string[] markers)
+    {
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+
+        var text = File.ReadAllText(path);
+        return markers.All(marker => text.Contains(marker, StringComparison.Ordinal));
     }
 
     private static string? ResolveBunPath()
