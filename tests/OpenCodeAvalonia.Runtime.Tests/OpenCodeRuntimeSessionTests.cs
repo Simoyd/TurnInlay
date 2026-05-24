@@ -6884,6 +6884,66 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ProviderBootstrapIgnoresRawAuthAndConfigAdjacentFields()
+    {
+        const string apiKeySentinel = "SECRET_PROVIDER_ROUTE_API_KEY";
+        const string authTokenSentinel = "SECRET_PROVIDER_ROUTE_AUTH_TOKEN";
+        const string refreshSentinel = "SECRET_PROVIDER_ROUTE_REFRESH_TOKEN";
+        const string baseUrlSentinel = "https://provider-secret.example.invalid";
+        const string accountSentinel = "SECRET_PROVIDER_ROUTE_ACCOUNT_ID";
+        const string organizationSentinel = "SECRET_PROVIDER_ROUTE_ORG_ID";
+        using var server = new FakeOpenCodeServer();
+        server.SetProviderPayload(new
+        {
+            connected = new[] { "openai" },
+            @default = new Dictionary<string, string> { ["openai"] = "gpt-5.5" },
+            all = new object[]
+            {
+                new
+                {
+                    id = "openai",
+                    name = "OpenAI",
+                    apiKey = apiKeySentinel,
+                    auth = new { token = authTokenSentinel, refreshToken = refreshSentinel },
+                    options = new { baseURL = baseUrlSentinel, headers = new { Authorization = "Bearer " + authTokenSentinel } },
+                    account = new { id = accountSentinel, org = organizationSentinel },
+                    models = new Dictionary<string, object>
+                    {
+                        ["gpt-5.5"] = new
+                        {
+                            id = "gpt-5.5",
+                            providerID = "openai",
+                            name = "GPT-5.5",
+                            baseURL = baseUrlSentinel,
+                            headers = new { Authorization = "Bearer " + authTokenSentinel },
+                            capabilities = new { reasoning = true },
+                        },
+                    },
+                },
+            },
+        });
+
+        await using var session = await server.CreateSessionAsync();
+
+        var model = Assert.Single(session.Capabilities.AvailableModels);
+        Assert.Equal("openai", model.ProviderId);
+        Assert.Equal("OpenAI", model.ProviderName);
+        Assert.Equal("gpt-5.5", model.ModelId);
+
+        var snapshot = await ((IOpenCodeSnapshotSession)session).ExportSnapshotAsync();
+        var snapshotJson = JsonSerializer.Serialize(snapshot);
+
+        Assert.DoesNotContain(apiKeySentinel, snapshotJson, StringComparison.Ordinal);
+        Assert.DoesNotContain(authTokenSentinel, snapshotJson, StringComparison.Ordinal);
+        Assert.DoesNotContain(refreshSentinel, snapshotJson, StringComparison.Ordinal);
+        Assert.DoesNotContain(baseUrlSentinel, snapshotJson, StringComparison.Ordinal);
+        Assert.DoesNotContain(accountSentinel, snapshotJson, StringComparison.Ordinal);
+        Assert.DoesNotContain(organizationSentinel, snapshotJson, StringComparison.Ordinal);
+        Assert.DoesNotContain(server.RequestPaths, path => path.StartsWith("/provider/auth", StringComparison.Ordinal));
+        Assert.DoesNotContain(server.RequestPaths, path => path.StartsWith("/config", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task PreferredLowVariantSurvivesModelReapplicationAndPromptSubmission()
     {
         using var server = new FakeOpenCodeServer();

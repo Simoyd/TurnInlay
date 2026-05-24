@@ -4,10 +4,10 @@ Date: 2026-05-21
 
 ## Status
 
-- Phase: max-confidence reviewed, refreshed after latest `origin/dev` merge, and ready-for-implementation planning only.
-- Last refreshed: 2026-05-24 after merging `origin/dev` through `642c674` into `ai/prevalidation-rc-plan`.
-- Current confidence: high for sequence and boundaries after initial, follow-up, and post-merge read-only review lanes.
-- Next action: make this plan available to the implementation owner, preferably by closing out this plan branch into `origin/dev`, then start WU7/WU10 operator parity in a separate write task; do not implement from this plan-writing task.
+- Phase: WU7/WU10 first slice is locally committed on `ai/operator-parity-prevalidation`; WU9 provider/account/config boundary classification is implemented in the same stacked local worktree and awaiting review/validation closeout by the coordinator.
+- Last refreshed: 2026-05-24 during WU9 implementation on `/home/operator/source/repos/worktrees/OpenCodeAvalonia-operator-parity-prevalidation` after the branch was synced with `origin/dev` by merge commit `df14ff2`.
+- Current confidence: high for conservative WU9 classification after initial, follow-up, post-merge, and WU9-specific read-only review evidence.
+- Next action: coordinator reviews WU9 docs/test changes, then proceeds to WU8 snapshot/recovery truth on the same local stacked branch/worktree unless scope changes.
 
 ## Goal
 
@@ -273,15 +273,15 @@ Before asking the user to manually validate again, the implementation owner shou
 - Latest merged implementation sidecar truth is OpenCode `1.15.10-avalonia.dev`; use the selected current-RID dev artifact for these implementation work units. Release identity/provenance evidence for `1.15.10-avalonia.20260524.1` is deferred to RC packaging/release-readiness work and must not drive extra implementation abstraction.
 - WU7 stays visibility/runtime-owned and does not add host tool mediation.
 - WU10 keeps the current C# composer resolver unless a future explicit promotion changes composer semantics.
-- WU9 defaults to audit/status/pass-through only; provider credentials stay OpenCode/provider/host-owned.
+- WU9 closed conservatively as audit/classification plus one focused parser/snapshot test; optional provider/account/config status pass-through was not promoted, and provider credentials stay OpenCode/provider/host-owned.
 - WU8 uses route-backed runtime truth and normalized snapshots, not autosave-derived fake catalog/session facts.
 - WU8 should preserve at least one latest recoverable autosave per active/recoverable session before applying any additional workspace-wide retention limit.
 - WU8 snapshot/export no-leak claims apply to OpenCodeAvalonia-owned metadata and diagnostics, not a share-safe scrub of user-visible transcript/tool output; snapshots/autosaves remain workspace-private unless a later scrubbed-sharing mode is promoted.
 - Imported runtime-action rows are historical, and imported message ids must not become executable action targets without current sidecar/session proof; current implementation/tests may still need alignment on imported message targeting.
 - Exact runtime-action slash failure should restore draft/attachment state by default; keeping immediate-clear behavior is allowed only as an explicit tested parity limitation.
 - Selected-turn fork is implemented for current live source-message boundaries in the WU7/WU10 branch: the built-in runtime posts a fork `messageID` and fails closed for unknown, imported, or reverted source ids. Selected-sidecar live proof is still required before claiming artifact parity.
-- Provider/account/config status, if added at all, must be classified before WU8 decides persistence behavior.
-- Existing provider/model/message-model metadata that is already serialized must be privacy-classified before WU8 relies on snapshot/autosave semantics.
+- Provider/account/config status was not added in WU9; if a later plan promotes it, it must be classified before WU8 or later persistence behavior relies on it.
+- Existing provider/model/message-model metadata that is already serialized is classified as workspace-private snapshot/autosave metadata before WU8 relies on snapshot/autosave semantics.
 - Manual validation needs one named cumulative ref/commit, not a set of unrelated local task branches.
 - SampleHost persistence/recovery is illustrative sample shell behavior, not product shell doctrine.
 - Destructive archive/delete/kill/retention remains deferred.
@@ -297,6 +297,17 @@ Before asking the user to manually validate again, the implementation owner shou
 - Composer runtime-action slash submissions now share the prompt/command/shell transaction rule: draft text, attachments, and suggestions clear after successful acceptance and remain intact on runtime-action failure.
 - `1.15.10-avalonia.dev` route proof for this slice is the `Risk=RuntimeSidecar` run against the app-local linux-x64 DebugHost native sidecar directory. The live smoke posts a fork with an explicit source id after a fake-provider prompt and asserts the returned child session reference preserves parent and selected source-message metadata; fake-server runtime-action tests cover the JSON `messageID` payload-body shape.
 - Existing command and shell payload behavior was not expanded in this slice; focused control tests reprove command attachments and shell attachment isolation through existing paths, and no provider/account/config or persistence/recovery behavior was promoted.
+
+## WU9 Implementation Notes
+
+- Branch/worktree: WU9 is implemented on the existing stacked local worktree `/home/operator/source/repos/worktrees/OpenCodeAvalonia-operator-parity-prevalidation` and branch `ai/operator-parity-prevalidation`; no new worktree, push, merge, cleanup, rebase, reset, amend, or GUI/sample-host launch was performed.
+- Scope outcome: WU9 stayed conservative and did not change product runtime/core code. The only code-adjacent change is a focused runtime test proving raw auth/config-adjacent fields in the `/provider` payload are ignored by normalized provider/model capability parsing and do not serialize into an exported runtime snapshot.
+- Source/route audit classification: existing OpenCode-owned `GET /provider` provider/model facts remain the first-RC provider surface. Upstream `/provider/auth`, OAuth authorize/callback behavior, `/config`, `PATCH /config`, and `/config/providers` exist but are credential/config-mutation adjacent and remain out of OpenCodeAvalonia first-RC product support.
+- Current-truth classification: executable provider/model facts are recomputed from current bootstrap/route truth. Imported provider/model/message-model rows remain historical snapshot metadata and cannot become current executable run-target truth without current provider bootstrap rows.
+- Privacy classification before WU8: provider/model/message-model metadata may persist provider ids/names, model ids/names/display names, variants, context-window, reasoning/current/preferred facts, route states, status/error/restore notices, transcript/tool content, and snapshot presentation state as workspace-private metadata. Snapshots and autosaves are not share-safe exports.
+- Exclusions: do not persist or expose OpenCodeAvalonia-owned provider API keys, auth headers, OAuth URLs/codes, access/refresh tokens, `auth.json`, raw provider config/options/headers/base URLs, account/org identifiers, token-refresh state, sidecar endpoint/auth/process internals, or raw diagnostic payloads.
+- Manual proof classification: basic LLM responses through already-configured OpenCode provider state are not provider-login/account parity proof. Real OAuth/account/provider behavior remains manual-QA-gated and out of scope until explicitly promoted.
+- WU8 dependency: WU8 still needs JSON-level snapshot safety proof before stronger persistence claims, especially around `LastError`, `StatusText`, restore notices, route/capability/catalog/provider rows, and arbitrary upstream provider/account/config error bodies.
 
 ## Human-Needed Decisions
 
@@ -334,9 +345,8 @@ Future decisions become necessary only if implementation tries to claim or add:
 
 Recommended implementation work units:
 
-1. `ai/operator-parity-prevalidation` for WU7/WU10.
-2. `ai/provider-boundary-prevalidation` for WU9, or a docs-only branch if the audit closes with no code changes.
-3. `ai/persistence-truth-prevalidation` for WU8.
+1. `ai/operator-parity-prevalidation` for the WU7/WU10 first slice and conservative WU9 classification, stacked locally as requested.
+2. Continue with WU8 snapshot/recovery truth on the current accepted implementation route unless the coordinator chooses a separate task branch.
 
 Each unit should use its own active dated plan or addendum if the scope is too large for one branch. Keep this sequence plan as the coordination record and update `plans/README.md` if later plans supersede it.
 
@@ -366,6 +376,8 @@ Implementation owners should start each unit by reading this plan plus the lates
 | Start WU7/WU10 implementation worktree | Complete | `/home/operator/source/repos/worktrees/OpenCodeAvalonia-operator-parity-prevalidation` on branch `ai/operator-parity-prevalidation` from fetched `origin/dev` at `15bac25`. |
 | Implement WU7/WU10 first slice | Complete | Product changes add normalized runtime-action invocation source context, post fork `messageID` from current live source facts, stop imported-only messages from enabling action targets, and make exact runtime-action slash submissions preserve draft/attachments until acceptance. |
 | Validate WU7/WU10 first slice | Complete | Focused runtime/control tests, full build rerun, fast suite, `Risk=ControlRichSurface`, and `Risk=RuntimeSidecar` passed as recorded in this task handoff; initial build and initial fast suite failures were rerun after transient lock/test expectation fixes. |
+| Implement WU9 conservative provider/account/config classification | Complete | Updated this plan, `docs/architecture/current-state.md`, `docs/architecture/product-boundary.md`, and `docs/reference/control-contract.md` with workspace-private provider/model metadata classification and no-provider-auth/config boundary. Added `ProviderBootstrapIgnoresRawAuthAndConfigAdjacentFields` in `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSessionTests.cs`. |
+| Validate WU9 focused test and docs | Complete | Focused runtime test passed; `git diff --check` passed; Markdown conflict-marker scans over edited docs/plans returned no matches; targeted provider/account/config/OAuth/credential stale-overclaim scans were reviewed as expected boundary/exclusion wording, WU8 dependency wording, or historical-plan/future-scope references. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -373,7 +385,7 @@ Implementation owners should start each unit by reading this plan plus the lates
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | None for plan creation | None | None | None | None | Not needed | Clear | Proceed to separate implementation task when requested. |
 | Deferred `1.15.10` release identity | Later RC packaging/release-readiness claims | Published/fetchable upstream gitlink and release asset/provenance evidence | Current implementation units only need local dev-artifact proof | Use stamped current-RID `1.15.10-avalonia.dev` local artifact for implementation proof; do not introduce release-identity abstraction or compatibility code | Not requested for this plan | Deferred; not an implementation blocker | Revisit only during RC packaging/release-readiness work. |
-| Future provider/account manual QA | Real OAuth/account/provider claim, if promoted | Explicit scoped manual QA checkpoint for named provider/auth flow | Agents cannot supply provider credentials or human OAuth/account acceptance | Keep WU9 audit/status/pass-through only unless promoted; do not claim real OAuth/account behavior | Not requested for this plan | Deferred | Ask checkpoint only if implementation promotes a real provider/account claim. |
+| Future provider/account manual QA | Real OAuth/account/provider claim, if promoted | Explicit scoped manual QA checkpoint for named provider/auth flow | Agents cannot supply provider credentials or human OAuth/account acceptance | WU9 keeps real OAuth/account/provider behavior out of scope and does not add provider settings UI, auth/config routes, token refresh, or config mutation | Not requested for WU9 | Deferred; WU9 clear | Ask checkpoint only if a later implementation promotes a real provider/account claim. |
 | Future GUI/manual validation | User's next manual validation phase | Operator-run DebugHost/SampleHost/manual scenarios | Agents must not launch GUI/app commands without exact authorization and cannot observe user's Windows desktop state by default | Prepare checklist after WU7/WU9/WU8 automated proof; report GUI validation as manual | User requested work before next manual phase | Deferred | Do not claim WU11/manual validation until accepted evidence is recorded. |
 | WU7/WU10 current-RID sidecar proof | Runtime route/action/fork claims | Repo-selected `1.15.10-avalonia.dev` current-RID sidecar artifact and runnable `Risk=RuntimeSidecar` setup | Agent can only use existing local artifacts and must not fabricate sidecar proof from fake-server tests | Used app-local DebugHost linux-x64 native sidecar produced by build; no fake-server proof substitution for the live fork smoke | Not needed | Clear for this slice | Preserve exact validation command/result in handoff; broader WU8/WU9/WU11 proof remains separate. |
 
@@ -390,3 +402,11 @@ Docs-only validation for this planning task:
 - Passed after post-merge max-confidence refresh: Markdown conflict-marker scan returned no matches.
 - Reviewed after post-merge max-confidence refresh: targeted stale completion-claim scan matched future scrubbed-sharing wording, upstream proof-complete blocker wording, done-ledger wording for plan-only work, and prior validation-review wording; no WU7/WU8/WU9/WU10/WU11/provider/persistence implementation-complete claim was introduced.
 - Product build/tests: not applicable because this task writes only planning/routing docs and does not change product code, contracts, build/test files, runtime behavior, or sidecar expectations.
+
+WU9 implementation validation on 2026-05-24:
+
+- Passed: `dotnet test "tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj" --filter ProviderBootstrapIgnoresRawAuthAndConfigAdjacentFields`.
+- Passed: `git diff --check`.
+- Passed: Markdown conflict-marker scans over `docs/architecture`, `docs/reference`, and `plans` returned no matches.
+- Reviewed: targeted provider/account/config/OAuth/credential stale-overclaim scans over `docs` and `plans` matched expected boundary/exclusion wording, WU8 dependency wording, historical investigation/plan routing, and future-scope references. No provider auth/config support, share-safe export, credential ownership, OAuth/account parity, or WU9-still-needed claim was introduced in current authority docs.
+- Product build/fast suite: not run because WU9 changed docs plus one focused runtime test only and did not change product runtime/core code, contracts, build files, sidecar expectations, or GUI/sample behavior.

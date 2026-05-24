@@ -38,7 +38,17 @@ public partial class OpenCodeControl
 
         var submittedDraft = new ComposerDraftSnapshot(text, attachments);
         var historyEntry = CreatePromptHistoryEntry(text, attachments);
-        ClearSubmittedComposerDraft();
+        var keepExactRuntimeActionDraft = TryGetExactEnabledRuntimeActionSlashCommand(text, out _, out _);
+        if (keepExactRuntimeActionDraft)
+        {
+            ClearComposerSuggestions();
+            ResetPromptHistoryNavigation();
+        }
+        else
+        {
+            ClearSubmittedComposerDraft();
+        }
+
         var restoreVersion = _composerDraftVersion;
 
         try
@@ -53,6 +63,11 @@ public partial class OpenCodeControl
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            if (keepExactRuntimeActionDraft)
+            {
+                ClearSubmittedComposerDraftIfUnchanged(restoreVersion);
+            }
+
             if (historyEntry is not null)
             {
                 AddPromptHistoryEntry(historyEntry.Value);
@@ -66,6 +81,16 @@ public partial class OpenCodeControl
         ClearComposerAttachments();
         ClearComposerSuggestions();
         ResetPromptHistoryNavigation();
+    }
+
+    private void ClearSubmittedComposerDraftIfUnchanged(long draftVersion)
+    {
+        if (_composerDraftVersion != draftVersion)
+        {
+            return;
+        }
+
+        ClearSubmittedComposerDraft();
     }
 
     private void RestoreSubmittedComposerDraftIfUnchanged(ComposerDraftSnapshot submittedDraft, long restoreVersion)
@@ -853,6 +878,24 @@ public partial class OpenCodeControl
         return true;
     }
 
+    private bool TryGetExactEnabledRuntimeActionSlashCommand(
+        string text,
+        out OpenCodeRuntimeActionOption option,
+        out RuntimeActionCommandDescriptor descriptor,
+        OpenCodeRuntimeActionKind? expectedAction = null)
+    {
+        option = null!;
+        descriptor = null!;
+        if (!TryParseSlashCommandInput(text, out var commandName, out var arguments)
+            || !string.IsNullOrWhiteSpace(arguments)
+            || !TryGetEnabledRuntimeActionCommand(commandName, out option, out descriptor))
+        {
+            return false;
+        }
+
+        return expectedAction is null || descriptor.Kind == expectedAction.Value;
+    }
+
     private bool TryGetEnabledRuntimeCommand(string commandName, out OpenCodeCommandOption command)
     {
         command = null!;
@@ -1053,9 +1096,19 @@ public partial class OpenCodeControl
     private async Task ExecuteSelectedRuntimeActionTransactionAsync(OpenCodeRuntimeActionKind action)
     {
         var submittedDraft = CaptureComposerDraft();
+        var keepExactRuntimeActionDraft = TryGetExactEnabledRuntimeActionSlashCommand(submittedDraft.Text, out _, out _, action);
         await RunOnUiThreadAsync(() =>
         {
-            ClearSubmittedComposerDraft();
+            if (keepExactRuntimeActionDraft)
+            {
+                ClearComposerSuggestions();
+                ResetPromptHistoryNavigation();
+            }
+            else
+            {
+                ClearSubmittedComposerDraft();
+            }
+
             _composerTextBox.Focus();
         });
         var restoreVersion = _composerDraftVersion;
@@ -1068,6 +1121,11 @@ public partial class OpenCodeControl
         {
             await Dispatcher.UIThread.InvokeAsync(() => RestoreSubmittedComposerDraftIfUnchanged(submittedDraft, restoreVersion));
             throw;
+        }
+
+        if (keepExactRuntimeActionDraft)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => ClearSubmittedComposerDraftIfUnchanged(restoreVersion));
         }
     }
 
