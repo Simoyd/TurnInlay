@@ -279,7 +279,7 @@ Before asking the user to manually validate again, the implementation owner shou
 - WU8 snapshot/export no-leak claims apply to OpenCodeAvalonia-owned metadata and diagnostics, not a share-safe scrub of user-visible transcript/tool output; snapshots/autosaves remain workspace-private unless a later scrubbed-sharing mode is promoted.
 - Imported runtime-action rows are historical, and imported message ids must not become executable action targets without current sidecar/session proof; current implementation/tests may still need alignment on imported message targeting.
 - Exact runtime-action slash failure should restore draft/attachment state by default; keeping immediate-clear behavior is allowed only as an explicit tested parity limitation.
-- Selected-turn fork remains unclaimed until the runtime can send/prove a selected source-message boundary or records a narrowed fail-closed claim.
+- Selected-turn fork is implemented for current live source-message boundaries in the WU7/WU10 branch: the built-in runtime posts a fork `messageID` and fails closed for unknown, imported, or reverted source ids. Selected-sidecar live proof is still required before claiming artifact parity.
 - Provider/account/config status, if added at all, must be classified before WU8 decides persistence behavior.
 - Existing provider/model/message-model metadata that is already serialized must be privacy-classified before WU8 relies on snapshot/autosave semantics.
 - Manual validation needs one named cumulative ref/commit, not a set of unrelated local task branches.
@@ -289,6 +289,14 @@ Before asking the user to manually validate again, the implementation owner shou
 - The latest merged `origin/dev` adds `tools/OpenCodeAvalonia.UiSnapshots` plus `docs/playbooks/ui-snapshot-vision.md`; use it as optional write-mode visual evidence for UI-sensitive implementation slices, not as a new completion requirement for non-visual runtime/provider/persistence work.
 - The latest merged model-selector style parity slice narrows selector chrome styling risk, but it is not WU7/WU10 operator-parity implementation evidence for tool/action visibility, runtime actions, fork/select-turn behavior, or composer transactional reproof.
 - The latest merged Avalonia hardening and no-DevTools decision are guardrails for implementation: preserve control-scoped compiled bindings, `ocaChrome` style isolation, current direct-property rationale, resource hygiene, and do not add Avalonia DevTools support as a validation/debug shortcut.
+
+## WU7/WU10 Implementation Notes
+
+- Branch `ai/operator-parity-prevalidation` implements the first WU7/WU10 slice only. It adds normalized runtime-action invocation context with optional `SourceMessageId`, uses it for fork `messageID` payloads, and fails closed for unknown/imported/reverted source ids before posting.
+- Current live action visibility now uses `_liveMessages` as executable evidence. Imported snapshot messages remain rendered historical transcript content, but imported message ids no longer enable compact/undo/fork targets.
+- Composer runtime-action slash submissions now share the prompt/command/shell transaction rule: draft text, attachments, and suggestions clear after successful acceptance and remain intact on runtime-action failure.
+- `1.15.10-avalonia.dev` route proof for this slice is the `Risk=RuntimeSidecar` run against the app-local linux-x64 DebugHost native sidecar directory. The live smoke posts a fork with an explicit source id after a fake-provider prompt and asserts the returned child session reference preserves parent and selected source-message metadata; fake-server runtime-action tests cover the JSON `messageID` payload-body shape.
+- Existing command and shell payload behavior was not expanded in this slice; focused control tests reprove command attachments and shell attachment isolation through existing paths, and no provider/account/config or persistence/recovery behavior was promoted.
 
 ## Human-Needed Decisions
 
@@ -312,12 +320,12 @@ Future decisions become necessary only if implementation tries to claim or add:
 - Any new upstream runtime route required by WU7, WU9, or WU10 is blocked until upstream/source/artifact intake and selected-sidecar proof are complete.
 - Missing current-RID custom sidecar artifact blocks runtime support claims; fake-server/source tests are supplemental only. For current implementation, the default proof target is the local stamped `1.15.10-avalonia.dev` artifact.
 - Release identity/provenance for `1.15.10-avalonia.20260524.1` is explicitly deferred to RC packaging/release-readiness work. It is not a blocker, gap, or design input for WU7/WU10, WU9, or WU8 implementation, and it must not cause compatibility layers, dynamic sidecar negotiation, or other code knots.
-- Runtime-action live proof remains a WU7/WU10 gap; the latest sidecar update and fake-server action tests do not prove selected-sidecar runtime-action routes, selected-turn fork boundary, or per-session runtime-action behavior.
+- The validated first-slice sidecar proof covers the selected-fork route/source-id boundary described above; remaining WU7/WU10 gaps are broader operator/tool/display/manual/UI coverage and any runtime-action behaviors outside that selected-fork source-id path, not a lack of proof for the selected-sidecar fork route itself.
 - Real provider/OAuth/account claims are blocked until the user explicitly accepts a manual QA checkpoint for the named provider/auth scenario.
 - Mixed-workspace recovery must not trust ambiguous catalog rows without explicit workspace metadata.
 - This plan/routing branch is local until merged/pushed; implementation branches created from `origin/dev` will not contain this plan unless it is integrated after user authorization or explicitly supplied as context.
-- Exact runtime-action slash draft behavior is a known WU10 ambiguity that must be resolved or documented during implementation.
-- Imported snapshot message ids may still participate in current runtime-action targeting even though imported runtime-action rows are documented as historical; WU8 must align code/tests or record a deliberate narrowed exception.
+- Exact runtime-action slash draft behavior is resolved in the WU7/WU10 branch by preserving draft/attachments until runtime action acceptance and preserving them on failure.
+- Imported snapshot message ids no longer enable current compact/undo/fork runtime-action targets in the WU7/WU10 branch; broader WU8 import/snapshot safety remains open.
 - Same-workspace autosave retention currently risks conflict with independent multi-session recovery when the configured maximum is low; WU8 must define and prove retention that preserves each active/recoverable session's latest recovery point.
 - Control/runtime import currently risks mutating active runtime/control presentation before full schema/safety validation; WU8 must validate before mutation or roll back runtime and presentation state on failure.
 - Snapshot redaction/safety proof must cover status/error/restore/capability/route/action/catalog/provider rows and visible message/tool structures, not only obvious endpoint/auth fields, while still treating transcript/tool output as workspace-private rather than share-safe.
@@ -355,6 +363,9 @@ Implementation owners should start each unit by reading this plan plus the lates
 | Update routing docs | Complete | `plans/README.md` and `docs/architecture/current-state.md` route to this plan. |
 | Validate docs-only changes | Complete | `git diff --check` passed after the max-confidence refinements and after the latest-merge refresh; Markdown conflict-marker scans returned no matches; targeted stale completion-claim wording matches were reviewed as proof/condition wording or explicit non-completion caveats, not completion claims. |
 | Commit task-branch handoff | Complete | Local task-branch commit captures this plan/routing update; final response records the exact tip hash. |
+| Start WU7/WU10 implementation worktree | Complete | `/home/operator/source/repos/worktrees/OpenCodeAvalonia-operator-parity-prevalidation` on branch `ai/operator-parity-prevalidation` from fetched `origin/dev` at `15bac25`. |
+| Implement WU7/WU10 first slice | Complete | Product changes add normalized runtime-action invocation source context, post fork `messageID` from current live source facts, stop imported-only messages from enabling action targets, and make exact runtime-action slash submissions preserve draft/attachments until acceptance. |
+| Validate WU7/WU10 first slice | Complete | Focused runtime/control tests, full build rerun, fast suite, `Risk=ControlRichSurface`, and `Risk=RuntimeSidecar` passed as recorded in this task handoff; initial build and initial fast suite failures were rerun after transient lock/test expectation fixes. |
 
 ## Manual Blocker And Bypass Ledger
 
@@ -364,6 +375,7 @@ Implementation owners should start each unit by reading this plan plus the lates
 | Deferred `1.15.10` release identity | Later RC packaging/release-readiness claims | Published/fetchable upstream gitlink and release asset/provenance evidence | Current implementation units only need local dev-artifact proof | Use stamped current-RID `1.15.10-avalonia.dev` local artifact for implementation proof; do not introduce release-identity abstraction or compatibility code | Not requested for this plan | Deferred; not an implementation blocker | Revisit only during RC packaging/release-readiness work. |
 | Future provider/account manual QA | Real OAuth/account/provider claim, if promoted | Explicit scoped manual QA checkpoint for named provider/auth flow | Agents cannot supply provider credentials or human OAuth/account acceptance | Keep WU9 audit/status/pass-through only unless promoted; do not claim real OAuth/account behavior | Not requested for this plan | Deferred | Ask checkpoint only if implementation promotes a real provider/account claim. |
 | Future GUI/manual validation | User's next manual validation phase | Operator-run DebugHost/SampleHost/manual scenarios | Agents must not launch GUI/app commands without exact authorization and cannot observe user's Windows desktop state by default | Prepare checklist after WU7/WU9/WU8 automated proof; report GUI validation as manual | User requested work before next manual phase | Deferred | Do not claim WU11/manual validation until accepted evidence is recorded. |
+| WU7/WU10 current-RID sidecar proof | Runtime route/action/fork claims | Repo-selected `1.15.10-avalonia.dev` current-RID sidecar artifact and runnable `Risk=RuntimeSidecar` setup | Agent can only use existing local artifacts and must not fabricate sidecar proof from fake-server tests | Used app-local DebugHost linux-x64 native sidecar produced by build; no fake-server proof substitution for the live fork smoke | Not needed | Clear for this slice | Preserve exact validation command/result in handoff; broader WU8/WU9/WU11 proof remains separate. |
 
 ## Validation
 

@@ -893,12 +893,19 @@ public partial class OpenCodeControl : UserControl
 
     public async Task ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action, CancellationToken cancellationToken = default)
     {
+        await ExecuteRuntimeActionAsync(new OpenCodeRuntimeActionInvocation(action), cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task ExecuteRuntimeActionAsync(OpenCodeRuntimeActionInvocation invocation, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(invocation);
         EnsureSession();
         if (!_activeSession!.Capabilities.SupportsRuntimeActions)
         {
             throw new NotSupportedException("The active session does not support runtime-backed actions.");
         }
 
+        var action = invocation.Kind;
         var actionOption = FindRuntimeActionOption(action);
         if (actionOption is null)
         {
@@ -931,7 +938,7 @@ public partial class OpenCodeControl : UserControl
             }
         }
 
-        var result = await actionSession.ExecuteRuntimeActionAsync(action, cancellationToken).ConfigureAwait(false);
+        var result = await actionSession.ExecuteRuntimeActionAsync(invocation, cancellationToken).ConfigureAwait(false);
         if (action == OpenCodeRuntimeActionKind.Share && result.ShareUri is not null)
         {
             await CopyShareUriAsync(result.ShareUri, "Share URL copied to the clipboard.", cancellationToken).ConfigureAwait(false);

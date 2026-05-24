@@ -7589,6 +7589,11 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal(session.SessionId, fork.SessionReference?.ParentSessionId);
         Assert.Equal("msg-user", fork.SessionReference?.SourceMessageId);
         Assert.Equal($"/session/{session.SessionId}/fork", server.LastRuntimeActionPath);
+        Assert.NotNull(server.LastRuntimeActionBodyJson);
+        using (var forkBody = JsonDocument.Parse(server.LastRuntimeActionBodyJson!))
+        {
+            Assert.Equal("msg-user", forkBody.RootElement.GetProperty("messageID").GetString());
+        }
 
         await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact);
         Assert.Equal("POST", server.LastRuntimeActionMethod);
@@ -7735,6 +7740,74 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeForkUsesExplicitCurrentLiveSourceMessageBoundary()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-001", "first fork point"),
+            server.CreateAssistantMessage("msg-002", "answer"),
+            server.CreateUserMessage("msg-003", "latest fork point"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+
+        var result = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(
+            new OpenCodeRuntimeActionInvocation(OpenCodeRuntimeActionKind.Fork)
+            {
+                SourceMessageId = "msg-001",
+            });
+
+        Assert.Equal("ses-fork", result.SessionReference?.SessionId);
+        Assert.Equal("msg-001", result.SessionReference?.SourceMessageId);
+        Assert.Equal($"/session/{session.SessionId}/fork", server.LastRuntimeActionPath);
+        Assert.NotNull(server.LastRuntimeActionBodyJson);
+        using var fork = JsonDocument.Parse(server.LastRuntimeActionBodyJson!);
+        Assert.Equal("msg-001", fork.RootElement.GetProperty("messageID").GetString());
+    }
+
+    [Fact]
+    public async Task RuntimeForkRejectsExplicitRevertedSourceMessageBeforePosting()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetRevertMessageId("msg-003");
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-001", "visible fork point"),
+            server.CreateAssistantMessage("msg-002", "answer"),
+            server.CreateUserMessage("msg-003", "reverted fork point"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(
+                new OpenCodeRuntimeActionInvocation(OpenCodeRuntimeActionKind.Fork)
+                {
+                    SourceMessageId = "msg-003",
+                }));
+
+        Assert.Contains("current live user message", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(server.LastRuntimeActionPath);
+    }
+
+    [Fact]
+    public async Task RuntimeForkRejectsImportedOrUnknownSourceMessageBeforePosting()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-live", "live fork point")]);
+        await using var session = await server.CreateSessionAsync();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(
+                new OpenCodeRuntimeActionInvocation(OpenCodeRuntimeActionKind.Fork)
+                {
+                    SourceMessageId = "msg-imported",
+                }));
+
+        Assert.Contains("current live user message", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(server.LastRuntimeActionPath);
+    }
+
+    [Fact]
     public async Task RuntimeRedoPostsUnrevertRoute()
     {
         using var server = new FakeOpenCodeServer();
@@ -7797,7 +7870,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task ImportedSnapshotMessagesParticipateInRuntimeActionVisibilityAndUndoTargeting()
+    public async Task ImportedSnapshotMessagesDoNotEnableRuntimeActionTargets()
     {
         using var server = new FakeOpenCodeServer();
         server.SetRevertMessageId("msg-003");
@@ -7849,16 +7922,16 @@ public sealed class OpenCodeRuntimeSessionTests
 
         await ((IOpenCodeSnapshotSession)session).ImportSnapshotAsync(snapshot);
 
-        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Compact && !action.IsDisabled);
-        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Undo && !action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Compact && action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Undo && action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Fork && action.IsDisabled);
         Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Redo && !action.IsDisabled);
 
-        await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Undo);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Undo));
 
-        Assert.Equal($"/session/{session.SessionId}/revert", server.LastRuntimeActionPath);
-        Assert.NotNull(server.LastRuntimeActionBodyJson);
-        using var undo = JsonDocument.Parse(server.LastRuntimeActionBodyJson!);
-        Assert.Equal("msg-001", undo.RootElement.GetProperty("messageID").GetString());
+        Assert.Contains("prior user message", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(server.LastRuntimeActionPath);
     }
 
     [Fact]
@@ -8085,7 +8158,7 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Empty(session.Capabilities.TodoItems);
         Assert.Empty(session.Capabilities.ChildSessions);
         Assert.DoesNotContain(session.Capabilities.RuntimeActions, action => action.DisplayName == "Stale imported unshare");
-        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Compact && !action.IsDisabled);
+        Assert.Contains(session.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Compact && action.IsDisabled);
     }
 
     [Fact]
