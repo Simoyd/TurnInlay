@@ -251,6 +251,7 @@ public partial class OpenCodeControl : UserControl
     private int? _promptHistoryIndex;
     private string? _promptHistoryDraft;
     private bool _isApplyingPromptHistory;
+    private long _composerDraftVersion;
 
     private static readonly RuntimeActionCommandDescriptor[] RuntimeActionCommandDescriptors =
     [

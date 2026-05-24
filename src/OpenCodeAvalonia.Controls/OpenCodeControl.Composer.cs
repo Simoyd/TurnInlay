@@ -36,33 +36,28 @@ public partial class OpenCodeControl
             .Select(item => item.Attachment)
             .ToArray();
 
+        var submittedDraft = new ComposerDraftSnapshot(text, attachments);
         var historyEntry = CreatePromptHistoryEntry(text, attachments);
-        var clearBeforeDispatch = ShouldClearComposerBeforeDispatch(text);
-        if (clearBeforeDispatch)
+        ClearSubmittedComposerDraft();
+        var restoreVersion = _composerDraftVersion;
+
+        try
         {
-            ClearSubmittedComposerDraft();
+            await SubmitComposerInputAsync(text, attachments).ConfigureAwait(false);
+        }
+        catch
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => RestoreSubmittedComposerDraftIfUnchanged(submittedDraft, restoreVersion));
+            throw;
         }
 
-        await SubmitComposerInputAsync(text, attachments).ConfigureAwait(false);
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (historyEntry is not null)
             {
                 AddPromptHistoryEntry(historyEntry.Value);
             }
-
-            if (!clearBeforeDispatch)
-            {
-                ClearSubmittedComposerDraft();
-            }
         });
-    }
-
-    private bool ShouldClearComposerBeforeDispatch(string text)
-    {
-        return TryParseSlashCommandInput(text, out var commandName, out var commandArguments)
-               && string.IsNullOrWhiteSpace(commandArguments)
-               && TryGetEnabledRuntimeActionCommand(commandName, out _, out _);
     }
 
     private void ClearSubmittedComposerDraft()
@@ -70,6 +65,22 @@ public partial class OpenCodeControl
         _composerTextBox.Text = string.Empty;
         ClearComposerAttachments();
         ClearComposerSuggestions();
+        ResetPromptHistoryNavigation();
+    }
+
+    private void RestoreSubmittedComposerDraftIfUnchanged(ComposerDraftSnapshot submittedDraft, long restoreVersion)
+    {
+        if (_composerDraftVersion != restoreVersion)
+        {
+            return;
+        }
+
+        _composerTextBox.Text = submittedDraft.Text;
+        _composerTextBox.CaretIndex = submittedDraft.Text.Length;
+        _composerTextBox.SelectionStart = submittedDraft.Text.Length;
+        _composerTextBox.SelectionEnd = submittedDraft.Text.Length;
+        ClearComposerAttachments();
+        AddComposerAttachments(submittedDraft.Attachments);
         ResetPromptHistoryNavigation();
     }
 
@@ -597,6 +608,11 @@ public partial class OpenCodeControl
 
     private void OnComposerTextBoxPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
+        if (e.Property == TextBox.TextProperty)
+        {
+            _composerDraftVersion++;
+        }
+
         if (e.Property == TextBox.TextProperty || e.Property == TextBox.CaretIndexProperty)
         {
             if (_isApplyingPromptHistory)
@@ -1036,37 +1052,51 @@ public partial class OpenCodeControl
 
     private async Task ExecuteSelectedRuntimeActionTransactionAsync(OpenCodeRuntimeActionKind action)
     {
-        var clearBeforeDispatch = ShouldClearComposerBeforeDispatch(_composerTextBox.Text ?? string.Empty);
-        if (clearBeforeDispatch)
+        var submittedDraft = CaptureComposerDraft();
+        await RunOnUiThreadAsync(() =>
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                ClearSubmittedComposerDraft();
-                _composerTextBox.Focus();
-            });
-        }
+            ClearSubmittedComposerDraft();
+            _composerTextBox.Focus();
+        });
+        var restoreVersion = _composerDraftVersion;
 
-        await ExecuteRuntimeActionAsync(action).ConfigureAwait(false);
-        if (!clearBeforeDispatch)
+        try
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                ClearSubmittedComposerDraft();
-                _composerTextBox.Focus();
-            });
+            await ExecuteRuntimeActionAsync(action).ConfigureAwait(false);
+        }
+        catch
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => RestoreSubmittedComposerDraftIfUnchanged(submittedDraft, restoreVersion));
+            throw;
         }
     }
 
     private async Task ExecuteSelectedControlBuiltinCommandTransactionAsync(ControlBuiltinCommandKind kind)
     {
-        await ExecuteControlBuiltinCommandAsync(kind).ConfigureAwait(false);
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        var submittedDraft = CaptureComposerDraft();
+        await RunOnUiThreadAsync(() =>
         {
-            _composerTextBox.Text = string.Empty;
-            ClearComposerAttachments();
-            ClearComposerSuggestions();
+            ClearSubmittedComposerDraft();
             _composerTextBox.Focus();
         });
+        var restoreVersion = _composerDraftVersion;
+
+        try
+        {
+            await ExecuteControlBuiltinCommandAsync(kind).ConfigureAwait(false);
+        }
+        catch
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => RestoreSubmittedComposerDraftIfUnchanged(submittedDraft, restoreVersion));
+            throw;
+        }
+    }
+
+    private ComposerDraftSnapshot CaptureComposerDraft()
+    {
+        return new ComposerDraftSnapshot(
+            _composerTextBox.Text ?? string.Empty,
+            _composerAttachments.Select(item => item.Attachment).ToArray());
     }
 
     private static bool TryGetCurrentComposerToken(string text, int caretIndex, out string token, out int tokenStart, out int tokenEnd)
@@ -1388,9 +1418,16 @@ public partial class OpenCodeControl
 
     private void AddComposerAttachments(IEnumerable<OpenCodePromptAttachment> attachments)
     {
+        var added = false;
         foreach (var attachment in attachments)
         {
             _composerAttachments.Add(new ComposerAttachmentViewItem(attachment));
+            added = true;
+        }
+
+        if (added)
+        {
+            _composerDraftVersion++;
         }
 
         SyncComposerAttachmentVisibility();
@@ -1398,6 +1435,11 @@ public partial class OpenCodeControl
 
     private void ClearComposerAttachments()
     {
+        if (_composerAttachments.Count > 0)
+        {
+            _composerDraftVersion++;
+        }
+
         _composerAttachments.Clear();
         SyncComposerAttachmentVisibility();
     }
@@ -1411,10 +1453,16 @@ public partial class OpenCodeControl
     {
         if (sender is Button { CommandParameter: ComposerAttachmentViewItem item })
         {
-            _composerAttachments.Remove(item);
+            if (_composerAttachments.Remove(item))
+            {
+                _composerDraftVersion++;
+            }
+
             SyncComposerAttachmentVisibility();
         }
     }
+
+    private readonly record struct ComposerDraftSnapshot(string Text, IReadOnlyList<OpenCodePromptAttachment> Attachments);
 
     private void ReplaceComposerSelection(string text)
     {

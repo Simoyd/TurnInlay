@@ -2816,6 +2816,111 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ComposerEnterKeepsNextDraftTypedBeforeSubmitCompletes()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.SubmitStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            fakeSession.SubmitRelease = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var promptSubmitted = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            control.PromptSubmitted += (_, text) => promptSubmitted.TrySetResult(text);
+
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            Assert.NotNull(composer);
+            composer!.Text = "first prompt";
+            composer.CaretIndex = composer.Text.Length;
+            composer.SelectionStart = composer.CaretIndex;
+            composer.SelectionEnd = composer.CaretIndex;
+
+            var enter = CreateEnterKeyArgs(KeyModifiers.None);
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, enter);
+
+            await fakeSession.SubmitStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.True(enter.Handled);
+            Assert.Equal("first prompt", fakeSession.LastSubmittedText);
+            Assert.Equal(string.Empty, composer.Text);
+
+            composer.Text = "n";
+            composer.CaretIndex = composer.Text.Length;
+            fakeSession.SubmitRelease.SetResult(true);
+
+            Assert.Equal("first prompt", await promptSubmitted.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+            await WaitForLayoutAsync(1);
+            Assert.Equal("n", composer.Text);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerSubmitFailureRestoresDraftOnlyWhenUneditedSinceClear()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.SubmitException = new InvalidOperationException("prompt failed");
+            fakeSession.SubmitStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            fakeSession.SubmitRelease = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var control = new OpenCodeControl
+            {
+                Session = fakeSession,
+            };
+            var errors = new List<string>();
+            control.ErrorRaised += (_, args) => errors.Add(args.Message);
+
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var attachmentItems = control.FindControl<ItemsControl>("ComposerAttachmentItems");
+            Assert.NotNull(composer);
+            Assert.NotNull(attachmentItems);
+            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/a.txt", "text/plain", "a.txt")]);
+            composer!.Text = "failed prompt";
+            composer.CaretIndex = composer.Text.Length;
+
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+
+            await fakeSession.SubmitStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal(string.Empty, composer.Text);
+            Assert.False(attachmentItems!.IsVisible);
+
+            fakeSession.SubmitRelease.SetResult(true);
+
+            await WaitUntilAsync(() => errors.Count == 1, TimeSpan.FromSeconds(2));
+            Assert.Equal("failed prompt", composer.Text);
+            Assert.True(attachmentItems.IsVisible);
+
+            errors.Clear();
+            fakeSession.SubmitStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            fakeSession.SubmitRelease = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            composer.Text = "second failed prompt";
+            composer.CaretIndex = composer.Text.Length;
+
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
+
+            await fakeSession.SubmitStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal(string.Empty, composer.Text);
+
+            composer.Text = "n";
+            composer.CaretIndex = composer.Text.Length;
+            fakeSession.SubmitRelease.SetResult(true);
+
+            await WaitUntilAsync(() => errors.Count == 1, TimeSpan.FromSeconds(2));
+            Assert.Equal("n", composer.Text);
+            Assert.False(attachmentItems.IsVisible);
+
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PublicComposerMethodsMarshalToUiThread()
     {
         await _session.Dispatch(async () =>

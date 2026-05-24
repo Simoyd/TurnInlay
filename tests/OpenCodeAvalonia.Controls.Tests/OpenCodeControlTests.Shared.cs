@@ -167,6 +167,10 @@ console.log("markdown");
 
         public Exception? SubmitException { get; set; }
 
+        public TaskCompletionSource<bool>? SubmitStarted { get; set; }
+
+        public TaskCompletionSource<bool>? SubmitRelease { get; set; }
+
         public Exception? CommandException { get; set; }
 
         public Exception? ShellException { get; set; }
@@ -1043,9 +1047,8 @@ var value = {index};
             SubmitAsyncCallCount++;
             LastSubmittedText = text;
             StagedContextStatus = OpenCodeStagedContextStatus.Empty;
-            return SubmitException is null
-                ? Task.CompletedTask
-                : Task.FromException(SubmitException);
+            SubmitStarted?.TrySetResult(true);
+            return CompleteSubmitAsync(cancellationToken);
         }
 
         public Task SubmitAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default)
@@ -1054,9 +1057,22 @@ var value = {index};
             LastPromptSubmission = submission;
             LastSubmittedText = submission.Text;
             StagedContextStatus = OpenCodeStagedContextStatus.Empty;
-            return SubmitException is null
-                ? Task.CompletedTask
-                : Task.FromException(SubmitException);
+            SubmitStarted?.TrySetResult(true);
+            return CompleteSubmitAsync(cancellationToken);
+        }
+
+        private async Task CompleteSubmitAsync(CancellationToken cancellationToken)
+        {
+            var submitRelease = SubmitRelease;
+            if (submitRelease is not null)
+            {
+                await submitRelease.Task.WaitAsync(cancellationToken);
+            }
+
+            if (SubmitException is not null)
+            {
+                throw SubmitException;
+            }
         }
 
         public Task StageContextAsync(OpenCodeStagedContext context, CancellationToken cancellationToken = default)
