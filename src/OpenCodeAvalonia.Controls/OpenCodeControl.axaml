@@ -24,7 +24,7 @@
 
   <Border Background="{DynamicResource OpenCodeControlBackgroundBrush}" Padding="{DynamicResource OpenCodeControlChromePadding}" ClipToBounds="True">
     <Grid>
-      <Grid x:Name="ChromeRoot" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="{DynamicResource OpenCodeControlChromeRowSpacing}">
+      <Grid x:Name="ChromeRoot" RowDefinitions="Auto,*,Auto" RowSpacing="{DynamicResource OpenCodeControlChromeRowSpacing}">
       <StackPanel x:Name="TopChromeRows" Grid.Row="0" Spacing="{DynamicResource OpenCodeControlChromeRowSpacing}">
       <ContentPresenter x:Name="HeaderPresenter" IsVisible="False" />
 
@@ -591,19 +591,17 @@
         </ItemsRepeater>
       </ScrollViewer>
 
-      <StackPanel Grid.Row="2" Spacing="{DynamicResource OpenCodeControlComposerSpacing}">
-        <Border x:Name="ErrorCard" Padding="{DynamicResource OpenCodeControlErrorCardPadding}" Background="{DynamicResource OpenCodeControlErrorBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlErrorStrokeBrush}" BorderThickness="1" CornerRadius="16" IsVisible="{Binding HasError}">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlErrorCardGap}">
-            <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailSectionGap}">
-              <TextBlock Classes="ocaChrome" FontWeight="SemiBold" Text="Something went wrong" />
-              <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ErrorText}" TextWrapping="Wrap" />
-            </StackPanel>
-            <Button Grid.Column="1" Classes="ocaChrome" Click="OnRetryLastTurnClick" Content="Retry last turn" automation:AutomationProperties.Name="Retry last turn" />
-          </Grid>
-        </Border>
-      </StackPanel>
+      <StackPanel x:Name="ComposerRoot" Grid.Row="2" Spacing="{DynamicResource OpenCodeControlComposerSpacing}">
+          <Border x:Name="ErrorCard" Padding="{DynamicResource OpenCodeControlErrorCardPadding}" Background="{DynamicResource OpenCodeControlErrorBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlErrorStrokeBrush}" BorderThickness="1" CornerRadius="16" IsVisible="{Binding HasError}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlErrorCardGap}">
+              <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailSectionGap}">
+                <TextBlock Classes="ocaChrome" FontWeight="SemiBold" Text="Something went wrong" />
+                <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ErrorText}" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button Grid.Column="1" Classes="ocaChrome" Click="OnRetryLastTurnClick" Content="Retry last turn" automation:AutomationProperties.Name="Retry last turn" />
+            </Grid>
+          </Border>
 
-      <StackPanel x:Name="ComposerRoot" Grid.Row="3" Spacing="{DynamicResource OpenCodeControlComposerSpacing}">
           <Border x:Name="CommandPaletteCard"
                   HorizontalAlignment="Stretch"
                   IsVisible="False"

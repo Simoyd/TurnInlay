@@ -94,7 +94,7 @@
   <Thickness x:Key="OpenCodeControlVerticalScrollBarMargin">2,0,0,0</Thickness>
   <Thickness x:Key="OpenCodeControlHorizontalScrollBarMargin">0,2,0,0</Thickness>
   <Thickness x:Key="OpenCodeControlChromePadding">12</Thickness>
-  <sys:Double x:Key="OpenCodeControlChromeRowSpacing">8</sys:Double>
+  <sys:Double x:Key="OpenCodeControlChromeRowSpacing">0</sys:Double>
   <Thickness x:Key="OpenCodeControlToolbarPadding">4,2</Thickness>
   <sys:Double x:Key="OpenCodeControlToolbarRowSpacing">0</sys:Double>
   <sys:Double x:Key="OpenCodeControlHeaderInlineGap">4</sys:Double>

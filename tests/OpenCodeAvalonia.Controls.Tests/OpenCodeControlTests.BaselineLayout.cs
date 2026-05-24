@@ -376,6 +376,11 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(BrushColor(ReadResource<SolidColorBrush>(control, "OpenCodeControlPopupBackgroundBrush")), BrushColor(control.FindControl<Border>("CommandPaletteCard")!.Background));
             Assert.Equal(BrushColor(ReadResource<SolidColorBrush>(control, "OpenCodeControlPopupStrokeBrush")), BrushColor(control.FindControl<Border>("CommandPaletteCard")!.BorderBrush));
             Assert.Equal(ReadResource<CornerRadius>(control, "OpenCodeControlPillCornerRadius"), control.FindControl<Border>("HeaderStatusDot")!.CornerRadius);
+            var composerRoot = control.FindControl<StackPanel>("ComposerRoot");
+            var errorCard = control.FindControl<Border>("ErrorCard");
+            Assert.NotNull(composerRoot);
+            Assert.NotNull(errorCard);
+            Assert.Same(composerRoot, errorCard!.Parent);
             var composerPromptLayout = control.FindControl<ComposerPromptLayoutPanel>("ComposerPromptLayout");
             Assert.NotNull(composerPromptLayout);
             Assert.Equal(ReadResource<double>(control, "OpenCodeControlComposerPromptRowSpacing"), composerPromptLayout!.RowSpacing);
@@ -889,6 +894,7 @@ public sealed partial class OpenCodeControlTests
             var headerPresenter = control.FindControl<ContentPresenter>("HeaderPresenter");
             var detailPresenter = control.FindControl<ContentPresenter>("ToolbarDetailPresenter");
             var transcript = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
+            var composerRoot = control.FindControl<StackPanel>("ComposerRoot");
             var commandButton = control.FindControl<Button>("CommandPaletteButton");
             var sessionMenuButton = control.FindControl<Button>("SessionMenuButton");
             var titleText = control.FindControl<TextBlock>("HeaderTitleTextBlock");
@@ -907,6 +913,7 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(headerPresenter);
             Assert.NotNull(detailPresenter);
             Assert.NotNull(transcript);
+            Assert.NotNull(composerRoot);
             Assert.NotNull(commandButton);
             Assert.NotNull(sessionMenuButton);
             Assert.NotNull(titleText);
@@ -914,7 +921,8 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(statusDot);
             Assert.NotNull(statusChip);
             var chromeSpacing = ReadResource<double>(control, "OpenCodeControlChromeRowSpacing");
-            Assert.Equal(4, chromeRoot!.RowDefinitions.Count);
+            Assert.Equal(0, chromeSpacing);
+            Assert.Equal(3, chromeRoot!.RowDefinitions.Count);
             Assert.Equal(chromeSpacing, chromeRoot.RowSpacing);
             Assert.Equal(chromeSpacing, topChromeRows!.Spacing);
             Assert.Collection(
@@ -948,8 +956,10 @@ public sealed partial class OpenCodeControlTests
             Assert.Collection(visibleTopRows, row => Assert.Same(toolbarPanel, row));
             var toolbarBounds = GetBoundsRelativeTo(toolbarPanel, chromeRoot);
             var transcriptBounds = GetBoundsRelativeTo(transcript!, chromeRoot);
+            var composerBounds = GetBoundsRelativeTo(composerRoot!, chromeRoot);
             Assert.InRange(Math.Abs(toolbarBounds.Top), 0, 1);
             Assert.InRange(transcriptBounds.Top - toolbarBounds.Bottom, chromeSpacing - 1, chromeSpacing + 1);
+            Assert.InRange(composerBounds.Top - transcriptBounds.Bottom, chromeSpacing - 1, chromeSpacing + 1);
 
             var visibleRows = toolbarRows.Children.OfType<Control>().Where(IsEffectivelyVisible).ToArray();
             Assert.Collection(
@@ -1027,7 +1037,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task HeaderContentDisplaysAboveToolbarWithIntentionalChromeSpacing()
+    public async Task HeaderContentDisplaysAboveToolbarWithoutOuterTranscriptGaps()
     {
         await _session.Dispatch(async () =>
         {
@@ -1066,6 +1076,7 @@ public sealed partial class OpenCodeControlTests
             Assert.True(headerPresenter!.IsVisible);
             Assert.Same(header, headerPresenter.Content);
             var chromeSpacing = ReadResource<double>(control, "OpenCodeControlChromeRowSpacing");
+            Assert.Equal(0, chromeSpacing);
             Assert.Equal(chromeSpacing, topChromeRows!.Spacing);
             Assert.Collection(
                 topChromeRows.Children.OfType<Control>().Where(IsEffectivelyVisible),
